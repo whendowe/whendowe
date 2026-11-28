@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { rename, rm, writeFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { createClient } from "@libsql/client";
 import { type Config, capabilityConfigOf, loadConfig } from "../../src/config.js";
@@ -20,7 +21,10 @@ import { SETUP_PATH } from "../../src/web/routes/setup.js";
 
 export interface CliDeps {
   readonly storage: StoragePort;
-  readonly config: Pick<Config, "PUBLIC_BASE_URL" | "OPERATOR_EMAILS" | "CAPABILITIES_DEFAULT">;
+  readonly config: Pick<
+    Config,
+    "PUBLIC_BASE_URL" | "OPERATOR_EMAILS" | "CAPABILITIES_DEFAULT" | "SETUP_LINK_FILE"
+  >;
   readonly now: () => string;
   /** The terminal: what the person who ran the command reads. */
   readonly out: (text: string) => void;
@@ -31,7 +35,22 @@ const USAGE = `Usage:
   sign-in-link <address>  a sign-in link for an account that exists here
 `;
 
-function link(base: string, path: string, token: string): string {
+/**
+ * SETUP_LINK_FILE (rc60, opt-in): the setup link, written whole (never half a link) and mode
+ * 600, for setups where running a command in the container is awkward.
+ */
+export async function writeSetupLinkFile(path: string, link: string): Promise<void> {
+  const part = `${path}.part`;
+  await writeFile(part, `${link}\n`, { mode: 0o600 });
+  await rename(part, path);
+}
+
+/** The setup link was used: its file goes too, if there is one. */
+export async function removeSetupLinkFile(path: string): Promise<void> {
+  await rm(path, { force: true });
+}
+
+export function link(base: string, path: string, token: string): string {
   const url = new URL(path, base);
   url.searchParams.set("t", token);
   return url.toString();
@@ -49,8 +68,11 @@ export async function runCli(args: readonly string[], deps: CliDeps): Promise<nu
       );
       return 1;
     }
+    const url = link(deps.config.PUBLIC_BASE_URL, SETUP_PATH, made.token);
+    const file = deps.config.SETUP_LINK_FILE;
+    if (file !== undefined) await writeSetupLinkFile(file, url);
     deps.out(
-      `Your setup link, for the next 30 minutes and once:\n\n  ${link(deps.config.PUBLIC_BASE_URL, SETUP_PATH, made.token)}\n\nOpen it to make yourself this instance's owner. Running setup-link again makes a new one and this one stops working.\n`,
+      `Your setup link, for the next 30 minutes and once:\n\n  ${url}\n\nOpen it to make yourself this instance's owner. Running setup-link again makes a new one and this one stops working.\n${file === undefined ? "" : `It is also in ${file}.\n`}`,
     );
     return 0;
   }

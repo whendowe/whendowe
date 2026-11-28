@@ -1,0 +1,23 @@
+# Building the self-host image from source, for developing it (DESIGN §8). From the repo root:
+#
+#   docker compose -f deploy/node/compose.dev.yml up --build
+#
+# Self-hosters use docker-compose.yml beside this file, which runs the published image.
+services:
+  whendowe:
+    build:
+      context: ../..
+      dockerfile: deploy/node/Dockerfile
+    image: ghcr.io/whendowe/whendowe:dev
+    ports:
+      - "8080:8080"
+    environment:
+      PUBLIC_BASE_URL: "http://localhost:8080"
+    volumes:
+      - whendowe-data:/data
+      - whendowe-keys:/keys
+    restart: unless-stopped
+
+volumes:
+  whendowe-data:
+  whendowe-keys:

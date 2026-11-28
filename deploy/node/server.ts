@@ -16,7 +16,7 @@ import { cappedMailPort } from "../../src/mail/capped.js";
 import { cloudflareRestMailPort } from "../../src/mail/cloudflare.js";
 import { consoleMailPort } from "../../src/mail/console.js";
 import { disabledMailPort, type MailPort } from "../../src/mail/port.js";
-import { hasOperator } from "../../src/people/setup.js";
+import { hasOperator, makeSetupLink } from "../../src/people/setup.js";
 import { eraseDue } from "../../src/privacy/erasure.js";
 import { retentionPass } from "../../src/privacy/purge.js";
 import { isRetentionMinute } from "../../src/privacy/retention.js";
@@ -25,15 +25,40 @@ import { calendarGrants, createApp, heldRunners, reconnectMailer } from "../../s
 import type { AuthDeps } from "../../src/web/routes/auth.js";
 import type { OAuthRouteDeps } from "../../src/web/routes/oauth.js";
 import { buildOAuthDeps, pushTickPorts, tokenCipherFor } from "../../src/web/routes/oauth-deps.js";
-import { SETUP_COMMAND } from "../../src/web/routes/setup.js";
+import { SETUP_COMMAND, SETUP_PATH } from "../../src/web/routes/setup.js";
+import { link, removeSetupLinkFile, writeSetupLinkFile } from "./cli.js";
+import { keyFromFile } from "./key-file.js";
 import { nodePublicGet } from "./public-address.js";
 
 // Node entry (DESIGN.md §8): the same Hono app object as the Cloudflare worker,
 // served by @hono/node-server, with an in-process scheduler as the Node twin of the
 // Worker's cron (§6): held actions, the purge pass, and the push tick (MVP-4 G2).
-const config = loadConfig(process.env);
+const config = await withKey(loadConfig(process.env));
 const storage = sqliteStoragePort(createClient({ url: config.DATABASE_URL }));
 const now = () => new Date().toISOString();
+
+/**
+ * rc60: TOKEN_ENCRYPTION_KEY, or else the key in KEY_FILE, made there on first start. Without
+ * either, the instance runs with no calendar feeds or followed links, and says why — naming the
+ * file, never the key.
+ */
+async function withKey(c: Config): Promise<Config> {
+  if (c.TOKEN_ENCRYPTION_KEY !== undefined) return c;
+  const got = await keyFromFile(c.KEY_FILE);
+  if (!got.ok) {
+    console.error(
+      JSON.stringify({
+        reason: "key_file_unavailable",
+        file: c.KEY_FILE,
+        why: got.reason,
+        message: "Running without calendar feeds or followed links: no key to keep them under.",
+      }),
+    );
+    return c;
+  }
+  if (got.made) console.log(JSON.stringify({ reason: "key_file_made", file: c.KEY_FILE }));
+  return { ...c, TOKEN_ENCRYPTION_KEY: got.key };
+}
 
 /** The provider for this target, ALWAYS behind the cap (DESIGN §13 rc9). */
 function buildMail(c: Config, s: StoragePort): MailPort {
@@ -91,6 +116,12 @@ const auth: AuthDeps = {
   capabilities: capabilityConfigOf(config),
   // rc60: an instance with no mail provider sends no email; its links are copied instead.
   noMail: config.MAIL_PROVIDER === "disabled",
+  // rc60: the setup link is used, so SETUP_LINK_FILE goes. Failing to remove it changes nothing:
+  // a used link opens no door.
+  onClaimed: async () => {
+    if (config.SETUP_LINK_FILE !== undefined)
+      await removeSetupLinkFile(config.SETUP_LINK_FILE).catch(() => undefined);
+  },
 };
 /** A followed link's GET (rc57): every address the name has checked in the connection's lookup. */
 const publicGet = nodePublicGet();
@@ -178,15 +209,33 @@ async function purgePass(): Promise<void> {
 }
 setTimeout(() => void purgePass(), PASS_INTERVAL_MS).unref();
 
-// rc60: an instance with no operator says how to claim it. The line names a command, never a
-// token: the setup link is printed only to the terminal that runs it (deploy/node/cli.ts).
-if (!(await hasOperator(storage, auth.capabilities)))
+// rc60: an instance with no operator says how to claim it. The line names a command or a file,
+// never a token: the setup link is printed only to the terminal that runs setup-link
+// (deploy/node/cli.ts), or written to SETUP_LINK_FILE when that is set.
+if (!(await hasOperator(storage, auth.capabilities))) {
+  const file = config.SETUP_LINK_FILE;
+  let inFile = false;
+  if (file !== undefined) {
+    const made = await makeSetupLink(storage, auth.capabilities, { now: now() });
+    if (made.ok)
+      inFile = await writeSetupLinkFile(file, link(config.PUBLIC_BASE_URL, SETUP_PATH, made.token))
+        .then(() => true)
+        .catch(() => false);
+  }
   console.log(
     JSON.stringify({
       reason: "no_owner",
-      message: `No owner yet. For your setup link, run: ${SETUP_COMMAND}`,
+      message: inFile
+        ? `No owner yet. Your setup link is in ${file}, for 30 minutes. For a new one, run: ${SETUP_COMMAND}`
+        : `No owner yet. For your setup link, run: ${SETUP_COMMAND}`,
     }),
   );
+}
+
+// As a container's first process, Node has no default handler for the stop signal: without
+// these, `docker compose down` waits its 10 seconds and kills it. Every write is one SQL
+// statement or batch, so exiting between them leaves nothing half-done.
+for (const signal of ["SIGTERM", "SIGINT"] as const) process.once(signal, () => process.exit(0));
 
 serve({ fetch: app.fetch, port: config.PORT }, (info) => {
   console.log(

@@ -127,6 +127,7 @@ export function registerSetupRoutes(app: Hono<AppEnv>, deps: AuthDeps): void {
             "Someone on this instance already has that address. Use another, or, to make that account the owner, name it in OPERATOR_EMAILS.",
           )
         : c.html(usedPage(c), 400);
+    await deps.onClaimed?.();
     if (!(await signInAs(c, deps, claimed.personId, "setup"))) return tooManyAccounts(c);
     return c.redirect("/", 303);
   });
