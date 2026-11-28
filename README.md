@@ -31,9 +31,29 @@ operating manual.
 | Target | Stack | Run |
 |---|---|---|
 | Cloudflare (hosted) | Workers + D1 + Durable Objects + Cron | `npm run dev:cf` |
-| Self-host | Node 22 + SQLite in Docker | `docker compose -f deploy/node/docker-compose.yml up` |
+| Self-host | Node 22 + SQLite in Docker | `docker compose -f deploy/node/docker-compose.yml up -d` |
 
-Self-hosters pin a published image: `ghcr.io/whendowe/whendowe:<tag>`.
+## Running your own
+
+No mail provider needed. On any machine with Docker:
+
+```sh
+curl -O https://raw.githubusercontent.com/whendowe/whendowe/v0.1.0/deploy/node/docker-compose.yml
+docker compose up -d
+docker compose exec whendowe setup-link
+```
+
+`setup-link` prints a link, valid for 30 minutes, that makes you the instance's owner. Before
+you hand out links, set `PUBLIC_BASE_URL` in the compose file to the address people will open.
+The instance sends no email: invites and answer links are links you copy and send, and anyone
+signed in can make a link to sign in on another device. If you lose every device, run
+`docker compose exec whendowe sign-in-link you@example.org`.
+
+The data lives in the `whendowe-data` volume and the key calendar feeds are kept under in
+`whendowe-keys`: back up both, and keep them apart. Losing the key makes existing feed links stop
+working. Where running a command in the container is awkward, set `SETUP_LINK_FILE` and the
+link is written to that file too. To build the image from source, use
+`deploy/node/compose.dev.yml`.
 
 ## Development
 

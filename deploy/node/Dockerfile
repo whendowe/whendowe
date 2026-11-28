@@ -21,6 +21,13 @@ COPY migrations ./migrations
 RUN printf '#!/bin/sh\nexec node /app/dist/deploy/node/cli.js setup-link "$@"\n' > /usr/local/bin/setup-link \
  && printf '#!/bin/sh\nexec node /app/dist/deploy/node/cli.js sign-in-link "$@"\n' > /usr/local/bin/sign-in-link \
  && chmod 755 /usr/local/bin/setup-link /usr/local/bin/sign-in-link
+# rc60: the database and the generated key each in a volume of their own, owned by the
+# unprivileged user the server runs as (the image's `node`, not root). A named volume mounted
+# there starts with this ownership.
+RUN mkdir -p /data /keys && chown node:node /data /keys && chmod 700 /keys
+ENV DATABASE_URL=file:/data/whendowe.db KEY_FILE=/keys/token-key
+USER node
 EXPOSE 8080
 # Migrate-then-serve: same plain .sql migrations wrangler applies on Cloudflare.
-CMD ["sh", "-c", "node dist/deploy/node/migrate.js && node dist/deploy/node/server.js"]
+# `exec`: the server, not the shell, gets the container's stop signal.
+CMD ["sh", "-c", "node dist/deploy/node/migrate.js && exec node dist/deploy/node/server.js"]

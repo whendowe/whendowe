@@ -95,6 +95,11 @@ export interface AuthDeps {
    * anything and every link that would have been emailed is copied instead. Absent: it does.
    */
   readonly noMail?: boolean;
+  /**
+   * rc60: the instance was just claimed by its setup link. Node removes SETUP_LINK_FILE here;
+   * absent, nothing else happens.
+   */
+  readonly onClaimed?: () => Promise<void>;
 }
 
 const tokenSchema = z.string().min(1).max(256);

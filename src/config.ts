@@ -91,6 +91,13 @@ export const configSchema = z.object({
   CAPABILITIES_DEFAULT: z.enum(["all", "granted"]).default("all"),
   OPERATOR_EMAILS: z.string().default(""),
 
+  // rc60, Node only. Without TOKEN_ENCRYPTION_KEY, the key is generated into this file on first
+  // start and read from it after (deploy/node/key-file.ts): keep it in a volume of its own.
+  KEY_FILE: z.string().min(1).default("/keys/token-key"),
+  // rc60, opt-in: while the instance has no owner, also write the setup link to this file
+  // (mode 600), for setups where running setup-link in the container is awkward.
+  SETUP_LINK_FILE: z.string().min(1).optional(),
+
   // rc53: Google's push notifications for connected calendars. Off by default: an instance
   // turns them on once Google accepts its PUBLIC_BASE_URL as a push address. Off, changes
   // made in Google are read every 6 hours.

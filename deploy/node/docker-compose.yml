@@ -1,21 +1,28 @@
-# Self-host deployment (DESIGN.md §6/§18). Self-hosters pin a published image:
-#   image: ghcr.io/whendowe/whendowe:<tag>
-# The build: block below is for local development of the image itself.
-# TODO(M2+): litestream sidecar for SQLite backup, per §8.
+# WhenDoWe, self-hosted (DESIGN §10 rc60 *Running without email*). With this file alone:
+#
+#   docker compose up -d
+#   docker compose exec whendowe setup-link     # your link to become this instance's owner
+#
+# It sends no email: every link it would have mailed is one you copy and send yourself.
+# To build the image from source instead, see compose.dev.yml beside this file.
 services:
   whendowe:
-    build:
-      context: ../..
-      dockerfile: deploy/node/Dockerfile
-    image: ghcr.io/whendowe/whendowe:dev
+    image: ghcr.io/whendowe/whendowe:0.1.0
     ports:
       - "8080:8080"
     environment:
-      DATABASE_URL: "file:/data/whendowe.db"
-      PORT: "8080"
+      # Every link this instance gives out starts with this address. Change it to the one people
+      # will open (say https://whendowe.example.org) before you hand out any links: links made
+      # before then point to the old address.
+      PUBLIC_BASE_URL: "http://localhost:8080"
     volumes:
       - whendowe-data:/data
+      # The key calendar feeds and followed links are kept under, made on first start. A volume
+      # of its own, so a copy of the database never holds the key too. Lose it and existing
+      # feed links stop working (making a new one fixes each).
+      - whendowe-keys:/keys
     restart: unless-stopped
 
 volumes:
   whendowe-data:
+  whendowe-keys:
