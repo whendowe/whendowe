@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from "vitest";
-import { feedRule, KEEP_DAYS, MAX_KEPT, readFeed } from "../../src/following/read.js";
+import {
+  descriptionText,
+  feedRule,
+  KEEP_DAYS,
+  MAX_KEPT,
+  readFeed,
+} from "../../src/following/read.js";
 
 // Reading a followed calendar (DESIGN §10 rc56/rc57) on feeds written by hand. The shapes are
 // the ones a real Google public calendar uses: UTC times, TZID times, dates, weekly series
@@ -591,5 +597,53 @@ describe("feedRule — the edges", () => {
     expect(feedRule("FREQ=WEEKLY;INTERVAL=2;BYDAY=TU;WKST=SU", null)).toBe(
       "FREQ=WEEKLY;INTERVAL=2;BYDAY=TU",
     );
+  });
+});
+
+describe("a description written as HTML, as Google Calendar's feeds carry it", () => {
+  const one = (description: string) =>
+    read(feed(["UID:h@example", "DTSTART:20261201T180000Z", `DESCRIPTION:${description}`]))
+      .events[0]?.description;
+
+  it("a link becomes its address, or its text and its address", () => {
+    // As the dance school's feed has it: the address is the link's text.
+    expect(
+      one(
+        'registrace zde: <a href="https://www.swingwings.cz/workshopy/">https://www.swingwings.cz/workshopy/</a>',
+      ),
+    ).toBe("registrace zde: https://www.swingwings.cz/workshopy/");
+    expect(one('<a href="https://x.example/t?a=1&amp;b=2">Tickets</a> at the door')).toBe(
+      "Tickets (https://x.example/t?a=1&b=2) at the door",
+    );
+    expect(descriptionText("<a href='https://x.example/'><b></b></a>")).toBe("https://x.example/");
+  });
+
+  it("line breaks, paragraphs and list items stay lines; other tags go; entities are decoded", () => {
+    expect(descriptionText("Bring shoes<br>and water<br/><b>Free</b> &amp; open")).toBe(
+      "Bring shoes\nand water\nFree & open",
+    );
+    expect(descriptionText("<p>One</p><p>Two</p><p></p><p></p><p>Three</p>")).toBe(
+      "One\nTwo\n\nThree",
+    );
+    expect(descriptionText("<ul><li>Shoes</li><li>Water</li></ul>")).toBe("- Shoes\n- Water");
+    expect(
+      descriptionText("<span>&lt;b&gt; &quot;x&quot; &apos;y&apos;&nbsp;&#x1F600; &#65;</span>"),
+    ).toBe("<b> \"x\" 'y' 😀 A");
+  });
+
+  it("what isn't an entity it knows stays as written", () => {
+    expect(descriptionText("<i>a</i> &bogus; &#0; &#x110000; &amp")).toBe(
+      "a &bogus; &#0; &#x110000; &amp",
+    );
+  });
+
+  it("text with no such tag is left as written", () => {
+    for (const text of ["a < b and <3", "x <y> z", "Tom & Jerry &amp; co", "<script>no</script>"])
+      expect(descriptionText(text)).toBe(text);
+  });
+
+  it("is capped once it is plain text, and nothing left is none", () => {
+    expect(one(`<b>${"x".repeat(5000)}</b>`)).toBe("x".repeat(4000));
+    expect(one("<p></p><br>")).toBeNull();
   });
 });
