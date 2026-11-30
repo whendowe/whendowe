@@ -250,9 +250,12 @@ function movedEnd(
 
 type AskEvent = AskBody["options"][number][number];
 
-/** An event with nothing filled in yet: no day, no time, no name of its own. */
-function isBlank(e: AskEvent): boolean {
-  return e.startLocal === "" && e.endLocal === "" && (e.title ?? "").trim() === "";
+/**
+ * An option of one event with no day yet, as a new question starts and "+ A time" adds. A name
+ * typed into it is kept when a tap fills it.
+ */
+function isBlank(o: readonly AskEvent[]): boolean {
+  return o.length === 1 && o.every((e) => e.startLocal === "");
 }
 
 /**
@@ -261,9 +264,7 @@ function isBlank(e: AskEvent): boolean {
  * making B beside an empty A — and otherwise after the rest, while there is room.
  */
 function withOption(body: AskBody, e: AskEvent): AskBody {
-  const blank = body.options.findIndex(
-    (o) => o.length === 1 && o[0] !== undefined && isBlank(o[0]),
-  );
+  const blank = body.options.findIndex(isBlank);
   if (blank >= 0)
     return {
       ...body,
@@ -275,13 +276,7 @@ function withOption(body: AskBody, e: AskEvent): AskBody {
 /** The option a tap filled (the blank one) or added (the last), for its Undo; none if neither. */
 function tappedInto(before: AskBody, after: AskBody): number | null {
   if (after.options.length > before.options.length) return after.options.length - 1;
-  const i = before.options.findIndex((o, k) => {
-    const [was] = o;
-    const [now] = after.options[k] ?? [];
-    return (
-      o.length === 1 && was !== undefined && isBlank(was) && now !== undefined && !isBlank(now)
-    );
-  });
+  const i = before.options.findIndex((o, k) => isBlank(o) && !isBlank(after.options[k] ?? []));
   return i >= 0 ? i : null;
 }
 

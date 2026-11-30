@@ -647,3 +647,22 @@ describe("a description written as HTML, as Google Calendar's feeds carry it", (
     expect(one("<p></p><br>")).toBeNull();
   });
 });
+
+describe("a description written as HTML — the edges", () => {
+  it("a link's text is trimmed; quotes of either kind; tags with attributes; spaces before a break", () => {
+    expect(descriptionText('<a href="https://x.example/"> Tickets </a>')).toBe(
+      "Tickets (https://x.example/)",
+    );
+    expect(descriptionText("<a target='_blank' href='https://x.example/'>here</a>")).toBe(
+      "here (https://x.example/)",
+    );
+    expect(descriptionText('<ul><li class="x">Shoes</li></ul>')).toBe("- Shoes");
+    expect(descriptionText("Shoes  <br>water \t<br>")).toBe("Shoes\nwater");
+  });
+
+  it("the highest code point is decoded, and one past it is not", () => {
+    expect(descriptionText("<b>&#x10FFFF;|&#1114111;|&#x110000;|&#1114112;</b>")).toBe(
+      `${String.fromCodePoint(0x10ffff)}|${String.fromCodePoint(0x10ffff)}|&#x110000;|&#1114112;`,
+    );
+  });
+});

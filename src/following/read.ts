@@ -111,7 +111,7 @@ function capped(value: string | undefined, max: number): string | null {
 
 /** The tags Google Calendar's editor writes into a description. One of them makes it HTML. */
 const HTML_TAG = /<\/?(?:a|b|i|u|em|strong|br|p|div|span|ul|ol|li|html|body)\b[^>]*>/i;
-const LINK = /<a\b[^>]*?\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')[^>]*>([\s\S]*?)<\/a\s*>/gi;
+const LINK = /<a\b[^>]*?\bhref\s*=\s*(["'])(.*?)\1[^>]*>([\s\S]*?)<\/a\s*>/gi;
 const NAMED: Readonly<Record<string, string>> = {
   amp: "&",
   lt: "<",
@@ -121,16 +121,17 @@ const NAMED: Readonly<Record<string, string>> = {
   nbsp: " ",
 };
 
-function entity(whole: string, name: string): string {
-  const code = /^#x([0-9a-f]+)$/i.exec(name)?.[1];
-  const n =
-    code !== undefined
-      ? Number.parseInt(code, 16)
-      : /^#\d+$/.test(name)
-        ? Number(name.slice(1))
-        : Number.NaN;
-  if (Number.isInteger(n)) return n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : whole;
-  return NAMED[name.toLowerCase()] ?? whole;
+const ENTITY = /&(?:#x([0-9a-f]+)|#(\d+)|([a-z]+));/gi;
+
+function entity(
+  whole: string,
+  hex: string | undefined,
+  dec: string | undefined,
+  name: string | undefined,
+): string {
+  if (name !== undefined) return NAMED[name.toLowerCase()] ?? whole;
+  const n = hex !== undefined ? Number.parseInt(hex, 16) : Number(dec);
+  return n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : whole;
 }
 
 /**
@@ -143,8 +144,7 @@ function entity(whole: string, name: string): string {
 export function descriptionText(value: string): string {
   if (!HTML_TAG.test(value)) return value;
   return value
-    .replace(LINK, (_, dq: string | undefined, sq: string | undefined, inner: string) => {
-      const href = dq ?? sq ?? "";
+    .replace(LINK, (_, _quote: string, href: string, inner: string) => {
       const text = inner.replace(/<[^>]*>/g, "").trim();
       return text === "" || text === href ? href : `${text} (${href})`;
     })
@@ -152,7 +152,7 @@ export function descriptionText(value: string): string {
     .replace(/<\/(?:p|div|li)\s*>/gi, "\n")
     .replace(/<li\b[^>]*>/gi, "- ")
     .replace(/<[^>]*>/g, "")
-    .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, entity)
+    .replace(ENTITY, entity)
     .replace(/[ \t]+\n/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
