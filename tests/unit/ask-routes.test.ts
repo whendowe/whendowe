@@ -272,7 +272,7 @@ it("one person; no times; a time with no end kept as typed; ten options and no m
 
 // --- the Days view (rc46): tap a free day to add; tap an option for its card ------------
 
-it("tapping a free day adds an option of the defaults, says so with Undo, and keeps the month", async () => {
+it("tapping a free day fills the blank A, then adds an option of the defaults, each with Undo", async () => {
   const b = await browser({ now: () => NOW });
   const f = await start(b);
   const page = await (await b.request(f.path)).text();
@@ -283,28 +283,45 @@ it("tapping a free day adds an option of the defaults, says so with Undo, and ke
   );
   expect(page).toMatch(/<button class="day out" type="submit" name="act" value="add:2101-11-28"/);
   expect(page).toContain('class="day today"');
-  const res = await f.send({
+  const tap = {
     ...PIZZA,
     o0e0day: "",
+    o0e0from: "",
+    o0e0to: "",
     new_from: "18:30",
     new_hours: "3",
-    act: "add:2101-12-24",
-  });
-  expect(res.headers.get("location")).toBe(`${f.path}?saved=1&m=2101-12&added=1`);
+  };
+  const filled = { ...tap, o0e0day: "2101-12-24", o0e0from: "18:30", o0e0to: "21:30" };
+  const options = async () =>
+    (await findAskDraft(b.storage, { id: f.id, authorId: f.mara }))?.body.options ?? [];
+  // A new question's blank A is the first tap's: never a B beside an empty A.
+  const res = await f.send({ ...tap, act: "add:2101-12-24" });
+  expect(res.headers.get("location")).toBe(`${f.path}?saved=1&m=2101-12&added=0`);
   const after = await (await b.request(res.headers.get("location") ?? "")).text();
   expect(after).toContain(
-    'Added Sat 24 Dec, 18:30 as B <button class="link" type="submit" name="act" value="remove:1">Undo</button>',
+    'Added Sat 24 Dec, 18:30 as A <button class="link" type="submit" name="act" value="remove:0">Undo</button>',
   );
-  expect(after).toMatch(/<a class="letter" href="#o1"[^>]*>B<\/a>/);
   expect(after).not.toContain('value="add:2101-12-24"'); // a day with an option isn't free
-  expect(
-    timesOf((await findAskDraft(b.storage, { id: f.id, authorId: f.mara }))?.body.options[1]),
-  ).toEqual([{ allDay: false, startLocal: "2101-12-24T18:30", endLocal: "2101-12-24T21:30" }]);
-  // Undo takes it away again.
-  await f.send({ ...PIZZA, o0e0day: "", act: "remove:1" });
-  expect(
-    (await findAskDraft(b.storage, { id: f.id, authorId: f.mara }))?.body.options,
-  ).toHaveLength(1);
+  expect(await options()).toHaveLength(1);
+  expect(timesOf((await options())[0])).toEqual([
+    { allDay: false, startLocal: "2101-12-24T18:30", endLocal: "2101-12-24T21:30" },
+  ]);
+  // The next tap, with A filled, is a new option after it.
+  const next = await f.send({ ...filled, act: "add:2101-12-26" });
+  expect(next.headers.get("location")).toBe(`${f.path}?saved=1&m=2101-12&added=1`);
+  const two = await (await b.request(next.headers.get("location") ?? "")).text();
+  expect(two).toContain(
+    'Added Mon 26 Dec, 18:30 as B <button class="link" type="submit" name="act" value="remove:1">Undo</button>',
+  );
+  expect(two).toMatch(/<a class="letter" href="#o1"[^>]*>B<\/a>/);
+  expect(timesOf((await options())[1])).toEqual([
+    { allDay: false, startLocal: "2101-12-26T18:30", endLocal: "2101-12-26T21:30" },
+  ]);
+  // Undo takes each away again: B, then A, which leaves no times.
+  await f.send({ ...filled, act: "remove:1" });
+  expect(await options()).toHaveLength(1);
+  await f.send({ ...filled, act: "remove:0" });
+  expect(await options()).toHaveLength(0);
 });
 
 it("no time makes a tapped day all day; late evenings run past midnight; stretches mark every day", async () => {
