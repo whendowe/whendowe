@@ -208,6 +208,7 @@ whendowe/
       follow.ts                # follow and stop, for you or a group; the 6-hour turn; a fetch's events against what's kept, writing only what changed
       whats-on.ts              # (rc58) what's on in the next two weeks from what you and your groups follow, each event once; which overlap your busy times
       going.ts                 # (rc59) Going: a followed event made yours, and yours following it until you change it
+      saved.ts                 # (rc61) events saved from a page: save, update, remove, Going; a maybe in What's on
     oauth/
       pkce.ts                  # RFC 7636 verifier/challenge (S256 only) + state nonce (§13)
       authorize.ts             # Google authorization request URL (§12)
@@ -239,6 +240,7 @@ whendowe/
       plan-editor.ts           # the week-row editor: tap to pick up / put down, drag; writes the plain fields (rc19)
       ask-drag.ts              # (rc47) the Ask page's drag: turns a finished drag into the form's own POST; no state of its own
       whats-on-busy.ts         # (rc58) the What's on page's script: asks GET /busy and takes out, or marks, what overlaps Google's busy times; no state of its own
+      bookmarklet.ts           # (rc61) Add to WhenDoWe: reads the page it is pressed on (schema.org Event, Facebook's page data, Open Graph) and opens GET /save; never fetches
       people-picker.ts         # (rc48) the people picker: chips as plain form fields, read and drawn; one component for Ask, events and groups
       session.ts               # session middleware: cookie -> this browser's accounts, the active one on the request context; CSRF check (rc18)
       routes/                  # OAuth, events UI (HTMX)
@@ -255,6 +257,7 @@ whendowe/
         account.ts             # your handle, export, delete your account; the opt-out page for email recipients (rc21)
         following.ts           # (rc56) the calendars you and your groups follow: paste a link, rename, recolour, stop
         whats-on.ts            # (rc58) what's on when you're free, and a followed event's sheet: Invite people starts an Ask
+        save.ts                # (rc61) GET /save renders what the bookmarklet read as a form; the POST saves it to What's on
         operator.ts            # the operator page (rc43): who has which capability; grant and revoke by address; (rc60) the database's operators
         setup.ts               # (rc60) the setup link's page: Make me the owner (GET renders, POST acts), and the address check
         feeds.ts               # GET /feed/<token>.ics (ETag, 304); POST make / replace a feed link (rc34); (rc36) GET /c/<token> and /c/<token>.ics, a group calendar link's page and feed; (rc41) GET /busy, the picker's busy times
@@ -2852,6 +2855,95 @@ ALTER TABLE login_token ADD via text;   -- null: mailed · device · console
 -- session.via (rc42) gains device | console | setup; it is free text, so no CHECK changes.
 ```
 
+### Saving an event from a page (rc61 — Add to WhenDoWe)
+
+Most of what's on isn't in a calendar anyone publishes: it is one Facebook event, one Meetup, one
+gig on a venue's page. rc56 follows calendars and left "pages without a calendar" for later. rc61
+is that later, one event at a time: **a bookmarklet, "Add to WhenDoWe", pressed on the page you
+are reading, saves its event to What's on**, as a maybe beside what you follow. Owner decisions,
+2026-11-30 (owner: "I already use wallabag with its thing").
+
+- **Your browser reads the page, never the server.** The instance does not fetch the page, for
+  two reasons:
+  - **Facebook refuses it, technically and contractually.** It shows a login wall or an empty
+    script shell to a server, and its terms forbid automated collection without permission.
+    The bookmarklet reads only the page the person has open, signed in as themselves, when they
+    press it: it is that person copying their own screen. The same holds for any site.
+  - **No SSRF.** A link typed in is not fetched (rc56 *Fetching a link someone typed is the
+    risk*), because nothing is fetched at all.
+- **What it reads, in order; the first that gives a start time wins:**
+  1. **schema.org `Event` data** in the page's `application/ld+json` scripts: `name`,
+     `startDate`, `endDate`, `location` (its `name` and `address`), `description` and `url`.
+     Meetup, Eventbrite and many venue sites carry it.
+  2. **Facebook's own page data:** the start and end instants and the place name, from the data
+     its scripts embed in the page. This reader is the brittle one: Facebook changes its pages
+     without notice. When it stops working, the next reader still fills in the title and the
+     link, and the person types the time.
+  3. **Open Graph tags** (`og:title`, `og:description`, `og:url`) or the page's own title, and
+     the address it was read at. These have no time.
+
+  Whatever it reads, it is a suggestion, shown in a form the person checks before anything is
+  saved. Nothing is saved by the press alone.
+- **How it reaches the instance.** The bookmarklet opens `GET /save` on the instance in a new
+  tab, with what it read in the query string. Opening a tab is a navigation the page's own CSP
+  doesn't govern, where posting from Facebook's page would be.
+  - `GET /save` renders and changes nothing (§13): a form with the title, day, start and end,
+    place, description and link filled in, and **Save to What's on**, a POST with the CSRF token
+    (rc18). Signed out, the page asks you to sign in, then to press the bookmarklet again.
+  - Each field is capped before it goes in the query string (the title at 200 characters, the
+    description at 1,000), so the address stays short enough for every browser.
+  - A time the page gave as an instant is shown in the browser's zone, which the bookmarklet
+    sends with it, and saved in that zone, as an event made on the Ask page is. A start with no
+    end gets an end two hours later, shown in the form like any other field. A date with no
+    time is all day.
+  - The query string carries the event's details into the browser's history. It is never
+    logged (§13/§14) and the page sends `Referrer-Policy: no-referrer`.
+- **A saved event is a maybe in What's on.** It is yours alone, not a group's, in What's on
+  beside what you follow, with "Saved" for its calendar's name, its own colour and the site's
+  host ("from facebook.com"). Like a followed event (rc56 *Never yours unless you go*) it is
+  not in your calendar or feeds, isn't busy, and asks nobody anything. Its sheet is the
+  followed event's sheet, with **Remove** as well:
+  - **Going** makes it an ordinary event of yours, as for a followed event (rc59), and removes
+    the saved one in the same batch. There is no source to follow afterwards: nothing ever
+    fetched it. A second tap finds nothing to remove and says the event is yours already.
+  - **Invite people** starts an Ask (rc46) with its time as the one option and its title,
+    place and link filled in.
+  - Saving the same page with the same start time again updates the saved event instead of
+    making a second.
+- **What is read is data** (§13): checked by zod at the POST like every form, the link kept
+  only if it is `https:` or `http:`, and escaped everywhere it is drawn.
+- **Getting the bookmarklet.** What's on has an "Add to WhenDoWe" link to drag to the
+  bookmarks bar, with one line on how. Its script names the instance by `PUBLIC_BASE_URL`,
+  never by the request's Host (§13). The script is written in TypeScript like the page scripts
+  and checked by the gate. The browser tier runs it against fixture pages: one with
+  schema.org data, one shaped like Facebook's, one with Open Graph tags only, and one with
+  nothing. It never runs against Facebook itself.
+  - On a phone, where bookmarklets are awkward, a share target is a later slice: sharing a
+    page to WhenDoWe gives only its title and link, which `GET /save` already accepts.
+- **Retention.** A saved event is yours: it is in your export and goes with your account. It
+  is removed once it has ended, by the purge pipeline (rc21), as a followed event drops out of
+  the cache.
+- **Slices, one PR each:** V1 the table, `GET /save` and its POST, saved events in What's on
+  and their sheet (Going, Invite people, Remove), the export and the purge (migration first);
+  V2 the bookmarklet, its readers, its fixtures and the link to drag on What's on.
+
+```sql
+-- rc61, additive (§16).
+CREATE TABLE saved_event (                -- an event saved from a page; yours, a maybe in What's on
+    id          text PRIMARY KEY,
+    person_id   text NOT NULL REFERENCES person(id) ON DELETE CASCADE,
+    title       text NOT NULL,
+    location    text,
+    description text,
+    url         text,                      -- the page it was saved from: https: or http: only
+    start_local text NOT NULL, end_local text NOT NULL, tzid text, all_day integer NOT NULL,
+    created_at  text NOT NULL
+);
+-- Saving the same page at the same start again updates the row (above).
+CREATE UNIQUE INDEX saved_event_page_uq ON saved_event (person_id, url, start_local)
+    WHERE url IS NOT NULL;
+```
+
 ## 11. Core reconcile loop
 
 **Worker tick (runs on a schedule; see §12 poll-first):**
@@ -3024,6 +3116,7 @@ In every case the inbound change is a change_log fact (actor = the connection's 
 - **No platform invocation logs (rc21).** The Worker's observability keeps the app's own structured lines and turns off Workers Logs' automatic invocation logs, which record each request's URL — including sign-in and answer-link tokens — and client metadata. That is "never log URL query strings" applied to the platform, not only to the code.
 - **Outbound mail is capped in the app, not trusted to the bill** (rc9, owner decision). Provider: Cloudflare Email Service (Workers Paid: 3,000/month included, then metered; no provider-side hard spend cap). Every send first reserves a slot with ONE atomic statement — insert only if today's and this month's counts are under their caps — and sends only if a row came back. A count-then-send check would race across concurrent Workers isolates and overshoot. Defaults sit under the included allowance (200/day, 2,500/month), so the default configuration cannot incur overage; a reached cap refuses the send loudly rather than queueing it. Slots count *attempts*, so a failed send still consumes one — conservative by design. Mail is sent from the `notify.` subdomain so automated mail never shares reputation or SPF lookups with the apex domain's human mail. **Before Workers Paid** (rc14) an instance may still send, but only to *verified destination addresses*, which Cloudflare allows on every plan once Email Routing is enabled — on the `notify.` subdomain only, never the apex, whose MX belongs to the domain's human mail. The instance's `send_email` binding then carries an `allowed_destination_addresses` allowlist, so the platform, not the app, refuses any other recipient. That makes a pre-Paid instance a single-tester instance by construction: invites to anyone else fail to send, loudly, and the allowlist comes off together with the move to Workers Paid.
 - **An instance without mail (rc60)** hands out sign-in links by copying instead of mailing them: a group invite, Sign in on another device, and `sign-in-link`/`setup-link` from a shell in the container, which print to that terminal only and never to the log. §10 *Running without email*.
+- **Saving from a page (rc61)** never fetches the page: the bookmarklet reads it in the person's own browser and opens `GET /save`, which only renders. What it read is untrusted data, checked by zod at the POST and escaped where drawn; the page sends `no-referrer`, and its query string is never logged. §10 *Saving an event from a page*.
 - **Config via env**, parsed and validated by a zod schema (`src/config.ts`); `.env.example` documents keys with no real values; on Cloudflare, secrets via `wrangler secret`.
 - **Least scope:** request only the calendar scopes actually used (rc40: the three in §12, chosen so a leaked token can't share or delete someone's calendars; rc41 adds `calendar.freebusy`, so the picker receives times and never what the events are).
 - **Data deletion path:** support deleting a connection and purging its data (Google's user-data policy requires deletion on request; also just correct).
@@ -3070,6 +3163,7 @@ The new milestones are labelled **MVP-1…MVP-5**, deliberately *not* reusing M2
 - **MVP-5 — Google two-way.** PULL classification, echo detection, tier-gated inbound edits (§11), inbound deletes as unsubscribe, conflict policy, 410 full resync with the reverse diff. rc53 specifies it: §10 *Google Calendar, both ways* — title, time, place and description come back; merged per field, the later write winning a collision; proposals and put-backs, never silent; push channels with a 6-hour backstop. Slices, one PR at a time: T1a the pure decisions and merge · T1b the read in the tick · T2 people who can't edit · T3 push (migration first) · T4 the 410 resync, occurrences put back, the copy's new line. *Accept: a member moves an event in Google and the group follows or receives a proposal (US-15).*
 - **Following calendars (rc56) — after MVP-5** (owner, 2026-11-21: "I have a free evening, what should I do?"). §10 *Following calendars*. Slices, one PR at a time: F1 following an iCal link, for you and a group, the safe fetch and its schedule (migration first) · F2 what's on when you're free (rc58), with Invite people · F3 Going, following the source until you change it — *(rc59)* in two: (a) Going, with the migration; (b) following the source. Pages without a calendar, events extracted from them, come later. *Accept: the owner finds a free evening's dance social here instead of on Facebook.*
 - **Running without email (rc60) — for friends who self-host** (owner, 2026-11-27: "`docker compose up` and get greeted by something immediately useful"). §10 *Running without email*. Slices, one PR at a time: S1 setup — the setup token and database operators (migration first), `setup-link`, `sign-in-link`, the setup page · S2 links instead of mail · S3 Sign in on another device · S4 out of the box — the generated key, the image-only compose file, the unprivileged user. Owner, not a slice: make the image public and cut the first `v*` tag. *Accept: a friend runs the three README lines and has an instance with themselves as owner and a group invite copied to someone else.*
+- **Saving an event from a page (rc61) — Add to WhenDoWe** (owner, 2026-11-30: Facebook events, and any page with one, without the server fetching anything). §10 *Saving an event from a page*. Slices, one PR at a time: V1 saved events — the table, `GET /save` and its POST, What's on and the sheet (migration first) · V2 the bookmarklet and its readers, tested on fixture pages. *Accept: on a Facebook event page, Add to WhenDoWe opens a form with its title, time and place; saving it shows it in What's on, and Going puts it in your calendar.*
 - **→ Public MVP: the first ~100.**
 - **Later:** Microsoft Graph and CalDAV two-way; Google OAuth verification (required before user 101 — start it before it is needed); hardening of whole-series recurrence end to end.
 
