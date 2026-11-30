@@ -97,6 +97,7 @@ import {
   ThreadInputError,
   type ThreadSummary,
 } from "../../plans/thread.js";
+import { whenText } from "../../plans/weeks.js";
 import { RETAIN_CHOICES, retainDaysSchema } from "../../privacy/retention.js";
 import {
   mailTrailOf,
@@ -373,7 +374,9 @@ function nextDates(event: CanonicalEvent, now: string, count: number): string[] 
 export function eventSummary(access: EventAccess): Html {
   const { event, participation } = access;
   const title = canSee(participation.visibility, "title") ? event.title : BUSY_LABEL;
-  const when = formatWhen(event);
+  // In a list, the day as every other list shows it ("Fri 4 Dec, 19:00–21:00"); the event's
+  // page keeps its time zone.
+  const when = whenText(event);
   const repeats = event.rrule === null ? "" : ` · ↻ ${describeRRule(event.rrule)}`;
   return html`<a href="${EVENTS_PATH}/${event.id}">${title}</a>${statusBadge(access)} <span class="muted">· ${when}${repeats}</span>`;
 }
