@@ -25,7 +25,7 @@ import type { PlanEventLike } from "../../plans/diff.js";
 import { MAX_OPTION_EVENTS, MAX_OPTIONS, madeLike } from "../../plans/plan.js";
 import { addDays, colourKey, compareModel, dayLabel, weekBlocks } from "../../plans/weeks.js";
 import { askDragAssets } from "../ask-drag.js";
-import { type Html, html } from "../layout.js";
+import { type Html, html, ZONE_GUESS } from "../layout.js";
 import {
   applyPick,
   type Chip,
@@ -248,41 +248,63 @@ function movedEnd(
   return end > e.startLocal ? { ...e, endLocal: end } : e;
 }
 
-/** The one thing a button does after the save. */
-function act(body: AskBody, action: string): AskBody {
-  // rc46: a free day tapped on the calendar becomes a new option, of the defaults.
-  const add = /^add:(\d{4}-\d{2}-\d{2})$/.exec(action);
-  if (add !== null && body.options.length < MAX_OPTIONS)
-    return { ...body, options: [...body.options, [tappedEvent(add[1] ?? "", body)]] };
-  const hour = /^addh:(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})$/.exec(action);
-  if (hour !== null && body.options.length < MAX_OPTIONS) {
-    const start = Temporal.PlainDateTime.from(`${hour[1]}T${hour[2]}`);
-    const end = start.add({ hours: body.defaults?.hours ?? 2 });
+type AskEvent = AskBody["options"][number][number];
+
+/** An event with nothing filled in yet: no day, no time, no name of its own. */
+function isBlank(e: AskEvent): boolean {
+  return e.startLocal === "" && e.endLocal === "" && (e.title ?? "").trim() === "";
+}
+
+/**
+ * A time tapped or dragged on the calendar, as an option of one event. It goes into the first
+ * option still blank — a new question starts with one, so the first tap fills A rather than
+ * making B beside an empty A — and otherwise after the rest, while there is room.
+ */
+function withOption(body: AskBody, e: AskEvent): AskBody {
+  const blank = body.options.findIndex(
+    (o) => o.length === 1 && o[0] !== undefined && isBlank(o[0]),
+  );
+  if (blank >= 0)
     return {
       ...body,
-      options: [
-        ...body.options,
-        [
-          {
-            allDay: false,
-            startLocal: start.toString().slice(0, 16),
-            endLocal: end.toString().slice(0, 16),
-          },
-        ],
-      ],
+      options: body.options.map((o, k) => (k === blank ? o.map((old) => ({ ...old, ...e })) : o)),
     };
+  return body.options.length < MAX_OPTIONS ? { ...body, options: [...body.options, [e]] } : body;
+}
+
+/** The option a tap filled (the blank one) or added (the last), for its Undo; none if neither. */
+function tappedInto(before: AskBody, after: AskBody): number | null {
+  if (after.options.length > before.options.length) return after.options.length - 1;
+  const i = before.options.findIndex((o, k) => {
+    const [was] = o;
+    const [now] = after.options[k] ?? [];
+    return (
+      o.length === 1 && was !== undefined && isBlank(was) && now !== undefined && !isBlank(now)
+    );
+  });
+  return i >= 0 ? i : null;
+}
+
+/** The one thing a button does after the save. */
+function act(body: AskBody, action: string): AskBody {
+  // rc46: a free day tapped on the calendar becomes an option, of the defaults.
+  const add = /^add:(\d{4}-\d{2}-\d{2})$/.exec(action);
+  if (add !== null) return withOption(body, tappedEvent(add[1] ?? "", body));
+  const hour = /^addh:(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})$/.exec(action);
+  if (hour !== null) {
+    const start = Temporal.PlainDateTime.from(`${hour[1]}T${hour[2]}`);
+    const end = start.add({ hours: body.defaults?.hours ?? 2 });
+    return withOption(body, {
+      allDay: false,
+      startLocal: start.toString().slice(0, 16),
+      endLocal: end.toString().slice(0, 16),
+    });
   }
   // rc47: a drag along a week's empty days, one all-day option over them.
   const span = /^span:(\d{4}-\d{2}-\d{2}):(\d{4}-\d{2}-\d{2})$/.exec(action);
-  if (span !== null && isDate(span[1]) && isDate(span[2]) && body.options.length < MAX_OPTIONS) {
+  if (span !== null && isDate(span[1]) && isDate(span[2])) {
     const [a, z] = [span[1] ?? "", span[2] ?? ""].sort();
-    return {
-      ...body,
-      options: [
-        ...body.options,
-        [{ allDay: true, startLocal: a ?? "", endLocal: addDays(z ?? "", 1) }],
-      ],
-    };
+    return withOption(body, { allDay: true, startLocal: a ?? "", endLocal: addDays(z ?? "", 1) });
   }
   // rc47: an end dragged — an all-day event's first or last day, or a timed one's hour.
   const move = /^move:(\d+):(\d+):(start|end):(\d{4}-\d{2}-\d{2})(?:T([01]\d|2[0-3]):00)?$/.exec(
@@ -806,8 +828,9 @@ ${newOnes(b)}
 ${addedBar(b, input.added)}
 ${b.options.length === 0 ? html`<p class="muted">No times yet. Tap ${input.view === "hours" ? "an hour" : "a day"} to add one.</p>` : options}
 ${b.options.length < MAX_OPTIONS ? html`<p class="row wrap"><button type="submit" name="act" value="option">+ A time</button>${b.options.length > 0 ? html`<button type="submit" name="act" value="like">+ Like A</button>` : ""} <span class="muted small">another option to choose between${b.options.length > 0 ? "; Like A starts as a copy of A, its changes shown" : ""}</span></p>` : ""}
-<p><label>Time zone<br /><input name="tzid" list="zones" value="${b.tzid ?? ""}" placeholder="Europe/Prague" /></label></p>
+<p><label>Time zone<br /><input id="tzid" name="tzid" list="zones" value="${b.tzid ?? ""}" placeholder="Europe/Prague" /></label></p>
 ${zoneOptions()}
+${ZONE_GUESS}
 <h2>Who</h2>
 ${peoplePicker({
   chips: chipsOf(b),
@@ -989,7 +1012,8 @@ export function registerAskRoutes(app: Hono<AppEnv>, deps: AuthDeps): void {
       return c.redirect("/", 303);
     }
     // Every button saves first: nothing typed is lost by any tap.
-    const typed = act(bodyOf(form, draft.body), action);
+    const before = bodyOf(form, draft.body);
+    const typed = act(before, action);
     // A picker button (rc48) changes who is asked; the rest of the form is saved with it.
     const pick = pickerAction(form);
     let filter = carriedFilter(form);
@@ -1018,10 +1042,10 @@ export function registerAskRoutes(app: Hono<AppEnv>, deps: AuthDeps): void {
       const month = /^month:(\d{4}-\d{2})$/.exec(action)?.[1] ?? str(form, "m");
       const from = /^from:(\d{4}-\d{2}-\d{2})$/.exec(action)?.[1] ?? str(form, "d");
       const tapped = /^(?:addh?|span):(\d{4}-\d{2})/.exec(action)?.[1];
-      const grew = body.options.length > draft.body.options.length;
-      if (tapped !== undefined && grew) {
+      const into = tapped === undefined ? null : tappedInto(before, typed);
+      if (tapped !== undefined && into !== null) {
         q.set("m", tapped);
-        q.set("added", String(body.options.length - 1));
+        q.set("added", String(into));
       } else if (/^\d{4}-\d{2}$/.test(month)) q.set("m", month);
       if (view === "hours" && DAY.test(from)) q.set("d", from);
       if (filter !== null) q.set("f", filter);

@@ -4,6 +4,7 @@ import { findOrCreatePerson } from "../../src/people/person.js";
 import { findAskDraft } from "../../src/plans/ask.js";
 import { listPlans } from "../../src/plans/plan.js";
 import { findThreadForMember } from "../../src/plans/thread.js";
+import { ZONE_GUESS } from "../../src/web/layout.js";
 import { ASK_PATH } from "../../src/web/routes/ask.js";
 import { addAccount, type Browser, browser, home, post } from "../property/one-browser.js";
 
@@ -67,6 +68,17 @@ it("a new question: one time to fill in, the status line, a read-back; GET write
   expect(page).not.toContain('name="o1e0day"');
   expect(page).toContain("Asking emails nobody yet — add people below one question");
   expect(page).toContain(">Ask</button>");
+});
+
+it("the time zone is the field the zone guess fills: a blank one becomes the browser's own", async () => {
+  const b = await browser({ now: () => NOW });
+  const f = await start(b);
+  const page = await (await b.request(f.path)).text();
+  // ZONE_GUESS fills the element with id "tzid" when it is empty; without the id, the field
+  // stayed blank and asking was refused for want of a zone.
+  expect(page).toMatch(/<input id="tzid" name="tzid" list="zones" value=""/);
+  expect(page).toContain(String(ZONE_GUESS));
+  expect(page.indexOf('id="tzid"')).toBeLessThan(page.indexOf(String(ZONE_GUESS)));
 });
 
 it("every button saves first; the read-back and the button say who and what", async () => {
