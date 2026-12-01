@@ -41,7 +41,7 @@ it("someone with nothing yet is told where events come from", async () => {
   const text = (await home(b)).text;
   expect(text).toContain("<h1>Your events</h1>");
   expect(text).toContain("Nothing planned yet");
-  expect(text).not.toContain("Finding a time");
+  expect(text).not.toContain("Needs you");
 });
 
 it("lists what is being decided first, then what's coming soonest first, then the past folded away", async () => {
@@ -74,7 +74,8 @@ it("lists what is being decided first, then what's coming soonest first, then th
   const before = b.writes;
   const text = (await home(b)).text;
   expect(b.writes).toBe(before);
-  const order = ["Finding a time", "When next?", "Coming up", "Sooner", "Later", "Past (1)"];
+  // rc62: the next 14 days by day; "Later" (a month away) and the past folded after them.
+  const order = ["Needs you", "When next?", "Sooner", "Later (1)", ">Later</a>", "Past (1)"];
   const positions = order.map((s) => text.indexOf(s));
   expect(
     positions.every((p) => p >= 0),
@@ -159,11 +160,18 @@ it("one list of what is being decided: threads waiting for you, then the rest (r
     arrival: SIGNED_IN,
   });
   const text = (await home(b)).text;
+  // rc62: what waits for you under Needs you; what waits for others folded below it.
   const finding = text.slice(
-    text.indexOf("<h2>Finding a time</h2>"),
-    text.indexOf("</ul>", text.indexOf("<h2>Finding a time</h2>")),
+    text.indexOf("<h2>Needs you</h2>"),
+    text.indexOf("</section>", text.indexOf("<h2>Needs you</h2>")),
   );
-  const order = ["His", "2 waiting for your vote", "Hers", "2 on the table"];
+  const order = [
+    "His",
+    "2 waiting for your vote",
+    "1 question waiting for others",
+    "Hers",
+    "2 on the table",
+  ];
   const positions = order.map((s) => finding.indexOf(s));
   expect(
     positions.every((p) => p >= 0),
@@ -174,7 +182,7 @@ it("one list of what is being decided: threads waiting for you, then the rest (r
   expect(finding.split("His").length).toBe(2); // once
   expect(text).not.toContain("Nothing planned yet");
   expect(text).not.toContain("<h2>Plans</h2>");
-  expect(text).toContain('<a href="/plans">Your plans</a>');
+  expect(text).not.toContain('<a href="/plans">Your plans</a>'); // rc62: a filter of home
   // rc50: Ask is the starting point; the plan form's link is retired, its route kept.
   expect(text).not.toContain('href="/plans/new"');
 });
