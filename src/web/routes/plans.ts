@@ -59,7 +59,6 @@ import {
   findThreadForMember,
   leaveThread,
   listThreadRequests,
-  listThreadsFor,
   listUnsentThreadReceipts,
   memberName,
   setThreadVerified,
@@ -1428,25 +1427,6 @@ ${verifiedField(values.verified === true, false, "plan", await verifyRefusal(dep
 ${ZONE_GUESS}</div>`;
 }
 
-/** Home's plans section: the threads you plan in, the ones waiting for you first. */
-export async function yourPlans(storage: StoragePort, personId: string): Promise<Html> {
-  const threads = await listThreadsFor(storage, personId);
-  return html`<h2>Plans</h2>${
-    threads.length === 0
-      ? html`<p class="muted">Agree several events at once — the next weeks with the kids, a season of game nights.</p>`
-      : html`<ul>${threads.map(
-          (t) =>
-            html`<li><a href="${threadPath(t.id)}">${t.name}</a>${
-              t.waiting > 0
-                ? html` · <strong class="attn">${t.waiting} waiting for your vote</strong>`
-                : t.onTable > 0
-                  ? html` <span class="muted">· ${t.onTable} on the table</span>`
-                  : ""
-            }</li>`,
-        )}</ul>`
-  }`;
-}
-
 // --- reading an event off a form ------------------------------------------------------
 
 function shiftDate(k: string, n: number): string {
@@ -1519,12 +1499,6 @@ export function registerPlanRoutes(app: Hono<AppEnv>, deps: PlanRouteDeps): void
     if (v.draft === null) return c.redirect(threadPath(access.thread.id), 303);
     return c.html(page(c, "Your draft", draftPage(v, v.draft, q, error)), status);
   }
-
-  app.get(PLANS_PATH, async (c) => {
-    const me = requireSignedIn(c);
-    if (me instanceof Response) return me;
-    return c.html(page(c, "Plans", await yourPlans(deps.storage, me.personId)));
-  });
 
   app.get(`${PLANS_PATH}/new`, async (c) => {
     const me = requireSignedIn(c);

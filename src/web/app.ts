@@ -12,17 +12,13 @@ import { reconnectMailPass } from "../reconcile/tick.js";
 import { securityHeaders } from "./csp.js";
 import { ACCOUNT_PATH, html } from "./layout.js";
 import { registerAccountRoutes } from "./routes/account.js";
-import { askDraftsSection, registerAskRoutes } from "./routes/ask.js";
+import { registerAskRoutes } from "./routes/ask.js";
 import { type AuthDeps, registerAuthRoutes, SIGN_IN_PATH } from "./routes/auth.js";
-import {
-  EVENTS_PATH,
-  googleNoticeRunner,
-  registerEventRoutes,
-  yourEvents,
-} from "./routes/events.js";
+import { EVENTS_PATH, googleNoticeRunner, registerEventRoutes } from "./routes/events.js";
 import { registerFeedRoutes } from "./routes/feeds.js";
 import { FOLLOWING_PATH, registerFollowingRoutes } from "./routes/following.js";
 import { GROUPS_PATH, registerGroupRoutes } from "./routes/groups.js";
+import { homeList, registerHomeRoutes } from "./routes/home.js";
 import { registerHookRoutes } from "./routes/hooks.js";
 import {
   BUSY_PATH,
@@ -36,7 +32,7 @@ import {
   registerOAuthRoutes,
 } from "./routes/oauth.js";
 import { registerOperatorRoutes } from "./routes/operator.js";
-import { chooseRunner, PLANS_PATH, registerPlanRoutes, voteLinksRunner } from "./routes/plans.js";
+import { chooseRunner, registerPlanRoutes, voteLinksRunner } from "./routes/plans.js";
 import { registerRespondRoutes } from "./routes/respond.js";
 import { ownerNotice, registerSetupRoutes } from "./routes/setup.js";
 import { registerShareRoutes } from "./routes/share.js";
@@ -206,9 +202,9 @@ export function createApp(options: AppOptions = {}): Hono<AppEnv> {
 <p>One canonical event, projected into many calendars — with attribution.</p>
 <p class="muted">Milestone: MVP-1 — People</p>
 ${connect}`
-          : html`${await nameNudge(auth, signedIn.personId)}${await askDraftsSection(auth, signedIn)}${await yourEvents(auth.storage, signedIn.personId, auth.now())}
+          : html`${await nameNudge(auth, signedIn.personId)}${await homeList(auth, signedIn)}
 <p class="muted"><a href="${EVENTS_PATH}/new">New repeating event</a></p>
-<p><a href="${PLANS_PATH}">Your plans</a> · <a href="${GROUPS_PATH}">Your groups</a> · <a href="${WHATS_ON_PATH}">What's on</a> · <a href="${FOLLOWING_PATH}">Calendars you follow</a></p>
+<p><a href="${GROUPS_PATH}">Your groups</a> · <a href="${WHATS_ON_PATH}">What's on</a> · <a href="${FOLLOWING_PATH}">Calendars you follow</a></p>
 ${connect}`,
       ),
     );
@@ -225,6 +221,7 @@ ${connect}`,
     registerAccountRoutes(app, auth, { calendars: calendarGrants(oauth) });
     registerGroupRoutes(app, auth);
     registerEventRoutes(app, auth);
+    registerHomeRoutes(app);
     registerPlanRoutes(app, auth);
     registerAskRoutes(app, auth);
     registerRespondRoutes(app, auth);

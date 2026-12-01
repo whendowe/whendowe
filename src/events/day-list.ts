@@ -1,0 +1,178 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { Temporal } from "temporal-polyfill";
+import { upcomingOccurrences } from "../recurrence.js";
+import type { EventAccess } from "./event.js";
+import { needsAcknowledgment } from "./response.js";
+
+// Home's one list (DESIGN §10 rc62): what needs you, then the next 14 days by day — your
+// events and the options of open questions you're in — then your later events, then the past.
+// Pure: it places what it is given and reads nothing. Times are each item's own wall clock in
+// its own zone, as the pages draw them; a time with no zone is read as UTC.
+
+/** How far ahead the days go (rc62: as What's on, rc58). */
+export const LIST_DAYS = 14;
+
+/** Something with a time: an event, one occurrence of a series, or one event of an option. */
+export interface Dated {
+  readonly allDay: boolean;
+  /** "YYYY-MM-DDTHH:mm…" or, all day, "YYYY-MM-DD"; an all-day end is the day after. */
+  readonly startLocal: string;
+  readonly endLocal: string;
+  readonly tzid: string | null;
+}
+
+function instant(local: string, zone: string | null): Temporal.Instant {
+  const wall =
+    local.length === 10
+      ? Temporal.PlainDate.from(local).toPlainDateTime()
+      : Temporal.PlainDateTime.from(local);
+  return wall.toZonedDateTime(zone ?? "UTC").toInstant();
+}
+
+export type Place = "past" | "soon" | "later";
+
+/** Over (ended by `now`), in the next LIST_DAYS days (or going on now), or after them. */
+export function placeOf(d: Dated, now: string): Place {
+  const from = Temporal.Instant.from(now);
+  const start = instant(d.startLocal, d.tzid);
+  const end = instant(d.endLocal, d.tzid);
+  // One with no length is over once it starts; anything else, once it ends.
+  if (Temporal.Instant.compare(end, from) <= 0 && Temporal.Instant.compare(start, from) < 0)
+    return "past";
+  return Temporal.Instant.compare(start, from.add({ hours: 24 * LIST_DAYS })) >= 0
+    ? "later"
+    : "soon";
+}
+
+/** The day it is listed under: its first day, or today (in its zone) if it began before. */
+export function dayOf(d: Dated, now: string): string {
+  const today = Temporal.Instant.from(now)
+    .toZonedDateTimeISO(d.tzid ?? "UTC")
+    .toPlainDate()
+    .toString();
+  const first = d.startLocal.slice(0, 10);
+  return first < today ? today : first;
+}
+
+/** Within a day: all-day first, then by the moment it starts. */
+function orderKey(d: Dated): string {
+  return d.allDay ? "0" : `1${instant(d.startLocal, d.tzid).toString()}`;
+}
+
+export interface Day<T> {
+  readonly day: string;
+  readonly rows: readonly T[];
+}
+
+/** Rows grouped by `dayOf`, days in order, each day's rows all-day first then by start. */
+export function byDay<T extends { readonly when: Dated }>(
+  rows: readonly T[],
+  now: string,
+): Day<T>[] {
+  const days = new Map<string, T[]>();
+  for (const r of rows) {
+    const day = dayOf(r.when, now);
+    days.set(day, [...(days.get(day) ?? []), r]);
+  }
+  return [...days]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([day, rs]) => ({
+      day,
+      rows: [...rs].sort((a, b) => orderKey(a.when).localeCompare(orderKey(b.when))),
+    }));
+}
+
+/** The most occurrences of one series listed in the days (a daily series has 14 or 15). */
+const MAX_SOON = 30;
+
+/** A wall-clock time in `zone` for an instant, as a series' occurrences are compared. */
+const wallAt = (i: Temporal.Instant, zone: string | null) =>
+  i
+    .toZonedDateTimeISO(zone ?? "UTC")
+    .toPlainDateTime()
+    .toString();
+
+/** An occurrence as the list dates it: an all-day one's midnights as its dates. */
+function dated(allDay: boolean, tzid: string | null, startLocal: string, endLocal: string): Dated {
+  return allDay
+    ? { allDay, tzid, startLocal: startLocal.slice(0, 10), endLocal: endLocal.slice(0, 10) }
+    : { allDay, tzid, startLocal, endLocal };
+}
+
+export interface EventsSplit {
+  /** One row per event, or per occurrence of a series, in the next LIST_DAYS days. */
+  readonly soon: readonly { readonly access: EventAccess; readonly when: Dated }[];
+  /** After the days: soonest first. A series with nothing in the days, once. */
+  readonly later: readonly EventAccess[];
+  /** Over: most recent first. A series with nothing left to come. */
+  readonly past: readonly EventAccess[];
+}
+
+/** Your events placed: in the days, later, or past (rc62). `events` in start order. */
+export function splitEvents(events: readonly EventAccess[], now: string): EventsSplit {
+  const soon: { access: EventAccess; when: Dated }[] = [];
+  const later: EventAccess[] = [];
+  const past: EventAccess[] = [];
+  const from = Temporal.Instant.from(now);
+  for (const access of events) {
+    const e = access.event;
+    if (e.rrule === null) {
+      const when = dated(e.allDay, e.tzid, e.startLocal, e.endLocal);
+      const place = placeOf(when, now);
+      if (place === "soon") soon.push({ access, when });
+      else if (place === "later") later.push(access);
+      else past.push(access);
+      continue;
+    }
+    const series = { ...e, exdates: [] };
+    const fromLocal = wallAt(from, e.tzid);
+    const untilLocal = wallAt(from.add({ hours: 24 * LIST_DAYS }), e.tzid);
+    const inDays = upcomingOccurrences(series, fromLocal, MAX_SOON, untilLocal)
+      .map((o) => dated(e.allDay, e.tzid, o.startLocal, o.endLocal))
+      .filter((when) => placeOf(when, now) === "soon");
+    for (const when of inDays) soon.push({ access, when });
+    if (inDays.length > 0) continue;
+    if (upcomingOccurrences(series, fromLocal, 1).length > 0) later.push(access);
+    else past.push(access);
+  }
+  return { soon, later, past: past.reverse() };
+}
+
+/** What an open question wants of you (rc62), or null when nothing is on the table. */
+export type ThreadNeed = "vote" | "choose" | "others";
+
+export interface ThreadState {
+  readonly personId: string;
+  readonly organizerId: string;
+  /** Two members deciding together (decidesByConsensus): nobody chooses. */
+  readonly consensus: boolean;
+  readonly memberIds: readonly string[];
+  /** The options on the table, with who has answered each. */
+  readonly onTable: readonly { readonly voterIds: readonly string[] }[];
+}
+
+/**
+ * "vote" while an option waits for your answer; "choose" when you decide and everyone has
+ * answered every option; otherwise "others" — it waits for someone else.
+ */
+export function threadNeed(t: ThreadState): ThreadNeed | null {
+  if (t.onTable.length === 0) return null;
+  if (t.onTable.some((o) => !o.voterIds.includes(t.personId))) return "vote";
+  const everyone = t.onTable.every((o) => t.memberIds.every((m) => o.voterIds.includes(m)));
+  return !t.consensus && t.organizerId === t.personId && everyone ? "choose" : "others";
+}
+
+/** What an event asks of you (rc13), if anything: agree to it, or say you've seen it. */
+export type EventNeed = "agree" | "seen" | "look again";
+
+export function eventNeed(access: EventAccess): EventNeed | null {
+  const { event, participation } = access;
+  if (
+    event.status === "proposed" &&
+    participation.responseKind === "accept" &&
+    participation.responseState === "pending"
+  )
+    return "agree";
+  if (!needsAcknowledgment(access)) return null;
+  return participation.responseState === "reack" ? "look again" : "seen";
+}

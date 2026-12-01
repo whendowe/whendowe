@@ -58,7 +58,7 @@ const WEEKDAY = new Intl.DateTimeFormat("en-GB", { weekday: "short", timeZone: "
 const dayText = (d: string) => DAY.format(new Date(`${d}T00:00:00Z`));
 
 /** "Today", "Tomorrow", else "Thursday 26 November": today as the calendar's own zone has it. */
-function dayHeading(day: string, zone: string | null, now: string): string {
+export function dayHeading(day: string, zone: string | null, now: string): string {
   const today = Temporal.Instant.from(now)
     .toZonedDateTimeISO(zone ?? "UTC")
     .toPlainDate();

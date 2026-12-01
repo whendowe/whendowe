@@ -19,8 +19,6 @@ import {
   findEventForParticipant,
   groupDefaultVerified,
   type HistoryEntry,
-  isOver,
-  listEventsFor,
   listHistory,
   listVerifiedRequests,
   type RequestKind,
@@ -91,12 +89,7 @@ import { findGroupForMember, type GroupMembership, listMembers } from "../../peo
 import { knownAddresses, listKnownPeople } from "../../people/known.js";
 import { appearanceIn, findPersonById, normalizeEmail } from "../../people/person.js";
 import { createPollThread } from "../../plans/plan.js";
-import {
-  findThreadForMember,
-  listThreadsFor,
-  ThreadInputError,
-  type ThreadSummary,
-} from "../../plans/thread.js";
+import { findThreadForMember, ThreadInputError } from "../../plans/thread.js";
 import { RETAIN_CHOICES, retainDaysSchema } from "../../privacy/retention.js";
 import {
   mailTrailOf,
@@ -289,7 +282,7 @@ export function formatWhen(
 }
 
 /** "(cancelled)", "(waiting for agreement)", … — empty for an ordinary scheduled event. */
-function statusBadge(access: EventAccess): Html | string {
+export function statusBadge(access: EventAccess): Html | string {
   const label: Record<string, string> = {
     cancelled: "cancelled",
     declined: "declined",
@@ -376,48 +369,6 @@ export function eventSummary(access: EventAccess): Html {
   const when = formatWhen(event);
   const repeats = event.rrule === null ? "" : ` · ↻ ${describeRRule(event.rrule)}`;
   return html`<a href="${EVENTS_PATH}/${event.id}">${title}</a>${statusBadge(access)} <span class="muted">· ${when}${repeats}</span>`;
-}
-
-/** A thread with a plan on the table, as one line of "Finding a time" (rc28). */
-function threadSummary(t: ThreadSummary): Html {
-  return html`<a href="${PLANS_PATH}/${t.id}">${t.name}</a> <span class="muted">·</span> ${
-    t.waiting > 0
-      ? html`<strong class="attn">${t.waiting} waiting for your vote</strong>`
-      : html`<span class="muted">${t.onTable} on the table</span>`
-  }`;
-}
-
-/**
- * Home for a signed-in person: Your events (DESIGN rc15). Everything still being decided
- * first, in ONE list (rc28) — threads waiting for this person's vote, then threads
- * waiting for others — then what's coming up, soonest first, then the past,
- * folded away. Every event line at the viewer's own tier (eventSummary → canSee).
- */
-export async function yourEvents(
-  storage: StoragePort,
-  personId: string,
-  now: string,
-): Promise<Html> {
-  const all = await listEventsFor(storage, personId);
-  const open = (await listThreadsFor(storage, personId)).filter((t) => t.onTable > 0);
-  const deciding = [
-    ...open.filter((t) => t.waiting > 0).map(threadSummary),
-    ...open.filter((t) => t.waiting === 0).map(threadSummary),
-  ];
-  const upcoming = all.filter((a) => !isOver(a.event, now));
-  const past = all.filter((a) => isOver(a.event, now)).reverse();
-  const list = (items: readonly EventAccess[]) =>
-    html`<ul>${items.map((a) => html`<li>${eventSummary(a)}</li>`)}</ul>`;
-  return html`<h1>Your events</h1>
-${deciding.length === 0 ? "" : html`<h2>Finding a time</h2><ul>${deciding.map((line) => html`<li>${line}</li>`)}</ul>`}
-${
-  upcoming.length === 0
-    ? deciding.length === 0
-      ? html`<p class="muted">Nothing planned yet. Events you create, or are added to, show up here.</p>`
-      : ""
-    : html`<h2>Coming up</h2>${list(upcoming)}`
-}
-${past.length === 0 ? "" : html`<details><summary>Past (${past.length})</summary>${list(past)}</details>`}`;
 }
 
 interface FormValues {
