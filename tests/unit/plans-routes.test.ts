@@ -208,7 +208,7 @@ it("pages write nothing, and the no-JS editor moves a stretch by a week", async 
     `${t}/draft`,
     `${t}/draft?day=2101-11-15`,
     `${t}/draft?range=1`,
-    `${PLANS_PATH}`,
+    "/?show=mine",
   ])
     expect((await b.request(path)).status).toBe(200);
   expect(b.writes).toBe(before);

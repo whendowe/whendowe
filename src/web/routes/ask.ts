@@ -15,7 +15,6 @@ import {
   askDraft,
   discardAskDraft,
   findAskDraft,
-  listAskDrafts,
   MAX_ASK_EMAILS,
   makesEvent,
   saveAskDraft,
@@ -460,7 +459,7 @@ function daysView(body: AskBody, month: string, today: string): Html {
   }
   const prev = first.subtract({ months: 1 }).toString().slice(0, 7);
   const next = first.add({ months: 1 }).toString().slice(0, 7);
-  const d = body.defaults;
+  const _d = body.defaults;
   return html`<div class="days">
 <div class="row nav"><button type="submit" name="act" value="month:${prev}" aria-label="Earlier month">‹</button><strong>${MONTHS[first.month - 1] ?? ""} ${String(first.year)}</strong><button type="submit" name="act" value="month:${next}" aria-label="Later month">›</button></div>
 <div class="wkrow head"><span></span>${["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"].map((x) => html`<span>${x}</span>`)}</div>
@@ -846,18 +845,6 @@ ${readBack(draft, input.asked, input.makesEvent, input.noMail)}
 ${input.makesEvent ? "" : html`<p class="muted small">${input.noMail ? "This instance doesn't send email: after asking, copy each person's own link and send it to them." : "Asking emails them a minute later; until then you can undo it."}</p>`}
 <p class="discard"><button class="link" type="submit" name="act" value="discard">Throw this question away</button></p>
 </form></div>${askDragAssets()}${input.editing === null ? "" : editorScript()}`;
-}
-
-/** Unsent questions on home (rc46): found again, never lost. */
-export async function askDraftsSection(deps: AuthDeps, me: SignedIn): Promise<Html> {
-  const drafts = await listAskDrafts(deps.storage, me.personId);
-  const start = html`<form method="post" action="${ASK_PATH}"><input type="hidden" name="csrf" value="${me.csrfToken}" /><button class="primary" type="submit">Ask when</button></form>`;
-  return drafts.length === 0
-    ? start
-    : html`${start}<h2>Not asked yet</h2><ul>${drafts.map(
-        (d) =>
-          html`<li><a href="${ASK_PATH}/${d.id}">${d.body.title.trim() === "" ? "Untitled question" : d.body.title}</a> <span class="muted">· ${d.body.options.length} ${d.body.options.length === 1 ? "time" : "times"}</span></li>`,
-      )}</ul>`;
 }
 
 /** rc49: which option made like A is showing A, if that is still one. */

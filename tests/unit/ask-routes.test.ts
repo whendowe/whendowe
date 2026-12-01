@@ -171,7 +171,7 @@ it("asking makes the thread, holds the email a minute with Undo, and the draft i
     ["B", "Ann's"],
   ]);
   expect(await findAskDraft(b.storage, { id: f.id, authorId: f.mara })).toBeNull();
-  expect((await home(b)).text).not.toContain("Not asked yet");
+  expect((await home(b)).text).not.toContain("not asked yet");
 });
 
 it("a question that can't be asked says why and keeps every word", async () => {
@@ -193,8 +193,10 @@ it("home lists what isn't asked yet; only its author opens it; CSRF on every but
   const f = await start(b);
   await f.send({ ...PIZZA, act: "save" });
   const h = await home(b);
-  expect(h.text).toContain("<h2>Not asked yet</h2>");
-  expect(h.text).toContain(`<a href="${f.path}">Pizza</a>`);
+  expect(h.text).toContain("<h2>Needs you</h2>");
+  expect(h.text).toContain(
+    `<a href="${f.path}">Pizza</a> <span class="muted">· not asked yet</span>`,
+  );
   expect((await b.request(f.path, post({ csrf: "nope", act: "save" }))).status).toBe(403);
   await addAccount(b, "lea@example.org");
   expect((await b.request(f.path)).status).toBe(404);

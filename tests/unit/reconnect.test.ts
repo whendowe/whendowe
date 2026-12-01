@@ -5,7 +5,7 @@ import { grantCapability, revokeCapability } from "../../src/people/capability.j
 import { suppress } from "../../src/privacy/suppression.js";
 import { RECONNECT_MAIL_MAX, reconnectMailPass } from "../../src/reconcile/tick.js";
 import { reconnectMailer } from "../../src/web/app.js";
-import { EVENTS_PATH, GROUPS_PATH, PLANS_PATH } from "../../src/web/layout.js";
+import { EVENTS_PATH, GROUPS_PATH } from "../../src/web/layout.js";
 import { CALLBACK_PATH, CONNECT_PATH } from "../../src/web/routes/oauth.js";
 import { form, harness, NOW } from "./google-harness.js";
 
@@ -34,7 +34,7 @@ async function reconnect(h: Awaited<ReturnType<typeof harness>>) {
 it("every page shows Reconnect Google Calendar while Google refuses, and none before or after", async () => {
   const h = await harness();
   await h.connect();
-  const pages = ["/", `${EVENTS_PATH}/new`, GROUPS_PATH, PLANS_PATH, "/account"];
+  const pages = ["/", `${EVENTS_PATH}/new`, GROUPS_PATH, "/?show=mine", "/account"];
   for (const path of pages) expect(await h.page(path), path).not.toContain(BANNER);
   await lose(h);
   for (const path of pages) {
