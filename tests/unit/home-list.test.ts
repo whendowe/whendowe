@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { SIGNED_IN } from "../../src/events/response.js";
 import { findOrCreatePerson } from "../../src/people/person.js";
-import { EMPTY_ASK, saveAskDraft, startAskDraft } from "../../src/plans/ask.js";
-import { castVote, createPollThread } from "../../src/plans/plan.js";
+import { type AskDraft, EMPTY_ASK, saveAskDraft, startAskDraft } from "../../src/plans/ask.js";
+import { castVote, createPollThread, withdrawPlan } from "../../src/plans/plan.js";
 import { findThreadForMember } from "../../src/plans/thread.js";
-import { addAccount, type Browser, browser, home } from "../property/one-browser.js";
+import { draftName, started, timeOf } from "../../src/web/routes/home.js";
+import { addAccount, type Browser, browser, home, post } from "../property/one-browser.js";
 
 // Home is one list (DESIGN §10 rc62): Needs you, then the next 14 days by day with the options
 // of open questions dashed on their days, then Later and Past. GETs write nothing.
@@ -88,6 +89,7 @@ it("tells the organizer to choose once everyone has answered every option", asyn
   let text = (await home(b)).text;
   expect(text).not.toContain("everyone answered: choose"); // Cat hasn't
   expect(text).toContain("1 question waiting for others");
+  expect(text).toContain('<h2>Needs you</h2><p class="muted">Nothing right now.</p>');
 
   for (const p of q.planIds) await vote(b, q.threadId, cat, p);
   text = (await home(b)).text;
@@ -159,4 +161,91 @@ it("sends the old Plans page to home, showing what's yours", async () => {
   expect(res.status).toBe(302);
   expect(res.headers.get("location")).toBe("/?show=mine");
   expect((await b.request("/?show=mine")).status).toBe(200);
+});
+
+it("counts questions waiting for others, and draws no option that isn't on the table", async () => {
+  const b = await browser({ now: () => NOW });
+  await addAccount(b, "ann@example.org");
+  const [ann = "", bob = "", cat = ""] = await people(
+    b,
+    "ann@example.org",
+    "bob@example.org",
+    "cat@example.org",
+  );
+  const one = await poll(b, ann, [bob, cat], "One");
+  await poll(b, ann, [bob, cat], "Two");
+  // Ann takes A of One back: it isn't open any more, so it isn't drawn.
+  const access = await findThreadForMember(b.storage, one.threadId, ann);
+  if (access === null) throw new Error("member");
+  await withdrawPlan(b.storage, access, { planId: one.planIds[0] ?? "", now: NOW });
+  const text = (await home(b)).text;
+  expect(text).toContain("2 questions waiting for others");
+  expect(text).toContain(`A · <a href="/plans/`);
+  expect(text).not.toContain(`A · <a href="/plans/${one.threadId}">`);
+});
+
+it("marks a repeating event's days with how it repeats", async () => {
+  const b = await browser({ now: () => NOW });
+  await addAccount(b, "ann@example.org");
+  const res = await b.request(
+    "/events",
+    post({
+      csrf: (await home(b)).csrf,
+      title: "Swing",
+      location: "",
+      description: "",
+      start: "2101-11-02T19:00",
+      end: "2101-11-02T21:00",
+      tzid: "Europe/Prague",
+      repeat: "FREQ=WEEKLY",
+    }),
+  );
+  expect(res.status, await res.clone().text()).toBe(303);
+  const text = (await home(b)).text;
+  expect(text.split("↻ Every week").length - 1).toBe(2); // the 2nd and the 9th
+});
+
+describe("a row's time", () => {
+  const at = (start: string, end: string) => ({
+    allDay: false,
+    startLocal: start,
+    endLocal: end,
+    tzid: null,
+  });
+  it("is its hours, one moment, past midnight, or all day", () => {
+    expect(timeOf(at("2101-11-02T19:00", "2101-11-02T21:00"))).toBe("19:00–21:00");
+    expect(timeOf(at("2101-11-02T19:00", "2101-11-02T19:00"))).toBe("19:00");
+    expect(timeOf(at("2101-11-02T22:00", "2101-11-03T01:00"))).toBe("22:00 – Thu 01:00");
+    expect(
+      timeOf({ allDay: true, startLocal: "2101-11-02", endLocal: "2101-11-03", tzid: null }),
+    ).toBe("All day");
+  });
+});
+
+describe("a draft on home", () => {
+  const draft = (body: Partial<AskDraft["body"]>, groupId: string | null = null): AskDraft => ({
+    id: "d",
+    groupId,
+    body: { ...EMPTY_ASK, ...body },
+    updatedAt: NOW,
+  });
+  const blank = { allDay: false, startLocal: "", endLocal: "" };
+  const day = { allDay: false, startLocal: "2101-12-02T19:00", endLocal: "2101-12-02T21:00" };
+
+  it("is listed once anything is in it, each thing alone enough", () => {
+    expect(started(draft({}))).toBe(false);
+    expect(started(draft({ title: "   " }))).toBe(false);
+    expect(started(draft({ options: [[blank], [blank, blank]] }))).toBe(false);
+    expect(started(draft({ title: "Pizza" }))).toBe(true);
+    expect(started(draft({}, "g1"))).toBe(true);
+    expect(started(draft({ emails: ["bob@example.org"] }))).toBe(true);
+    expect(started(draft({ people: [{ id: "p2", from: null }] }))).toBe(true);
+    expect(started(draft({ options: [[blank, day]] }))).toBe(true);
+  });
+
+  it("is named by its title, else its first day, else untitled", () => {
+    expect(draftName(draft({ title: "Pizza", options: [[day]] }))).toBe("Pizza");
+    expect(draftName(draft({ title: "  ", options: [[blank], [day]] }))).toBe("Fri 2 Dec?");
+    expect(draftName(draft({ options: [[blank]] }))).toBe("Untitled question");
+  });
 });

@@ -263,6 +263,10 @@ describe("eventNeed", () => {
     expect(
       eventNeed(access("e", times, { status: "scheduled", kind: "accept", state: "pending" })),
     ).toBeNull();
+    // Asked only to say they've seen it: nothing to agree to, and nothing to see until it's on.
+    expect(
+      eventNeed(access("e", times, { status: "proposed", kind: "ack", state: "pending" })),
+    ).toBeNull();
   });
 
   it("asks you to say you've seen it, or to look again after a change", () => {
