@@ -696,8 +696,11 @@ it("asking someone to agree: only the parties see it until they do, then everyon
   expect(await text(h, group, petra)).not.toContain(event);
   const davidPage = await text(h, event, david);
   expect(davidPage).toContain("You're asked to agree to this.");
+  // rc62: home lists it under Needs you until he answers.
+  expect(await text(h, "/", david)).toContain('<strong class="attn">asks you to agree</strong>');
 
   expect((await act(h, event, david, "answer", { answer: "accept" })).status).toBe(303);
+  expect(await text(h, "/", david)).not.toContain("asks you to agree");
   expect((await get(h, event, petra)).status).toBe(200);
   const after = await text(h, event, mara);
   expect(after).not.toContain("waiting for agreement");
@@ -734,7 +737,9 @@ it("an acknowledgment request: scheduled at once, 'seen ✓' with a time, asked 
   const event = await createVia(h, mara, group, { ...NIGHT, [`req_${davidId}`]: "ack" });
   expect((await get(h, event, petra)).status).toBe(200); // never gates
   expect(await text(h, event, david)).toContain("You&#39;re asked to acknowledge this."); // an interpolated string: escaped
+  expect(await text(h, "/", david)).toContain("asks you to say you&#39;ve seen it"); // rc62
   expect((await act(h, event, david, "acknowledge")).status).toBe(303);
+  expect(await text(h, "/", david)).not.toContain("Needs you");
   expect(await text(h, event, mara)).toMatch(
     /david: please acknowledge — seen ✓ <span class="muted">\d{4}-/,
   );
@@ -764,6 +769,7 @@ it("an acknowledgment request: scheduled at once, 'seen ✓' with a time, asked 
   expect(await text(h, event, david)).toContain(
     "This changed since you last saw it — please look again.",
   );
+  expect(await text(h, "/", david)).toContain("changed: look again"); // rc62
   expect(await text(h, event, mara)).toContain("david: please acknowledge — asked to look again");
 });
 
