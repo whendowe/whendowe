@@ -63,9 +63,8 @@ test("Google's busy times take out what overlaps them, or dim it when clashes ar
   await open(page, "whats-on-clashes");
   const clash = page.locator(".on > li.clash");
   await expect(clash).toHaveCount(2);
-  await expect(clash.filter({ hasText: "Beginners' class" })).toContainText(
-    "You have something then",
-  );
+  // Google's mark says where it comes from (rc62); the server's own still says yours.
+  await expect(clash.filter({ hasText: "Beginners' class" })).toContainText("Busy in Google");
   expect(errors).toEqual([]);
 });
 
