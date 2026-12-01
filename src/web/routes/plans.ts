@@ -2369,6 +2369,8 @@ export function chooseRunner(deps: PlanRouteDeps): HeldRunner {
       return "You're no longer the one who decides here, so nothing was chosen.";
     if (result.kind !== "accepted")
       return "That option is no longer on the table, so nothing was chosen.";
+    // rc60: an instance without mail tells nobody by email; the plan's page shows the result.
+    if (deps.noMail === true) return "Chosen. Everyone in it sees the result here.";
     const mailed = await sendResultMail(deps, access, { planId, how: "chose" });
     return [
       `Chosen. Emailed ${mailed.sent} ${mailed.sent === 1 ? "person" : "people"} the result.`,

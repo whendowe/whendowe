@@ -2,12 +2,13 @@
 import { createClient } from "@libsql/client";
 import { expect, it } from "vitest";
 import { sqliteStoragePort } from "../../src/db/sqlite.js";
+import { HOLD_MS, runDueHeld } from "../../src/held.js";
 import type { MailMessage } from "../../src/mail/port.js";
 import { UNAVAILABLE, VERIFY_NEEDS_MAIL } from "../../src/people/capability.js";
 import { findGroupForMember, setGroupDefaultVerified } from "../../src/people/group.js";
 import { findOrCreatePerson } from "../../src/people/person.js";
 import { shellSignInLink } from "../../src/people/setup.js";
-import { createApp } from "../../src/web/app.js";
+import { createApp, heldRunners } from "../../src/web/app.js";
 import { ASK_PATH } from "../../src/web/routes/ask.js";
 import { CONFIRM_PATH } from "../../src/web/routes/auth.js";
 import { EVENTS_PATH } from "../../src/web/routes/events.js";
@@ -38,24 +39,27 @@ async function harness(noMail = true) {
   const storage = sqliteStoragePort(client);
   const sent: MailMessage[] = [];
   const now = () => new Date().toISOString();
-  const app = createApp({
-    auth: {
-      storage,
-      mail: {
-        send: (m) => {
-          sent.push(m);
-          return Promise.resolve();
-        },
+  const auth = {
+    storage,
+    mail: {
+      send: (m: MailMessage) => {
+        sent.push(m);
+        return Promise.resolve();
       },
-      publicBaseUrl: "https://whendowe.example",
-      secureCookies: false,
-      now,
-      noMail,
     },
-  });
+    publicBaseUrl: "https://whendowe.example",
+    secureCookies: false,
+    now,
+    noMail,
+  };
+  const app = createApp({ auth });
   const rows = async (table: keyof typeof COUNT) =>
     (await storage.query({ sql: COUNT[table], params: [] }))[0]?.n;
-  return { app, storage, sent, now, rows };
+  /** The minute's pass, run as if the held minute were over. */
+  const runners = heldRunners(auth);
+  const pass = () =>
+    runDueHeld(storage, runners, new Date(Date.now() + HOLD_MS + 1000).toISOString());
+  return { app, storage, sent, now, rows, pass };
 }
 
 type H = Awaited<ReturnType<typeof harness>>;
@@ -325,6 +329,28 @@ it("asking holds nothing to send and lands on each person's link to copy", async
   );
   expect(confirm).toContain('<button class="primary" type="submit">Yes, accept it</button>');
   expect(h.sent).toEqual([]);
+});
+
+it("choosing says where the result is, not that it emailed anyone; with mail, as it was", async () => {
+  for (const noMail of [true, false]) {
+    const h = await harness(noMail);
+    const { mara, thread } = await askedThread(h);
+    await h.pass(); // with mail, the vote links held when asking go first
+    const page = await text(h, thread, mara);
+    const choose = /<form method="post" action="([^"]+\/accept)">/.exec(page)?.[1] ?? "no choose";
+    const res = await h.app.request(choose, post({ csrf: mara.csrf }, mara.cookie));
+    expect(res.status).toBe(303);
+    expect(await h.pass()).toBe(1);
+    const after = await text(h, thread, mara);
+    const said = /<strong>Choosing A[^<]*:<\/strong> ([^<]*)</.exec(after)?.[1];
+    if (noMail) {
+      expect(said).toBe("Chosen. Everyone in it sees the result here.");
+      expect(h.sent).toEqual([]);
+    } else {
+      expect(said).toBe("Chosen. Emailed 3 people the result.");
+      expect(h.sent.filter((m) => m.subject.startsWith("Agreed:"))).toHaveLength(3);
+    }
+  }
 });
 
 it("with mail, asking holds the vote links and the thread offers to email them", async () => {

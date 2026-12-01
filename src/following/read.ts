@@ -109,6 +109,64 @@ function capped(value: string | undefined, max: number): string | null {
   return text === "" ? null : text.slice(0, max);
 }
 
+/** The tags Google Calendar's editor writes into a description. One of them makes it HTML. */
+const HTML_TAG = /<\/?(?:a|b|i|u|em|strong|br|p|div|span|ul|ol|li|html|body)\b[^>]*>/i;
+const LINK = /<a\b[^>]*?\bhref\s*=\s*(["'])(.*?)\1[^>]*>([\s\S]*?)<\/a\s*>/gi;
+const NAMED: Readonly<Record<string, string>> = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+  nbsp: " ",
+};
+
+const ENTITY = /&(?:#x([0-9a-f]+)|#(\d+)|([a-z]+));/gi;
+
+function entity(
+  whole: string,
+  hex: string | undefined,
+  dec: string | undefined,
+  name: string | undefined,
+): string {
+  if (name !== undefined) return NAMED[name.toLowerCase()] ?? whole;
+  const n = hex !== undefined ? Number.parseInt(hex, 16) : Number(dec);
+  return n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : whole;
+}
+
+/**
+ * A description as plain text. Google Calendar's feeds carry a description as the HTML its
+ * editor wrote ("registrace zde: <a href=…>…</a>", "<br>"), which drawn as text shows the
+ * markup. A link becomes its text and its address, a line break stays one, every other tag
+ * goes, and entities are decoded. What comes out is still data, escaped wherever it is drawn
+ * (§13). Text with none of those tags is left as written, so "a < b" stays.
+ */
+export function descriptionText(value: string): string {
+  if (!HTML_TAG.test(value)) return value;
+  return value
+    .replace(LINK, (_, _quote: string, href: string, inner: string) => {
+      const text = inner.replace(/<[^>]*>/g, "").trim();
+      return text === "" || text === href ? href : `${text} (${href})`;
+    })
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(?:p|div|li)\s*>/gi, "\n")
+    .replace(/<li\b[^>]*>/gi, "- ")
+    .replace(/<[^>]*>/g, "")
+    .replace(ENTITY, entity)
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+/** A feed's DESCRIPTION, as plain text (descriptionText), capped once it is. */
+function described(value: string | undefined): string | null {
+  // Capped before too, so a long body costs the patterns above a bounded amount of work.
+  const raw = capped(value, MAX_DESCRIPTION * 4);
+  if (raw === null) return null;
+  const text = descriptionText(raw);
+  return text === "" ? null : text.slice(0, MAX_DESCRIPTION);
+}
+
 function webUrl(value: string | undefined): string | null {
   if (value === undefined || value.length > MAX_URL) return null;
   try {
@@ -346,7 +404,7 @@ function readEvent(props: Props, feedZone: string): Read {
     fields: {
       title: capped(one(props, "SUMMARY")?.value, MAX_TITLE) ?? "",
       location: capped(one(props, "LOCATION")?.value, MAX_LOCATION),
-      description: capped(one(props, "DESCRIPTION")?.value, MAX_DESCRIPTION),
+      description: described(one(props, "DESCRIPTION")?.value),
       url: webUrl(one(props, "URL")?.value),
       status:
         one(props, "STATUS")?.value.trim().toUpperCase() === "CANCELLED"

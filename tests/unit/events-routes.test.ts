@@ -220,9 +220,12 @@ it("BUSY sees only that the time is taken — on the page and in the group list"
   const { dm, group } = await setup(h);
   const grandma = await join(h, dm, group, "grandma@example.org", "view", "BUSY");
   const event = await createVia(h, dm, group);
-  for (const body of [await text(h, event, grandma), await text(h, group, grandma)]) {
+  const [page, list] = [await text(h, event, grandma), await text(h, group, grandma)];
+  // The event's page keeps its zone; a list shows the day as every list does.
+  expect(page).toContain("2101-10-20 19:00");
+  expect(list).toContain("Thu 20 Oct, 19:00");
+  for (const body of [page, list]) {
     expect(body).toContain("Busy");
-    expect(body).toContain("2101-10-20 19:00");
     expect(body).not.toContain("Sunken Keep");
     expect(body).not.toContain("Ann&#39;s place");
     expect(body).not.toContain("SECRET-NOTE");
