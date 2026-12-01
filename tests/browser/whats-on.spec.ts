@@ -69,6 +69,26 @@ test("Google's busy times take out what overlaps them, or dim it when clashes ar
   expect(errors).toEqual([]);
 });
 
+test("home's list keeps what's on: what clashes named, what Google says is busy marked (rc62)", async ({
+  page,
+}) => {
+  await answerBusy(page, { status: 200, busy: GOOGLE, google: "shown" });
+  const errors = await open(page, "home");
+  // The social clashes with the DM's session: it stays, dimmed, and says what with.
+  const social = page.locator("ul.one > li.on", { hasText: "Friday social" });
+  await expect(social).toHaveClass(/clash/);
+  await expect(social).toContainText("Clashes with Session 14");
+  // Google's busy hour marks the class, and takes nothing out of the list.
+  const lesson = page.locator("ul.one > li.on", { hasText: "Beginners' class" });
+  await expect(lesson).toBeVisible();
+  await expect(lesson).toHaveClass(/clash/);
+  await expect(lesson).toContainText("Busy in Google");
+  await expect(page.getByRole("heading", { name: "Tuesday 3 November" })).toBeVisible();
+  await expect(page.locator("ul.one > li.on", { hasText: "Game night" })).not.toHaveClass(/clash/);
+  expect(await asked(page)).toEqual(["/busy?from=2026-10-23&to=2026-11-08&tz=UTC"]);
+  expect(errors).toEqual([]);
+});
+
 test("says when Google's busy times couldn't be loaded, and takes nothing out", async ({
   page,
 }) => {
