@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { expect, it } from "vitest";
 import { busyOf } from "../../src/events/day-list.js";
-import { createEvent } from "../../src/events/event.js";
+import { createEvent, findEventForParticipant, setCancelled } from "../../src/events/event.js";
 import type { PublicGet } from "../../src/following/fetch.js";
 import { findOrCreatePerson } from "../../src/people/person.js";
 import { FOLLOWING_PATH } from "../../src/web/routes/following.js";
@@ -24,6 +24,7 @@ const FEED = [
     ["UID:social", "DTSTART:20261121T180000Z", "DTEND:20261121T220000Z", "SUMMARY:Social"],
     // Tuesday, 20:00–21:00 in Prague.
     ["UID:class", "DTSTART:20261124T190000Z", "DTEND:20261124T200000Z", "SUMMARY:Class"],
+    ["UID:fair", "DTSTART;VALUE=DATE:20261126", "DTEND;VALUE=DATE:20261127", "SUMMARY:Fair"],
   ].flatMap((e) => ["BEGIN:VEVENT", ...e, "END:VEVENT"]),
   "END:VCALENDAR",
 ].join("\r\n");
@@ -118,6 +119,20 @@ it("keeps what clashes in the list, dimmed, and names what it clashes with", asy
   );
   // Your own events are drawn too, solid, beside it.
   expect(text).toContain(">Dinner</a>");
+  // An all-day one has no instants for the page's script: it marks only timed rows.
+  expect(text).toMatch(
+    /<li class="on fc-f1" data-start="" data-end=""><span class="when">All day<\/span><a [^>]*>Fair<\/a>/,
+  );
+});
+
+it("names only what you're still going to: a cancelled event of yours isn't one", async () => {
+  const { b, ann } = await following();
+  const dinner = await event(b, ann, "Dinner", "2026-11-21T18:00", "2026-11-21T20:00");
+  await event(b, ann, "Drinks", "2026-11-21T22:00", "2026-11-21T23:30");
+  const access = await findEventForParticipant(b.storage, dinner.id, ann);
+  if (access === null) throw new Error("access");
+  await setCancelled(b.storage, access, { cancelled: true, now: NOW });
+  expect((await home(b)).text).toContain("· Swing school · Clashes with Drinks</span>");
 });
 
 it("says what clashes with by name only for your own events, else something of yours", () => {
@@ -158,6 +173,15 @@ it("reads a time as a busy time: UTC minutes, or its dates", () => {
   ).toEqual({ allDay: false, start: "2026-11-21T19:00", end: "2026-11-21T20:00" });
   expect(
     busyOf({ allDay: true, startLocal: "2026-11-21", endLocal: "2026-11-23", tzid: null }),
+  ).toEqual({ allDay: true, from: "2026-11-21", to: "2026-11-22" });
+  // Its dates, however its times are written.
+  expect(
+    busyOf({
+      allDay: true,
+      startLocal: "2026-11-21T00:00:00",
+      endLocal: "2026-11-23T00:00:00",
+      tzid: null,
+    }),
   ).toEqual({ allDay: true, from: "2026-11-21", to: "2026-11-22" });
   // A day with no length is still its day.
   expect(
