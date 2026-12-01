@@ -47,7 +47,7 @@ const STYLE = html`<style>
 </style>`;
 
 /** "19:00–21:00", "20:00 – Sat 01:00", or "All day". */
-function timeOf(d: Dated): string {
+export function timeOf(d: Dated): string {
   if (d.allDay) return "All day";
   const from = d.startLocal.slice(11, 16);
   const to = d.endLocal.slice(11, 16);
@@ -99,7 +99,7 @@ const NEED: Record<EventNeed, string> = {
 };
 
 /** A draft has something in it: a title, a day, or someone to ask. */
-function started(d: AskDraft): boolean {
+export function started(d: AskDraft): boolean {
   const b = d.body;
   return (
     b.title.trim() !== "" ||
@@ -111,7 +111,7 @@ function started(d: AskDraft): boolean {
 }
 
 /** Its title, else its first option's day as a question: "Fri 4 Dec?". */
-function draftName(d: AskDraft): string {
+export function draftName(d: AskDraft): string {
   if (d.body.title.trim() !== "") return d.body.title;
   const day = d.body.options
     .flat()

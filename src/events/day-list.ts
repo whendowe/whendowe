@@ -21,12 +21,11 @@ export interface Dated {
   readonly tzid: string | null;
 }
 
+/** The instant a wall-clock time (a date alone is its midnight) is in `zone`, or UTC. */
 function instant(local: string, zone: string | null): Temporal.Instant {
-  const wall =
-    local.length === 10
-      ? Temporal.PlainDate.from(local).toPlainDateTime()
-      : Temporal.PlainDateTime.from(local);
-  return wall.toZonedDateTime(zone ?? "UTC").toInstant();
+  return Temporal.PlainDateTime.from(local)
+    .toZonedDateTime(zone ?? "UTC")
+    .toInstant();
 }
 
 export type Place = "past" | "soon" | "later";
@@ -127,9 +126,10 @@ export function splitEvents(events: readonly EventAccess[], now: string): Events
     const series = { ...e, exdates: [] };
     const fromLocal = wallAt(from, e.tzid);
     const untilLocal = wallAt(from.add({ hours: 24 * LIST_DAYS }), e.tzid);
-    const inDays = upcomingOccurrences(series, fromLocal, MAX_SOON, untilLocal)
-      .map((o) => dated(e.allDay, e.tzid, o.startLocal, o.endLocal))
-      .filter((when) => placeOf(when, now) === "soon");
+    // Not ended by now and starting before the days end: exactly what placeOf calls soon.
+    const inDays = upcomingOccurrences(series, fromLocal, MAX_SOON, untilLocal).map((o) =>
+      dated(e.allDay, e.tzid, o.startLocal, o.endLocal),
+    );
     for (const when of inDays) soon.push({ access, when });
     if (inDays.length > 0) continue;
     if (upcomingOccurrences(series, fromLocal, 1).length > 0) later.push(access);
