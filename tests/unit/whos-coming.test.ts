@@ -6,6 +6,7 @@ import { shellSignInLink } from "../../src/people/setup.js";
 import { findAskDraft } from "../../src/plans/ask.js";
 import { listPlans } from "../../src/plans/plan.js";
 import { findThreadForMember } from "../../src/plans/thread.js";
+import { suppress } from "../../src/privacy/suppression.js";
 import { CONFIRM_PATH } from "../../src/web/routes/auth.js";
 import { FOLLOWING_PATH } from "../../src/web/routes/following.js";
 import { WHATS_ON_PATH } from "../../src/web/routes/whats-on.js";
@@ -38,6 +39,7 @@ const FEED = [
       "SUMMARY:Gone",
       "STATUS:CANCELLED",
     ],
+    ["UID:picnic", "DTSTART;VALUE=DATE:20261123", "DTEND;VALUE=DATE:20261124", "SUMMARY:Picnic"],
   ].flatMap((e) => ["BEGIN:VEVENT", ...e, "END:VEVENT"]),
   "END:VCALENDAR",
 ].join("\r\n");
@@ -301,5 +303,43 @@ it("More options… is the Ask page, with a draft of the event and who was added
     people: [],
     options: [[{ allDay: false, startLocal: "2026-11-21T19:00", endLocal: "2026-11-21T23:00" }]],
   });
+  expect(await count(b, "plan_thread")).toBe(0);
+});
+
+it("an event with no time zone, place or link shows none; a POST draws the same step", async () => {
+  const { b, csrf, step } = await following(true);
+  const page = await text(await b.request(`${step}?e=picnic`));
+  expect(page).toContain(
+    `<div class="sheet fc-f1"> <p><strong>Picnic</strong></p> <p>Monday 23 November · All day</p> </div> <form method="post"`,
+  );
+  expect(page).not.toContain('role="alert"');
+  expect(page).not.toContain('name="pc_0"');
+  expect(page).toContain(
+    "Who are you asking? Each is asked whether this time works, and sees the whole question.",
+  );
+  // The picker's POST draws the same page: its title, and this instance's note on email.
+  const again = await text(
+    await b.request(step, post({ csrf, e: "picnic", email: "cat@example.org", pp: "add" })),
+  );
+  expect(again).toContain("<title>Who&#39;s coming? · WhenDoWe</title>");
+  expect(again).toContain("This instance doesn&#39;t send email");
+  expect(again).not.toContain('name="from"');
+  // A POST without its event: not found.
+  expect((await b.request(step, post({ csrf, act: "ask" }))).status).toBe(404);
+});
+
+it("asking someone who opted out of you is refused, and nothing is made", async () => {
+  const { b, csrf, step } = await following();
+  await suppress(b.storage, "cat@example.org", { kind: "all" }, NOW);
+  const before = b.writes;
+  const res = await b.request(
+    step,
+    post({ csrf, e: "social", pc_0: "e:cat@example.org", act: "ask" }),
+  );
+  expect(res.status).toBe(400);
+  const page = await text(res);
+  expect(page).toMatch(/<p class="error" role="alert">[^<]*cat@example\.org[^<]*<\/p>/);
+  expect(page).toContain('value="e:cat@example.org"');
+  expect(b.writes).toBe(before);
   expect(await count(b, "plan_thread")).toBe(0);
 });

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from "vitest";
 import { type StoragePort, stmt } from "../../src/db/port.js";
+import { UnreachableAddressError } from "../../src/events/participation.js";
 import { PollInputError } from "../../src/events/poll.js";
 import { createGroup, findGroupForMember } from "../../src/people/group.js";
 import { findOrCreatePerson } from "../../src/people/person.js";
@@ -20,6 +21,7 @@ import { findThreadForMember } from "../../src/plans/thread.js";
 import { eraseAccount } from "../../src/privacy/erasure.js";
 import { exportPerson } from "../../src/privacy/export.js";
 import { retentionPass } from "../../src/privacy/purge.js";
+import { suppress } from "../../src/privacy/suppression.js";
 
 // An unsent Ask when question (DESIGN §10 *Asking when*, rc46, A2) on BOTH drivers: only its
 // author ever finds it; every save is the whole body, checked; asking makes the thread and its
@@ -188,6 +190,26 @@ export function runAskContract(makePort: () => Promise<StoragePort>): void {
       ]);
       expect(await askDraft(port, { id: e.id, authorId: p.ann, now: T1 })).toBeNull();
       expect(await findAskDraft(port, { id: e.id, authorId: p.ann })).not.toBeNull(); // kept
+    });
+
+    it("an address opted out of the group refuses its question; asking without the group doesn't", async () => {
+      const port = await makePort();
+      const p = await people(port, "optout");
+      const g = await createGroup(port, { name: "Table", creatorId: p.ann, now: T0 });
+      await suppress(port, "ask-cat-optout@example.org", { kind: "group", id: g.id }, T0);
+      const body: AskBody = { ...BODY, emails: ["ask-cat-optout@example.org"] };
+      const inGroup = await startAskDraft(port, { authorId: p.ann, groupId: g.id, now: T0 });
+      if (inGroup === null) throw new Error("draft");
+      await saveAskDraft(port, { id: inGroup.id, authorId: p.ann, body, now: T0 });
+      await expect(askDraft(port, { id: inGroup.id, authorId: p.ann, now: T1 })).rejects.toThrow(
+        UnreachableAddressError,
+      );
+      expect(await findAskDraft(port, { id: inGroup.id, authorId: p.ann })).not.toBeNull(); // kept
+
+      const alone = await startAskDraft(port, { authorId: p.ann, groupId: null, now: T0 });
+      if (alone === null) throw new Error("draft");
+      await saveAskDraft(port, { id: alone.id, authorId: p.ann, body, now: T0 });
+      expect(await askDraft(port, { id: alone.id, authorId: p.ann, now: T1 })).not.toBeNull();
     });
 
     it("a row that no longer reads as a question is skipped, not a crash", async () => {
