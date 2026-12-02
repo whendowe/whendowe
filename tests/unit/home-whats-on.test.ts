@@ -85,7 +85,7 @@ it("draws what's on in the days, muted, with its calendar; Mine leaves it out", 
   const all = squash((await home(b)).text);
   expect(b.writes).toBe(before);
   expect(all).toContain(
-    `<p class="filters"><strong>All</strong> · <a href="${MINE}">Mine</a> · <a href="${WHATS_ON_PATH}">What's on</a></p>`,
+    `<p class="filters"><strong>All</strong> · <a href="${MINE}">Mine</a> · <a href="${WHATS_ON_VIEW}">What's on</a></p>`,
   );
   expect(all).toContain(
     `<h2 class="day">Today · Saturday 21 November</h2><ul class="one"><li class="on fc-f1" data-start="2026-11-21T18:00:00Z" data-end="2026-11-21T22:00:00Z"><span class="when">19:00–23:00</span><a href="${sheetPath({ calendarId: cal, uid: "social" })}">Social</a> <span class="muted">· Swing school</span></li></ul>`,
@@ -98,7 +98,7 @@ it("draws what's on in the days, muted, with its calendar; Mine leaves it out", 
 
   const mine = squash(await b.request(MINE).then((r) => r.text()));
   expect(mine).toContain(
-    `<p class="filters"><a href="/">All</a> · <strong>Mine</strong> · <a href="${WHATS_ON_PATH}">What's on</a></p>`,
+    `<p class="filters"><a href="/">All</a> · <strong>Mine</strong> · <a href="${WHATS_ON_VIEW}">What's on</a></p>`,
   );
   expect(mine).not.toContain("Swing school");
   expect(mine).not.toContain("WhenDoWeWhatsOnBusy");
