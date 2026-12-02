@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { Temporal } from "temporal-polyfill";
+import type { Busy } from "../feeds/busy.js";
 import { upcomingOccurrences } from "../recurrence.js";
 import type { EventAccess } from "./event.js";
 import { needsAcknowledgment } from "./response.js";
@@ -26,6 +27,21 @@ function instant(local: string, zone: string | null): Temporal.Instant {
   return Temporal.PlainDateTime.from(local)
     .toZonedDateTime(zone ?? "UTC")
     .toInstant();
+}
+
+/** As a busy time, the shape a clash is checked against (rc58): UTC minutes, or its dates. */
+export function busyOf(d: Dated): Busy {
+  if (d.allDay) {
+    const from = d.startLocal.slice(0, 10);
+    const end = Temporal.PlainDate.from(d.endLocal.slice(0, 10)).subtract({ days: 1 }).toString();
+    return { allDay: true, from, to: end < from ? from : end };
+  }
+  const utc = (local: string) =>
+    instant(local, d.tzid)
+      .toZonedDateTimeISO("UTC")
+      .toPlainDateTime()
+      .toString({ smallestUnit: "minute" });
+  return { allDay: false, start: utc(d.startLocal), end: utc(d.endLocal) };
 }
 
 export type Place = "past" | "soon" | "later";

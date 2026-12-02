@@ -4,7 +4,8 @@ import { html } from "./layout.js";
 // What's on's script (DESIGN §10 rc58, F2b). The page is drawn with your WhenDoWe events
 // counted, and never waits for Google (rc41). This then asks GET /busy for the same days in
 // UTC and takes out what overlaps Google's busy times — or, when clashes are shown, dims it and
-// says "You have something then" — and a line says whether Google's busy times were counted.
+// says "Busy in Google" (rc62) — and a line says whether Google's busy times were counted. Home's
+// list (rc62) has it in that second way: what's on there is marked, never taken out.
 //
 // An event you're going to (rc59) is skipped: your Google copy of it is one of Google's busy
 // times, and it would clash with itself.
@@ -77,7 +78,7 @@ const SCRIPT = html`<script>
       }
       var list = spans(data.busy);
       if (list.length === 0) return;
-      var items = box.querySelectorAll(".on > li:not(.clash):not([data-going])"), more = 0;
+      var items = box.querySelectorAll("li[data-start]:not(.clash):not([data-going])"), more = 0;
       for (var i = 0; i < items.length; i++) {
         var li = items[i];
         if (!clashes(list, li.getAttribute("data-start"), li.getAttribute("data-end"))) continue;
@@ -86,7 +87,7 @@ const SCRIPT = html`<script>
         if (showing) {
           var note = document.createElement("span");
           note.className = "muted";
-          note.textContent = "· You have something then";
+          note.textContent = "· Busy in Google";
           li.append(" ", note);
         } else li.hidden = true;
       }

@@ -2,6 +2,7 @@
 import type { Hono } from "hono";
 import type { StoragePort } from "../../db/port.js";
 import {
+  busyOf,
   byDay,
   type Dated,
   type EventNeed,
@@ -14,24 +15,35 @@ import {
 import { type EventAccess, listEventsFor } from "../../events/event.js";
 import { canSee } from "../../events/participation.js";
 import type { Answer } from "../../events/poll.js";
+import { busyRange, clashes, type OnEvent, whatsOn } from "../../following/whats-on.js";
 import { type AskDraft, listAskDrafts } from "../../plans/ask.js";
 import { listPlans } from "../../plans/plan.js";
 import { decidesByConsensus, findThreadForMember, listThreadsFor } from "../../plans/thread.js";
 import { dayLabel } from "../../plans/weeks.js";
-import { EVENTS_PATH, type Html, html } from "../layout.js";
+import { BUSY_PATH, EVENTS_PATH, type Html, html } from "../layout.js";
 import type { AppEnv, SignedIn } from "../session.js";
+import { whatsOnBusyAssets } from "../whats-on-busy.js";
 import { ASK_PATH } from "./ask.js";
 import { BUSY_LABEL, describeRRule, eventSummary, statusBadge } from "./events.js";
+import { FOLLOW_STYLE } from "./following.js";
 import { PLANS_PATH } from "./plans.js";
-import { dayHeading } from "./whats-on.js";
+import { dayHeading, sheetPath, WHATS_ON_PATH } from "./whats-on.js";
 
 // Home is one list (DESIGN §10 rc62): what needs you, then the next 14 days by day — your
 // events solid, the options of open questions you're in dashed on each of their days — then
-// your later events and the past, folded. Drawn on the server; GETs write nothing. What's on
-// joins the list in U1b; until then it keeps its own page.
+// your later events and the past, folded. What's on is in the days too, muted, and what of it
+// clashes with something of yours says what with. Mine leaves What's on out. Drawn on the
+// server; GETs write nothing. What's on keeps its own page until it is a filter here too.
 
 /** rc62: the old Plans page is home, showing what's yours. */
 export const MINE = "/?show=mine";
+
+/** Which of the list: all of it, or yours alone (rc62). */
+export type Show = "all" | "mine";
+
+export function showOf(query: string | undefined): Show {
+  return query === "mine" ? "mine" : "all";
+}
 
 export interface HomeDeps {
   readonly storage: StoragePort;
@@ -42,6 +54,9 @@ const STYLE = html`<style>
   .one { list-style: none; padding: 0; display: grid; gap: .4rem; }
   .one > li { border-left: 4px solid var(--fg, currentColor); padding: .15rem 0 .15rem .75rem; }
   .one > li.opt { border-left-style: dashed; opacity: .85; }
+  .one > li.on { border-left-color: var(--fc); opacity: .75; }
+  .one > li.on.clash { opacity: .5; }
+  .filters a, .filters strong { margin-right: .25rem; }
   .one .when { font-variant-numeric: tabular-nums; margin-right: .5rem; }
   .day { font-size: 1.05rem; margin: 1.25rem 0 .5rem; }
 </style>`;
@@ -74,14 +89,35 @@ interface EventRow {
   readonly access: EventAccess;
 }
 
-type Row = OptionRow | EventRow;
+/** Something on, from a calendar you or a group follow (rc58), that isn't yours. */
+interface OnRow {
+  readonly kind: "on";
+  readonly when: Dated;
+  readonly on: OnEvent;
+  /** What of yours it clashes with, by name; empty when it doesn't. */
+  readonly with: readonly string[];
+}
+
+type Row = OptionRow | EventRow | OnRow;
 
 function titleOf(access: EventAccess): string {
   return canSee(access.participation.visibility, "title") ? access.event.title : BUSY_LABEL;
 }
 
+/** "Clashes with Board games", or, with nothing of yours to name, "with something of yours". */
+export function clashText(names: readonly string[]): string {
+  return `Clashes with ${names.length === 0 ? "something of yours" : names.join(", ")}`;
+}
+
 function row(r: Row): Html {
   const when = html`<span class="when">${timeOf(r.when)}</span>`;
+  if (r.kind === "on") {
+    const e = r.on;
+    // data-start and data-end are for the page's script, which marks what Google says is busy.
+    return html`<li class="on fc-${e.colour}${e.clashes ? " clash" : ""}" data-start="${e.startUtc ?? ""}" data-end="${e.endUtc ?? ""}">${when}<a href="${sheetPath(e)}">${e.title}</a> <span class="muted">· ${e.calendarName}${
+      e.clashes ? ` · ${clashText(r.with)}` : ""
+    }</span></li>`;
+  }
   if (r.kind === "option")
     return html`<li class="opt">${when}${r.letter} · <a href="${PLANS_PATH}/${r.threadId}">${r.name}</a> <span class="muted">· ${
       r.answer === null ? "not answered" : `you: ${ANSWER[r.answer]}`
@@ -123,12 +159,13 @@ export function draftName(d: AskDraft): string {
 const items = (lines: readonly Html[]) => html`<ul>${lines.map((l) => html`<li>${l}</li>`)}</ul>`;
 
 /** Home's list for a signed-in person (rc62). Reads only. */
-export async function homeList(deps: HomeDeps, me: SignedIn): Promise<Html> {
+export async function homeList(deps: HomeDeps, me: SignedIn, show: Show = "all"): Promise<Html> {
   const now = deps.now();
-  const [events, threads, drafts] = await Promise.all([
+  const [events, threads, drafts, followed] = await Promise.all([
     listEventsFor(deps.storage, me.personId),
     listThreadsFor(deps.storage, me.personId),
     listAskDrafts(deps.storage, me.personId),
+    show === "all" ? whatsOn(deps.storage, me.personId, now) : Promise.resolve([]),
   ]);
   const needs: Html[] = [];
   const others: Html[] = [];
@@ -180,17 +217,40 @@ export async function homeList(deps: HomeDeps, me: SignedIn): Promise<Html> {
     );
 
   const split = splitEvents(events, now);
+  // Your scheduled events in the days, as busy times, to name what something on clashes with.
+  const busy = split.soon
+    .filter((s) => s.access.event.status === "scheduled")
+    .map((s) => ({ name: titleOf(s.access), busy: busyOf(s.when) }));
+  const on = followed
+    // One you're going to is your event now, listed as one: never twice (rc62).
+    .filter((e) => e.going === null || e.going.cancelled)
+    .map(
+      (e): OnRow => ({
+        kind: "on",
+        when: { allDay: e.allDay, startLocal: e.startLocal, endLocal: e.endLocal, tzid: e.tzid },
+        on: e,
+        with: e.clashes
+          ? [...new Set(busy.filter((b) => clashes(e, [b.busy])).map((b) => b.name))]
+          : [],
+      }),
+    );
   const soon: Row[] = [
     ...split.soon.map((s): Row => ({ kind: "event", ...s })),
     ...options.filter((o) => placeOf(o.when, now) === "soon"),
+    ...on,
   ];
   const days = byDay(soon, now);
   const nothing =
     needs.length === 0 && others.length === 0 && days.length === 0 && split.later.length === 0;
+  const filters = html`<p class="filters">${
+    show === "all" ? html`<strong>All</strong>` : html`<a href="/">All</a>`
+  } · ${show === "mine" ? html`<strong>Mine</strong>` : html`<a href="${MINE}">Mine</a>`} · <a href="${WHATS_ON_PATH}">What's on</a></p>`;
+  const range = busyRange(now);
   const summaries = (list: readonly EventAccess[]) => items(list.map(eventSummary));
 
-  return html`${STYLE}<h1>Your events</h1>
+  return html`${on.length === 0 ? "" : FOLLOW_STYLE}${STYLE}<h1>Your events</h1>
 <form method="post" action="${ASK_PATH}"><input type="hidden" name="csrf" value="${me.csrfToken}" /><button class="primary" type="submit">Ask when</button></form>
+${filters}
 ${
   needs.length === 0 && others.length === 0
     ? ""
@@ -205,10 +265,11 @@ ${
     ? html`<p class="muted">Nothing planned yet. Events you create, or are added to, show up here.</p>`
     : days.length === 0
       ? html`<p class="muted">Nothing in the next ${LIST_DAYS} days.</p>`
-      : days.map(
+      : // The page's script marks, and never hides, what Google says you're busy for (rc58).
+        html`<div data-whats-on="${BUSY_PATH}" data-from="${range.from}" data-to="${range.to}" data-clashes="1">${days.map(
           (d) =>
             html`<h2 class="day">${dayHeading(d.day, d.rows[0]?.when.tzid ?? null, now)}</h2><ul class="one">${d.rows.map(row)}</ul>`,
-        )
+        )}</div>${on.length === 0 ? "" : whatsOnBusyAssets()}`
 }
 ${split.later.length === 0 ? "" : html`<details><summary>Later (${split.later.length})</summary>${summaries(split.later)}</details>`}
 ${split.past.length === 0 ? "" : html`<details><summary>Past (${split.past.length})</summary>${summaries(split.past)}</details>`}`;
