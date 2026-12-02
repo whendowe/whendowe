@@ -311,6 +311,17 @@ it("draws each kind of time, and only what each event has", async () => {
   expect(gone).toContain('anything about it.</p> </div> <p><a href="/?show=on">What\'s on</a></p>');
 });
 
+it("a sheet's time: past midnight, a moment, and all day to its last day", async () => {
+  const { b, calendarId } = await following();
+  const sheet = async (uid: string) => text(b, sheetPath({ calendarId, uid }));
+  expect(await sheet("late")).toContain("<p>Sunday 22 November · 20:00 – Mon 01:00 <span");
+  expect(await sheet("bell")).toContain("<p>Thursday 26 November · 18:00 <span");
+  expect(await sheet("fest")).toContain(
+    "<p>Saturday 28 November · All day, to Sunday 29 November</p>",
+  );
+  expect(await sheet("market")).toContain("<p>Wednesday 25 November · All day</p>");
+});
+
 it("today is the calendar's own: past midnight in Prague, before it in UTC", async () => {
   const { b } = await following("2026-11-21T23:30:00.000Z");
   const page = await text(b, WHATS_ON_VIEW);

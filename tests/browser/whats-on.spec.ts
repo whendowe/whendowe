@@ -65,9 +65,7 @@ test("Google's busy times take out what overlaps them, or dim it when clashes ar
   await expect(clash).toHaveCount(2);
   // Google's mark says where it comes from (rc62); the server's names what of yours.
   await expect(clash.filter({ hasText: "Beginners' class" })).toContainText("Busy in Google");
-  await expect(clash.filter({ hasText: "Friday social" })).toContainText(
-    "Clashes with Session 14",
-  );
+  await expect(clash.filter({ hasText: "Friday social" })).toContainText("Clashes with Session 14");
   expect(errors).toEqual([]);
 });
 

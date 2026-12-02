@@ -239,11 +239,7 @@ export interface HomeView {
 }
 
 /** Home's list for a signed-in person (rc62). Reads only. */
-export async function homeList(
-  deps: HomeDeps,
-  me: SignedIn,
-  view: HomeView = { show: "all", clashes: false, google: false },
-): Promise<Html> {
+export async function homeList(deps: HomeDeps, me: SignedIn, view: HomeView): Promise<Html> {
   const show = view.show;
   if (show === "on") return whatsOnList(deps, me, view.clashes, view.google);
   const now = deps.now();
