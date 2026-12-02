@@ -4,9 +4,10 @@ import { busyOf } from "../../src/events/day-list.js";
 import { createEvent, findEventForParticipant, setCancelled } from "../../src/events/event.js";
 import type { PublicGet } from "../../src/following/fetch.js";
 import { findOrCreatePerson } from "../../src/people/person.js";
+import { clashText } from "../../src/web/routes/events.js";
 import { FOLLOWING_PATH } from "../../src/web/routes/following.js";
-import { clashText, MINE } from "../../src/web/routes/home.js";
-import { sheetPath, WHATS_ON_PATH } from "../../src/web/routes/whats-on.js";
+import { MINE, showOf } from "../../src/web/routes/home.js";
+import { sheetPath, WHATS_ON_PATH, WHATS_ON_VIEW } from "../../src/web/routes/whats-on.js";
 import { addAccount, type Browser, browser, home, post } from "../property/one-browser.js";
 
 // Home's one list with What's on in it (DESIGN §10 rc62): what the calendars you follow hold
@@ -187,4 +188,41 @@ it("reads a time as a busy time: UTC minutes, or its dates", () => {
   expect(
     busyOf({ allDay: true, startLocal: "2026-11-21", endLocal: "2026-11-21", tzid: null }),
   ).toEqual({ allDay: true, from: "2026-11-21", to: "2026-11-21" });
+});
+
+it("What's on is only what you follow, when you're free; what clashes shown, named, on asking", async () => {
+  const { b, csrf, cal } = await following();
+  const ann = (await findOrCreatePerson(b.storage, "ann@example.org", { now: NOW })).id;
+  await event(b, ann, "Dinner", "2026-11-21T18:00", "2026-11-21T20:00");
+  await b.request(`${WHATS_ON_PATH}/${encodeURIComponent(cal)}/going`, post({ csrf, e: "class" }));
+  const before = b.writes;
+  const res = await b.request(WHATS_ON_VIEW);
+  const text = squash(await res.text());
+  expect(b.writes).toBe(before);
+  expect(text).toContain("<title>What&#39;s on · WhenDoWe</title>");
+  expect(text).toContain(
+    `<p class="filters"><a href="/">All</a> · <a href="${MINE}">Mine</a> · <strong>What's on</strong></p>`,
+  );
+  // Your own events are in All and Mine, not here; the social clashes with one, so it's left out.
+  expect(text).not.toContain(">Dinner</a>");
+  expect(text).not.toContain(">Social</a>");
+  // The class you're going to is listed once, linking to your event; the script leaves it be.
+  expect(text).toMatch(
+    /<li class="on fc-f1" data-going [^>]*><span class="when">20:00–21:00<\/span><a [^>]*>Class<\/a> <span class="muted">· Swing school<\/span> · <a href="\/events\/[0-9a-f-]{36}">You're going<\/a><\/li>/,
+  );
+  expect(text).toContain(">Fair</a>");
+  expect(text).toContain('data-clashes="0"');
+
+  const shown = squash(await b.request(`${WHATS_ON_VIEW}&clashes=1`).then((r) => r.text()));
+  expect(shown).toContain("· Swing school · Clashes with Dinner</span>");
+  expect(shown).toContain('data-clashes="1"');
+  expect(shown).not.toContain(">Dinner</a>");
+});
+
+it("reads the filter from the query, anything else as All", () => {
+  expect(showOf("on")).toBe("on");
+  expect(showOf("mine")).toBe("mine");
+  expect(showOf("all")).toBe("all");
+  expect(showOf("ON")).toBe("all");
+  expect(showOf(undefined)).toBe("all");
 });
