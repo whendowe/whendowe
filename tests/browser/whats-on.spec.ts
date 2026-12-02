@@ -155,6 +155,23 @@ test("what you're going to is listed as going, and Google's busy times leave it 
   expect(errors).toEqual([]);
 });
 
+// Invite (rc62): "Who's coming?", from a row of What's on: the event, who to ask, three ways on.
+test("Invite on a row opens Who's coming?, with the event and who to ask", async ({ page }) => {
+  // It clashes, so it's in the list with what clashes shown.
+  const errors = await open(page, "whats-on-clashes");
+  const row = page.locator("li.on", { hasText: "Friday social" });
+  await expect(row.getByRole("button", { name: "Invite" })).toBeVisible();
+  await open(page, "whos-coming");
+  await expect(page.getByRole("heading", { name: "Who's coming?" })).toBeVisible();
+  await expect(page.locator(".sheet")).toContainText("Friday social");
+  await expect(page.getByRole("button", { name: "Ask them" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Share in a group chat" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "More options…" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Back" })).toHaveAttribute("href", "/?show=on");
+  await expect(page).toHaveScreenshot("whos-coming.png", { fullPage: true });
+  expect(errors).toEqual([]);
+});
+
 test.describe("without JavaScript (DESIGN rc15: every form works without it)", () => {
   test.use({ javaScriptEnabled: false });
 
@@ -175,6 +192,29 @@ test.describe("without JavaScript (DESIGN rc15: every form works without it)", (
     await expect(undo.locator('input[name="csrf"]')).toHaveCount(1);
     await expect(undo.locator('input[name="e"]')).toHaveValue("class");
     await expect(undo.locator('input[name="from"]')).toHaveValue("on");
+  });
+
+  test("Invite on a row is a GET; Who's coming? is a POST form, its picker in it", async ({
+    page,
+  }) => {
+    await open(page, "whats-on-clashes");
+    const invite = page
+      .locator("li.on", { hasText: "Friday social" })
+      .locator("form", { has: page.getByRole("button", { name: "Invite" }) });
+    await expect(invite).toHaveAttribute("method", "get");
+    await expect(invite.locator('input[name="e"]')).toHaveValue("social");
+    await expect(invite.locator('input[name="from"]')).toHaveValue("clashes");
+    await open(page, "whos-coming");
+    const form = page.locator("form", { has: page.getByRole("button", { name: "Ask them" }) });
+    await expect(form).toHaveAttribute("method", "post");
+    await expect(form.locator('input[name="csrf"]')).toHaveCount(1);
+    await expect(form.locator('input[name="e"]')).toHaveValue("social");
+    // The picker's Add is one of its submit buttons: the server draws the step again.
+    await expect(form.getByRole("button", { name: "Add", exact: true })).toHaveAttribute(
+      "name",
+      "pp",
+    );
+    await expect(form.getByLabel(/Add by email/)).toBeVisible();
   });
 
   test("clashes are a link, and Invite people a GET form to its step (rc62)", async ({ page }) => {

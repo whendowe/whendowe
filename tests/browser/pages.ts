@@ -424,6 +424,8 @@ const lindyCalendar = must(
 pages["whats-on"] = WHATS_ON_VIEW;
 pages["whats-on-clashes"] = `${WHATS_ON_VIEW}&clashes=1`;
 pages["whats-on-sheet"] = sheetPath({ calendarId: lindyCalendar, uid: "social" });
+// Invite's step (rc62), from a row of What's on: it makes nothing until asked.
+pages["whos-coming"] = `${WHATS_ON_PATH}/${lindyCalendar}/invite?e=social&from=on`;
 // The table's calendar shared with people outside it (rc36): two links, at both tiers.
 await app.request(
   `${group}/shared`,
