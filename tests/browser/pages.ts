@@ -441,14 +441,16 @@ for (const [name, path] of Object.entries(pages)) {
 }
 
 // Going (rc59), after the pages above so they are drawn before it: the DM goes to the
-// beginners' class, and What's on and its sheet say so.
+// beginners' class from its row in What's on (rc62), which comes back saying so, with Undo;
+// its sheet says so too.
 const going = await app.request(
   `${WHATS_ON_PATH}/${encodeURIComponent(lindyCalendar)}/going`,
-  asPost({ csrf: await csrfOf(cookie), e: "class" }, cookie),
+  asPost({ csrf: await csrfOf(cookie), e: "class", from: "on" }, cookie),
 );
 if (going.status !== 303) throw new Error(`Going answered ${going.status}`);
+const went = (going.headers.get("location") ?? "").replace("#went", "");
 for (const [name, path] of [
-  ["whats-on-going", WHATS_ON_VIEW],
+  ["whats-on-going", went],
   ["whats-on-going-sheet", sheetPath({ calendarId: lindyCalendar, uid: "class" })],
 ] as const) {
   const res = await app.request(path, { headers: { cookie } });

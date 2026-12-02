@@ -138,6 +138,10 @@ test("what you're going to is listed as going, and Google's busy times leave it 
     /^\/events\//,
   );
   await expect(going).not.toHaveClass(/clash/);
+  // Gone to from its row (rc62): the row says so, with Undo.
+  await expect(going.locator("#went")).toHaveText(/^You're going to Beginners' class · Undo$/);
+  await expect(going.getByRole("button", { name: "Undo" })).toBeVisible();
+  await expect(going.getByRole("button", { name: "Going" })).toHaveCount(0);
   await expect(page.locator("[data-clash-toggle]")).toContainText(
     "(1 event overlaps something of yours)",
   );
@@ -153,6 +157,23 @@ test("what you're going to is listed as going, and Google's busy times leave it 
 
 test.describe("without JavaScript (DESIGN rc15: every form works without it)", () => {
   test.use({ javaScriptEnabled: false });
+
+  test("Going on a row, and Undo, are forms back to the list (rc62)", async ({ page }) => {
+    await open(page, "home");
+    const go = page.locator("li.on", { hasText: "Game night" }).locator("form.go");
+    await expect(go).toHaveAttribute("method", "post");
+    await expect(go.locator('input[name="csrf"]')).toHaveCount(1);
+    await expect(go.locator('input[name="e"]')).toHaveValue("night");
+    await expect(go.locator('input[name="from"]')).toHaveValue("all");
+    await expect(go.getByRole("button", { name: "Going" })).toBeVisible();
+    await open(page, "whats-on-going");
+    const undo = page.locator("#went form");
+    await expect(undo).toHaveAttribute("method", "post");
+    await expect(undo).toHaveAttribute("action", /\/undo$/);
+    await expect(undo.locator('input[name="csrf"]')).toHaveCount(1);
+    await expect(undo.locator('input[name="e"]')).toHaveValue("class");
+    await expect(undo.locator('input[name="from"]')).toHaveValue("on");
+  });
 
   test("clashes are a link, and Invite people a form", async ({ page }) => {
     await open(page, "whats-on");
