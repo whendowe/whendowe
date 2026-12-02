@@ -10,6 +10,7 @@ import {
   findEventForParticipant,
   flatten,
 } from "../events/event.js";
+import { purge } from "../privacy/purge.js";
 import { followsFor } from "./follow.js";
 import type { OnEvent } from "./whats-on.js";
 
@@ -130,6 +131,60 @@ export async function go(
     if (raced === null) throw error;
     return { kind: "already", eventId: raced.eventId };
   }
+}
+
+/** Where a followed event came from, from its key: the calendar's id holds no "/". */
+function fromKey(key: string): { readonly calendarId: string; readonly uid: string } {
+  const cut = key.indexOf("/");
+  return { calendarId: key.slice(0, cut), uid: key.slice(cut + 1) };
+}
+
+/**
+ * Your event from a followed event, while Going can still be undone (rc62): its revision is
+ * still the one its source last wrote (`followed_until`), so nothing of yours has changed it,
+ * and nobody else is on it. Adding someone writes no revision, so that is checked on its own.
+ */
+export async function undoable(
+  storage: StoragePort,
+  personId: string,
+  eventId: string,
+): Promise<{ readonly calendarId: string; readonly uid: string; readonly title: string } | null> {
+  const [row] = await storage.query(
+    stmt(
+      `SELECT e.followed_from, e.title FROM canonical_event e
+       WHERE e.id = ? AND e.owner_id = ? AND e.followed_from IS NOT NULL
+         AND e.followed_until = CAST(e.revision AS TEXT)
+         AND NOT EXISTS (SELECT 1 FROM event_participation p
+                         WHERE p.canonical_event_id = e.id AND p.person_id <> ?)`,
+      eventId,
+      personId,
+      personId,
+    ),
+  );
+  if (row === undefined) return null;
+  const r = z.object({ followed_from: z.string(), title: z.string() }).parse(row);
+  return { ...fromKey(r.followed_from), title: r.title };
+}
+
+export type UndoResult = "undone" | "changed" | "mirrored" | "none";
+
+/**
+ * Undo Going (rc62): the event it made is deleted, while it is still undoable. In someone's
+ * calendar already (MVP-4), it isn't purged here, as its copy would be left behind.
+ */
+export async function undoGoing(
+  storage: StoragePort,
+  input: {
+    readonly personId: string;
+    readonly event: Pick<OnEvent, "calendarId" | "uid">;
+    readonly now: string;
+  },
+): Promise<UndoResult> {
+  const going = await goingTo(storage, input.personId, input.event);
+  if (going === null) return "none";
+  if ((await undoable(storage, input.personId, going.eventId)) === null) return "changed";
+  const done = await purge(storage, "event", going.eventId, input.now);
+  return done.kind === "purged" ? "undone" : "mirrored";
 }
 
 /** The actor of a change a followed calendar made to an event you went to (rc59). */

@@ -196,6 +196,7 @@ export function createApp(options: AppOptions = {}): Hono<AppEnv> {
       show: showOf(c.req.query("show")),
       clashes: c.req.query("clashes") === "1",
       google: oauth !== undefined,
+      went: c.req.query("went") ?? null,
     };
     return c.html(
       page(

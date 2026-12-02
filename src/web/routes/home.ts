@@ -13,6 +13,7 @@ import {
 } from "../../events/day-list.js";
 import { type EventAccess, listEventsFor } from "../../events/event.js";
 import type { Answer } from "../../events/poll.js";
+import { goingFields, undoable } from "../../following/going.js";
 import { busyRange, type OnEvent, WHATS_ON_DAYS, whatsOn } from "../../following/whats-on.js";
 import { type AskDraft, listAskDrafts } from "../../plans/ask.js";
 import { listPlans } from "../../plans/plan.js";
@@ -34,7 +35,7 @@ import {
 } from "./events.js";
 import { FOLLOW_STYLE, FOLLOWING_PATH } from "./following.js";
 import { PLANS_PATH } from "./plans.js";
-import { dayHeading, sheetPath, WHATS_ON_VIEW } from "./whats-on.js";
+import { dayHeading, type From, sheetPath, WHATS_ON_PATH, WHATS_ON_VIEW } from "./whats-on.js";
 
 // Home is one list (DESIGN §10 rc62): what needs you, then the next 14 days by day — your
 // events solid, the options of open questions you're in dashed on each of their days — then
@@ -66,6 +67,9 @@ const STYLE = html`<style>
   .one > li.on.clash { opacity: .5; }
   .filters a, .filters strong { margin-right: .25rem; }
   .one .when { font-variant-numeric: tabular-nums; margin-right: .5rem; }
+  .one form.go { display: inline; }
+  .one form.go button { padding: .1rem .6rem; font-size: .9rem; }
+  .one .went { margin: .25rem 0 0; scroll-margin-top: 4rem; }
   .day { font-size: 1.05rem; margin: 1.25rem 0 .5rem; }
 </style>`;
 
@@ -120,7 +124,34 @@ function onRow(e: OnEvent, yours: readonly NamedBusy[]): OnRow {
 /** You're going to it (rc59), and haven't cancelled your event. */
 const goes = (e: OnEvent) => e.going !== null && !e.going.cancelled;
 
-function row(r: Row): Html {
+/** What a row needs from its list: who is looking, which list, and what Going just made. */
+interface RowContext {
+  readonly csrf: string;
+  readonly from: From;
+  /** The event Going just made, from `went` (rc62), and whether it can still be undone. */
+  readonly went: string | null;
+  readonly undo: { readonly calendarId: string; readonly uid: string } | null;
+}
+
+/** Going, posted from a row (rc62): the sheet's Going, coming back to this list. */
+function goingForm(e: OnEvent, ctx: RowContext): Html | string {
+  if (e.going !== null || goingFields(e) === null) return "";
+  return html` <form class="go" method="post" action="${WHATS_ON_PATH}/${encodeURIComponent(e.calendarId)}/going"><input type="hidden" name="csrf" value="${ctx.csrf}" /><input type="hidden" name="e" value="${e.uid}" /><input type="hidden" name="from" value="${ctx.from}" /><button type="submit">Going</button></form>`;
+}
+
+/** Under the row of what Going just made: "You're going to X · Undo" (rc62). */
+function wentLine(eventId: string, title: string, ctx: RowContext): Html | string {
+  if (eventId !== ctx.went) return "";
+  const undo = ctx.undo;
+  // A div, not a p: a form may not be inside a p, and a parser would close it before.
+  return html`<div class="went" id="went">You're going to ${title}${
+    undo === null
+      ? "."
+      : html` · <form class="go" method="post" action="${WHATS_ON_PATH}/${encodeURIComponent(undo.calendarId)}/undo"><input type="hidden" name="csrf" value="${ctx.csrf}" /><input type="hidden" name="e" value="${undo.uid}" /><input type="hidden" name="from" value="${ctx.from}" /><button type="submit">Undo</button></form>`
+  }</div>`;
+}
+
+function row(r: Row, ctx: RowContext): Html {
   const when = html`<span class="when">${timeOf(r.when)}</span>`;
   if (r.kind === "on") {
     const e = r.on;
@@ -130,8 +161,8 @@ function row(r: Row): Html {
       e.clashes ? ` · ${clashText(r.with)}` : ""
     }</span>${
       goes(e) && e.going !== null
-        ? html` · <a href="${EVENTS_PATH}/${e.going.eventId}">You're going</a>`
-        : ""
+        ? html` · <a href="${EVENTS_PATH}/${e.going.eventId}">You're going</a>${wentLine(e.going.eventId, e.title, ctx)}`
+        : goingForm(e, ctx)
     }</li>`;
   }
   if (r.kind === "option")
@@ -141,7 +172,7 @@ function row(r: Row): Html {
   const e = r.access.event;
   return html`<li>${when}<a href="${EVENTS_PATH}/${e.id}">${titleAt(r.access)}</a>${statusBadge(r.access)}${
     e.rrule === null ? "" : html` <span class="muted">· ↻ ${describeRRule(e.rrule)}</span>`
-  }</li>`;
+  }${wentLine(e.id, titleAt(r.access), ctx)}</li>`;
 }
 
 const NEED: Record<EventNeed, string> = {
@@ -188,13 +219,11 @@ function head(me: SignedIn, show: Show): Html {
  * you're free. What clashes is left out, and Show what clashes — a link, so it works without
  * JavaScript — shows it dimmed, saying what with.
  */
-async function whatsOnList(
-  deps: HomeDeps,
-  me: SignedIn,
-  showClashes: boolean,
-  google: boolean,
-): Promise<Html> {
+async function whatsOnList(deps: HomeDeps, me: SignedIn, view: HomeView): Promise<Html> {
+  const showClashes = view.clashes;
+  const google = view.google;
   const now = deps.now();
+  const ctx = await rowContext(deps, me, showClashes ? "clashes" : "on", view.went);
   const [events, all] = await Promise.all([
     listEventsFor(deps.storage, me.personId),
     whatsOn(deps.storage, me.personId, now),
@@ -226,7 +255,7 @@ ${noscript}
 ${toggle}
 <p class="muted" data-none${shown.length === 0 ? "" : " hidden"}>Nothing on when you're free in the next ${WHATS_ON_DAYS} days.</p>${days.map(
     (d) =>
-      html`<h2 class="day">${dayHeading(d.day, d.rows[0]?.when.tzid ?? null, now)}</h2><ul class="one">${d.rows.map(row)}</ul>`,
+      html`<h2 class="day">${dayHeading(d.day, d.rows[0]?.when.tzid ?? null, now)}</h2><ul class="one">${d.rows.map((r) => row(r, ctx))}</ul>`,
   )}</div>${whatsOnBusyAssets()}`;
 }
 
@@ -236,12 +265,28 @@ export interface HomeView {
   readonly clashes: boolean;
   /** This instance has a Google client, so Google's busy times may count (rc41). */
   readonly google: boolean;
+  /** The event a row's Going just made, to say so on its row (rc62); from the query. */
+  readonly went: string | null;
+}
+
+async function rowContext(
+  deps: HomeDeps,
+  me: SignedIn,
+  from: From,
+  went: string | null,
+): Promise<RowContext> {
+  return {
+    csrf: me.csrfToken,
+    from,
+    went,
+    undo: went === null ? null : await undoable(deps.storage, me.personId, went),
+  };
 }
 
 /** Home's list for a signed-in person (rc62). Reads only. */
 export async function homeList(deps: HomeDeps, me: SignedIn, view: HomeView): Promise<Html> {
   const show = view.show;
-  if (show === "on") return whatsOnList(deps, me, view.clashes, view.google);
+  if (show === "on") return whatsOnList(deps, me, view);
   const now = deps.now();
   const [events, threads, drafts, followed] = await Promise.all([
     listEventsFor(deps.storage, me.personId),
@@ -314,6 +359,7 @@ export async function homeList(deps: HomeDeps, me: SignedIn, view: HomeView): Pr
   const nothing =
     needs.length === 0 && others.length === 0 && days.length === 0 && split.later.length === 0;
   const range = busyRange(now);
+  const ctx = await rowContext(deps, me, "all", view.went);
   const summaries = (list: readonly EventAccess[]) => items(list.map(eventSummary));
 
   return html`${on.length === 0 ? "" : FOLLOW_STYLE}${STYLE}${head(me, show)}
@@ -334,7 +380,7 @@ ${
       : // The page's script marks, and never hides, what Google says you're busy for (rc58).
         html`<div data-whats-on="${BUSY_PATH}" data-from="${range.from}" data-to="${range.to}" data-clashes="1">${days.map(
           (d) =>
-            html`<h2 class="day">${dayHeading(d.day, d.rows[0]?.when.tzid ?? null, now)}</h2><ul class="one">${d.rows.map(row)}</ul>`,
+            html`<h2 class="day">${dayHeading(d.day, d.rows[0]?.when.tzid ?? null, now)}</h2><ul class="one">${d.rows.map((r) => row(r, ctx))}</ul>`,
         )}</div>${on.length === 0 ? "" : whatsOnBusyAssets()}`
 }
 ${split.later.length === 0 ? "" : html`<details><summary>Later (${split.later.length})</summary>${summaries(split.later)}</details>`}
