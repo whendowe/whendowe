@@ -4,7 +4,7 @@ import { Temporal } from "temporal-polyfill";
 import type { StoragePort } from "../../db/port.js";
 import { splitEvents } from "../../events/day-list.js";
 import { listEventsFor } from "../../events/event.js";
-import { go, goingFields } from "../../following/going.js";
+import { go, goingFields, undoGoing } from "../../following/going.js";
 import { followedEvent, type OnEvent } from "../../following/whats-on.js";
 import { uuidv7 } from "../../ids.js";
 import { type AskBody, saveAskDraft, startAskDraft } from "../../plans/ask.js";
@@ -30,6 +30,21 @@ export const WHATS_ON_PATH = "/whats-on";
 
 /** What's on, as a filter of home's list (rc62). */
 export const WHATS_ON_VIEW = "/?show=on";
+
+/** Which of home's lists a row's Going or Undo was pressed in, to go back to (rc62). */
+export type From = "all" | "on" | "clashes";
+
+/** A form's `from`, if it is one; anything else isn't, so nothing redirects elsewhere. */
+export function fromOf(value: unknown): From | null {
+  return value === "all" || value === "on" || value === "clashes" ? value : null;
+}
+
+/** The list a row was in, with the event Going made, when it made one, to say so there. */
+export function listPath(from: From, went: string | null = null): string {
+  const path = from === "all" ? "/" : from === "on" ? WHATS_ON_VIEW : `${WHATS_ON_VIEW}&clashes=1`;
+  if (went === null) return path;
+  return `${path}${from === "all" ? "?" : "&"}went=${encodeURIComponent(went)}#went`;
+}
 
 export interface WhatsOnDeps {
   readonly storage: StoragePort;
@@ -224,7 +239,52 @@ export function registerWhatsOnRoutes(app: Hono<AppEnv>, deps: WhatsOnDeps): voi
     if (e === null || (e.cancelled && e.going === null)) return notFound(c);
     const went = await go(deps.storage, { personId: me.personId, event: e, now: deps.now() });
     if (went.kind === "moment") return c.redirect(sheetPath(e), 303);
+    // From a row of home's list (rc62): back to that list, which says so with Undo.
+    const from = fromOf(form.from);
+    if (from !== null) return c.redirect(listPath(from, went.eventId), 303);
     return c.redirect(`${EVENTS_PATH}/${went.eventId}`, 303);
+  });
+
+  // Undo deletes the event Going made (rc62), so it is a POST (§13: GET never mutates).
+  app.post(`${WHATS_ON_PATH}/:calendar/undo`, async (c) => {
+    const me = requireSignedIn(c);
+    if (me instanceof Response) return me;
+    const form = await c.req.parseBody();
+    if (!(await verifyFormCsrf(me, form))) return rejectedPage(c, form);
+    const uid = typeof form.e === "string" ? form.e : "";
+    const back = listPath(fromOf(form.from) ?? "all");
+    const result = await undoGoing(deps.storage, {
+      personId: me.personId,
+      event: { calendarId: c.req.param("calendar"), uid },
+      now: deps.now(),
+    });
+    switch (result) {
+      case "undone":
+      case "none":
+        return c.redirect(back, 303);
+      case "changed":
+        return c.html(
+          page(
+            c,
+            "It's yours now",
+            html`<h1>It's yours now</h1><p>You've changed it, or added people, since you went, so it isn't undone here. Cancel or delete it from its page.</p><p><a href="${back}">Back</a></p>`,
+          ),
+          409,
+        );
+      case "mirrored":
+        return c.html(
+          page(
+            c,
+            "In your calendar",
+            html`<h1>It's in your calendar already</h1><p>Cancel or delete it from its page, so its copy goes too.</p><p><a href="${back}">Back</a></p>`,
+          ),
+          409,
+        );
+      default: {
+        const unreachable: never = result;
+        return unreachable;
+      }
+    }
   });
 
   // Starting an Ask writes a draft, so it is a POST (§13: GET never mutates).

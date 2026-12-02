@@ -88,7 +88,7 @@ it("draws what's on in the days, muted, with its calendar; Mine leaves it out", 
     `<p class="filters"><strong>All</strong> · <a href="${MINE}">Mine</a> · <a href="${WHATS_ON_VIEW}">What's on</a></p>`,
   );
   expect(all).toContain(
-    `<h2 class="day">Today · Saturday 21 November</h2><ul class="one"><li class="on fc-f1" data-start="2026-11-21T18:00:00Z" data-end="2026-11-21T22:00:00Z"><span class="when">19:00–23:00</span><a href="${sheetPath({ calendarId: cal, uid: "social" })}">Social</a> <span class="muted">· Swing school</span></li></ul>`,
+    `<h2 class="day">Today · Saturday 21 November</h2><ul class="one"><li class="on fc-f1" data-start="2026-11-21T18:00:00Z" data-end="2026-11-21T22:00:00Z"><span class="when">19:00–23:00</span><a href="${sheetPath({ calendarId: cal, uid: "social" })}">Social</a> <span class="muted">· Swing school</span> <form class="go" method="post" action="${WHATS_ON_PATH}/${cal}/going">`,
   );
   // The page's script marks what Google says is busy, and never takes anything out here.
   expect(all).toContain(
@@ -113,7 +113,7 @@ it("keeps what clashes in the list, dimmed, and names what it clashes with", asy
   await event(b, ann, "Supper", "2026-11-24T19:00", "2026-11-24T20:00");
   const text = squash((await home(b)).text);
   expect(text).toMatch(
-    /<li class="on fc-f1 clash" [^>]*><span class="when">19:00–23:00<\/span><a [^>]*>Social<\/a> <span class="muted">· Swing school · Clashes with Dinner, Drinks<\/span><\/li>/,
+    /<li class="on fc-f1 clash" [^>]*><span class="when">19:00–23:00<\/span><a [^>]*>Social<\/a> <span class="muted">· Swing school · Clashes with Dinner, Drinks<\/span> <form class="go" /,
   );
   expect(text).toMatch(
     /<li class="on fc-f1" [^>]*><span class="when">20:00–21:00<\/span><a [^>]*>Class<\/a>/,
