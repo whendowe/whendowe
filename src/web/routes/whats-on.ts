@@ -6,9 +6,27 @@ import { splitEvents } from "../../events/day-list.js";
 import { listEventsFor } from "../../events/event.js";
 import { go, goingFields, undoGoing } from "../../following/going.js";
 import { followedEvent, type OnEvent } from "../../following/whats-on.js";
+import { holdAction } from "../../held.js";
 import { uuidv7 } from "../../ids.js";
-import { type AskBody, saveAskDraft, startAskDraft } from "../../plans/ask.js";
+import { type KnownPerson, listKnownPeople } from "../../people/known.js";
+import {
+  type AskBody,
+  askNow,
+  MAX_ASK_EMAILS,
+  saveAskDraft,
+  startAskDraft,
+} from "../../plans/ask.js";
 import { EVENTS_PATH, type Html, html } from "../layout.js";
+import {
+  applyPick,
+  type Chip,
+  carriedFilter,
+  chipsRefusal,
+  NO_LEVERS,
+  peoplePicker,
+  pickerAction,
+  readChips,
+} from "../people-picker.js";
 import {
   type AppEnv,
   page,
@@ -17,13 +35,15 @@ import {
   type SignedIn,
   verifyFormCsrf,
 } from "../session.js";
-import { ASK_PATH } from "./ask.js";
+import { ASK_PATH, askProblem, fromChips } from "./ask.js";
 import { clashNames, clashText, namedBusy } from "./events.js";
 import { FOLLOW_STYLE } from "./following.js";
+import { PLANS_PATH } from "./plans.js";
 
 // A followed event's sheet (DESIGN §10 rc58): a page of its own, shown only to someone who
 // follows its calendar; Going makes it an event of yours (rc59), and Invite people starts an
-// Ask (rc46) with its time as the one option. What's on itself is a filter of home now (rc62),
+// Ask (rc46) with its time as the one option, from a short "Who's coming?" step (rc62): Ask
+// them, Share in a group chat, or More options… for the whole Ask page. What's on itself is a filter of home now (rc62),
 // and its old page redirects there. GETs write nothing.
 
 export const WHATS_ON_PATH = "/whats-on";
@@ -49,6 +69,13 @@ export function listPath(from: From, went: string | null = null): string {
 export interface WhatsOnDeps {
   readonly storage: StoragePort;
   readonly now: () => string;
+  /** rc60: an instance with no mail holds nothing; each person's link is copied instead. */
+  readonly noMail?: boolean;
+}
+
+/** "Who's coming?" (rc62): a GET, so a row's Invite is a link-like form that makes nothing. */
+export function invitePath(e: Pick<OnEvent, "calendarId">): string {
+  return `${WHATS_ON_PATH}/${encodeURIComponent(e.calendarId)}/invite`;
 }
 
 /** A followed event's sheet: its calendar in the path, its UID (which may hold "/") in `e`. */
@@ -159,13 +186,58 @@ ${goingPart(e, me)}
 ${
   e.cancelled
     ? ""
-    : html`<form method="post" action="${WHATS_ON_PATH}/${encodeURIComponent(e.calendarId)}/invite">
-  <input type="hidden" name="csrf" value="${me.csrfToken}" />
+    : html`<form method="get" action="${invitePath(e)}">
   <input type="hidden" name="e" value="${e.uid}" />
   <p><button type="submit">Invite people</button> <span class="muted">Ask who's coming, with this time as the one option.</span></p>
 </form>`
 }
 <p><a href="${WHATS_ON_VIEW}">What's on</a></p>`;
+}
+
+interface StepView {
+  readonly e: OnEvent;
+  readonly me: SignedIn;
+  /** The list its row was in, to go back to; null from its sheet. */
+  readonly from: From | null;
+  readonly chips: readonly Chip[];
+  readonly known: readonly KnownPerson[];
+  readonly filter: string | null;
+  readonly problem: string | null;
+  readonly noMail: boolean;
+}
+
+/**
+ * "Who's coming?" (rc62): the event, who to ask, and three ways on — ask them, share a link in
+ * a group chat, or the whole Ask page. The picker's buttons post here and draw it again.
+ */
+function stepPage(v: StepView): Html {
+  const { e } = v;
+  const back = v.from === null ? sheetPath(e) : listPath(v.from);
+  return html`${FOLLOW_STYLE}${STYLE}<h1>Who's coming?</h1>
+<div class="sheet fc-${e.colour}">
+<p><strong>${e.title}</strong></p>
+<p>${dayText(e.startLocal.slice(0, 10))} · ${timeText(e)}${e.tzid === null ? "" : html` <span class="muted">${e.tzid}</span>`}</p>
+${e.location === null ? "" : html`<p>${e.location}</p>`}
+${feedLink(e.url)}
+</div>
+${v.problem === null ? "" : html`<p class="error" role="alert">${v.problem}</p>`}
+<form method="post" action="${invitePath(e)}">
+<input type="hidden" name="csrf" value="${v.me.csrfToken}" />
+<input type="hidden" name="e" value="${e.uid}" />
+${v.from === null ? "" : html`<input type="hidden" name="from" value="${v.from}" />`}
+${peoplePicker({
+  chips: v.chips,
+  known: v.known,
+  levers: NO_LEVERS,
+  filter: v.filter,
+  lead: "Who are you asking? Each is asked whether this time works, and sees the whole question.",
+  group: null,
+  exclude: new Set(),
+})}
+<p class="row wrap"><button class="primary" type="submit" name="act" value="ask">Ask them</button> <button type="submit" name="act" value="share">Share in a group chat</button> <button type="submit" name="act" value="more">More options…</button></p>
+<p class="muted small">${v.noMail ? "This instance doesn't send email: after asking, copy each person's own link and send it to them." : "Asking emails them a minute later; until then you can undo it."} More options… is the whole Ask page, for more times or anything else.</p>
+</form>
+<p><a href="${back}">Back</a></p>`;
 }
 
 /** The Ask a followed event starts (rc58): its time the one option; title, place and link. */
@@ -287,21 +359,118 @@ export function registerWhatsOnRoutes(app: Hono<AppEnv>, deps: WhatsOnDeps): voi
     }
   });
 
-  // Starting an Ask writes a draft, so it is a POST (§13: GET never mutates).
+  /** The followed event a form or link names, if it can be invited to: not cancelled. */
+  const invitable = async (me: SignedIn, calendar: string, uid: string) => {
+    const e = await followedEvent(deps.storage, me.personId, calendar, uid, deps.now());
+    return e === null || e.cancelled ? null : e;
+  };
+
+  // "Who's coming?" (rc62): drawn, and nothing made, until one of its buttons is pressed.
+  app.get(`${WHATS_ON_PATH}/:calendar/invite`, async (c) => {
+    const me = requireSignedIn(c);
+    if (me instanceof Response) return me;
+    c.header("Cache-Control", "private, no-store");
+    const e = await invitable(me, c.req.param("calendar"), c.req.query("e") ?? "");
+    if (e === null) return notFound(c);
+    return c.html(
+      page(
+        c,
+        "Who's coming?",
+        stepPage({
+          e,
+          me,
+          from: fromOf(c.req.query("from")),
+          chips: [],
+          known: await listKnownPeople(deps.storage, me.personId),
+          filter: null,
+          problem: null,
+          noMail: deps.noMail === true,
+        }),
+      ),
+    );
+  });
+
+  // Its buttons: the picker's draw it again and write nothing; asking, sharing and More
+  // options… make a question or a draft, so they are POSTs (§13: GET never mutates).
   app.post(`${WHATS_ON_PATH}/:calendar/invite`, async (c) => {
     const me = requireSignedIn(c);
     if (me instanceof Response) return me;
     const form = await c.req.parseBody();
     if (!(await verifyFormCsrf(me, form))) return rejectedPage(c, form);
-    const uid = typeof form.e === "string" ? form.e : "";
-    const e = await followedEvent(
-      deps.storage,
-      me.personId,
+    const e = await invitable(
+      me,
       c.req.param("calendar"),
-      uid,
-      deps.now(),
+      typeof form.e === "string" ? form.e : "",
     );
-    if (e === null || e.cancelled) return notFound(c);
+    if (e === null) return notFound(c);
+    const known = await listKnownPeople(deps.storage, me.personId);
+    const typed = readChips(form, MAX_ASK_EMAILS);
+    const again = (
+      chips: readonly Chip[],
+      filter: string | null,
+      problem: string | null,
+      status: 200 | 400,
+    ) =>
+      c.html(
+        page(
+          c,
+          "Who's coming?",
+          stepPage({
+            e,
+            me,
+            from: fromOf(form.from),
+            chips,
+            known,
+            filter,
+            problem,
+            noMail: deps.noMail === true,
+          }),
+        ),
+        status,
+      );
+    const pick = pickerAction(form);
+    if (pick !== null) {
+      const picked = applyPick({
+        chips: typed,
+        action: pick,
+        known,
+        max: MAX_ASK_EMAILS,
+        filter: carriedFilter(form),
+        exclude: new Set(),
+      });
+      return again(picked.chips, picked.filter, null, 200);
+    }
+    const body: AskBody = { ...inviteBody(e), ...fromChips(typed) };
+    const act = form.act;
+    if (act === "ask" || act === "share") {
+      const refused =
+        act === "ask" && typed.length === 0
+          ? "Add who you're asking, or share it in a group chat."
+          : chipsRefusal(typed, known);
+      if (refused !== null) return again(typed, carriedFilter(form), refused, 400);
+      const now = deps.now();
+      let asked: Awaited<ReturnType<typeof askNow>>;
+      try {
+        asked = await askNow(deps.storage, { authorId: me.personId, body, now });
+      } catch (err) {
+        const message = askProblem(err);
+        if (message === null) throw err;
+        return again(typed, carriedFilter(form), message, 400);
+      }
+      // As the Ask page: emailing them waits a minute with Undo (A0); with no email, each
+      // person's own link is copied from the thread's page (rc60).
+      if (typed.length > 0 && deps.noMail !== true)
+        await holdAction(deps.storage, {
+          actorId: me.personId,
+          threadId: asked.threadId,
+          kind: "vote_links",
+          now,
+        });
+      const step = act === "share" ? "#share" : deps.noMail === true ? "#links" : "";
+      return c.redirect(`${PLANS_PATH}/${asked.threadId}${step}`, 303);
+    }
+    // More options… (and a sheet's Invite from before rc62): the Ask page, with a draft
+    // made from the event and whoever was added here.
     const draft = await startAskDraft(deps.storage, {
       authorId: me.personId,
       groupId: null,
@@ -311,7 +480,7 @@ export function registerWhatsOnRoutes(app: Hono<AppEnv>, deps: WhatsOnDeps): voi
     await saveAskDraft(deps.storage, {
       id: draft.id,
       authorId: me.personId,
-      body: inviteBody(e),
+      body,
       now: deps.now(),
     });
     return c.redirect(`${ASK_PATH}/${draft.id}`, 303);

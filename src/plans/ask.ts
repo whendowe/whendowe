@@ -5,7 +5,7 @@ import { createEvent, eventFieldsSchema } from "../events/event.js";
 import { resolveInvitees } from "../events/participation.js";
 import { PollInputError } from "../events/poll.js";
 import { uuidv7 } from "../ids.js";
-import { findGroupForMember, listMembers } from "../people/group.js";
+import { findGroupForMember, type GroupMembership, listMembers } from "../people/group.js";
 import { knownAddresses } from "../people/known.js";
 import { normalizeEmail } from "../people/person.js";
 import { ASK_DRAFT_KEEP_DAYS } from "../privacy/retention.js";
@@ -216,7 +216,45 @@ export async function askDraft(
       ? null
       : await findGroupForMember(storage, draft.groupId, input.authorId);
   if (draft.groupId !== null && group === null) return null;
-  const { body } = draft;
+  const q = await question(storage, { ...input, group, body: draft.body });
+  const done = await claimed(storage, draft, input.authorId, () => storage.batch(q.statements));
+  return done === null ? null : { threadId: q.threadId, planIds: q.planIds };
+}
+
+/**
+ * Ask a question at once, with no draft (rc62's "Who's coming?": Ask them, and Share in a
+ * group chat): the same checks and the same thread as asking a draft, from no group.
+ */
+export async function askNow(
+  storage: StoragePort,
+  input: {
+    readonly authorId: string;
+    readonly body: AskBody;
+    readonly now: string;
+    readonly newId?: () => string;
+  },
+): Promise<{ readonly threadId: string; readonly planIds: readonly string[] }> {
+  const q = await question(storage, {
+    ...input,
+    group: null,
+    body: askBodySchema.parse(input.body),
+  });
+  await storage.batch(q.statements);
+  return { threadId: q.threadId, planIds: q.planIds };
+}
+
+/** The statements that ask a body, from its group (already proven the author's), checked. */
+async function question(
+  storage: StoragePort,
+  input: {
+    readonly authorId: string;
+    readonly group: GroupMembership | null;
+    readonly body: AskBody;
+    readonly now: string;
+    readonly newId?: () => string;
+  },
+): ReturnType<typeof questionThreadStatements> {
+  const { body, group } = input;
   const bad = body.emails.filter((e) => {
     try {
       normalizeEmail(e);
@@ -239,9 +277,9 @@ export async function askDraft(
       editTier: "view",
       visibility: "FULL",
     })),
-    { now: input.now, from: { senderId: input.authorId, groupId: draft.groupId } },
+    { now: input.now, from: { senderId: input.authorId, groupId: group?.group.id ?? null } },
   );
-  const { threadId, planIds, statements } = await questionThreadStatements(storage, {
+  return questionThreadStatements(storage, {
     creatorId: input.authorId,
     group,
     fields: {
@@ -255,8 +293,6 @@ export async function askDraft(
     now: input.now,
     ...(input.newId === undefined ? {} : { newId: input.newId }),
   });
-  const done = await claimed(storage, draft, input.authorId, () => storage.batch(statements));
-  return done === null ? null : { threadId, planIds };
 }
 
 /**
