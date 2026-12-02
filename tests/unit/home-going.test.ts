@@ -69,10 +69,12 @@ it("a row's Going comes back to the list, which says so on the row, with Undo", 
   const going = `${WHATS_ON_PATH}/${cal}/going`;
   const list = await page(b, "/");
   expect(list).toContain(
-    `· Swing school</span> <form class="go" method="post" action="${going}"><input type="hidden" name="csrf" value="${csrf}" /><input type="hidden" name="e" value="social" /><input type="hidden" name="from" value="all" /><button type="submit">Going</button></form></li>`,
+    `· Swing school</span> <form class="go" method="post" action="${going}"><input type="hidden" name="csrf" value="${csrf}" /><input type="hidden" name="e" value="social" /><input type="hidden" name="from" value="all" /><button type="submit">Going</button></form> <form class="go" method="get" action="${WHATS_ON_PATH}/${cal}/invite"><input type="hidden" name="e" value="social" /><input type="hidden" name="from" value="all" /><button type="submit">Invite</button></form></li>`,
   );
-  // A moment has none.
-  expect(list).toMatch(/>Bell<\/a> <span class="muted">· Swing school<\/span><\/li>/);
+  // A moment has no Going, only Invite, as on its sheet.
+  expect(list).toMatch(
+    />Bell<\/a> <span class="muted">· Swing school<\/span> <form class="go" method="get" [^>]*><input type="hidden" name="e" value="bell" \/><input type="hidden" name="from" value="all" \/><button type="submit">Invite<\/button><\/form><\/li>/,
+  );
 
   const res = await b.request(going, post({ csrf, e: "social", from: "all" }));
   expect(res.status).toBe(303);
@@ -101,7 +103,7 @@ it("a row's Going comes back to the list, which says so on the row, with Undo", 
   expect(undone.status).toBe(303);
   expect(undone.headers.get("location")).toBe("/");
   expect(await events(b)).toBe(0);
-  expect(await page(b, "/")).toContain('<input type="hidden" name="e" value="social" />');
+  expect(await page(b, "/")).toContain(`action="${going}"`);
   // Again: nothing to undo, and nothing written.
   const was = b.writes;
   const again = await b.request(undo, post({ csrf, e: "social", from: "all" }));
@@ -119,7 +121,7 @@ it("comes back to What's on, with or without what clashes; the sheet's Going to 
   expect(location).toMatch(/^\/\?show=on&clashes=1&went=[0-9a-f-]{36}#went$/);
   const view = await page(b, location.replace("#went", ""));
   expect(view).toContain(
-    `· <a href="/events/${/went=([^#]+)/.exec(location)?.[1]}">You're going</a><div class="went" id="went">You're going to Social · <form`,
+    `· <a href="/events/${/went=([^#]+)/.exec(location)?.[1]}">You're going</a> <form class="go" method="get" action="${WHATS_ON_PATH}/${cal}/invite"><input type="hidden" name="e" value="social" /><input type="hidden" name="from" value="clashes" /><button type="submit">Invite</button></form><div class="went" id="went">You're going to Social · <form`,
   );
   expect(view).toContain(
     '<input type="hidden" name="from" value="clashes" /><button type="submit">Undo</button>',
@@ -219,7 +221,7 @@ it("one you cancelled offers no Going on its row", async () => {
   await b.storage.batch([stmt("UPDATE canonical_event SET status = 'cancelled' WHERE id = ?", id)]);
   const list = await page(b, "/?show=on");
   expect(list).toContain(">Social</a>");
-  expect(list).not.toContain('<input type="hidden" name="e" value="social" />');
+  expect(list).not.toContain(`/going"`);
 });
 
 it("Undo needs you signed in, and an event", async () => {
