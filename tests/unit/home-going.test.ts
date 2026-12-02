@@ -164,6 +164,7 @@ it("is not offered once it's yours: changed by you, or someone added", async () 
   );
   expect(undo.status).toBe(409);
   const text = await undo.text();
+  expect(text).toContain("<title>It&#39;s yours now · WhenDoWe</title>");
   expect(text).toContain("<h1>It's yours now</h1>");
   expect(text).toContain('<a href="/?show=on">Back</a>');
   expect(await events(b)).toBe(1);
@@ -203,7 +204,39 @@ it("in your calendar already, it is left for its page, so its copy goes too", as
   ]);
   const undo = await b.request(`${WHATS_ON_PATH}/${cal}/undo`, post({ csrf, e: "social" }));
   expect(undo.status).toBe(409);
-  expect(await undo.text()).toContain("<h1>It's in your calendar already</h1>");
+  const text = await undo.text();
+  expect(text).toContain("<title>In your calendar · WhenDoWe</title>");
+  expect(text).toContain("<h1>It's in your calendar already</h1>");
+  // Posted with no list, the way back is home's.
+  expect(text).toContain('<a href="/">Back</a>');
+  expect(await events(b)).toBe(1);
+});
+
+it("one you cancelled offers no Going on its row", async () => {
+  const { b, csrf, cal } = await following();
+  const res = await b.request(`${WHATS_ON_PATH}/${cal}/going`, post({ csrf, e: "social" }));
+  const id = /^\/events\/(.+)$/.exec(res.headers.get("location") ?? "")?.[1] ?? "";
+  await b.storage.batch([stmt("UPDATE canonical_event SET status = 'cancelled' WHERE id = ?", id)]);
+  const list = await page(b, "/?show=on");
+  expect(list).toContain(">Social</a>");
+  expect(list).not.toContain('<input type="hidden" name="e" value="social" />');
+});
+
+it("Undo needs you signed in, and an event", async () => {
+  const { b, csrf, cal } = await following();
+  const undo = `${WHATS_ON_PATH}/${cal}/undo`;
+  await b.request(`${WHATS_ON_PATH}/${cal}/going`, post({ csrf, e: "social" }));
+  const stranger = b.another();
+  const out = await stranger.request(undo, post({ csrf, e: "social", from: "all" }));
+  expect(out.status).toBe(303);
+  expect(out.headers.get("location")).toBe("/auth/sign-in");
+  expect(await events(b)).toBe(1);
+  // No event named: nothing to undo, and nothing written.
+  const was = b.writes;
+  const none = await b.request(undo, post({ csrf, from: "on" }));
+  expect(none.status).toBe(303);
+  expect(none.headers.get("location")).toBe("/?show=on");
+  expect(b.writes).toBe(was);
   expect(await events(b)).toBe(1);
 });
 
