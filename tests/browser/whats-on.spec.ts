@@ -2,10 +2,10 @@
 import { answerBusy, asked } from "./busy.js";
 import { expect, type Page, test } from "./fixtures.js";
 
-// What's on when you're free (DESIGN §10 rc58), in a real browser: the next two weeks of what
-// is followed, by day, each in its calendar's colour; what clashes left out, and shown dimmed
-// by a link; a followed event's sheet with Invite people — links and a form, which work with
-// JavaScript off as they do with it on (rc15).
+// What's on when you're free (DESIGN §10 rc58), a filter of home since rc62, in a real browser:
+// the next two weeks of what is followed, by day, each in its calendar's colour; what clashes
+// left out, and shown dimmed by a link, saying what with; a followed event's sheet with Invite
+// people — links and a form, which work with JavaScript off as they do with it on (rc15).
 
 const FROZEN = new Date("2026-10-24T10:00:00+02:00");
 
@@ -30,10 +30,10 @@ test("what's on when you're free, and what clashes, dimmed", async ({ page }) =>
   await expect(page).toHaveScreenshot("whats-on.png", { fullPage: true });
 
   await open(page, "whats-on-clashes");
-  const social = page.locator(".on > li.clash");
+  const social = page.locator("li.on.clash");
   await expect(social).toHaveCount(1);
   await expect(social).toContainText("Friday social");
-  await expect(social).toContainText("You have something then");
+  await expect(social).toContainText("Clashes with Session 14");
   await expect(page).toHaveScreenshot("whats-on-clashes.png", { fullPage: true });
   expect(errors).toEqual([]);
 });
@@ -61,10 +61,11 @@ test("Google's busy times take out what overlaps them, or dim it when clashes ar
   await expect(page).toHaveScreenshot("whats-on-google.png", { fullPage: true });
 
   await open(page, "whats-on-clashes");
-  const clash = page.locator(".on > li.clash");
+  const clash = page.locator("li.on.clash");
   await expect(clash).toHaveCount(2);
-  // Google's mark says where it comes from (rc62); the server's own still says yours.
+  // Google's mark says where it comes from (rc62); the server's names what of yours.
   await expect(clash.filter({ hasText: "Beginners' class" })).toContainText("Busy in Google");
+  await expect(clash.filter({ hasText: "Friday social" })).toContainText("Clashes with Session 14");
   expect(errors).toEqual([]);
 });
 
@@ -114,6 +115,7 @@ test("a followed event's sheet, with Going and Invite people", async ({ page }) 
   await expect(page.getByRole("button", { name: "Going" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Friday social" })).toBeVisible();
   await expect(page.getByText("From Lindy Hop.")).toBeVisible();
+  await expect(page.getByText("Clashes with Session 14.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Invite people" })).toBeVisible();
   await expect(page).toHaveScreenshot("whats-on-sheet.png", { fullPage: true });
   expect(errors).toEqual([]);
@@ -128,7 +130,7 @@ test("what you're going to is listed as going, and Google's busy times leave it 
   await answerBusy(page, { status: 200, busy: GOOGLE, google: "shown" });
   const errors = await open(page, "whats-on-going");
   await expect(page.locator(".busynote")).toHaveText("Your Google busy times are counted too.");
-  const going = page.locator(".on > li[data-going]");
+  const going = page.locator("li.on[data-going]");
   await expect(going).toHaveCount(1);
   await expect(going).toContainText("Beginners' class");
   await expect(going.getByRole("link", { name: "You're going" })).toHaveAttribute(
@@ -156,7 +158,7 @@ test.describe("without JavaScript (DESIGN rc15: every form works without it)", (
     await open(page, "whats-on");
     await expect(page.getByRole("link", { name: "Show what clashes" })).toHaveAttribute(
       "href",
-      "/whats-on?clashes=1",
+      "/?show=on&clashes=1",
     );
     await open(page, "whats-on-sheet");
     const invite = page.locator("form", {

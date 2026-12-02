@@ -4,6 +4,7 @@ import type { Context, Hono } from "hono";
 import { Temporal } from "temporal-polyfill";
 import { ZodError, z } from "zod";
 import type { StoragePort } from "../../db/port.js";
+import { busyOf, type Dated } from "../../events/day-list.js";
 import {
   answerRequest,
   askEveryone,
@@ -73,7 +74,9 @@ import {
   setAttendance,
   setOwnAnswersOnly,
 } from "../../events/response.js";
+import type { Busy } from "../../feeds/busy.js";
 import { calendarNameFor, cancelledBy } from "../../following/going.js";
+import { clashes, type OnEvent } from "../../following/whats-on.js";
 import type { HeldRunner } from "../../held.js";
 import { MailCapReachedError } from "../../mail/capped.js";
 import type { MailPort } from "../../mail/port.js";
@@ -214,6 +217,34 @@ export async function verifyRefusal(
 }
 
 export const BUSY_LABEL = "Busy";
+
+/** An event's title at your tier (`canSee`), else "Busy". */
+export function titleAt(access: EventAccess): string {
+  return canSee(access.participation.visibility, "title") ? access.event.title : BUSY_LABEL;
+}
+
+/** One of your scheduled events in the days, by name, as a busy time (rc62). */
+export interface NamedBusy {
+  readonly name: string;
+  readonly busy: Busy;
+}
+
+/** Your scheduled events in the days, as busy times with their names (rc62). */
+export function namedBusy(soon: readonly { readonly access: EventAccess; readonly when: Dated }[]) {
+  return soon
+    .filter((s) => s.access.event.status === "scheduled")
+    .map((s): NamedBusy => ({ name: titleAt(s.access), busy: busyOf(s.when) }));
+}
+
+/** What of yours a followed event clashes with, by name, each once (rc62). */
+export function clashNames(e: OnEvent, yours: readonly NamedBusy[]): string[] {
+  return [...new Set(yours.filter((b) => clashes(e, [b.busy])).map((b) => b.name))];
+}
+
+/** "Clashes with Board games", or, with nothing of yours to name, "with something of yours". */
+export function clashText(names: readonly string[]): string {
+  return `Clashes with ${names.length === 0 ? "something of yours" : names.join(", ")}`;
+}
 
 /** rc60: where an emailing button would have been pressed, on an instance with no email. */
 const NO_MAIL_COPY_INSTEAD =

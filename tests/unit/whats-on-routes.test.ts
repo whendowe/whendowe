@@ -6,13 +6,14 @@ import { refreshCalendar } from "../../src/following/follow.js";
 import { findOrCreatePerson } from "../../src/people/person.js";
 import { findAskDraft } from "../../src/plans/ask.js";
 import { FOLLOWING_PATH } from "../../src/web/routes/following.js";
-import { sheetPath, WHATS_ON_PATH } from "../../src/web/routes/whats-on.js";
+import { sheetPath, WHATS_ON_PATH, WHATS_ON_VIEW } from "../../src/web/routes/whats-on.js";
 import { addAccount, type Browser, browser, home, post } from "../property/one-browser.js";
 import { harness } from "./google-harness.js";
 
-// What's on when you're free (DESIGN §10 rc58): the next two weeks of what you follow, by day,
-// what clashes with something of yours left out unless asked for; a followed event's sheet
-// shown only to its followers; Invite people a POST that starts an Ask with its time.
+// What's on when you're free (DESIGN §10 rc58), a filter of home since rc62: the next two weeks
+// of what you follow, by day, what clashes with something of yours left out unless asked for,
+// and then named; a followed event's sheet shown only to its followers; Invite people a POST
+// that starts an Ask with its time. The old page redirects to the filter.
 
 const NOW = "2026-11-21T12:00:00.000Z"; // a Saturday, 13:00 in Prague
 const URL_ICS = "https://club.example/swing.ics";
@@ -92,50 +93,49 @@ async function following(now = NOW): Promise<{ b: Browser; csrf: string; calenda
 
 const text = async (b: Browser, path: string) => (await b.request(path)).text();
 
-it("asks you to sign in, writes nothing, and is linked from home", async () => {
+it("the old page redirects to the filter, keeping its query; the filter writes nothing", async () => {
   const b = await browser({ now: () => NOW });
-  const out = await b.request(WHATS_ON_PATH);
-  expect(out.status).toBe(303);
-  expect(out.headers.get("location")).toBe(
-    `/auth/sign-in?next=${encodeURIComponent(WHATS_ON_PATH)}`,
-  );
+  const old = await b.request(WHATS_ON_PATH);
+  expect(old.status).toBe(302);
+  expect(old.headers.get("location")).toBe("/?show=on");
+  const clashing = await b.request(`${WHATS_ON_PATH}?clashes=1`);
+  expect(clashing.headers.get("location")).toBe("/?show=on&clashes=1");
   await addAccount(b, "ann@example.org");
-  expect((await home(b)).text).toContain(`<a href="${WHATS_ON_PATH}">What's on</a>`);
+  expect((await home(b)).text).toContain(`<a href="${WHATS_ON_VIEW}">What's on</a>`);
   const before = b.writes;
-  const res = await b.request(WHATS_ON_PATH);
+  const res = await b.request(WHATS_ON_VIEW);
   expect(res.status).toBe(200);
-  expect(res.headers.get("cache-control")).toBe("private, no-store");
   const page = await res.text();
   expect(page).toContain("<h1>What's on</h1>");
+  expect(page).toContain("<strong>What's on</strong></p>");
   // Nothing on: no toggle and no script, as there is nothing to take out (F2b).
   expect(page.replace(/\s+/g, " ")).toContain(
-    '<a href="/following">Calendars you follow</a></p> <p class="muted">Nothing on in the next 14 days from the calendars you follow.</p></div> </body>',
+    '<a href="/following">Calendars you follow</a></p><p class="muted">Nothing on in the next 14 days from the calendars you follow.</p>',
   );
+  expect(page).not.toContain("WhenDoWeWhatsOnBusy");
   expect(b.writes).toBe(before);
 });
 
 it("lists what's on by day, in the calendar's own time, escaped, cancelled left out", async () => {
   const { b, calendarId } = await following();
   const before = b.writes;
-  const page = await text(b, WHATS_ON_PATH);
+  const page = await text(b, WHATS_ON_VIEW);
   expect(b.writes).toBe(before);
   expect(page).toContain('<h2 class="day">Today · Saturday 21 November</h2>');
   expect(page).toContain('<h2 class="day">Tomorrow · Sunday 22 November</h2>');
   expect(page).toContain('<h2 class="day">Saturday 28 November</h2>');
   expect(page).toContain('<span class="when">19:00–23:00</span>');
   expect(page).toContain('<span class="when">20:00 – Mon 01:00</span>');
-  expect(page).toContain('<span class="when">All day, to Sunday 29 November</span>');
   expect(page).toContain(
-    `<a href="${sheetPath({ calendarId, uid: "tonight" }).replace("&", "&amp;")}"><strong>Social &lt;b&gt;night&lt;/b&gt;</strong></a> <span class="muted">· Hall &amp; bar</span>`,
+    `<a href="${sheetPath({ calendarId, uid: "tonight" }).replace("&", "&amp;")}">Social &lt;b&gt;night&lt;/b&gt;</a> <span class="muted">· Swing &lt;school&gt;</span>`,
   );
-  expect(page).toContain("Swing &lt;school&gt;");
   expect(page).toContain('data-start="2026-11-21T18:00:00Z" data-end="2026-11-21T22:00:00Z"');
   expect(page).not.toContain("Gone");
   // In order: tonight, tomorrow, the festival.
   expect(page.indexOf("Social &lt;b&gt;")).toBeLessThan(page.indexOf("Late jam"));
   expect(page.indexOf("Late jam")).toBeLessThan(page.indexOf("Festival"));
   // Nothing clashes, so nothing to show — until the page's script finds Google's (F2b).
-  expect(page).toContain('<p data-clash-toggle="0" hidden><a href="/whats-on?clashes=1">');
+  expect(page).toContain('<p data-clash-toggle="0" hidden><a href="/?show=on&amp;clashes=1">');
 });
 
 it("leaves out what overlaps something of yours, and shows it dimmed when asked", async () => {
@@ -155,17 +155,20 @@ it("leaves out what overlaps something of yours, and shows it dimmed when asked"
     },
     now: NOW,
   });
-  const page = await text(b, WHATS_ON_PATH);
+  const page = await text(b, WHATS_ON_VIEW);
   expect(page).not.toContain("Social &lt;b&gt;");
   expect(page).toContain("Late jam");
+  // Your own events aren't in What's on.
+  expect(page).not.toContain(">Dinner</a>");
   expect(page).toContain(
-    `<p data-clash-toggle="1"><a href="${WHATS_ON_PATH}?clashes=1">Show what clashes</a> <span class="muted" data-clash-count>(1 event overlaps something of yours)</span></p>`,
+    '<p data-clash-toggle="1"><a href="/?show=on&amp;clashes=1">Show what clashes</a> <span class="muted" data-clash-count>(1 event overlaps something of yours)</span></p>',
   );
-  const all = await text(b, `${WHATS_ON_PATH}?clashes=1`);
-  expect(all).toContain('class="fc-f1 clash"');
+  const all = await text(b, `${WHATS_ON_VIEW}&clashes=1`);
+  expect(all).toContain('class="on fc-f1 clash"');
   expect(all).toContain("Social &lt;b&gt;");
-  expect(all).toContain("· You have something then");
-  expect(all).toContain(`<a href="${WHATS_ON_PATH}">Hide what clashes</a>`);
+  // Named, as in All (rc62).
+  expect(all).toContain("· Swing &lt;school&gt; · Clashes with Dinner</span>");
+  expect(all).toContain(`<a href="${WHATS_ON_VIEW}">Hide what clashes</a>`);
 });
 
 it("says when everything clashes, and counts more than one", async () => {
@@ -185,7 +188,7 @@ it("says when everything clashes, and counts more than one", async () => {
     },
     now: NOW,
   });
-  const page = await text(b, WHATS_ON_PATH);
+  const page = await text(b, WHATS_ON_VIEW);
   expect(page).toContain(
     '<p class="muted" data-none>Nothing on when you\'re free in the next 14 days.</p>',
   );
@@ -279,25 +282,24 @@ const squash = (s: string) => s.replace(/\s+/g, " ");
 
 it("draws each kind of time, and only what each event has", async () => {
   const { b, calendarId } = await following();
-  const page = squash(await text(b, WHATS_ON_PATH));
+  const page = squash(await text(b, WHATS_ON_VIEW));
   expect(page).toContain("<title>What&#39;s on · WhenDoWe</title>");
-  // Nothing clashes: between the page's line and its first day, only what the script may show.
+  // Nothing clashes: between the list's line and its first day, only what the script may show.
   expect(page).toContain(
-    '<div data-whats-on="/busy" data-from="2026-11-20" data-to="2026-12-06" data-clashes="0"><h1>What\'s on</h1> <p class="muted">The next 14 days from the calendars you and your groups follow, when you\'re free: what overlaps something of yours is left out. <a href="/following">Calendars you follow</a></p> <p data-clash-toggle="0" hidden><a href="/whats-on?clashes=1">Show what clashes</a> <span class="muted" data-clash-count>(0 events overlap something of yours)</span></p> <p class="muted" data-none hidden>Nothing on when you\'re free in the next 14 days.</p><h2 class="day">Today',
+    '<div data-whats-on="/busy" data-from="2026-11-20" data-to="2026-12-06" data-clashes="0"><p class="muted intro">The next 14 days from the calendars you and your groups follow, when you\'re free: what overlaps something of yours is left out. <a href="/following">Calendars you follow</a></p> <p data-clash-toggle="0" hidden><a href="/?show=on&amp;clashes=1">Show what clashes</a> <span class="muted" data-clash-count>(0 events overlap something of yours)</span></p> <p class="muted" data-none hidden>Nothing on when you\'re free in the next 14 days.</p><h2 class="day">Today',
   );
-  // No place, no clash: nothing after its calendar.
+  // No clash: nothing after its calendar.
   expect(page).toContain(
-    `<li class="fc-f1" data-start="2026-11-22T19:00:00Z" data-end="2026-11-23T00:00:00Z"> <span class="when">20:00 – Mon 01:00</span><a href="${sheetPath({ calendarId, uid: "late" }).replace("&", "&amp;")}"><strong>Late jam</strong></a><br /><span class="muted"><span class="fc-dot" aria-hidden="true"></span>Swing &lt;school&gt;</span></li>`,
+    `<li class="on fc-f1" data-start="2026-11-22T19:00:00Z" data-end="2026-11-23T00:00:00Z"><span class="when">20:00 – Mon 01:00</span><a href="${sheetPath({ calendarId, uid: "late" }).replace("&", "&amp;")}">Late jam</a> <span class="muted">· Swing &lt;school&gt;</span></li>`,
   );
-  // All-day: no instants; one day, or to its last.
+  // All-day: no instants.
   expect(page).toContain(
-    '<li class="fc-f1" data-start="" data-end=""> <span class="when">All day</span>',
+    '<li class="on fc-f1" data-start="" data-end=""><span class="when">All day</span>',
   );
-  expect(page).toContain('<span class="when">All day, to Sunday 29 November</span>');
   // A moment, and a floating time read as UTC.
   expect(page).toContain('<span class="when">18:00</span>');
   expect(page).toContain(
-    'data-start="2026-11-24T19:00:00Z" data-end="2026-11-24T20:00:00Z"> <span class="when">19:00–20:00</span>',
+    'data-start="2026-11-24T19:00:00Z" data-end="2026-11-24T20:00:00Z"><span class="when">19:00–20:00</span>',
   );
   // Its sheet: no zone to name, no place, no description, no link, no clash.
   const floating = squash(await text(b, sheetPath({ calendarId, uid: "float" })));
@@ -306,12 +308,23 @@ it("draws each kind of time, and only what each event has", async () => {
   );
   // A cancelled one's sheet ends with the way back.
   const gone = squash(await text(b, sheetPath({ calendarId, uid: "gone" })));
-  expect(gone).toContain('anything about it.</p> </div> <p><a href="/whats-on">What\'s on</a></p>');
+  expect(gone).toContain('anything about it.</p> </div> <p><a href="/?show=on">What\'s on</a></p>');
+});
+
+it("a sheet's time: past midnight, a moment, and all day to its last day", async () => {
+  const { b, calendarId } = await following();
+  const sheet = async (uid: string) => text(b, sheetPath({ calendarId, uid }));
+  expect(await sheet("late")).toContain("<p>Sunday 22 November · 20:00 – Mon 01:00 <span");
+  expect(await sheet("bell")).toContain("<p>Thursday 26 November · 18:00 <span");
+  expect(await sheet("fest")).toContain(
+    "<p>Saturday 28 November · All day, to Sunday 29 November</p>",
+  );
+  expect(await sheet("market")).toContain("<p>Wednesday 25 November · All day</p>");
 });
 
 it("today is the calendar's own: past midnight in Prague, before it in UTC", async () => {
   const { b } = await following("2026-11-21T23:30:00.000Z");
-  const page = await text(b, WHATS_ON_PATH);
+  const page = await text(b, WHATS_ON_VIEW);
   expect(page).toContain('<h2 class="day">Today · Sunday 22 November</h2>');
   expect(page).toContain('<h2 class="day">Tuesday 24 November</h2>');
 });
@@ -352,13 +365,13 @@ it("a clashing event's sheet says so; not found says why; signed out is asked to
     now: NOW,
   });
   expect(await text(b, sheetPath({ calendarId, uid: "tonight" }))).toContain(
-    '<p class="muted">You have something then.</p>',
+    '<p class="muted">Clashes with Dinner.</p>',
   );
   const missing = await b.request(sheetPath({ calendarId, uid: "nothing" }));
   const missingText = await missing.text();
   expect(missingText).toContain("<title>Not found · WhenDoWe</title>");
   expect(missingText).toContain(
-    "<h1>Not found</h1><p>That isn't an event from a calendar you follow.</p>",
+    "<h1>Not found</h1><p>That isn't an event from a calendar you follow.</p><p><a href=\"/?show=on\">What's on</a></p>",
   );
   // No event named: not found.
   const invite = `${WHATS_ON_PATH}/${calendarId}/invite`;
@@ -380,15 +393,15 @@ it("Invite people keeps to what an Ask holds", async () => {
 
 it("gives the page's script the days to ask Google about, and says when it can't (F2b)", async () => {
   const { b } = await following();
-  const page = await text(b, WHATS_ON_PATH);
+  const page = await text(b, WHATS_ON_VIEW);
   // The same UTC days the server counted your own busy times over, a day either side.
   expect(page).toContain('data-whats-on="/busy" data-from="2026-11-20" data-to="2026-12-06"');
   expect(page).toContain("globalThis.WhenDoWeWhatsOnBusy");
-  expect(await text(b, `${WHATS_ON_PATH}?clashes=1`)).toContain('data-clashes="1"');
+  expect(await text(b, `${WHATS_ON_VIEW}&clashes=1`)).toContain('data-clashes="1"');
   // An instance with no Google client has no Google busy times to miss.
   expect(page).not.toContain("<noscript>");
   const g = await harness();
-  const withGoogle = await g.page(WHATS_ON_PATH);
+  const withGoogle = await g.page(WHATS_ON_VIEW);
   expect(withGoogle).toContain(
     '<noscript><p class="small muted">Without JavaScript, your Google busy times aren\'t counted.</p></noscript>',
   );
@@ -422,14 +435,14 @@ it("Going makes an event of yours, a POST with its CSRF; the sheet and the page 
   expect(now).toContain("Invite people");
   expect(now).toContain('aria-hidden="true"></span>From Swing &lt;school&gt;.</p>');
   // What's on lists it as going, never as a clash with itself, and the script leaves it alone.
-  const page = squash(await text(b, WHATS_ON_PATH));
+  const page = squash(await text(b, WHATS_ON_VIEW));
   expect(page).toContain(
-    `<li class="fc-f1" data-going data-start="2026-11-21T18:00:00Z" data-end="2026-11-21T22:00:00Z">`,
+    `<li class="on fc-f1" data-going data-start="2026-11-21T18:00:00Z" data-end="2026-11-21T22:00:00Z">`,
   );
   expect(page).toContain(` · <a href="/events/${id}">You're going</a></li>`);
   expect(page).not.toContain('Show what clashes</a> <span class="muted" data-clash-count>(1');
   // Other events aren't marked.
-  expect(page.split('<li class="fc-f1" data-going').length).toBe(2);
+  expect(page.split('<li class="on fc-f1" data-going').length).toBe(2);
 });
 
 it("Going: a cancelled event offers none, a moment can't be one, and others get not found", async () => {
@@ -476,7 +489,7 @@ it("a cancelled event of yours from it: the sheet links to it, and the page list
   expect(await text(b, sheetPath({ calendarId, uid: "tonight" }))).toContain(
     `<p>You cancelled <a href="/events/${id}">your event</a> from this.</p>`,
   );
-  const page = await text(b, WHATS_ON_PATH);
+  const page = await text(b, WHATS_ON_VIEW);
   expect(page).not.toContain('" data-going');
   expect(page).not.toContain("You're going");
 });

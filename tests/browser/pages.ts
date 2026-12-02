@@ -11,7 +11,7 @@ import { CONFIRM_PATH, SIGN_IN_PATH, SWITCH_PATH } from "../../src/web/routes/au
 import { FOLLOWING_PATH } from "../../src/web/routes/following.js";
 import { GROUPS_PATH } from "../../src/web/routes/groups.js";
 import { PLANS_PATH } from "../../src/web/routes/plans.js";
-import { sheetPath, WHATS_ON_PATH } from "../../src/web/routes/whats-on.js";
+import { sheetPath, WHATS_ON_PATH, WHATS_ON_VIEW } from "../../src/web/routes/whats-on.js";
 import { loadMigrationSql } from "../conftest.js";
 
 // Renders the pages the browser tier drives (DESIGN §9 rc16) through the app itself —
@@ -421,8 +421,8 @@ const lindyCalendar = must(
   ),
   "the lindy calendar",
 );
-pages["whats-on"] = WHATS_ON_PATH;
-pages["whats-on-clashes"] = `${WHATS_ON_PATH}?clashes=1`;
+pages["whats-on"] = WHATS_ON_VIEW;
+pages["whats-on-clashes"] = `${WHATS_ON_VIEW}&clashes=1`;
 pages["whats-on-sheet"] = sheetPath({ calendarId: lindyCalendar, uid: "social" });
 // The table's calendar shared with people outside it (rc36): two links, at both tiers.
 await app.request(
@@ -448,7 +448,7 @@ const going = await app.request(
 );
 if (going.status !== 303) throw new Error(`Going answered ${going.status}`);
 for (const [name, path] of [
-  ["whats-on-going", WHATS_ON_PATH],
+  ["whats-on-going", WHATS_ON_VIEW],
   ["whats-on-going-sheet", sheetPath({ calendarId: lindyCalendar, uid: "class" })],
 ] as const) {
   const res = await app.request(path, { headers: { cookie } });

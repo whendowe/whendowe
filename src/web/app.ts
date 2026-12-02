@@ -192,17 +192,22 @@ export function createApp(options: AppOptions = {}): Hono<AppEnv> {
               : allowed
                 ? html`<p class="muted">Google Calendar connected: ${connection.accountEmail}. <a href="${BUSY_PATH}">Choose whose busy times count</a> · ${disconnect}</p>`
                 : html`<p class="muted">Google Calendar connected: ${connection.accountEmail}. The events already there stay, and are no longer updated. ${UNAVAILABLE.calendar_sync} ${disconnect}</p>`;
+    const view = {
+      show: showOf(c.req.query("show")),
+      clashes: c.req.query("clashes") === "1",
+      google: oauth !== undefined,
+    };
     return c.html(
       page(
         c,
-        signedIn === null ? "Home" : "Your events",
+        signedIn === null ? "Home" : view.show === "on" ? "What's on" : "Your events",
         signedIn === null || auth === undefined
           ? html`${noOwner === undefined ? "" : await noOwner()}${account}
 <h1>WhenDoWe</h1>
 <p>One canonical event, projected into many calendars — with attribution.</p>
 <p class="muted">Milestone: MVP-1 — People</p>
 ${connect}`
-          : html`${await nameNudge(auth, signedIn.personId)}${await homeList(auth, signedIn, showOf(c.req.query("show")))}
+          : html`${await nameNudge(auth, signedIn.personId)}${await homeList(auth, signedIn, view)}
 <p class="muted"><a href="${EVENTS_PATH}/new">New repeating event</a></p>
 <p><a href="${GROUPS_PATH}">Your groups</a> · <a href="${FOLLOWING_PATH}">Calendars you follow</a></p>
 ${connect}`,
@@ -231,7 +236,7 @@ ${connect}`,
       ...(oauth === undefined ? {} : { googleBusy: googleBusySource(oauth, auth.capabilities) }),
     });
     registerOperatorRoutes(app, auth);
-    registerWhatsOnRoutes(app, auth, { google: oauth !== undefined });
+    registerWhatsOnRoutes(app, auth);
     registerFollowingRoutes(app, {
       ...auth,
       ...(options.publicGet === undefined ? {} : { publicGet: options.publicGet }),

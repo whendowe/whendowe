@@ -2,17 +2,13 @@
 import type { Context, Hono } from "hono";
 import { Temporal } from "temporal-polyfill";
 import type { StoragePort } from "../../db/port.js";
+import { splitEvents } from "../../events/day-list.js";
+import { listEventsFor } from "../../events/event.js";
 import { go, goingFields } from "../../following/going.js";
-import {
-  busyRange,
-  followedEvent,
-  type OnEvent,
-  WHATS_ON_DAYS,
-  whatsOn,
-} from "../../following/whats-on.js";
+import { followedEvent, type OnEvent } from "../../following/whats-on.js";
 import { uuidv7 } from "../../ids.js";
 import { type AskBody, saveAskDraft, startAskDraft } from "../../plans/ask.js";
-import { BUSY_PATH, EVENTS_PATH, type Html, html } from "../layout.js";
+import { EVENTS_PATH, type Html, html } from "../layout.js";
 import {
   type AppEnv,
   page,
@@ -21,26 +17,23 @@ import {
   type SignedIn,
   verifyFormCsrf,
 } from "../session.js";
-import { whatsOnBusyAssets } from "../whats-on-busy.js";
 import { ASK_PATH } from "./ask.js";
-import { FOLLOW_STYLE, FOLLOWING_PATH } from "./following.js";
+import { clashNames, clashText, namedBusy } from "./events.js";
+import { FOLLOW_STYLE } from "./following.js";
 
-// What's on when you're free (DESIGN §10 rc58): the next two weeks of what you and your groups
-// follow, by day, at whatever time it is. What overlaps anything of yours is left out, and
-// "Show what clashes" — a link, so it works without JavaScript — shows it dimmed. A followed
-// event's sheet is a page of its own, shown only to someone who follows its calendar; Invite
-// people starts an Ask (rc46) with its time as the one option. GETs write nothing.
+// A followed event's sheet (DESIGN §10 rc58): a page of its own, shown only to someone who
+// follows its calendar; Going makes it an event of yours (rc59), and Invite people starts an
+// Ask (rc46) with its time as the one option. What's on itself is a filter of home now (rc62),
+// and its old page redirects there. GETs write nothing.
 
 export const WHATS_ON_PATH = "/whats-on";
+
+/** What's on, as a filter of home's list (rc62). */
+export const WHATS_ON_VIEW = "/?show=on";
 
 export interface WhatsOnDeps {
   readonly storage: StoragePort;
   readonly now: () => string;
-}
-
-export interface WhatsOnOptions {
-  /** This instance has a Google client, so Google's busy times may count (rc41). */
-  readonly google: boolean;
 }
 
 /** A followed event's sheet: its calendar in the path, its UID (which may hold "/") in `e`. */
@@ -93,70 +86,12 @@ function feedLink(url: string | null): Html | string {
 }
 
 const STYLE = html`<style>
-  .on { list-style: none; padding: 0; display: grid; gap: .5rem; }
-  .on > li { border-left: 4px solid var(--fc); padding: .2rem 0 .2rem .75rem; }
-  .on > li.clash { opacity: .6; }
-  .on .when { font-variant-numeric: tabular-nums; margin-right: .5rem; }
-  .on h2, .day { font-size: 1.05rem; margin: 1.25rem 0 .5rem; }
   .sheet { border-left: 4px solid var(--fc); padding-left: .75rem; }
   .sheet .description { white-space: pre-line; }
 </style>`;
 
 /** You're going to it (rc59), and haven't cancelled your event. */
 const goes = (e: OnEvent) => e.going !== null && !e.going.cancelled;
-
-function item(e: OnEvent): Html {
-  // An event you're going to is left alone by the page's script too: your Google copy of it is
-  // one of Google's busy times (rc59).
-  return html`<li class="fc-${e.colour}${e.clashes ? " clash" : ""}"${goes(e) ? " data-going" : ""} data-start="${e.startUtc ?? ""}" data-end="${e.endUtc ?? ""}">
-<span class="when">${timeText(e)}</span><a href="${sheetPath(e)}"><strong>${e.title}</strong></a>${
-    e.location === null ? "" : html` <span class="muted">· ${e.location}</span>`
-  }<br /><span class="muted"><span class="fc-dot" aria-hidden="true"></span>${e.calendarName}</span>${
-    e.clashes ? html` <span class="muted">· You have something then</span>` : ""
-  }${
-    goes(e) && e.going !== null
-      ? html` · <a href="${EVENTS_PATH}/${e.going.eventId}">You're going</a>`
-      : ""
-  }</li>`;
-}
-
-async function whatsOnPage(
-  deps: WhatsOnDeps,
-  me: SignedIn,
-  showClashes: boolean,
-  google: boolean,
-): Promise<Html> {
-  const now = deps.now();
-  const all = await whatsOn(deps.storage, me.personId, now);
-  const shown = showClashes ? all : all.filter((e) => !e.clashes);
-  const hidden = all.length - shown.length;
-  const days = new Map<string, OnEvent[]>();
-  for (const e of shown) {
-    const day = e.startLocal.slice(0, 10);
-    days.set(day, [...(days.get(day) ?? []), e]);
-  }
-  // Without clashes shown, the toggle is there even with none, hidden: the script shows it
-  // when Google's busy times take some out (F2b), adding to the count it holds.
-  const toggle = showClashes
-    ? html`<p><a href="${WHATS_ON_PATH}">Hide what clashes</a></p>`
-    : html`<p data-clash-toggle="${hidden}"${hidden === 0 ? " hidden" : ""}><a href="${WHATS_ON_PATH}?clashes=1">Show what clashes</a> <span class="muted" data-clash-count>(${
-        hidden === 1 ? "1 event overlaps" : `${hidden} events overlap`
-      } something of yours)</span></p>`;
-  const free = html`<p class="muted" data-none${shown.length === 0 ? "" : " hidden"}>Nothing on when you're free in the next ${WHATS_ON_DAYS} days.</p>`;
-  const body =
-    all.length === 0
-      ? html`<p class="muted">Nothing on in the next ${WHATS_ON_DAYS} days from the calendars you follow.</p>`
-      : html`${free}${[...days].map(
-          ([day, events]) =>
-            html`<h2 class="day">${dayHeading(day, events[0]?.tzid ?? null, now)}</h2><ul class="on">${events.map(item)}</ul>`,
-        )}`;
-  const range = busyRange(now);
-  return html`${FOLLOW_STYLE}${STYLE}<div data-whats-on="${BUSY_PATH}" data-from="${range.from}" data-to="${range.to}" data-clashes="${showClashes ? "1" : "0"}"><h1>What's on</h1>
-<p class="muted">The next ${WHATS_ON_DAYS} days from the calendars you and your groups follow, when you're free: what overlaps something of yours is left out. <a href="${FOLLOWING_PATH}">Calendars you follow</a></p>
-${google ? html`<noscript><p class="small muted">Without JavaScript, your Google busy times aren't counted.</p></noscript>` : ""}
-${all.length === 0 ? "" : toggle}
-${body}</div>${all.length === 0 ? "" : whatsOnBusyAssets()}`;
-}
 
 /**
  * Going, on a followed event's sheet (rc59): the button, or your event once you went — never
@@ -179,7 +114,21 @@ function goingPart(e: OnEvent & { readonly cancelled: boolean }, me: SignedIn): 
 </form>`;
 }
 
-function sheetPage(e: OnEvent & { readonly cancelled: boolean }, me: SignedIn): Html {
+/** What of yours a followed event clashes with, by name (rc62). */
+async function clashesWith(deps: WhatsOnDeps, me: SignedIn, e: OnEvent): Promise<string[]> {
+  if (!e.clashes) return [];
+  const now = deps.now();
+  return clashNames(
+    e,
+    namedBusy(splitEvents(await listEventsFor(deps.storage, me.personId), now).soon),
+  );
+}
+
+function sheetPage(
+  e: OnEvent & { readonly cancelled: boolean },
+  me: SignedIn,
+  names: readonly string[],
+): Html {
   const day = dayText(e.startLocal.slice(0, 10));
   return html`${FOLLOW_STYLE}${STYLE}<div class="sheet fc-${e.colour}">
 <h1>${e.title}</h1>
@@ -189,7 +138,7 @@ ${e.location === null ? "" : html`<p>${e.location}</p>`}
 ${e.description === null ? "" : html`<p class="description">${e.description}</p>`}
 ${feedLink(e.url)}
 <p class="muted"><span class="fc-dot" aria-hidden="true"></span>From ${e.calendarName}.${goes(e) ? "" : html` It isn't an event of yours: nobody is asked anything about it.`}</p>
-${e.clashes ? html`<p class="muted">You have something then.</p>` : ""}
+${e.clashes ? html`<p class="muted">${clashText(names)}.</p>` : ""}
 </div>
 ${goingPart(e, me)}
 ${
@@ -201,7 +150,7 @@ ${
   <p><button type="submit">Invite people</button> <span class="muted">Ask who's coming, with this time as the one option.</span></p>
 </form>`
 }
-<p><a href="${WHATS_ON_PATH}">What's on</a></p>`;
+<p><a href="${WHATS_ON_VIEW}">What's on</a></p>`;
 }
 
 /** The Ask a followed event starts (rc58): its time the one option; title, place and link. */
@@ -223,27 +172,22 @@ export function inviteBody(e: OnEvent): AskBody {
   };
 }
 
-export function registerWhatsOnRoutes(
-  app: Hono<AppEnv>,
-  deps: WhatsOnDeps,
-  options: WhatsOnOptions,
-): void {
+export function registerWhatsOnRoutes(app: Hono<AppEnv>, deps: WhatsOnDeps): void {
   const notFound = (c: Context<AppEnv>) =>
     c.html(
       page(
         c,
         "Not found",
-        html`<h1>Not found</h1><p>That isn't an event from a calendar you follow.</p><p><a href="${WHATS_ON_PATH}">What's on</a></p>`,
+        html`<h1>Not found</h1><p>That isn't an event from a calendar you follow.</p><p><a href="${WHATS_ON_VIEW}">What's on</a></p>`,
       ),
       404,
     );
 
-  app.get(WHATS_ON_PATH, async (c) => {
-    const me = requireSignedIn(c);
-    if (me instanceof Response) return me;
-    c.header("Cache-Control", "private, no-store");
-    const clashes = c.req.query("clashes") === "1";
-    return c.html(page(c, "What's on", await whatsOnPage(deps, me, clashes, options.google)));
+  // rc62: What's on is a filter of home. A link already sent, or bookmarked, still works,
+  // with what it asked for: "?clashes=1" still shows what clashes.
+  app.get(WHATS_ON_PATH, (c) => {
+    const query = new URL(c.req.url).search.slice(1);
+    return c.redirect(query === "" ? WHATS_ON_VIEW : `${WHATS_ON_VIEW}&${query}`, 302);
   });
 
   app.get(`${WHATS_ON_PATH}/:calendar`, async (c) => {
@@ -259,7 +203,7 @@ export function registerWhatsOnRoutes(
       deps.now(),
     );
     if (e === null) return notFound(c);
-    return c.html(page(c, e.title, sheetPage(e, me)));
+    return c.html(page(c, e.title, sheetPage(e, me, await clashesWith(deps, me, e))));
   });
 
   // Going makes an event of yours (rc59), so it is a POST (§13: GET never mutates).

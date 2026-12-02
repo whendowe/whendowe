@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { html } from "./layout.js";
 
-// What's on's script (DESIGN §10 rc58, F2b). The page is drawn with your WhenDoWe events
-// counted, and never waits for Google (rc41). This then asks GET /busy for the same days in
+// What's on's script (DESIGN §10 rc58, F2b), on home's list (rc62). The list is drawn with
+// your WhenDoWe events counted, and never waits for Google (rc41). This then asks GET /busy for the same days in
 // UTC and takes out what overlaps Google's busy times — or, when clashes are shown, dims it and
-// says "Busy in Google" (rc62) — and a line says whether Google's busy times were counted. Home's
-// list (rc62) has it in that second way: what's on there is marked, never taken out.
+// says "Busy in Google" (rc62) — and a line says whether Google's busy times were counted. All
+// of home's list has it in that second way: what's on there is marked, never taken out.
 //
 // An event you're going to (rc59) is skipped: your Google copy of it is one of Google's busy
 // times, and it would clash with itself.
@@ -72,8 +72,8 @@ const SCRIPT = html`<script>
         var line = document.createElement("p");
         line.className = "small muted busynote";
         line.textContent = said;
-        // Under the page's own line, which says what is left out.
-        var intro = box.querySelector("h1 + p");
+        // Under the list's own line, which says what is left out.
+        var intro = box.querySelector(".intro");
         if (intro) intro.after(line); else box.prepend(line);
       }
       var list = spans(data.busy);
@@ -92,7 +92,7 @@ const SCRIPT = html`<script>
         } else li.hidden = true;
       }
       if (more === 0 || showing) return;
-      var left = 0, days = box.querySelectorAll("ul.on");
+      var left = 0, days = box.querySelectorAll("ul.one");
       for (var d = 0; d < days.length; d++) {
         var open = days[d].querySelectorAll("li:not([hidden])").length;
         left += open;
