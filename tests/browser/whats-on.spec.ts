@@ -160,7 +160,9 @@ test.describe("without JavaScript (DESIGN rc15: every form works without it)", (
 
   test("Going on a row, and Undo, are forms back to the list (rc62)", async ({ page }) => {
     await open(page, "home");
-    const go = page.locator("li.on", { hasText: "Game night" }).locator("form.go");
+    const go = page
+      .locator("li.on", { hasText: "Game night" })
+      .locator("form.go", { has: page.getByRole("button", { name: "Going" }) });
     await expect(go).toHaveAttribute("method", "post");
     await expect(go.locator('input[name="csrf"]')).toHaveCount(1);
     await expect(go.locator('input[name="e"]')).toHaveValue("night");
@@ -175,7 +177,7 @@ test.describe("without JavaScript (DESIGN rc15: every form works without it)", (
     await expect(undo.locator('input[name="from"]')).toHaveValue("on");
   });
 
-  test("clashes are a link, and Invite people a form", async ({ page }) => {
+  test("clashes are a link, and Invite people a GET form to its step (rc62)", async ({ page }) => {
     await open(page, "whats-on");
     await expect(page.getByRole("link", { name: "Show what clashes" })).toHaveAttribute(
       "href",
@@ -185,8 +187,8 @@ test.describe("without JavaScript (DESIGN rc15: every form works without it)", (
     const invite = page.locator("form", {
       has: page.getByRole("button", { name: "Invite people" }),
     });
-    await expect(invite).toHaveAttribute("method", "post");
-    await expect(invite.locator('input[name="csrf"]')).toHaveCount(1);
+    await expect(invite).toHaveAttribute("method", "get");
+    await expect(invite).toHaveAttribute("action", /\/invite$/);
     await expect(invite.locator('input[name="e"]')).toHaveValue("social");
     const going = page.locator("form", { has: page.getByRole("button", { name: "Going" }) });
     await expect(going).toHaveAttribute("method", "post");
