@@ -4,6 +4,7 @@ import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import type { StoragePort } from "../../db/port.js";
 import type { Answer } from "../../events/poll.js";
 import { SHARED_LINK, SIGNED_IN } from "../../events/response.js";
+import { decidedEntries } from "../../feeds/feed.js";
 import { LOGIN_TOKEN_TTL_MS } from "../../people/login.js";
 import { normalizeEmail } from "../../people/person.js";
 import type { Plan, QuestionStep } from "../../plans/plan.js";
@@ -32,7 +33,11 @@ import {
   type Answers,
   answerPart,
   applyAnswers,
+  calendarFile,
   deadLink,
+  decidedPart,
+  EVENT_ICS,
+  icsHref,
   linkPage,
   noteList,
   questionPreview,
@@ -197,8 +202,16 @@ async function sharePage(
       : who.kind === "claim"
         ? html`<div class="row"><p>You're <strong>${mine === undefined ? "" : memberName(mine)}</strong>.</p><form method="post" action="${SHARE_PATH}/forget"><input type="hidden" name="t" value="${token}" />${claimField}<button class="link" type="submit">Not you?</button></form></div>`
         : "";
+  // rc62: once it's over, what was decided, as a shared link sees it (rc25: DETAILS at most).
+  const over = q.open
+    ? null
+    : decidedPart(
+        s.step,
+        await decidedEntries(deps.storage, { threadId: q.thread.id, personId: null }),
+        icsHref(SHARE_PATH, token),
+      );
   const body = !q.open
-    ? html`<p><strong>This is decided.</strong> There's nothing to vote on any more.</p>`
+    ? (over ?? html`<p><strong>This is decided.</strong> There's nothing to vote on any more.</p>`)
     : html`${lead}<form class="stack" method="post" action="${SHARE_PATH}">
   <input type="hidden" name="t" value="${token}" />${claimField}
   ${who.kind === "account" ? html`<input type="hidden" name="csrf" value="${who.me.csrfToken}" />` : ""}
@@ -250,7 +263,7 @@ ${statusLine(s.step)}
 ${move}${body}
 ${keep}
 ${s.notes === "" ? "" : html`<h2>Notes</h2>${s.notes}`}
-<p class="muted">Anyone with this link can answer${who.kind === "account" ? "" : ", no account needed"}.</p></div>${busy === null ? "" : busyAssets()}`;
+${q.open ? html`<p class="muted">Anyone with this link can answer${who.kind === "account" ? "" : ", no account needed"}.</p>` : ""}</div>${busy === null ? "" : busyAssets()}`;
   // Signed in, the page acts as the account: its header says which (§13 rc18).
   return who.kind === "account"
     ? page(c, q.thread.name, content)
@@ -333,6 +346,23 @@ export function registerShareRoutes(app: Hono<AppEnv>, deps: ShareRouteDeps): vo
     return c.html(
       await sharePage(c, deps, q, token, who, notice, undefined, readTook(c.req.query("took"))),
     );
+  });
+
+  // rc62: the decided events as a file; a GET that changes nothing, its token never logged.
+  app.get(`${SHARE_PATH}${EVENT_ICS}`, async (c) => {
+    sensitive(c);
+    const token = readToken(c.req.query("t"));
+    const now = deps.now();
+    const q = token === null ? null : await resolveShareLink(deps.storage, token, now);
+    return calendarFile(c, {
+      name: q?.thread.name ?? "",
+      publicBaseUrl: deps.publicBaseUrl,
+      entries:
+        q === null || q.open
+          ? []
+          : await decidedEntries(deps.storage, { threadId: q.thread.id, personId: null }),
+      now,
+    });
   });
 
   app.post(SHARE_PATH, async (c) => {

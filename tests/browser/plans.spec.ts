@@ -133,6 +133,18 @@ test("one time on the shared page: each answer is a button; Enter in the name pi
   expect(errors).toEqual([]);
 });
 
+test("a decided question's shared link leads with what was decided (rc62)", async ({ page }) => {
+  const errors = await open(page, "share-decided");
+  await expect(page.getByText("Decided: Thu 5 Nov, 19:00–22:00")).toBeVisible();
+  const add = page.getByRole("link", { name: "Add to your calendar" });
+  await expect(add).toHaveAttribute("href", /^\/s\/event\.ics\?t=/);
+  await expect(add).toHaveAttribute("download", "event.ics");
+  await expect(page.getByLabel("Your name")).toHaveCount(0);
+  // The link's token is in the href only, so nothing on screen changes between runs.
+  await expect(page).toHaveScreenshot("share-decided.png");
+  expect(errors).toEqual([]);
+});
+
 test("just claimed a name: the claim link, once, and confirming by email", async ({ page }) => {
   const errors = await open(page, "share-claimed");
   await expect(page.getByText("your answer is saved")).toBeVisible();

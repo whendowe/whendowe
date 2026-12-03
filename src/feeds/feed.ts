@@ -165,25 +165,54 @@ export async function feedEntries(
       scope.ownCalendar === true ? 1 : 0,
     ],
   });
-  return rows.map((raw) => {
-    const r = entryRowSchema.parse(raw);
-    return {
-      id: r.id,
-      revision: r.revision,
-      updatedAt: r.updated_at,
-      status: r.status,
-      visibility: r.visibility,
-      title: r.title,
-      description: r.description,
-      location: r.location,
-      allDay: r.all_day === 1,
-      startLocal: r.start_local,
-      endLocal: r.end_local,
-      tzid: r.tzid,
-      rrule: r.rrule,
-      url: r.visibility === "BUSY" ? null : input.eventUrl(r.id),
-    };
+  return rows.map((raw) => toEntry(raw, input.eventUrl));
+}
+
+function toEntry(raw: unknown, eventUrl: ((id: string) => string) | null): FeedEntry {
+  const r = entryRowSchema.parse(raw);
+  return {
+    id: r.id,
+    revision: r.revision,
+    updatedAt: r.updated_at,
+    status: r.status,
+    visibility: r.visibility,
+    title: r.title,
+    description: r.description,
+    location: r.location,
+    allDay: r.all_day === 1,
+    startLocal: r.start_local,
+    endLocal: r.end_local,
+    tzid: r.tzid,
+    rrule: r.rrule,
+    url: r.visibility === "BUSY" || eventUrl === null ? null : eventUrl(r.id),
+  };
+}
+
+/**
+ * What a guest's link shows once its question is decided (§10 rc62): the events the accepted
+ * options became, as they are now, while scheduled. A vote link is one person's, so at their
+ * own tier, and nothing they no longer take part in or may not see; a shared link (rc25) has
+ * no person behind it, so DETAILS, never above. No URL: the link is the guest's way in.
+ */
+export async function decidedEntries(
+  storage: StoragePort,
+  input: { readonly threadId: string; readonly personId: string | null },
+): Promise<FeedEntry[]> {
+  const rows = await storage.query({
+    sql: `SELECT DISTINCT e.id, e.revision, e.updated_at, e.status,
+                 CASE WHEN ? IS NULL THEN 'DETAILS' ELSE ep.visibility END AS visibility,
+                 e.title, e.description, e.location, e.all_day, e.start_local, e.end_local,
+                 e.tzid, e.rrule
+          FROM plan p
+            JOIN plan_event pe ON pe.plan_id = p.id
+            JOIN canonical_event e ON e.id = pe.canonical_event_id
+            LEFT JOIN event_participation ep ON ep.canonical_event_id = e.id AND ep.person_id = ?
+          WHERE p.thread_id = ? AND p.status = 'accepted' AND e.status = 'scheduled'
+            AND (? IS NULL OR ep.visibility <> 'HIDDEN')
+          ORDER BY e.start_local, e.id`,
+    params: [input.personId, input.personId, input.threadId, input.personId],
   });
+  return rows.map((raw) => toEntry(raw, null));
 }
 
 /** Which feeds a person has, for their export (§10 rc34): never the tokens. */

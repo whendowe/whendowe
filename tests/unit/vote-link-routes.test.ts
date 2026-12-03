@@ -153,7 +153,9 @@ it("between two, the voter's yes agrees the time; a second yes in the same form 
   const res = await vote(b, f.token(0), { [`plan_${early}`]: "yes", [`plan_${late}`]: "yes" });
   expect(res.status).toBe(303);
   const text = await (await b.request(f.link(0))).text();
-  expect(text).toContain("There's nothing to vote on any more.");
+  // rc62: nothing left to vote on, so the page leads with what was decided.
+  expect(text).toContain('<p class="decided"><strong>Decided:</strong>');
+  expect(text).not.toContain('name="plan_');
 });
 
 it("a plan of several events is shown by its name and span", async () => {

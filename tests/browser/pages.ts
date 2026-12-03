@@ -5,6 +5,9 @@ import { createTokenCipher } from "../../src/crypto/tokens.js";
 import { sqliteStoragePort } from "../../src/db/sqlite.js";
 import type { PublicResponse } from "../../src/following/fetch.js";
 import type { MailMessage } from "../../src/mail/port.js";
+import { findOrCreatePerson } from "../../src/people/person.js";
+import { acceptPlan, listPlans } from "../../src/plans/plan.js";
+import { findThreadForMember } from "../../src/plans/thread.js";
 import { createApp } from "../../src/web/app.js";
 import { ACCOUNT_PATH } from "../../src/web/layout.js";
 import { CONFIRM_PATH, SIGN_IN_PATH, SWITCH_PATH } from "../../src/web/routes/auth.js";
@@ -541,6 +544,27 @@ writeFileSync(new URL("share-one-time.html", OUT), await pizzaGuest.text());
 const withGuest = await app.request(table, { headers: { cookie } });
 if (withGuest.status !== 200) throw new Error(`${table} with a guest answered ${withGuest.status}`);
 writeFileSync(new URL("plan-thread-guest.html", OUT), await withGuest.text());
+
+// Pizza at Ann's decided (rc62): its shared link now leads with what was decided, and Add to
+// your calendar. After every page that shows the pizza question open.
+const storage = sqliteStoragePort(client);
+const dm = await findOrCreatePerson(storage, "dm@example.org", { now: NOW });
+const pizzaAccess = await findThreadForMember(
+  storage,
+  must(pizzaThread.split("/").at(-1), "pizza thread"),
+  dm.id,
+);
+if (pizzaAccess === null) throw new Error("the DM isn't in the pizza question");
+const [pizzaPlan] = await listPlans(storage, pizzaAccess);
+const pizzaAccepted = await acceptPlan(storage, pizzaAccess, {
+  planId: must(pizzaPlan?.id, "pizza plan"),
+  now: NOW,
+});
+if (pizzaAccepted.kind !== "accepted") throw new Error(`accepting pizza: ${pizzaAccepted.kind}`);
+const pizzaDecided = await app.request(`${pizzaUrl.pathname}${pizzaUrl.search}`);
+if (pizzaDecided.status !== 200)
+  throw new Error(`the decided link answered ${pizzaDecided.status}`);
+writeFileSync(new URL("share-decided.html", OUT), await pizzaDecided.text());
 
 // Lea is signed in here but not in the group; switched to her, the DM's event offers
 // the switch back (DESIGN §13 rc18). A 404, as the page is not hers to see.

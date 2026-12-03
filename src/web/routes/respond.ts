@@ -30,6 +30,8 @@ import {
   setAttendance,
   setOwnAnswersOnly,
 } from "../../events/response.js";
+import { decidedEntries } from "../../feeds/feed.js";
+import { type FeedEntry, serializeFeed } from "../../feeds/ics.js";
 import { MailCapReachedError } from "../../mail/capped.js";
 import type { MailPort } from "../../mail/port.js";
 import { findPersonById } from "../../people/person.js";
@@ -40,6 +42,7 @@ import {
   type Plan,
   type PlanEvent,
   PlanInputError,
+  type QuestionStep,
   questionStep,
   retractVote,
 } from "../../plans/plan.js";
@@ -89,6 +92,9 @@ import { BUSY_LABEL, describeRRule, EVENTS_PATH, formatWhen, verifiedLine } from
 export const RESPOND_PATH = "/respond";
 /** A thread's vote link (rc26): the same rules, for plans. */
 export const VOTE_PATH = "/vote";
+
+/** `<link>/event.ics` (rc62): what a guest's link says was decided, as a calendar file. */
+export const EVENT_ICS = "/event.ics";
 
 /** An event's answer link, as it is emailed or copied (rc36). */
 /** Answering a request everyone must agree to, by the link mailed to you (rc42). */
@@ -475,9 +481,21 @@ async function votePage(
   const onTable = plans.filter((p) => p.status === "on_table");
   const names = new Map(access.members.map((m) => [m.personId, memberName(m)]));
   const notes = noteList(await listNotes(storage, access), (id) => names.get(id) ?? "someone");
+  const over =
+    onTable.length === 0
+      ? decidedPart(
+          questionStep(plans, false),
+          await decidedEntries(storage, {
+            threadId: access.thread.id,
+            personId: access.personId,
+          }),
+          icsHref(VOTE_PATH, token),
+        )
+      : null;
   const body =
     onTable.length === 0
-      ? html`<p><strong>There's nothing to vote on any more.</strong> Whatever was agreed is in the calendars of everyone in it.</p>`
+      ? (over ??
+        html`<p><strong>There's nothing to vote on any more.</strong> Whatever was agreed is in the calendars of everyone in it.</p>`)
       : html`<form class="stack" method="post" action="${VOTE_PATH}">
   <input type="hidden" name="t" value="${token}" />
   ${answerPart(
@@ -503,6 +521,63 @@ ${ownSwitch}
     }This link is just for you — please don't forward it. No account needed.</p></div>${own ? busyAssets() : ""}`,
     questionPreview(access.thread.name, onTable),
   );
+}
+
+/** A guest link's `.ics` (rc62): the same link, with `/event.ics` after its path. */
+export function icsHref(path: string, token: string): string {
+  const url = new URL(`${path}${EVENT_ICS}`, "http://placeholder");
+  url.searchParams.set("t", token);
+  return `${url.pathname}${url.search}`;
+}
+
+/**
+ * What a guest's link leads with once its question is over (rc62): what was decided, at the
+ * link's tier, and Add to your calendar; or that it was withdrawn. Null for neither, as when
+ * nothing decided is left that this link may see.
+ */
+export function decidedPart(
+  step: QuestionStep,
+  entries: readonly FeedEntry[],
+  ics: string,
+): Html | null {
+  if (entries.length > 0) {
+    const when = (e: FeedEntry) =>
+      html`${whenText(e)}${canSee(e.visibility, "location") && e.location !== null ? html` · ${e.location}` : ""}`;
+    const [only] = entries;
+    const what =
+      only !== undefined && entries.length === 1
+        ? html`<p class="decided"><strong>Decided:</strong> ${when(only)}</p>`
+        : html`<p class="decided"><strong>Decided:</strong></p><ul>${entries.map(
+            (e) =>
+              html`<li>${canSee(e.visibility, "title") ? html`${e.title}, ` : ""}${when(e)}</li>`,
+          )}</ul>`;
+    return html`${what}<p><a href="${ics}" download="event.ics">Add to your calendar</a></p>`;
+  }
+  if (step === "withdrawn") return html`<p><strong>This question was withdrawn.</strong></p>`;
+  return null;
+}
+
+/** The decided events as one `.ics` file (rc34's serializer), never kept by any cache. */
+export function calendarFile(
+  c: Context<AppEnv>,
+  input: {
+    readonly name: string;
+    readonly publicBaseUrl: string;
+    readonly entries: readonly FeedEntry[];
+    readonly now: string;
+  },
+): Response {
+  if (input.entries.length === 0)
+    return c.text("Nothing here is decided, or this link no longer works.", 404);
+  const body = serializeFeed({
+    name: input.name,
+    host: new URL(input.publicBaseUrl).host,
+    entries: input.entries,
+    now: input.now,
+  });
+  c.header("Content-Type", "text/calendar; charset=utf-8");
+  c.header("Content-Disposition", 'attachment; filename="event.ics"');
+  return c.body(body, 200);
 }
 
 /** Who copied this vote link, by their name in the thread (rc42); null for a mailed or older link. */
@@ -955,6 +1030,26 @@ export function registerRespondRoutes(app: Hono<AppEnv>, deps: RespondRouteDeps)
         readTook(c.req.query("took")),
       ),
     );
+  });
+
+  // rc62: a GET that changes nothing, as long as the link works; its token is never logged.
+  app.get(`${VOTE_PATH}${EVENT_ICS}`, async (c) => {
+    sensitive(c);
+    const token = readToken(c.req.query("t"));
+    const now = deps.now();
+    const link = token === null ? null : await resolveVoteLink(deps.storage, token, now);
+    return calendarFile(c, {
+      name: link?.access.thread.name ?? "",
+      publicBaseUrl: deps.publicBaseUrl,
+      entries:
+        link === null
+          ? []
+          : await decidedEntries(deps.storage, {
+              threadId: link.access.thread.id,
+              personId: link.access.personId,
+            }),
+      now,
+    });
   });
 
   app.post(VOTE_PATH, async (c) => {
