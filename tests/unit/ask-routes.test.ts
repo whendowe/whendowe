@@ -729,3 +729,79 @@ it("in Hours a timed event has a grip at each end; dragging one moves it by whol
   expect(full).toContain('<span class="hour" data-at="2101-12-17T12:00"></span>');
 });
 
+// --- rc62 U6a: the Days view opens on today's week ---------------------------------------
+
+it("the Days view opens on today's week, or a draft's first option's, and moves four weeks", async () => {
+  const b = await browser({ now: () => NOW });
+  const f = await start(b);
+  const nav = (page: string) =>
+    /<strong>([^<]+)<\/strong><button type="submit" name="act" value="month:([^"]+)" aria-label="([^"]+)">›/.exec(
+      page,
+    );
+  // Today is Thu 1 Dec 2101: its Monday is 28 November, and five weeks run to 1 January.
+  const blank = await (await b.request(f.path)).text();
+  expect(nav(blank)?.slice(1)).toEqual([
+    "November 2101 – January 2102",
+    "2101-12-26",
+    "Later weeks",
+  ]);
+  expect(blank).toContain('value="month:2101-10-31" aria-label="Earlier weeks"');
+
+  // Saved with A in February: reopened, it opens on A's week, not today's.
+  const saved = await f.send({ ...PIZZA, o0e0day: "2102-02-15", act: "save" });
+  expect(saved.headers.get("location")).toBe(`${f.path}?saved=1`);
+  const reopened = await (await b.request(f.path)).text();
+  expect(reopened).toContain('name="m" value="2102-02-15"');
+  expect(nav(reopened)?.[1]).toBe("February – March 2102");
+  expect(reopened).toContain('data-day="2102-02-13"'); // its Monday
+  expect(reopened).not.toContain('data-day="2102-02-12"');
+
+  // › is four weeks on, a week of overlap kept; the view stays there through a save.
+  const later = await f.send({
+    ...PIZZA,
+    o0e0day: "2102-02-15",
+    m: "2102-02-15",
+    act: "month:2102-03-13",
+  });
+  expect(later.headers.get("location")).toBe(`${f.path}?saved=1&m=2102-03-13`);
+  const page = await (await b.request(later.headers.get("location") ?? "")).text();
+  expect(nav(page)?.slice(1)).toEqual(["March – April 2102", "2102-04-10", "Later weeks"]);
+  // Nothing in March has gone yet, so nothing is dimmed; today's dimmed days were November's.
+  expect(page).not.toContain('class="day out"');
+  expect(blank).toMatch(/<button class="day out" type="submit" name="act" value="add:2101-11-30"/);
+  expect(blank).not.toMatch(
+    /<button class="day out" type="submit" name="act" value="add:2101-12-02"/,
+  );
+});
+
+it("a tap keeps the view when its day is on it, and opens on the day's week when it isn't", async () => {
+  const b = await browser({ now: () => NOW });
+  const f = await start(b);
+  const where = (res: Response) => res.headers.get("location");
+  // On the five weeks from today's: the view stays.
+  expect(where(await f.send({ ...PIZZA, m: "2101-12-01", act: "add:2101-12-20" }))).toBe(
+    `${f.path}?saved=1&m=2101-12-01&added=1`,
+  );
+  // An hour far beyond them, from the Hours view: the Days view then opens on its week.
+  expect(
+    where(
+      await f.send({
+        ...PIZZA,
+        m: "2101-12-01",
+        v: "hours",
+        d: "2102-03-01",
+        act: "addh:2102-03-02T12:00",
+      }),
+    ),
+  ).toBe(`${f.path}?saved=1&v=hours&m=2102-03-02&added=1&d=2102-03-01`);
+  // A month asked for still shows that month, whole, as before.
+  const month = await (await b.request(`${f.path}?m=2102-01`)).text();
+  expect(month).toContain("<strong>January 2102</strong>");
+  expect(month).toContain('aria-label="Later month"');
+  // A day or month that doesn't exist is no view: A's week (17 Dec), as unasked, not an error.
+  for (const m of ["2101-13-40", "2101-02-30", "2101-13", "soon"]) {
+    const res = await b.request(`${f.path}?m=${m}`);
+    expect(res.status).toBe(200);
+    expect(await res.text()).toContain('name="m" value="2101-12-17"');
+  }
+});
