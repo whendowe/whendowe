@@ -111,11 +111,14 @@ import {
 } from "../../recurrence.js";
 import {
   BUSY_PATH,
+  type CopiedLinks,
   cappedText,
   copiedLink,
   EVENTS_PATH,
   type Html,
   html,
+  madeLinksNote,
+  NO_COPIES,
   ownAnswersForm,
   plainLinkBox,
   retentionSection,
@@ -1256,6 +1259,8 @@ function peopleSection(
   stopped: { readonly who: StoppedInPair; readonly url: string } | null,
   /** rc60: this instance sends no email, so a link is only ever copied. */
   noMail: boolean,
+  /** rc62: links this very request made, each shown once in its row, and what it says of them. */
+  copied: CopiedLinks,
 ): Html {
   const { event } = access;
   const editing = access.participation.editTier === "edit";
@@ -1273,7 +1278,17 @@ function peopleSection(
     p.personId !== access.participation.personId &&
     p.visibility !== "HIDDEN";
   // rc42: someone who takes answers only from their own email has no link to copy.
-  return html`<h2>Taking part</h2><ul>${people.map(
+  const linkable = people.filter((p) => copyable(p) && !p.ownAnswersOnly);
+  const linkForm = (path: string, person: string | null, label: string) =>
+    html`<form method="post" action="${EVENTS_PATH}/${event.id}/people/${path}#people" style="display:inline"><input type="hidden" name="csrf" value="${csrf}" />${person === null ? "" : html`<input type="hidden" name="person" value="${person}" />`}<button type="submit">${label}</button></form>`;
+  const copiedIn = (p: ParticipantView) => {
+    const url = copied.urls.get(p.personId);
+    return url === undefined
+      ? ""
+      : copiedLink(p.shown.name, url, RESPONSE_TOKEN_TTL_MS / (24 * 60 * 60 * 1000));
+  };
+  const stoppedShown = stopped !== null && people.some((p) => p.personId === stopped.who.personId);
+  return html`<h2 id="people">Taking part</h2><ul>${people.map(
     (p) =>
       html`<li>${who(p.shown)}${p.editTier === "edit" ? html` <span class="muted">· can edit</span>` : ""}${
         removable(p)
@@ -1283,15 +1298,15 @@ function peopleSection(
         copyable(p) && p.ownAnswersOnly
           ? html` <span class="muted">· ${noMail ? "answers only signed in" : "takes answers only from their own email"}</span>`
           : copyable(p)
-            ? html` <form method="post" action="${EVENTS_PATH}/${event.id}/people/link" style="display:inline"><input type="hidden" name="csrf" value="${csrf}" /><input type="hidden" name="person" value="${p.personId}" /><button type="submit">Copy their link</button></form>`
+            ? html` ${linkForm("link", p.personId, "Copy their link")}`
             : ""
-      }${
+      }${copiedIn(p)}${
         stopped !== null && stopped.who.personId === p.personId
           ? html`<br /><span class="attn">${stoppedLine(p.shown.name, stopped.who)}</span>
-${plainLinkBox(p.shown.name, stopped.url)}${SHARE_BUTTONS}`
+${plainLinkBox(p.shown.name, stopped.url)}`
           : ""
       }</li>`,
-  )}</ul>
+  )}</ul>${copied.note === null ? "" : html`<p class="notice">${copied.note}</p>`}${linkable.length > 1 ? html`<p>${linkForm("links", null, "Make links for everyone without one")} <span class="muted small">A link already made keeps working.</span></p>` : ""}${copied.urls.size > 0 || stoppedShown ? SHARE_BUTTONS : ""}
 ${
   editing && TAKES_PEOPLE.has(event.status)
     ? html`<form method="post" action="${EVENTS_PATH}/${event.id}/people">
@@ -1311,6 +1326,8 @@ async function eventPage(
   notice: string | null = null,
   /** The add-people picker's chips, when the page is drawn again after one of its buttons. */
   adding: PickerState = NO_PEOPLE,
+  /** rc62: answer links just made, shown once in their rows. */
+  copied: CopiedLinks = NO_COPIES,
 ): Promise<string> {
   const { event, participation } = access;
   const vis = participation.visibility;
@@ -1410,7 +1427,7 @@ ${
 }
 ${await requestsSection(deps, access, csrf)}
 ${await proposalsSection(deps, access, csrf)}
-${people.length === 0 ? "" : peopleSection(access, people, csrf, participation.editTier === "edit" && TAKES_PEOPLE.has(event.status) ? peoplePicker({ chips: adding.chips, known: await listKnownPeople(deps.storage, participation.personId), levers: { terms: true, asking: false }, filter: adding.filter, lead: deps.noMail === true ? "Each can answer by a link you copy for them, no account needed." : "Each gets an email with a link to answer, no account needed.", group: null, exclude: new Set(people.map((p) => p.personId)) }) : html``, stopped === null ? null : { who: stopped, url: new URL(`${EVENTS_PATH}/${event.id}`, deps.publicBaseUrl).toString() }, deps.noMail === true)}
+${people.length === 0 ? "" : peopleSection(access, people, csrf, participation.editTier === "edit" && TAKES_PEOPLE.has(event.status) ? peoplePicker({ chips: adding.chips, known: await listKnownPeople(deps.storage, participation.personId), levers: { terms: true, asking: false }, filter: adding.filter, lead: deps.noMail === true ? "Each can answer by a link you copy for them, no account needed." : "Each gets an email with a link to answer, no account needed.", group: null, exclude: new Set(people.map((p) => p.personId)) }) : html``, stopped === null ? null : { who: stopped, url: new URL(`${EVENTS_PATH}/${event.id}`, deps.publicBaseUrl).toString() }, deps.noMail === true, copied)}
 ${see("participants") ? await appearanceSection(deps.storage, { kind: "event", id: event.id }, { personId: participation.personId, csrfToken: csrf }, `${EVENTS_PATH}/${event.id}/me`, "event") : ""}
 ${event.verifiedAt === null ? ownAnswersForm({ action: `${EVENTS_PATH}/${event.id}/own-answers`, hidden: { csrf }, on: participation.ownAnswersOnly, where: "here" }) : ""}
 ${event.verifiedAt === null && participation.editTier === "edit" ? verifyForm(event.id, csrf, await verifyRefusal(deps, participation.personId)) : ""}
@@ -2409,23 +2426,62 @@ ${pollForm(`/groups/${membership.group.id}/polls`, csrf, values, error, html`${a
         await eventPage(c, deps, access, me.csrfToken, "They have nothing to answer here."),
         409,
       );
-    const shown = (await listParticipants(deps.storage, access.event.id, me.personId)).find(
-      (p) => p.personId === personId,
-    )?.shown.name;
     // The link is on this page: keep it out of caches and Referer headers.
     c.header("Cache-Control", "no-store");
     c.header("Referrer-Policy", "no-referrer");
     return c.html(
-      page(
-        c,
-        "Their link",
-        html`${copiedLink(
-          shown ?? "them",
-          respondUrl(deps.publicBaseUrl, link.token).toString(),
-          RESPONSE_TOKEN_TTL_MS / (24 * 60 * 60 * 1000),
-          `${EVENTS_PATH}/${access.event.id}`,
-        )}${SHARE_BUTTONS}`,
-      ),
+      await eventPage(c, deps, access, me.csrfToken, null, NO_PEOPLE, {
+        urls: new Map([[personId, respondUrl(deps.publicBaseUrl, link.token).toString()]]),
+        note: null,
+      }),
+    );
+  });
+
+  // rc62: a link for each person who has none that still works, all shown in their rows.
+  // A link already made, mailed or copied, is never replaced (the `missing` issue).
+  app.post(`${EVENTS_PATH}/:id/people/links`, async (c) => {
+    const me = requireSignedIn(c);
+    if (me instanceof Response) return me;
+    const form = await c.req.parseBody();
+    if (!(await verifyFormCsrf(me, form))) return rejectedPage(c, form);
+    const access = await findEventForParticipant(deps.storage, c.req.param("id"), me.personId);
+    if (access === null || access.participation.visibility === "HIDDEN")
+      return c.html(notFound(c), 404);
+    if (access.event.verifiedAt !== null)
+      return c.html(
+        await eventPage(
+          c,
+          deps,
+          access,
+          me.csrfToken,
+          "Answers here are verified, so links are only emailed, never copied.",
+        ),
+        409,
+      );
+    const issued = await issueResponseLinks(deps.storage, access, {
+      now: deps.now(),
+      copy: true,
+      missing: true,
+    });
+    if (issued.kind === "forbidden")
+      return c.html(
+        page(c, "Not allowed", html`<h1>Only people who can edit it copy links</h1>`),
+        403,
+      );
+    if (issued.kind === "closed")
+      return c.html(
+        await eventPage(c, deps, access, me.csrfToken, "They have nothing to answer here."),
+        409,
+      );
+    c.header("Cache-Control", "no-store");
+    c.header("Referrer-Policy", "no-referrer");
+    return c.html(
+      await eventPage(c, deps, access, me.csrfToken, null, NO_PEOPLE, {
+        urls: new Map(
+          issued.links.map((l) => [l.personId, respondUrl(deps.publicBaseUrl, l.token).toString()]),
+        ),
+        note: madeLinksNote(issued.links.length, issued.throttled),
+      }),
     );
   });
 

@@ -103,10 +103,13 @@ import {
   stoppedLine,
 } from "../../privacy/suppression.js";
 import {
+  type CopiedLinks,
   cappedText,
   copiedLink,
   type Html,
   html,
+  madeLinksNote,
+  NO_COPIES,
   ownAnswersForm,
   PLANS_PATH,
   plainLinkBox,
@@ -213,6 +216,8 @@ interface View {
   readonly held: readonly HeldAction[];
   /** rc60: this instance sends no email, so vote links are only copied. */
   readonly noMail: boolean;
+  /** rc62: vote links this very request made, shown once in their rows. */
+  readonly copied: CopiedLinks;
 }
 
 async function load(deps: PlanRouteDeps, access: ThreadAccess, me: SignedIn): Promise<View> {
@@ -261,6 +266,7 @@ async function load(deps: PlanRouteDeps, access: ThreadAccess, me: SignedIn): Pr
         ? await shareLinkExpiry(deps.storage, access, deps.now())
         : null,
     sharedUrl: null,
+    copied: NO_COPIES,
   };
 }
 
@@ -767,13 +773,23 @@ function ownLinksSection(v: View): Html | string {
   const others = v.access.members.filter((m) => !m.guest && m.personId !== v.access.personId);
   const open = v.plans.some((p) => p.status === "on_table");
   if (!open || others.length === 0 || t.organizerId !== v.access.personId) return "";
+  const copyForm = (path: string, person: string | null, label: Html | string) =>
+    html`<form method="post" action="${threadPath(t.id)}/links/${path}#links"><input type="hidden" name="csrf" value="${v.csrf}" />${person === null ? "" : html`<input type="hidden" name="person" value="${person}" />`}<button class="link" type="submit">${label}</button></form>`;
   return html`<section class="links" id="links"><h3 class="group-h">Their own links</h3>
 <p class="muted small">Each answers as that person. ${v.noMail ? "This instance doesn't send email: copy each one and send it to them." : "Copy one to send in a chat instead of by email."}</p>
-${others.map((m) =>
-  m.ownAnswersOnly
-    ? html`<div class="row"><span><strong>${memberName(m)}</strong> <span class="muted">· ${v.noMail ? "answers only signed in" : "takes answers only from their own email"}</span></span></div>`
-    : html`<div class="row"><span><strong>${memberName(m)}</strong></span><form method="post" action="${threadPath(t.id)}/links/copy"><input type="hidden" name="csrf" value="${v.csrf}" /><input type="hidden" name="person" value="${m.personId}" /><button class="link" type="submit">Copy ${memberName(m)}'s link</button></form></div>`,
-)}</section>`;
+${others.map((m) => {
+  const name = memberName(m);
+  if (m.ownAnswersOnly)
+    return html`<div class="row"><span><strong>${name}</strong> <span class="muted">· ${v.noMail ? "answers only signed in" : "takes answers only from their own email"}</span></span></div>`;
+  const url = v.copied.urls.get(m.personId);
+  return html`<div class="row"><span><strong>${name}</strong></span>${copyForm("copy", m.personId, html`Copy ${name}'s link`)}</div>${
+    url === undefined ? "" : copiedLink(name, url, VOTE_LINK_TTL_MS / (24 * 60 * 60 * 1000))
+  }`;
+})}${v.copied.note === null ? "" : html`<p class="notice">${v.copied.note}</p>`}${
+  others.filter((m) => !m.ownAnswersOnly).length > 1
+    ? html`<p>${copyForm("copy-all", null, "Make links for everyone without one")} <span class="muted small">A link already made keeps working.</span></p>`
+    : ""
+}${v.copied.urls.size > 0 ? SHARE_BUTTONS : ""}</section>`;
 }
 
 const chooseArgs = z.object({ planId: z.string() });
@@ -1590,8 +1606,9 @@ export function registerPlanRoutes(app: Hono<AppEnv>, deps: PlanRouteDeps): void
     notice: string | null = null,
     status: 200 | 400 | 403 | 409 | 503 = 200,
     sharedUrl: string | null = null,
+    copied: CopiedLinks = NO_COPIES,
   ) => {
-    const v = { ...(await load(deps, access, me)), sharedUrl };
+    const v = { ...(await load(deps, access, me)), sharedUrl, copied };
     const day = c.req.query("day") ?? "";
     const id = access.thread.id;
     const appearance = await appearanceSection(
@@ -1772,18 +1789,40 @@ export function registerPlanRoutes(app: Hono<AppEnv>, deps: PlanRouteDeps): void
     if (link === undefined || member === undefined)
       return renderThread(c, r.access, r.me, "They have no link of their own here.", 409);
     sensitive(c);
-    return c.html(
-      page(
+    return renderThread(c, r.access, r.me, null, 200, null, {
+      urls: new Map([[personId, voteUrl(deps.publicBaseUrl, link.token).toString()]]),
+      note: null,
+    });
+  });
+
+  // rc62: a vote link for each member who has none that still works, all shown in their rows.
+  app.post(`${PLANS_PATH}/:thread/links/copy-all`, async (c) => {
+    const r = await posting(c);
+    if (r instanceof Response) return r;
+    if (r.access.thread.verifiedAt !== null)
+      return renderThread(
         c,
-        "Their link",
-        html`${copiedLink(
-          memberName(member),
-          voteUrl(deps.publicBaseUrl, link.token).toString(),
-          VOTE_LINK_TTL_MS / (24 * 60 * 60 * 1000),
-          threadPath(r.access.thread.id),
-        )}${SHARE_BUTTONS}`,
+        r.access,
+        r.me,
+        "Answers here are verified, so links are only emailed.",
+        409,
+      );
+    const issued = await issueVoteLinks(deps.storage, r.access, {
+      now: deps.now(),
+      copy: true,
+      missing: true,
+    });
+    if (issued.kind === "forbidden")
+      return renderThread(c, r.access, r.me, "Only the organizer copies vote links.", 403);
+    if (issued.kind === "closed")
+      return renderThread(c, r.access, r.me, "Nothing is on the table to vote on.", 409);
+    sensitive(c);
+    return renderThread(c, r.access, r.me, null, 200, null, {
+      urls: new Map(
+        issued.links.map((l) => [l.personId, voteUrl(deps.publicBaseUrl, l.token).toString()]),
       ),
-    );
+      note: madeLinksNote(issued.links.length, issued.throttled),
+    });
   });
 
   app.post(`${PLANS_PATH}/:thread/guests/remove`, async (c) => {

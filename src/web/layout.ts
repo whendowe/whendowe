@@ -276,15 +276,37 @@ export function shareBox(
 }
 
 /**
- * A person's own answer link, copied by an organizer instead of emailed (DESIGN §10 rc36):
- * shown once, with what it is. Follow it with SHARE_BUTTONS.
+ * A person's own answer link, copied by an organizer instead of emailed (DESIGN §10 rc36),
+ * shown once in that person's row of the list it was copied from (rc62). Follow the page
+ * with SHARE_BUTTONS.
  */
-export function copiedLink(name: string, url: string, days: number, back: string): Html {
-  return html`<h1>${name}'s link</h1>
-<p><strong>This link answers as ${name}. Send it only to ${name}.</strong> Whoever opens it can answer for them, here and nowhere else. It never signs anyone in.</p>
-${shareBox(`${name}'s link`, url, 2)}
-<p class="muted">It works for ${String(days)} days. This is the only time it's shown: copying it again makes a new one, and this one stops working.</p>
-<p><a href="${back}">Back</a></p>`;
+export function copiedLink(name: string, url: string, days: number): Html {
+  return html`<div class="copied"><p class="small"><strong>This link answers as ${name}. Send it only to ${name}.</strong> It works for ${String(days)} days and never signs anyone in. It's shown only now: copying it again makes a new one, and this one stops working.</p>
+${shareBox(`${name}'s link`, url, 2)}</div>`;
+}
+
+/** rc62: answer links made by the request drawing the page, by person, shown once. */
+export interface CopiedLinks {
+  readonly urls: ReadonlyMap<string, string>;
+  /** What making them did, said beside the list (madeLinksNote). */
+  readonly note: string | null;
+}
+
+export const NO_COPIES: CopiedLinks = { urls: new Map(), note: null };
+
+/**
+ * What Make links for everyone without one did (rc62), beside the links it shows: a link
+ * that still works was left alone, so whoever already has it can still answer.
+ */
+export function madeLinksNote(made: number, kept: number): string {
+  const people = (n: number) => (n === 1 ? "1 person" : `${String(n)} people`);
+  const keptText =
+    kept === 0
+      ? ""
+      : ` ${people(kept)} already ${kept === 1 ? "has a link that works" : "have links that work"}, left as ${kept === 1 ? "it is" : "they are"}; Copy their link makes a new one.`;
+  return made === 0
+    ? `Nobody here was without a link.${keptText}`
+    : `Made links for ${people(made)}, shown in their rows.${keptText}`;
 }
 
 /**

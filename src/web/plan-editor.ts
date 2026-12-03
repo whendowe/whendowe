@@ -180,6 +180,8 @@ export const PLAN_STYLE = html`<style>
   .pl .msg .t2 { font-size: .82rem; color: var(--muted); }
   .pl .msg .side { display: grid; align-content: center; padding: 6px; }
   .pl .msg .side a { font-size: .8rem; padding: .3rem .5rem; }
+  /* rc62: a link to #links lands below the sticky head, not under it. */
+  .pl .links { scroll-margin-top: 7rem; }
   .pl .group-h { margin-top: 6px; font-size: .8rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
   .pl .list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: .9rem; }
   .pl .list li { padding: 5px 10px; border-radius: 8px; background: var(--tile); }
