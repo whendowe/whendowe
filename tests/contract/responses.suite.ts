@@ -630,7 +630,7 @@ export function runResponsesContract(makePort: () => Promise<StoragePort>): void
       ).toBe("added");
       const carl = await findOrCreatePerson(port, "resp-carl-ver-eq@example.org", { now: T0 });
       const emails = async () =>
-        (await listParticipants(port, event.id)).map((p) => p.shown.email).sort();
+        (await listParticipants(port, event.id, null)).map((p) => p.shown.email).sort();
       // Before: addresses are hidden unless their owner shows them (rc21).
       expect(await emails()).toEqual([null, null, null, null, null]);
       await setVerified(port, await asDm(), T0);

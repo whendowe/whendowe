@@ -52,6 +52,7 @@ const proposalRowSchema = z.object({
   proposer_name: z.string().nullable(),
   proposer_handle: z.string().nullable(),
   proposer_show_email: z.number().nullable(),
+  proposer_added_by: z.string().nullable(),
   base_revision: z.number(),
   fields: z.string(),
   status: proposalStatusSchema,
@@ -60,6 +61,7 @@ const proposalRowSchema = z.object({
   decided_by_name: z.string().nullable(),
   decided_by_handle: z.string().nullable(),
   decided_by_show_email: z.number().nullable(),
+  decided_by_added_by: z.string().nullable(),
   decided_at: z.string().nullable(),
   created_at: z.string(),
 });
@@ -78,8 +80,10 @@ function toProposal(row: unknown, access: EventAccess): ChangeProposal {
         display_name: r.proposer_name,
         handle: r.proposer_handle,
         show_email: r.proposer_show_email,
+        added_by: r.proposer_added_by,
       },
       access.event.id,
+      access.participation.personId,
     ),
     status: r.status === "pending" && !live ? "superseded" : r.status,
     fields,
@@ -94,8 +98,10 @@ function toProposal(row: unknown, access: EventAccess): ChangeProposal {
               display_name: r.decided_by_name,
               handle: r.decided_by_handle,
               show_email: r.decided_by_show_email,
+              added_by: r.decided_by_added_by,
             },
             access.event.id,
+            access.participation.personId,
           ),
     decidedAt: r.decided_at,
     createdAt: r.created_at,
@@ -104,9 +110,10 @@ function toProposal(row: unknown, access: EventAccess): ChangeProposal {
 
 const PROPOSAL_COLUMNS = `ecp.id, ecp.proposed_by, pp.email AS proposer_email,
   pp.display_name AS proposer_name, px.handle AS proposer_handle, ${shownEmailSql("px")} AS proposer_show_email,
-  ecp.base_revision, ecp.fields, ecp.status, ecp.decided_by, dp.email AS decided_by_email,
+  px.added_by AS proposer_added_by, ecp.base_revision, ecp.fields, ecp.status, ecp.decided_by, dp.email AS decided_by_email,
   dp.display_name AS decided_by_name, dx.handle AS decided_by_handle,
-  ${shownEmailSql("dx")} AS decided_by_show_email, ecp.decided_at, ecp.created_at`;
+  ${shownEmailSql("dx")} AS decided_by_show_email,
+  dx.added_by AS decided_by_added_by, ecp.decided_at, ecp.created_at`;
 const PROPOSAL_FROM = `event_change_proposal ecp
   JOIN person pp ON pp.id = ecp.proposed_by
   LEFT JOIN event_participation px

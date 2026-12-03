@@ -121,14 +121,14 @@ export function runParticipantsContract(makePort: () => Promise<StoragePort>): v
         now: T0,
       });
       const shown = new Map(
-        (await listParticipants(port, event.id)).map((p) => [p.personId, p.shown] as const),
+        (await listParticipants(port, event.id, null)).map((p) => [p.personId, p.shown] as const),
       );
       expect(shown.get(lena)).toEqual({ name: "Kestrel", email: "pp-lena-copy@example.org" });
       expect(shown.get(mara.id)).toEqual({ name: "Mara", email: null });
 
       // A copy, not a link: changing the group afterwards leaves the event alone…
       await setAppearance(port, inGroup, lena, { handle: "", showEmail: false });
-      const later = await listParticipants(port, event.id);
+      const later = await listParticipants(port, event.id, null);
       expect(later.find((p) => p.personId === lena)?.shown).toEqual({
         name: "Kestrel",
         email: "pp-lena-copy@example.org",
@@ -220,7 +220,7 @@ export function runParticipantsContract(makePort: () => Promise<StoragePort>): v
         [mara.id, mara.email],
         ...people.map((p) => [p.personId, p.email] as const),
       ]);
-      const terms = (await listParticipants(port, event.id)).map(
+      const terms = (await listParticipants(port, event.id, null)).map(
         (p) => `${emailOf.get(p.personId)} ${p.editTier} ${p.visibility}`,
       );
       expect(terms.sort()).toEqual([
@@ -410,7 +410,7 @@ export function runParticipantsContract(makePort: () => Promise<StoragePort>): v
       expect((await removeParticipant(port, asMara, { personId: ann.id, now: T1 })).kind).toBe(
         "awaited",
       );
-      expect(await listParticipants(port, proposal.id)).toHaveLength(2);
+      expect(await listParticipants(port, proposal.id, null)).toHaveLength(2);
     });
   });
 }

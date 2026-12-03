@@ -235,10 +235,16 @@ export async function groupDefaultVerified(
 }
 
 function copyAppearance(eventId: string, groupId: string): SqlStatement {
+  // rc62: a group nickname is the person's own name, so it replaces a name the adder gave, and
+  // with it who typed the address; with no nickname, a name the adder gave stays.
   return {
     sql: `UPDATE event_participation
-          SET handle = (SELECT m.handle FROM group_member m
-                        WHERE m.group_id = ? AND m.person_id = event_participation.person_id),
+          SET handle = coalesce((SELECT m.handle FROM group_member m
+                                 WHERE m.group_id = ? AND m.person_id = event_participation.person_id),
+                                CASE WHEN added_by IS NULL THEN NULL ELSE handle END),
+              added_by = CASE WHEN (SELECT m.handle FROM group_member m
+                                    WHERE m.group_id = ? AND m.person_id = event_participation.person_id)
+                              IS NULL THEN added_by ELSE NULL END,
               show_email = (SELECT m.show_email FROM group_member m
                             WHERE m.group_id = ? AND m.person_id = event_participation.person_id),
               -- rc42: and their default for "only my own email answers for me".
@@ -246,7 +252,7 @@ function copyAppearance(eventId: string, groupId: string): SqlStatement {
                                   WHERE m.group_id = ? AND m.person_id = event_participation.person_id)
           WHERE canonical_event_id = ?
             AND person_id IN (SELECT person_id FROM group_member WHERE group_id = ?)`,
-    params: [groupId, groupId, groupId, eventId, groupId],
+    params: [groupId, groupId, groupId, groupId, eventId, groupId],
   };
 }
 
@@ -350,9 +356,11 @@ export async function createEvent(
     ...others.map((m) => {
       const requested = requests.get(m.personId);
       return {
+        // rc62: an address typed keeps who typed it, and the name they gave, as its handle.
         sql: `INSERT INTO event_participation
-                (canonical_event_id, person_id, edit_tier, visibility, response_kind, response_state, created_at)
-              VALUES (?, ?, ?, ?, ?, ?, ?)`,
+                (canonical_event_id, person_id, edit_tier, visibility, response_kind, response_state, created_at,
+                 handle, added_by)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         params: [
           id,
           m.personId,
@@ -361,6 +369,8 @@ export async function createEvent(
           requested ?? "none",
           requested === undefined ? null : "pending",
           input.now,
+          m.typed?.name ?? null,
+          m.typed === undefined ? null : input.creatorId,
         ],
       };
     }),
@@ -683,11 +693,13 @@ const historyRowSchema = z.object({
   display_name: z.string().nullable(),
   handle: z.string().nullable(),
   show_email: z.number().nullable(),
+  added_by: z.string().nullable(),
   proposer_id: z.string().nullable(),
   proposer_email: z.string().nullable(),
   proposer_display_name: z.string().nullable(),
   proposer_handle: z.string().nullable(),
   proposer_show_email: z.number().nullable(),
+  proposer_added_by: z.string().nullable(),
   source: z.string(),
   diff: z.string(),
   created_at: z.string(),
@@ -710,9 +722,10 @@ export async function listHistory(
     // An accepted proposal is applied only at its base revision, so it IS revision
     // base_revision + 1 — exactly one per revision, no extra column needed.
     sql: `SELECT c.revision, c.actor, p.email, p.display_name, ap.handle, ${shownEmailSql("ap")} AS show_email,
-                 ecp.proposed_by AS proposer_id, pp.email AS proposer_email,
+                 ap.added_by, ecp.proposed_by AS proposer_id, pp.email AS proposer_email,
                  pp.display_name AS proposer_display_name, xp.handle AS proposer_handle,
-                 ${shownEmailSql("xp")} AS proposer_show_email, c.source, c.diff, c.created_at
+                 ${shownEmailSql("xp")} AS proposer_show_email,
+                 xp.added_by AS proposer_added_by, c.source, c.diff, c.created_at
           FROM change_log c LEFT JOIN person p ON p.id = c.actor
             LEFT JOIN event_participation ap
               ON ap.canonical_event_id = c.canonical_event_id AND ap.person_id = c.actor
@@ -741,8 +754,10 @@ export async function listHistory(
                 display_name: r.display_name,
                 handle: r.handle,
                 show_email: r.show_email,
+                added_by: r.added_by,
               },
               access.event.id,
+              access.participation.personId,
             ),
       proposedBy:
         r.proposer_id === null || r.proposer_email === null
@@ -754,8 +769,10 @@ export async function listHistory(
                 display_name: r.proposer_display_name,
                 handle: r.proposer_handle,
                 show_email: r.proposer_show_email,
+                added_by: r.proposer_added_by,
               },
               access.event.id,
+              access.participation.personId,
             ),
       change: diffSchema.parse(JSON.parse(r.diff)),
       at: r.created_at,
@@ -1270,6 +1287,7 @@ const requestRowSchema = z.object({
   display_name: z.string().nullable(),
   handle: z.string().nullable(),
   show_email: z.number().nullable(),
+  added_by: z.string().nullable(),
 });
 
 const requestAnswerRowSchema = z.object({
@@ -1282,6 +1300,7 @@ const requestAnswerRowSchema = z.object({
   display_name: z.string().nullable(),
   handle: z.string().nullable(),
   show_email: z.number().nullable(),
+  added_by: z.string().nullable(),
 });
 
 /** Every request on this event, oldest first, with its answers; for its page and history. */
@@ -1292,10 +1311,12 @@ export async function listVerifiedRequests(
 ): Promise<VerifiedRequest[]> {
   if (access.participation.visibility === "HIDDEN") return [];
   const eventId = access.event.id;
+  const viewer = access.participation.personId;
   const requests = (
     await storage.query({
       sql: `SELECT r.id, r.kind, r.retain_days, r.asked_by, r.asked_at, r.expires_at, r.closed_at,
-              r.outcome, p.email, p.display_name, ep.handle, ${shownEmailSql("ep")} AS show_email
+              r.outcome, p.email, p.display_name, ep.handle, ${shownEmailSql("ep")} AS show_email,
+              ep.added_by
             FROM verified_request r LEFT JOIN person p ON p.id = r.asked_by
               LEFT JOIN event_participation ep
                 ON ep.canonical_event_id = r.canonical_event_id AND ep.person_id = r.asked_by
@@ -1306,7 +1327,7 @@ export async function listVerifiedRequests(
   const answers = (
     await storage.query({
       sql: `SELECT a.request_id, a.person_id, a.answer, a.answered_via, a.answered_at,
-              p.email, p.display_name, ep.handle, ${shownEmailSql("ep")} AS show_email
+              p.email, p.display_name, ep.handle, ${shownEmailSql("ep")} AS show_email, ep.added_by
             FROM verified_request_answer a
               JOIN verified_request r ON r.id = a.request_id
               JOIN person p ON p.id = a.person_id
@@ -1318,7 +1339,8 @@ export async function listVerifiedRequests(
   ).map((row) => requestAnswerRowSchema.parse(row));
   const waiting = (
     await storage.query({
-      sql: `SELECT ep.person_id, p.email, p.display_name, ep.handle, ${shownEmailSql("ep")} AS show_email
+      sql: `SELECT ep.person_id, p.email, p.display_name, ep.handle, ${shownEmailSql("ep")} AS show_email,
+              ep.added_by
             FROM event_participation ep JOIN person p ON p.id = ep.person_id
             WHERE ep.canonical_event_id = ? AND ep.visibility <> 'HIDDEN'
             ORDER BY ep.created_at, ep.person_id`,
@@ -1336,14 +1358,14 @@ export async function listVerifiedRequests(
       askedBy:
         r.asked_by === null || r.email === null
           ? null
-          : shownAs(r.asked_by, { ...r, email: r.email }, eventId),
+          : shownAs(r.asked_by, { ...r, email: r.email }, eventId, viewer),
       askedAt: r.asked_at,
       expiresAt: r.expires_at,
       closedAt: r.closed_at ?? (open ? null : r.expires_at),
       outcome: r.outcome ?? (open ? null : "lapsed"),
       answers: mine.map((a) => ({
         personId: a.person_id,
-        shown: shownAs(a.person_id, a, eventId),
+        shown: shownAs(a.person_id, a, eventId, viewer),
         answer: a.answer,
         via: a.answered_via,
         at: a.answered_at,
@@ -1351,7 +1373,10 @@ export async function listVerifiedRequests(
       waitingFor: open
         ? waiting
             .filter((w) => !mine.some((a) => a.person_id === w.person_id && a.answer === "yes"))
-            .map((w) => ({ personId: w.person_id, shown: shownAs(w.person_id, w, eventId) }))
+            .map((w) => ({
+              personId: w.person_id,
+              shown: shownAs(w.person_id, w, eventId, viewer),
+            }))
         : [],
     };
   });

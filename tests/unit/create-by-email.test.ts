@@ -56,12 +56,15 @@ it("creates an event for people by email alone, each on their own terms", async 
   expect(res.status).toBe(303);
   const event = res.headers.get("location") ?? "";
   const people = await participants(b, event);
-  // Ann by her handle; Bob and Cat have never signed in, so they show as guests — and
-  // nobody's address appears (DESIGN §10 rc21).
+  // Ann by her handle; Bob and Cat have never signed in, so they show as guests — with the
+  // addresses Ann typed, to Ann alone (DESIGN §10 rc62, amending rc21).
   expect(people).toMatch(/ann <span class="muted">· can edit/);
-  expect(people).toMatch(/Guest \d{4} <span class="muted">· can edit/);
+  expect(people).toMatch(
+    /Guest \d{4} <span class="muted">bob@example.org<\/span> <span class="muted">· can edit/,
+  );
+  expect(people).toMatch(/Guest \d{4} <span class="muted">cat@example.org<\/span>/);
   expect(people.match(/<li>/g)).toHaveLength(3);
-  expect(people).not.toContain("@example.org");
+  expect(people).not.toContain("ann@example.org");
 
   await addAccount(b, "cat@example.org"); // Cat, in no group, sees it at her tier
   const asCat = await (await b.request(event)).text();
@@ -145,8 +148,10 @@ it("from a group: its members are copied in, and anyone else can be added by ema
   const event = res.headers.get("location") ?? "";
   const people = await participants(b, event);
   expect(people).toMatch(/dan <span class="muted">· can edit/);
-  expect(people).toMatch(/<li>Guest \d{4}/); // Eve, who has never signed in
-  expect(people).not.toContain("@example.org");
+  // Eve has never signed in: a guest, with the address Ann typed, to Ann alone (rc62).
+  expect(people).toMatch(/<li>Guest \d{4} <span class="muted">eve@example.org<\/span>/);
+  // Dan has a name of his own, so not even the address Ann typed for him is shown.
+  expect(people).not.toContain("dan@example.org");
 
   // Eve is on the event, not in the group: joining an event is not joining a group.
   await addAccount(b, "eve@example.org");

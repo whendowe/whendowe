@@ -113,14 +113,33 @@ export const shownRowSchema = z.object({
   /** NULL for someone with no row in this container (a removed participant in history). */
   handle: z.string().nullable(),
   show_email: z.number().nullable(),
+  /**
+   * rc62: who typed this person's address here, while the name here is still theirs to give;
+   * NULL where it never was (a group, someone who joined by themselves, a row from before).
+   */
+  added_by: z.string().nullable(),
 });
 
 export type ShownRow = z.infer<typeof shownRowSchema>;
 
-/** The container's handle, else the account's, else a guest name; the address only if shown. */
-export function shownAs(personId: string, row: ShownRow, containerId: string): Shown {
-  const name = row.handle ?? row.display_name ?? guestName(containerId, personId);
-  return { name, email: row.show_email === 1 ? row.email : null };
+/**
+ * A person as `viewerId` sees them in one container (§10 rc21, rc62). The person's own names
+ * come first: their handle here (or a group nickname copied in), then their account's. Then
+ * the name the person who added them gave, then a guest name. Their address only if shown —
+ * or, to whoever typed it, until the person has a name of their own: it shows them nothing new.
+ */
+export function shownAs(
+  personId: string,
+  row: ShownRow,
+  containerId: string,
+  viewerId: string | null,
+): Shown {
+  // While added_by is set, the handle here is the adder's name, not the person's (rc62).
+  const own = row.added_by === null ? row.handle : null;
+  const given = row.added_by === null ? null : row.handle;
+  const name = own ?? row.display_name ?? given ?? guestName(containerId, personId);
+  const typed = row.added_by !== null && row.added_by === viewerId && row.display_name === null;
+  return { name, email: row.show_email === 1 || typed ? row.email : null };
 }
 
 /**
@@ -136,6 +155,9 @@ export function guestName(containerId: string, personId: string): string {
   }
   return `Guest ${1000 + (h % 9000)}`;
 }
+
+/** The people whose address was typed, by person id, with the name given each (rc62). */
+export type Typed = ReadonlyMap<string, string | null>;
 
 /** A handle: what others see. Trimmed, 1–40 characters, no control characters. */
 export const handleSchema = z
@@ -167,30 +189,32 @@ export interface Container {
 }
 
 // One fixed statement per kind: the table is chosen by a switch over constants, never
-// by building SQL from input (§13).
+// by building SQL from input (§13). On an event or a thread, a handle the person sets is
+// theirs from then on, so `added_by` goes (rc62); setting none keeps the name the adder gave.
+const KEEP_GIVEN = `handle = CASE WHEN ? IS NULL AND added_by IS NOT NULL THEN handle ELSE ? END,
+                    added_by = CASE WHEN ? IS NULL THEN added_by ELSE NULL END, show_email = ?`;
+
 const APPEARANCE_UPDATE: Readonly<Record<Container["kind"], string>> = {
   group:
     "UPDATE group_member SET handle = ?, show_email = ? WHERE group_id = ? AND person_id = ? RETURNING person_id",
-  event:
-    "UPDATE event_participation SET handle = ?, show_email = ? WHERE canonical_event_id = ? AND person_id = ? RETURNING person_id",
-  thread:
-    "UPDATE plan_thread_member SET handle = ?, show_email = ? WHERE thread_id = ? AND person_id = ? RETURNING person_id",
+  event: `UPDATE event_participation SET ${KEEP_GIVEN} WHERE canonical_event_id = ? AND person_id = ? RETURNING person_id`,
+  thread: `UPDATE plan_thread_member SET ${KEEP_GIVEN} WHERE thread_id = ? AND person_id = ? RETURNING person_id`,
 };
 
 const APPEARANCE_READ: Readonly<Record<Container["kind"], string>> = {
-  group: `SELECT p.email, p.display_name, x.handle, x.show_email
+  group: `SELECT p.email, p.display_name, x.handle, x.show_email, NULL AS added_by
           FROM group_member x JOIN person p ON p.id = x.person_id
           WHERE x.group_id = ? AND x.person_id = ?`,
-  event: `SELECT p.email, p.display_name, x.handle, x.show_email
+  event: `SELECT p.email, p.display_name, x.handle, x.show_email, x.added_by
           FROM event_participation x JOIN person p ON p.id = x.person_id
           WHERE x.canonical_event_id = ? AND x.person_id = ?`,
-  thread: `SELECT p.email, p.display_name, x.handle, x.show_email
+  thread: `SELECT p.email, p.display_name, x.handle, x.show_email, x.added_by
            FROM plan_thread_member x JOIN person p ON p.id = x.person_id
            WHERE x.thread_id = ? AND x.person_id = ?`,
 };
 
 export interface Appearance {
-  /** This container's own handle; null means the account's. */
+  /** This container's own handle; null means the account's (or, rc62, the name the adder gave). */
   readonly handle: string | null;
   readonly accountHandle: string | null;
   readonly showEmail: boolean;
@@ -211,10 +235,11 @@ export async function appearanceIn(
   if (rows[0] === undefined) return null;
   const r = shownRowSchema.parse(rows[0]);
   return {
-    handle: r.handle,
+    handle: r.added_by === null ? r.handle : null,
     accountHandle: r.display_name,
     showEmail: r.show_email === 1,
-    shown: shownAs(personId, r, container.id),
+    // As the others see them: nobody else typed their address here.
+    shown: shownAs(personId, r, container.id, null),
   };
 }
 
@@ -232,7 +257,10 @@ export async function setAppearance(
   const handle = input.handle.trim() === "" ? null : handleSchema.parse(input.handle);
   const rows = await storage.query({
     sql: APPEARANCE_UPDATE[container.kind],
-    params: [handle, input.showEmail ? 1 : 0, container.id, personId],
+    params:
+      container.kind === "group"
+        ? [handle, input.showEmail ? 1 : 0, container.id, personId]
+        : [handle, handle, handle, input.showEmail ? 1 : 0, container.id, personId],
   });
   return rows.length > 0;
 }

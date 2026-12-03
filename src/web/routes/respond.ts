@@ -301,7 +301,7 @@ ${own}
 /** Who copied this link, for the page to say (rc42); null for a mailed or an older link. */
 async function givenBy(storage: StoragePort, link: ResolvedLink): Promise<string | null> {
   if (link.arrival?.via !== "copied") return null;
-  const people = await listParticipants(storage, link.access.event.id);
+  const people = await listParticipants(storage, link.access.event.id, null);
   const names = new Map(people.map((p) => [p.personId, p.shown.name]));
   return names.get(link.arrival.by ?? "") ?? "Someone";
 }

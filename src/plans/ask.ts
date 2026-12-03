@@ -2,7 +2,7 @@
 import { z } from "zod";
 import { type StoragePort, stmt } from "../db/port.js";
 import { createEvent, eventFieldsSchema } from "../events/event.js";
-import { resolveInvitees } from "../events/participation.js";
+import { resolveInvitees, typedOf } from "../events/participation.js";
 import { PollInputError } from "../events/poll.js";
 import { uuidv7 } from "../ids.js";
 import { findGroupForMember, type GroupMembership, listMembers } from "../people/group.js";
@@ -42,6 +42,8 @@ export const askBodySchema = z.object({
   options: z.array(z.array(eventSchema).max(MAX_OPTION_EVENTS)).max(MAX_OPTIONS),
   /** People named by address, as typed; a group's people come from the group. */
   emails: z.array(z.string().max(320)).max(MAX_ASK_EMAILS),
+  /** rc62: the name given beside an address, by the address as typed (drafts from before: none). */
+  names: z.record(z.string().max(320), z.string().max(40)).optional(),
   /**
    * (rc48) People chosen from the suggestions: a person id, never an address, and the group
    * they were added with. Asking checks again that the author still shares somewhere with each.
@@ -272,11 +274,20 @@ async function question(
     );
   const people = await resolveInvitees(
     storage,
-    [...body.emails, ...addresses.values()].map((email) => ({
-      email,
-      editTier: "view",
-      visibility: "FULL",
-    })),
+    [
+      // rc62: an address typed, with the name given beside it; someone picked was not typed.
+      ...body.emails.map((email) => ({
+        email,
+        editTier: "view" as const,
+        visibility: "FULL" as const,
+        typed: { name: body.names?.[email] ?? null },
+      })),
+      ...[...addresses.values()].map((email) => ({
+        email,
+        editTier: "view" as const,
+        visibility: "FULL" as const,
+      })),
+    ],
     { now: input.now, from: { senderId: input.authorId, groupId: group?.group.id ?? null } },
   );
   return questionThreadStatements(storage, {
@@ -290,6 +301,7 @@ async function question(
     },
     options: body.options,
     people: people.map((p) => p.personId),
+    typed: typedOf(people),
     now: input.now,
     ...(input.newId === undefined ? {} : { newId: input.newId }),
   });

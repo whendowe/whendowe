@@ -7,7 +7,7 @@ import {
   visibilitySchema,
 } from "../people/invite.js";
 import type { KnownPerson } from "../people/known.js";
-import { normalizeEmail } from "../people/person.js";
+import { handleSchema, normalizeEmail } from "../people/person.js";
 import { type Html, html } from "./layout.js";
 
 // The people picker (DESIGN §10 *Asking when*, rc48): one component wherever people are named —
@@ -19,9 +19,11 @@ import { type Html, html } from "./layout.js";
 //
 // Fields: `pc_I` is the chip ("e:" + an address as typed, or "p:" + a person id from the
 // suggestions — never their address), `pt_I` / `pv_I` / `pa_I` its levers, `pg_I` the group
-// it came from. `email` takes any number of addresses pasted at once, each becoming a chip with
-// the levers chosen beside it (`editTier`, `visibility`, `newAsk`). Those names are the ones the
-// one-address forms always used, so posting one address there still works as it did.
+// it came from, `pn_I` the name given for an address (rc62). `email` takes any number of
+// addresses pasted at once, each becoming a chip with the levers chosen beside it (`editTier`,
+// `visibility`, `newAsk`) and, for one address alone, the name beside it (`newName`). Those
+// names are the ones the one-address forms always used, so posting one address there still
+// works as it did.
 
 /** The most chips any one form reads, whatever its own limit. */
 const MAX_FIELDS = 100;
@@ -39,6 +41,11 @@ export interface Chip {
   readonly ask: AskFor | "";
   /** The group whose people were added at once, if it came that way. */
   readonly from: string | null;
+  /**
+   * rc62: for a typed address, the name the adder gave ("" for none) — what the others see
+   * until the person has a name of their own. Never one for someone picked.
+   */
+  readonly name: string;
 }
 
 /** Which levers a chip opens to: a question's have none (rc26). */
@@ -54,6 +61,12 @@ export const NO_LEVERS: Levers = { terms: false, asking: false };
 function field(form: Record<string, unknown>, key: string): string {
   const v = form[key];
   return typeof v === "string" ? v : "";
+}
+
+/** A name given for an address: a handle (rc21), or "" when there is none or it isn't one. */
+export function givenName(raw: string): string {
+  const parsed = handleSchema.safeParse(raw.replace(/\s+/g, " "));
+  return parsed.success ? parsed.data : "";
 }
 
 function askOf(raw: string): AskFor | "" {
@@ -97,11 +110,15 @@ export function readChips(form: Record<string, unknown>, max: number): Chip[] {
       visibility: vis.success ? vis.data : "FULL",
       ask: askOf(field(form, `pa_${i}`)),
       from: from === "" ? null : from,
+      name: kind === "email" ? givenName(field(form, `pn_${i}`)) : "",
     });
   }
   const tier = editTierSchema.safeParse(form.editTier);
   const vis = visibilitySchema.safeParse(form.visibility);
-  for (const value of splitAddresses(field(form, "email")))
+  const pasted = splitAddresses(field(form, "email"));
+  // A name beside the field is for one address: with several, each chip takes its own.
+  const newName = pasted.length === 1 ? givenName(field(form, "newName")) : "";
+  for (const value of pasted)
     chips.push({
       kind: "email",
       value: value.slice(0, 320),
@@ -109,6 +126,7 @@ export function readChips(form: Record<string, unknown>, max: number): Chip[] {
       visibility: vis.success ? vis.data : "FULL",
       ask: askOf(field(form, "newAsk")),
       from: null,
+      name: newName,
     });
   return uniqueChips(chips).slice(0, max);
 }
@@ -169,6 +187,7 @@ export function applyPick(input: {
     visibility: "FULL",
     ask: "",
     from,
+    name: "",
   });
   const rm = /^rm:(\d+)$/.exec(action);
   if (rm !== null) {
@@ -230,9 +249,9 @@ export function chipsRefusal(chips: readonly Chip[], known: readonly KnownPerson
     .join(" ");
 }
 
-/** The address typed, or the person as the suggestions show them. */
+/** The address typed (and the name given it), or the person as the suggestions show them. */
 function chipName(chip: Chip, known: readonly KnownPerson[]): string {
-  if (chip.kind === "email") return chip.value;
+  if (chip.kind === "email") return chip.name === "" ? chip.value : `${chip.name} · ${chip.value}`;
   return known.find((k) => k.personId === chip.value)?.shown.name ?? "Someone";
 }
 
@@ -310,6 +329,10 @@ ${
           : ""
       }</p>`
     : ""
+}${
+  c.kind === "email"
+    ? html`<p><label>Their name <span class="muted">(the others see it instead of the address)</span><br /><input type="text" name="pn_${i}" maxlength="40" value="${c.name}" autocomplete="off" /></label></p>`
+    : ""
 }<p><button type="submit" name="pp" value="rm:${i}">Remove</button></p></details><input type="hidden" name="pc_${i}" value="${c.kind === "email" ? "e:" : "p:"}${c.value}" />${
       c.from === null ? "" : html`<input type="hidden" name="pg_${i}" value="${c.from}" />`
     }</li>`;
@@ -359,6 +382,7 @@ ${
 <p class="muted">${v.lead}</p>
 ${v.chips.length === 0 && v.group === null ? "" : html`<ul class="chips">${groupChip}${chips}</ul>`}
 <p><label>Add by email <span class="muted">(several at once: spaces, commas or new lines between them)</span><br /><textarea name="email" rows="2" style="width:100%"></textarea></label></p>
+<p><label>Their name <span class="muted">(optional, for one address: the others see it instead of the address)</span><br /><input type="text" name="newName" maxlength="40" autocomplete="off" /></label></p>
 <p class="row wrap">${
     v.levers.terms
       ? html`${select("editTier", "Can change it (new)", TIERS, "view")} ${select("visibility", "Sees (new)", SEES, "FULL")} ${

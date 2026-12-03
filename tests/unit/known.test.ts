@@ -74,7 +74,8 @@ it("counts events and threads, newest place first; never a hidden participant, a
   const thread = asked.headers.get("location")?.split("/").at(-1) ?? "";
   await b.storage.batch([
     stmt(
-      "UPDATE plan_thread_member SET handle = 'Lea P' WHERE thread_id = ? AND person_id = ?",
+      // Lea's own handle there: hers from then on, as setAppearance makes it (rc62).
+      "UPDATE plan_thread_member SET handle = 'Lea P', added_by = NULL WHERE thread_id = ? AND person_id = ?",
       thread,
       lea,
     ),

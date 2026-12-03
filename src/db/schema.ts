@@ -391,6 +391,10 @@ export const eventParticipation = sqliteTable(
     // their account's handle; their address is shown to the others only if show_email = 1.
     handle: text("handle"),
     showEmail: integer("show_email").notNull().default(0),
+    // rc62 (DESIGN §10 *The person who added someone sees the address they typed*): who typed
+    // this person's address. While set, `handle` is the name that adder gave, not the person's
+    // own, and the adder sees the address. NULL once the person names themselves here.
+    addedBy: text("added_by").references(() => person.id, { onDelete: "set null" }),
     // rc42 (DESIGN §10 *Who really answered*): how each answer in this row last arrived —
     // session | mailed | copied; NULL = before rc42, not recorded — and, for a copied
     // link, who copied it. A row holds two answers, so two pairs.
@@ -617,6 +621,10 @@ export const planThreadMember = sqliteTable(
     // their account's handle; their address is shown to the others only if show_email = 1.
     handle: text("handle"),
     showEmail: integer("show_email").notNull().default(0),
+    // rc62 (DESIGN §10 *The person who added someone sees the address they typed*): who typed
+    // this person's address. While set, `handle` is the name that adder gave, not the person's
+    // own, and the adder sees the address. NULL once the person names themselves here.
+    addedBy: text("added_by").references(() => person.id, { onDelete: "set null" }),
     // rc42: "only my own email answers for me" in this thread; the person sets it.
     ownAnswersOnly: integer("own_answers_only").notNull().default(0),
   },

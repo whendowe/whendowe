@@ -14,6 +14,7 @@ import {
 import { type Arrival, arrivalOf } from "../events/response.js";
 import { uuidv7 } from "../ids.js";
 import type { GroupMembership } from "../people/group.js";
+import type { Typed } from "../people/person.js";
 import { type PlanEventLike, sameTime } from "./diff.js";
 import {
   deciders,
@@ -985,13 +986,15 @@ async function accept(
         ],
       },
       {
-        // rc42: each member's switch for their own answers comes with them.
+        // rc42: each member's switch for their own answers comes with them. rc62: and an
+        // address typed, who typed it and the name they gave; a handle of their own stays here.
         sql: `INSERT INTO event_participation
                 (canonical_event_id, person_id, edit_tier, visibility, response_kind, created_at,
-                 own_answers_only)
+                 own_answers_only, handle, added_by)
               SELECT ?, m.person_id,
                 CASE WHEN m.person_id IN (SELECT value FROM json_each(?)) THEN 'edit' ELSE 'view' END,
-                'FULL', 'none', ?, m.own_answers_only
+                'FULL', 'none', ?, m.own_answers_only,
+                CASE WHEN m.added_by IS NULL THEN NULL ELSE m.handle END, m.added_by
               FROM plan_thread_member m WHERE m.thread_id = ? AND ${guard}`,
         params: [eventId, editors, input.now, access.thread.id, ...g],
       },
@@ -1199,6 +1202,8 @@ export async function questionThreadStatements(
     readonly fields: Omit<EventFieldsInput, "startLocal" | "endLocal" | "allDay">;
     readonly options: readonly (readonly OptionEventInput[])[];
     readonly people?: readonly string[];
+    /** rc62: those of them whose address was typed, with the name given each. */
+    readonly typed?: Typed;
     readonly verified?: boolean;
     readonly now: string;
     readonly newId?: () => string;
@@ -1256,6 +1261,7 @@ export async function questionThreadStatements(
     tzid: first.tzid ?? "UTC",
     creatorId: input.creatorId,
     memberIds: [...fromGroup, ...(input.people ?? [])],
+    ...(input.typed === undefined ? {} : { typed: input.typed }),
     groupId: input.group?.group.id ?? null,
     // Nobody else yet is a poll made to be shared (rc29).
     alone: true,
@@ -1336,6 +1342,8 @@ export async function createPollThread(
     readonly candidates: readonly CandidateTimeInput[];
     /** People named by address (resolveInvitees): members, whatever terms were typed. */
     readonly people?: readonly string[];
+    /** rc62: those of them whose address was typed, with the name given each. */
+    readonly typed?: Typed;
     /** rc42: a verified poll; a group whose organizers say so makes it verified anyway. */
     readonly verified?: boolean;
     readonly now: string;

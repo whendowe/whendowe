@@ -29,6 +29,7 @@ import {
   applyPick,
   type Chip,
   carriedFilter,
+  givenName,
   NO_LEVERS,
   peoplePicker,
   pickerAction,
@@ -120,7 +121,7 @@ function bodyOf(form: Record<string, unknown>, before: AskBody): AskBody {
       };
     }),
   );
-  const { emails, people } = fromChips(readChips(form, MAX_ASK_EMAILS));
+  const { emails, names, people } = fromChips(readChips(form, MAX_ASK_EMAILS));
   const text = (k: string, max: number) => str(form, k).slice(0, max);
   const opt = (k: string, max: number) => {
     const v = text(k, max).trim();
@@ -133,6 +134,7 @@ function bodyOf(form: Record<string, unknown>, before: AskBody): AskBody {
     tzid: opt("tzid", 64),
     options,
     emails,
+    names,
     people,
     defaults: {
       from: TIME.test(str(form, "new_from")) ? str(form, "new_from") : null,
@@ -155,17 +157,27 @@ function withSids(body: AskBody, newId: () => string = uuidv7): AskBody {
 function chipsOf(body: AskBody): Chip[] {
   const base = { editTier: "view", visibility: "FULL", ask: "" } as const;
   return [
-    ...body.emails.map((value): Chip => ({ ...base, kind: "email", value, from: null })),
+    ...body.emails.map(
+      (value): Chip => ({
+        ...base,
+        kind: "email",
+        value,
+        from: null,
+        name: givenName(body.names?.[value] ?? ""),
+      }),
+    ),
     ...(body.people ?? []).map(
-      (p): Chip => ({ ...base, kind: "person", value: p.id, from: p.from }),
+      (p): Chip => ({ ...base, kind: "person", value: p.id, from: p.from, name: "" }),
     ),
   ];
 }
 
 /** A picker's chips as a question's addresses and people chosen (rc48). */
-export function fromChips(chips: readonly Chip[]): Pick<AskBody, "emails" | "people"> {
+export function fromChips(chips: readonly Chip[]): Pick<AskBody, "emails" | "names" | "people"> {
+  const typed = chips.filter((c) => c.kind === "email");
   return {
-    emails: chips.filter((c) => c.kind === "email").map((c) => c.value),
+    emails: typed.map((c) => c.value),
+    names: Object.fromEntries(typed.filter((c) => c.name !== "").map((c) => [c.value, c.name])),
     people: chips.filter((c) => c.kind === "person").map((c) => ({ id: c.value, from: c.from })),
   };
 }

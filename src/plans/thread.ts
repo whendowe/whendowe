@@ -2,7 +2,7 @@
 import { z } from "zod";
 import type { SqlStatement, StoragePort } from "../db/port.js";
 import { uuidv7 } from "../ids.js";
-import { type Shown, shownAs, shownRowSchema } from "../people/person.js";
+import { type Shown, shownAs, shownRowSchema, type Typed } from "../people/person.js";
 import { hashToken, issueToken } from "../people/tokens.js";
 import { collect } from "../privacy/purge.js";
 
@@ -110,6 +110,8 @@ export async function createThread(
     readonly tzid: string;
     readonly creatorId: string;
     readonly memberIds: readonly string[];
+    /** rc62: those of them whose address the creator typed, with the name given each. */
+    readonly typed?: Typed;
     /** The group it is started from, if any (rc27): the caller has proven membership. */
     readonly groupId?: string | null;
     /** rc42: made verified; a group whose organizers set its default makes it so anyway. */
@@ -133,6 +135,8 @@ export function threadStatements(input: {
   readonly tzid: string;
   readonly creatorId: string;
   readonly memberIds: readonly string[];
+  /** rc62: those of them whose address the creator typed, with the name given each. */
+  readonly typed?: Typed;
   readonly groupId?: string | null;
   /** A poll may start with nobody else in it, to be shared in a group chat (rc29). */
   readonly alone?: boolean;
@@ -161,11 +165,23 @@ export function threadStatements(input: {
         input.verified ? input.now : null,
       ],
     },
-    ...[input.creatorId, ...others].map((personId) => ({
-      sql: `INSERT INTO plan_thread_member (thread_id, person_id, created_at, own_answers_only)
-            VALUES (?, ?, ?, ${OWN_ANSWERS_DEFAULT})`,
-      params: [id, personId, input.now, id, personId],
-    })),
+    ...[input.creatorId, ...others].map((personId) => {
+      // rc62: an address the creator typed keeps who typed it, and the name given, as its handle.
+      const given = personId === input.creatorId ? undefined : input.typed?.get(personId);
+      return {
+        sql: `INSERT INTO plan_thread_member (thread_id, person_id, created_at, own_answers_only, handle, added_by)
+              VALUES (?, ?, ?, ${OWN_ANSWERS_DEFAULT}, ?, ?)`,
+        params: [
+          id,
+          personId,
+          input.now,
+          id,
+          personId,
+          given ?? null,
+          given === undefined ? null : input.creatorId,
+        ],
+      };
+    }),
   ];
   const thread = {
     id,
@@ -267,13 +283,21 @@ export async function findThreadForMember(
     params: [threadId, personId],
   });
   if (rows[0] === undefined) return null;
-  return { thread: toThread(rows[0]), personId, members: await threadMembers(storage, threadId) };
+  return {
+    thread: toThread(rows[0]),
+    personId,
+    members: await threadMembers(storage, threadId, personId),
+  };
 }
 
-/** A thread's members as they are shown, in the order they joined. Callers prove access. */
+/**
+ * A thread's members as `viewerId` sees them (null: as a shared link's guest does), in the
+ * order they joined. Callers prove access.
+ */
 export async function threadMembers(
   storage: StoragePort,
   threadId: string,
+  viewerId: string | null,
 ): Promise<ThreadMember[]> {
   return (
     await storage.query({
@@ -281,7 +305,7 @@ export async function threadMembers(
       sql: `SELECT m.person_id, p.email, p.display_name, m.handle,
               CASE WHEN (SELECT t.verified_at FROM plan_thread t WHERE t.id = m.thread_id) IS NULL
                 THEN m.show_email ELSE 1 END AS show_email,
-              p.guest_at, m.own_answers_only
+              m.added_by, p.guest_at, m.own_answers_only
             FROM plan_thread_member m JOIN person p ON p.id = m.person_id
             WHERE m.thread_id = ? ORDER BY m.created_at, m.person_id`,
       params: [threadId],
@@ -290,7 +314,7 @@ export async function threadMembers(
     const r = memberRowSchema.parse(row);
     return {
       personId: r.person_id,
-      shown: shownAs(r.person_id, r, threadId),
+      shown: shownAs(r.person_id, r, threadId, viewerId),
       guest: r.guest_at !== null,
       ownAnswersOnly: r.own_answers_only === 1,
     };

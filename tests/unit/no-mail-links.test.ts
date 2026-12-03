@@ -88,7 +88,8 @@ async function signIn(h: H, email: string): Promise<Who> {
 /** Someone's shown name on an event, read off the button that removes them. */
 function participantShown(page: string, personId: string): string {
   const name = new RegExp(
-    `<li>([^<]+?) <form method="post" action="[^"]+/people/remove" style="display:inline"><input type="hidden" name="csrf" value="[^"]+" /><input type="hidden" name="person" value="${personId}" />`,
+    // rc62: the address the viewer typed, if they did, follows the name.
+    `<li>([^<]+?)(?: <span class="muted">[^<]*</span>)? <form method="post" action="[^"]+/people/remove" style="display:inline"><input type="hidden" name="csrf" value="[^"]+" /><input type="hidden" name="person" value="${personId}" />`,
   ).exec(page)?.[1];
   if (name === undefined) throw new Error("no Remove for them");
   return name;
