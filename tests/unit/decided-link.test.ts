@@ -125,7 +125,15 @@ it("at BUSY a vote link shows only the time; HIDDEN or cancelled, nothing decide
   await tier("FULL");
   await b.storage.batch([stmt("UPDATE canonical_event SET status = 'cancelled'")]);
   expect(await (await b.request(f.vote)).text()).not.toContain("Decided:");
-  expect((await b.request(f.voteIcs)).status).toBe(404);
+  const gone = await b.request(f.voteIcs);
+  expect(gone.status).toBe(404);
+  expect(await gone.text()).toBe("Nothing here is decided, or this link no longer works.");
+  // The shared link, with nothing left to show, keeps its old line.
+  const share = await (await b.another().request(f.share)).text();
+  expect(share).not.toContain("Decided:");
+  expect(share).toContain(
+    "<p><strong>This is decided.</strong> There's nothing to vote on any more.</p>",
+  );
 });
 
 it("a shared link leads with what was decided at DETAILS, never above", async () => {
@@ -209,6 +217,10 @@ it("a decided plan of several events lists each, its title only where the tier s
   );
   expect(String(part?.value)).toBe(
     '<p class="decided"><strong>Decided:</strong></p><ul><li>Hike &lt;up&gt;, Sun 4 Dec, all day · Hut</li><li>Mon 5 Dec, 19:00–21:00</li></ul><p><a href="/vote/event.ics?t=x" download="event.ics">Add to your calendar</a></p>',
+  );
+  // At DETAILS with no place, no dangling "·".
+  expect(String(decidedPart("in_calendars", [entry({})], "/x")?.value)).toContain(
+    "<strong>Decided:</strong> Sun 4 Dec, all day</p>",
   );
   expect(decidedPart("in_calendars", [], "/x")).toBeNull();
   expect(decidedPart("asking", [], "/x")).toBeNull();
