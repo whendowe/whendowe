@@ -208,7 +208,7 @@ it("What's on is only what you follow, when you're free; what clashes shown, nam
   expect(text).not.toContain(">Social</a>");
   // The class you're going to is listed once, linking to your event; the script leaves it be.
   expect(text).toMatch(
-    /<li class="on fc-f1" data-going [^>]*><span class="when">20:00–21:00<\/span><a [^>]*>Class<\/a> <span class="muted">· Swing school<\/span> · <a href="\/events\/[0-9a-f-]{36}">You're going<\/a><\/li>/,
+    /<li class="on fc-f1" data-going [^>]*><span class="when">20:00–21:00<\/span><a [^>]*>Class<\/a> <span class="muted">· Swing school<\/span> · <a href="\/events\/[0-9a-f-]{36}">You're going<\/a> <form class="go" method="get" action="\/whats-on\/[^"]+\/invite"><input type="hidden" name="e" value="class" \/><input type="hidden" name="from" value="on" \/><button type="submit">Invite<\/button><\/form><\/li>/,
   );
   expect(text).toContain(">Fair</a>");
   expect(text).toContain('data-clashes="0"');

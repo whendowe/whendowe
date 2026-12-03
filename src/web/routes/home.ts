@@ -35,7 +35,14 @@ import {
 } from "./events.js";
 import { FOLLOW_STYLE, FOLLOWING_PATH } from "./following.js";
 import { PLANS_PATH } from "./plans.js";
-import { dayHeading, type From, sheetPath, WHATS_ON_PATH, WHATS_ON_VIEW } from "./whats-on.js";
+import {
+  dayHeading,
+  type From,
+  invitePath,
+  sheetPath,
+  WHATS_ON_PATH,
+  WHATS_ON_VIEW,
+} from "./whats-on.js";
 
 // Home is one list (DESIGN §10 rc62): what needs you, then the next 14 days by day — your
 // events solid, the options of open questions you're in dashed on each of their days — then
@@ -139,6 +146,11 @@ function goingForm(e: OnEvent, ctx: RowContext): Html | string {
   return html` <form class="go" method="post" action="${WHATS_ON_PATH}/${encodeURIComponent(e.calendarId)}/going"><input type="hidden" name="csrf" value="${ctx.csrf}" /><input type="hidden" name="e" value="${e.uid}" /><input type="hidden" name="from" value="${ctx.from}" /><button type="submit">Going</button></form>`;
 }
 
+/** Invite, on a row (rc62): "Who's coming?", a GET that makes nothing until asked. */
+function inviteForm(e: OnEvent, ctx: RowContext): Html {
+  return html` <form class="go" method="get" action="${invitePath(e)}"><input type="hidden" name="e" value="${e.uid}" /><input type="hidden" name="from" value="${ctx.from}" /><button type="submit">Invite</button></form>`;
+}
+
 /** Under the row of what Going just made: "You're going to X · Undo" (rc62). */
 function wentLine(eventId: string, title: string, ctx: RowContext): Html | string {
   if (eventId !== ctx.went) return "";
@@ -161,8 +173,8 @@ function row(r: Row, ctx: RowContext): Html {
       e.clashes ? ` · ${clashText(r.with)}` : ""
     }</span>${
       goes(e) && e.going !== null
-        ? html` · <a href="${EVENTS_PATH}/${e.going.eventId}">You're going</a>${wentLine(e.going.eventId, e.title, ctx)}`
-        : goingForm(e, ctx)
+        ? html` · <a href="${EVENTS_PATH}/${e.going.eventId}">You're going</a>${inviteForm(e, ctx)}${wentLine(e.going.eventId, e.title, ctx)}`
+        : html`${goingForm(e, ctx)}${inviteForm(e, ctx)}`
     }</li>`;
   }
   if (r.kind === "option")

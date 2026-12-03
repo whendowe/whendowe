@@ -439,7 +439,9 @@ it("Going makes an event of yours, a POST with its CSRF; the sheet and the page 
   expect(page).toContain(
     `<li class="on fc-f1" data-going data-start="2026-11-21T18:00:00Z" data-end="2026-11-21T22:00:00Z">`,
   );
-  expect(page).toContain(` · <a href="/events/${id}">You're going</a></li>`);
+  expect(page).toContain(
+    ` · <a href="/events/${id}">You're going</a> <form class="go" method="get" action="${WHATS_ON_PATH}/${calendarId}/invite"><input type="hidden" name="e" value="tonight" /><input type="hidden" name="from" value="on" /><button type="submit">Invite</button></form></li>`,
+  );
   expect(page).not.toContain('Show what clashes</a> <span class="muted" data-clash-count>(1');
   // Other events aren't marked.
   expect(page.split('<li class="on fc-f1" data-going').length).toBe(2);

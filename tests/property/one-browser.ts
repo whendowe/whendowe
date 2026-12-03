@@ -51,6 +51,8 @@ export async function browser(
     capabilities?: CapabilityConfig;
     /** Followed calendars' GET (rc56/rc57); none by default, so a follow waits for the pass. */
     publicGet?: PublicGet;
+    /** rc60: an instance that sends no email; it sends by default. */
+    noMail?: boolean;
   } = {},
 ): Promise<Browser> {
   const client = createClient({ url: ":memory:" });
@@ -84,6 +86,7 @@ export async function browser(
     now,
     ...(options.feedCipher === undefined ? {} : { feedCipher: options.feedCipher }),
     ...(options.capabilities === undefined ? {} : { capabilities: options.capabilities }),
+    ...(options.noMail === undefined ? {} : { noMail: options.noMail }),
   };
   const app = createApp({
     auth,

@@ -162,7 +162,8 @@ function chipsOf(body: AskBody): Chip[] {
   ];
 }
 
-function fromChips(chips: readonly Chip[]): Pick<AskBody, "emails" | "people"> {
+/** A picker's chips as a question's addresses and people chosen (rc48). */
+export function fromChips(chips: readonly Chip[]): Pick<AskBody, "emails" | "people"> {
   return {
     emails: chips.filter((c) => c.kind === "email").map((c) => c.value),
     people: chips.filter((c) => c.kind === "person").map((c) => ({ id: c.value, from: c.from })),
@@ -915,7 +916,8 @@ function addedOf(value: string | undefined, body: AskBody): number | null {
   return Number.isInteger(i) && i >= 0 && i < body.options.length ? i : null;
 }
 
-function problem(err: unknown): string | null {
+/** What a refused Ask says, or null for an error that isn't a refusal. */
+export function askProblem(err: unknown): string | null {
   if (err instanceof ZodError) return err.issues[0]?.message ?? "Check the form.";
   if (err instanceof PollInputError || err instanceof UnreachableAddressError) return err.message;
   return null;
@@ -1058,7 +1060,7 @@ export function registerAskRoutes(app: Hono<AppEnv>, deps: AuthDeps): void {
       }
       asked = await askDraft(deps.storage, { id, authorId: me.personId, now });
     } catch (err) {
-      const message = problem(err);
+      const message = askProblem(err);
       if (message === null) throw err;
       return c.html(
         page(
