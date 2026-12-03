@@ -324,7 +324,8 @@ describe("the shared link's page (rc25, rc29)", () => {
       now: NOW,
     });
     const page = await (await guest.request(path)).text();
-    expect(page).toContain("This is decided.");
+    // rc62: it leads with what was decided.
+    expect(page).toContain('<p class="decided"><strong>Decided:</strong>');
     expect(page).not.toContain('name="name"');
     const late = await guest.request(
       SHARE_PATH,

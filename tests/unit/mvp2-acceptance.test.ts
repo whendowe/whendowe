@@ -169,9 +169,11 @@ it("US-14: the D&D table finds a date and says who's coming — players never si
     expect(sent.filter((m) => m.to === email && m.subject.startsWith("Agreed:"))).toHaveLength(1);
   const event = `/events/${/href="\/events\/([0-9a-f-]+)"/.exec(await dmGet(thread))?.[1] ?? "none"}`;
   expect(await dmGet(event)).toContain("2101-11-08 18:00 – 22:00 · Europe/Prague");
-  // A late vote from a player's old link finds nothing left to vote on.
+  // A player's old link finds nothing left to vote on: it leads with what was decided (rc62).
   const late = lastLinkTo("ann@example.org", "/vote");
-  expect(await (await asPlayer(late)).text()).toContain("There's nothing to vote on any more.");
+  expect(await (await asPlayer(late)).text()).toContain(
+    "<strong>Decided:</strong> Tue 8 Nov, 18:00–22:00",
+  );
 
   // --- "Are you coming?" ----------------------------------------------------------------
   expect(await (await dm(`${event}/links`)).text()).toContain("Sent to 5 people.");
