@@ -180,19 +180,23 @@ it("a question's typed people: the adder sees them, and the event it becomes kee
     fields: { title: "Dinner", location: null, description: null, allDay: false, tzid: "UTC" },
     candidates: [{ startLocal: "2101-12-04T19:00", endLocal: "2101-12-04T21:00" }],
     people: [ann.id, bo.id],
-    typed: new Map([[ann.id, "Ann"]]),
+    // Both typed; Bo with no name given.
+    typed: new Map([
+      [ann.id, "Ann"],
+      [bo.id, null],
+    ]),
     now: NOW,
   });
   const member = async (viewer: string, who: string) =>
     (await threadMembers(b.storage, threadId, viewer)).find((m) => m.personId === who)?.shown;
   expect(await member(mara.id, ann.id)).toEqual({ name: "Ann", email: "ann@example.org" });
   expect(await member(bo.id, ann.id)).toEqual({ name: "Ann", email: null });
-  expect((await member(mara.id, bo.id))?.email).toBeNull();
+  expect((await member(mara.id, bo.id))?.email).toBe("bo@example.org");
   // A shared link's guest sees nobody's address.
   expect(
     (await threadMembers(b.storage, threadId, null)).every((m) => m.shown.email === null),
   ).toBe(true);
-  // Ann's own handle in the question is hers, and ends the adder's view there.
+  // Bo's own handle in the question is his, and ends the adder's view there.
   await setAppearance(b.storage, { kind: "thread", id: threadId }, bo.id, {
     handle: "Bobo",
     showEmail: false,
@@ -213,8 +217,12 @@ it("a question's typed people: the adder sees them, and the event it becomes kee
       ?.shown;
   expect(await on(mara.id, ann.id)).toEqual({ name: "Ann", email: "ann@example.org" });
   expect(await on(bo.id, ann.id)).toEqual({ name: "Ann", email: null });
-  // A handle of their own in the question isn't carried: each place has its own (rc21).
-  expect((await on(mara.id, bo.id))?.name).toMatch(/^Guest \d{4}$/);
+  // A handle of their own in the question isn't carried (each place has its own, rc21),
+  // and nor is an adder's view it ended.
+  expect(await on(mara.id, bo.id)).toEqual({
+    name: expect.stringMatching(/^Guest \d{4}$/),
+    email: null,
+  });
 });
 
 it("when the adder's account goes, nobody sees the address; the name given stays", async () => {
