@@ -316,11 +316,14 @@ it("asking a question: an address typed with a name, and one typed without", asy
     },
     now: NOW,
   });
+  // By address, not position: members come in name order, and a guest name is random.
   const shown = (await threadMembers(b.storage, threadId, mara.id)).map((m) => m.shown);
-  expect(shown.slice(1)).toEqual([
-    { name: "Ann", email: "ann@example.org" },
-    { name: expect.stringMatching(/^Guest \d{4}$/), email: "cat@example.org" },
-  ]);
+  expect(shown).toHaveLength(3);
+  expect(shown.find((s) => s.email === "ann@example.org")).toEqual({
+    name: "Ann",
+    email: "ann@example.org",
+  });
+  expect(shown.find((s) => s.email === "cat@example.org")?.name).toMatch(/^Guest \d{4}$/);
 });
 
 it("their own settings form shows only a handle of their own, never the name given", async () => {
