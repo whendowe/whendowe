@@ -7,6 +7,7 @@ import type { StoragePort } from "../../db/port.js";
 import {
   MAX_INVITEES,
   resolveInvitees,
+  typedOf,
   UnreachableAddressError,
 } from "../../events/participation.js";
 import { type Answer, answerSchema } from "../../events/poll.js";
@@ -1551,7 +1552,13 @@ export function registerPlanRoutes(app: Hono<AppEnv>, deps: PlanRouteDeps): void
     try {
       const people = await resolveInvitees(
         deps.storage,
-        values.emails.map((email) => ({ email, editTier: "view", visibility: "FULL" })),
+        // rc62: every address here was typed (this form has no names: a guest name for now).
+        values.emails.map((email) => ({
+          email,
+          editTier: "view",
+          visibility: "FULL",
+          typed: { name: null },
+        })),
         {
           now: deps.now(),
           from: { senderId: me.personId, groupId: groupId === "" ? null : groupId },
@@ -1564,6 +1571,7 @@ export function registerPlanRoutes(app: Hono<AppEnv>, deps: PlanRouteDeps): void
         tzid: values.tzid === "" ? "UTC" : values.tzid,
         creatorId: me.personId,
         memberIds,
+        typed: typedOf(people),
         verified: values.verified,
         now: deps.now(),
       });

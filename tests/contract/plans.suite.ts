@@ -164,7 +164,7 @@ export function runPlansContract(makePort: () => Promise<StoragePort>): void {
       const access = await findEventForParticipant(port, first.eventId, mara.id);
       expect(access?.event.status).toBe("scheduled");
       expect(access?.event.allDay).toBe(true);
-      expect((await listParticipants(port, first.eventId)).map((p) => p.editTier)).toEqual([
+      expect((await listParticipants(port, first.eventId, null)).map((p) => p.editTier)).toEqual([
         "edit",
         "edit",
       ]);
@@ -242,7 +242,10 @@ export function runPlansContract(makePort: () => Promise<StoragePort>): void {
       // Only the organizer may edit what the group agreed; the others see it.
       const ev = (await agreedEvents(port, b))[0];
       if (ev === undefined) throw new Error();
-      const tiers = (await listParticipants(port, ev.eventId)).map((p) => [p.personId, p.editTier]);
+      const tiers = (await listParticipants(port, ev.eventId, null)).map((p) => [
+        p.personId,
+        p.editTier,
+      ]);
       expect(tiers.sort()).toEqual(
         [
           [ann.id, "edit"],

@@ -15,6 +15,7 @@ import {
   type Shown,
   shownAs,
   shownRowSchema,
+  type Typed,
 } from "../people/person.js";
 import { collect } from "../privacy/purge.js";
 import { isSuppressed } from "../privacy/suppression.js";
@@ -76,6 +77,18 @@ export interface GroupDefault {
   readonly personId: string;
   readonly editTier: EditTier;
   readonly visibility: Visibility;
+  /**
+   * rc62: their address was typed, not picked, with the name the adder gave (null: none). The
+   * adder sees the address until the person has a name of their own.
+   */
+  readonly typed?: { readonly name: string | null };
+}
+
+/** The typed among resolved people (resolveInvitees), for a thread's members. */
+export function typedOf(people: readonly GroupDefault[]): Typed {
+  return new Map(
+    people.flatMap((p) => (p.typed === undefined ? [] : [[p.personId, p.typed.name] as const])),
+  );
 }
 
 const defaultRowSchema = z.object({
@@ -152,14 +165,18 @@ export async function setInCalendar(
 
 const participantRowSchema = participationRowSchema.extend(shownRowSchema.shape);
 
-/** Everyone taking part, for someone who has already passed findEventForParticipant. */
+/**
+ * Everyone taking part, as `viewerId` sees them, for someone who has already passed
+ * findEventForParticipant.
+ */
 export async function listParticipants(
   storage: StoragePort,
   eventId: string,
+  viewerId: string | null,
 ): Promise<ParticipantView[]> {
   const rows = await storage.query({
     sql: `SELECT ${PARTICIPATION_COLUMNS},
-                 p.email, p.display_name, ep.handle, ${shownEmailSql("ep")} AS show_email
+                 p.email, p.display_name, ep.handle, ${shownEmailSql("ep")} AS show_email, ep.added_by
           FROM event_participation ep JOIN person p ON p.id = ep.person_id
           WHERE ep.canonical_event_id = ?
           ORDER BY ep.edit_tier = 'edit' DESC, ep.created_at, ep.person_id`,
@@ -167,7 +184,7 @@ export async function listParticipants(
   });
   return rows.map((row) => {
     const r = participantRowSchema.parse(row);
-    return { ...toParticipation(row), shown: shownAs(r.person_id, r, eventId) };
+    return { ...toParticipation(row), shown: shownAs(r.person_id, r, eventId, viewerId) };
   });
 }
 
@@ -267,6 +284,11 @@ export async function addParticipant(
     readonly email: string;
     readonly editTier: EditTier;
     readonly visibility: Visibility;
+    /**
+     * rc62: the address was typed (not picked from the suggestions), with the name the adder
+     * gave, if any: the adder sees the address until the person has a name of their own.
+     */
+    readonly typed?: { readonly name: string | null };
     readonly now: string;
     readonly newId?: () => string;
   },
@@ -306,9 +328,11 @@ export async function addParticipant(
     {
       // rc42: someone in the event's group brings their default for their own answers.
       sql: `INSERT INTO event_participation
-              (canonical_event_id, person_id, edit_tier, visibility, response_kind, created_at, own_answers_only)
+              (canonical_event_id, person_id, edit_tier, visibility, response_kind, created_at, own_answers_only,
+               handle, added_by)
             SELECT ?, ?, ?, ?, 'none', ?,
-              coalesce((SELECT default_own_answers_only FROM group_member WHERE group_id = ? AND person_id = ?), 0)
+              coalesce((SELECT default_own_answers_only FROM group_member WHERE group_id = ? AND person_id = ?), 0),
+              ?, ?
             WHERE EXISTS (SELECT 1 FROM event_participant_change WHERE id = ?)`,
       params: [
         eventId,
@@ -318,6 +342,8 @@ export async function addParticipant(
         input.now,
         access.event.groupId,
         person.id,
+        input.typed?.name ?? null,
+        input.typed === undefined ? null : access.participation.personId,
         changeId,
       ],
     },
@@ -432,11 +458,13 @@ const participantChangeRowSchema = z.object({
   person_name: z.string().nullable(),
   person_handle: z.string().nullable(),
   person_show_email: z.number().nullable(),
+  person_added_by: z.string().nullable(),
   actor_id: z.string(),
   actor_email: z.string(),
   actor_name: z.string().nullable(),
   actor_handle: z.string().nullable(),
   actor_show_email: z.number().nullable(),
+  actor_added_by: z.string().nullable(),
   created_at: z.string(),
 });
 
@@ -451,8 +479,9 @@ export async function listParticipantChanges(
   const rows = await storage.query({
     sql: `SELECT c.action, c.person_id, p.email AS person_email, p.display_name AS person_name,
                  px.handle AS person_handle, ${shownEmailSql("px")} AS person_show_email,
-                 c.actor_id, a.email AS actor_email, a.display_name AS actor_name,
-                 ax.handle AS actor_handle, ${shownEmailSql("ax")} AS actor_show_email, c.created_at
+                 px.added_by AS person_added_by, c.actor_id, a.email AS actor_email, a.display_name AS actor_name,
+                 ax.handle AS actor_handle, ${shownEmailSql("ax")} AS actor_show_email,
+                 ax.added_by AS actor_added_by, c.created_at
           FROM event_participant_change c JOIN person p ON p.id = c.person_id
             JOIN person a ON a.id = c.actor_id
             LEFT JOIN event_participation px
@@ -476,8 +505,10 @@ export async function listParticipantChanges(
           display_name: r.person_name,
           handle: r.person_handle,
           show_email: r.person_show_email,
+          added_by: r.person_added_by,
         },
         access.event.id,
+        access.participation.personId,
       ),
       actor: shownAs(
         r.actor_id,
@@ -486,8 +517,10 @@ export async function listParticipantChanges(
           display_name: r.actor_name,
           handle: r.actor_handle,
           show_email: r.actor_show_email,
+          added_by: r.actor_added_by,
         },
         access.event.id,
+        access.participation.personId,
       ),
       at: r.created_at,
     };
@@ -508,6 +541,7 @@ export async function resolveInvitees(
     readonly email: string;
     readonly editTier: EditTier;
     readonly visibility: Visibility;
+    readonly typed?: { readonly name: string | null };
   }[],
   options: {
     readonly now: string;
@@ -532,6 +566,7 @@ export async function resolveInvitees(
       email: person.email,
       editTier: row.editTier,
       visibility: row.visibility,
+      ...(row.typed === undefined ? {} : { typed: row.typed }),
     });
   }
   return [...byPerson.values()];

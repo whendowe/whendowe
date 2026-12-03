@@ -44,6 +44,7 @@ import {
   resolveInvitees,
   setInCalendar,
   TAKES_PEOPLE,
+  typedOf,
   UnreachableAddressError,
 } from "../../events/participation.js";
 import { MAX_CANDIDATES, PollInputError, validateCandidates } from "../../events/poll.js";
@@ -270,9 +271,9 @@ export function arrivalNote(
   return html` <span class="muted">· by the link ${by} copied for ${mine ? "you" : "them"}</span>`;
 }
 
-/** Everyone on the event by id, for naming who copied a link. */
+/** Everyone on the event by id, for naming who copied a link (a name is the same to anyone). */
 async function namesOn(deps: EventRouteDeps, eventId: string): Promise<Map<string, string>> {
-  const people = await listParticipants(deps.storage, eventId);
+  const people = await listParticipants(deps.storage, eventId, null);
   return new Map(people.map((p) => [p.personId, p.shown.name]));
 }
 /** A poll's own path, for one made with people by email alone (DESIGN rc15). */
@@ -729,7 +730,14 @@ async function invitees(
       throw new PollInputError(
         "Someone chosen is no longer someone you share a group, event or thread with: remove them first.",
       );
-    return { email, editTier: c.editTier, visibility: c.visibility, ask: c.ask };
+    return {
+      email,
+      editTier: c.editTier,
+      visibility: c.visibility,
+      ask: c.ask,
+      // rc62: a typed address, with the name given beside it; someone picked was not typed.
+      ...(c.kind === "email" ? { typed: { name: c.name === "" ? null : c.name } } : {}),
+    };
   });
   const people = await resolveInvitees(deps.storage, rows, { now: deps.now(), from });
   const asked = new Map<string, Request>();
@@ -1307,7 +1315,9 @@ async function eventPage(
   const { event, participation } = access;
   const vis = participation.visibility;
   const see = (part: Parameters<typeof canSee>[1]) => canSee(vis, part);
-  const people = see("participants") ? await listParticipants(deps.storage, event.id) : [];
+  const people = see("participants")
+    ? await listParticipants(deps.storage, event.id, participation.personId)
+    : [];
   const edits = (await listHistory(deps.storage, access))
     .map((entry) => ({
       ...entry,
@@ -1752,6 +1762,7 @@ ${pollForm(`/groups/${membership.group.id}/polls`, csrf, values, error, html`${a
         fields: input.fields,
         candidates: input.candidates,
         people: people.map((p) => p.personId),
+        typed: typedOf(people),
         verified: values.verified,
         now: deps.now(),
       });
@@ -2171,7 +2182,7 @@ ${pollForm(`/groups/${membership.group.id}/polls`, csrf, values, error, html`${a
     const chips = readChips(form, PEOPLE_ROWS);
     const pick = pickerAction(form);
     if (pick !== null) {
-      const taking = await listParticipants(deps.storage, access.event.id);
+      const taking = await listParticipants(deps.storage, access.event.id, me.personId);
       const next = applyPick({
         chips,
         action: pick,
@@ -2217,6 +2228,7 @@ ${pollForm(`/groups/${membership.group.id}/polls`, csrf, values, error, html`${a
         email,
         editTier: chip.editTier,
         visibility: chip.visibility,
+        ...(chip.kind === "email" ? { typed: { name: chip.name === "" ? null : chip.name } } : {}),
         now: deps.now(),
       });
       if (added.kind === "forbidden")
@@ -2364,7 +2376,7 @@ ${pollForm(`/groups/${membership.group.id}/polls`, csrf, values, error, html`${a
         ),
         409,
       );
-    const them = (await listParticipants(deps.storage, access.event.id)).find(
+    const them = (await listParticipants(deps.storage, access.event.id, me.personId)).find(
       (p) => p.personId === personId,
     );
     if (them?.ownAnswersOnly === true)
@@ -2397,7 +2409,7 @@ ${pollForm(`/groups/${membership.group.id}/polls`, csrf, values, error, html`${a
         await eventPage(c, deps, access, me.csrfToken, "They have nothing to answer here."),
         409,
       );
-    const shown = (await listParticipants(deps.storage, access.event.id)).find(
+    const shown = (await listParticipants(deps.storage, access.event.id, me.personId)).find(
       (p) => p.personId === personId,
     )?.shown.name;
     // The link is on this page: keep it out of caches and Referer headers.
@@ -2624,7 +2636,8 @@ export function googleNoticeRunner(deps: EventRouteDeps): HeldRunner {
     let subject: string;
     let text: string;
     if (outcome === "proposed") {
-      const editors = (await listParticipants(deps.storage, event.id))
+      // Names only, in mail: the same to anyone.
+      const editors = (await listParticipants(deps.storage, event.id, null))
         .filter((p) => p.editTier === "edit" && p.personId !== actorId)
         .map((p) => p.shown.name)
         // Alphabetical: people added in the same instant have no order of their own.

@@ -374,6 +374,10 @@ export async function eraseAccount(
     { sql: "DELETE FROM calendar_connection WHERE owner_id = ?", params: [p] },
     // Opt-outs from this person: nobody is left for them to stop (rc24).
     { sql: "DELETE FROM mail_suppression WHERE scope = 'person' AND scope_id = ?", params: [p] },
+    // rc62: the addresses they typed are shown to nobody now; the names they gave stay. The
+    // foreign key would; said here, as the others are.
+    { sql: "UPDATE event_participation SET added_by = NULL WHERE added_by = ?", params: [p] },
+    { sql: "UPDATE plan_thread_member SET added_by = NULL WHERE added_by = ?", params: [p] },
     { sql: "DELETE FROM person WHERE id = ?", params: [p] },
     {
       sql: "INSERT INTO erasure_ledger (kind, id, erased_at) VALUES ('person', ?, ?) ON CONFLICT DO NOTHING",

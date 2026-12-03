@@ -76,7 +76,7 @@ export function runEventsContract(makePort: () => Promise<StoragePort>): void {
       });
       // Times normalised to the canonical wall-clock form.
       expect(event.startLocal).toBe("2101-10-20T19:00:00");
-      const people = await listParticipants(port, event.id);
+      const people = await listParticipants(port, event.id, null);
       expect(people.find((p) => p.personId === dm.id)).toMatchObject({
         editTier: "edit",
         visibility: "FULL",

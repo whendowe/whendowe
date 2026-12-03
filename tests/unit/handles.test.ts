@@ -9,21 +9,22 @@ const row = (over: Partial<Parameters<typeof shownAs>[1]> = {}) => ({
   display_name: null,
   handle: null,
   show_email: 0,
+  added_by: null,
   ...over,
 });
 
 it("the container's handle wins, then the account's, then a guest name", () => {
-  expect(shownAs("p1", row({ handle: "Kestrel", display_name: "Lena" }), "g1").name).toBe(
+  expect(shownAs("p1", row({ handle: "Kestrel", display_name: "Lena" }), "g1", null).name).toBe(
     "Kestrel",
   );
-  expect(shownAs("p1", row({ display_name: "Lena" }), "g1").name).toBe("Lena");
-  expect(shownAs("p1", row(), "g1").name).toBe(guestName("g1", "p1"));
+  expect(shownAs("p1", row({ display_name: "Lena" }), "g1", null).name).toBe("Lena");
+  expect(shownAs("p1", row(), "g1", null).name).toBe(guestName("g1", "p1"));
 });
 
 it("an address is shown only where its owner turned it on", () => {
-  expect(shownAs("p1", row(), "g1").email).toBeNull();
-  expect(shownAs("p1", row({ show_email: null }), "g1").email).toBeNull(); // no row here
-  expect(shownAs("p1", row({ show_email: 1 }), "g1").email).toBe("lena@example.org");
+  expect(shownAs("p1", row(), "g1", null).email).toBeNull();
+  expect(shownAs("p1", row({ show_email: null }), "g1", null).email).toBeNull(); // no row here
+  expect(shownAs("p1", row({ show_email: 1 }), "g1", null).email).toBe("lena@example.org");
 });
 
 it("a guest name is stable in one place, differs between places, and holds nothing of the address", () => {

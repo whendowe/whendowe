@@ -130,7 +130,7 @@ export async function resolveShareLink(
   const thread = await findThreadById(storage, threadId);
   // rc42: a verified thread's shared link is gone; this is the backstop.
   if (thread === null || thread.verifiedAt !== null) return null;
-  const names = (await threadMembers(storage, threadId)).map(memberName);
+  const names = (await threadMembers(storage, threadId, null)).map(memberName);
   return { thread, names, open: await anythingOnTable(storage, threadId), tokenHash };
 }
 
@@ -151,7 +151,7 @@ export async function questionAsOutsider(
   readonly members: readonly ThreadMember[];
 }> {
   // An address a member shows to the thread is not shown to whoever holds the link.
-  const members = (await threadMembers(storage, question.thread.id)).map((m) => ({
+  const members = (await threadMembers(storage, question.thread.id, null)).map((m) => ({
     ...m,
     shown: { ...m.shown, email: null },
   }));
@@ -235,7 +235,7 @@ export async function claimName(
     throw new ThreadInputError(parsed.error.issues[0]?.message ?? "Choose a name.");
   const name = parsed.data.replace(/\s+/g, " ");
   const threadId = question.thread.id;
-  const names = (await threadMembers(storage, threadId)).map(memberName);
+  const names = (await threadMembers(storage, threadId, null)).map(memberName);
   if (names.some((n) => nameKey(n) === nameKey(name))) return { kind: "taken" };
   const dayAgo = new Date(Date.parse(input.now) - DAY_MS).toISOString();
   const [count] = await storage.query({

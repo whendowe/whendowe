@@ -46,6 +46,7 @@ const chip = (kind: Chip["kind"], value: string, more: Partial<Chip> = {}): Chip
   visibility: "FULL",
   ask: "",
   from: null,
+  name: "",
   ...more,
 });
 

@@ -151,7 +151,8 @@ export async function listMembers(
   membership: GroupMembership,
 ): Promise<GroupMemberView[]> {
   const rows = await storage.query({
-    sql: `SELECT p.id AS person_id, p.email, p.display_name, m.handle, m.show_email, m.role
+    sql: `SELECT p.id AS person_id, p.email, p.display_name, m.handle, m.show_email,
+                 NULL AS added_by, m.role
           FROM group_member m JOIN person p ON p.id = m.person_id
           WHERE m.group_id = ?
           ORDER BY m.role = 'organizer' DESC, m.joined_at, p.id`,
@@ -161,7 +162,8 @@ export async function listMembers(
     const r = memberRowSchema.parse(row);
     return {
       personId: r.person_id,
-      shown: shownAs(r.person_id, r, membership.group.id),
+      // A group's members joined by accepting an invite: nobody else named them (rc62).
+      shown: shownAs(r.person_id, r, membership.group.id, null),
       role: r.role,
     };
   });

@@ -269,7 +269,7 @@ export function runErasureContract(makePort: () => Promise<StoragePort>): void {
       expect(proposal.map((r) => r.status)).toEqual(["withdrawn"]);
       expect(proposal[0]?.proposed_by).not.toBe(created?.actorId);
       // He's no longer on it; Mara is.
-      expect((await listParticipants(port, jam.event.id)).map((p) => p.personId)).toEqual([
+      expect((await listParticipants(port, jam.event.id, null)).map((p) => p.personId)).toEqual([
         f.mara.id,
       ]);
 
