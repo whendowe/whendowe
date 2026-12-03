@@ -278,13 +278,17 @@ it("tapping a free day fills the blank A, then adds an option of the defaults, e
   const b = await browser({ now: () => NOW });
   const f = await start(b);
   const page = await (await b.request(f.path)).text();
-  // December 2101: Monday-first whole weeks, so 28–30 November open it, dashed.
-  expect(page).toContain("<strong>December 2101</strong>");
+  // rc62: five weeks from today's (Thu 1 Dec 2101), Monday-first, so 28–30 November open
+  // it, dashed as gone, and it runs to 1 January.
+  expect(page).toContain("<strong>November 2101 – January 2102</strong>");
+  expect(page).toContain('name="m" value="2101-12-01"');
   expect(page).toContain(
     'value="add:2101-11-28" aria-label="Add 2101-11-28" data-day="2101-11-28">28</button>',
   );
   expect(page).toMatch(/<button class="day out" type="submit" name="act" value="add:2101-11-28"/);
   expect(page).toContain('class="day today"');
+  expect(page).toContain('data-day="2102-01-01"');
+  expect(page).not.toContain('data-day="2102-01-02"');
   const tap = {
     ...PIZZA,
     o0e0day: "",
@@ -298,7 +302,8 @@ it("tapping a free day fills the blank A, then adds an option of the defaults, e
     (await findAskDraft(b.storage, { id: f.id, authorId: f.mara }))?.body.options ?? [];
   // A new question's blank A is the first tap's: never a B beside an empty A.
   const res = await f.send({ ...tap, act: "add:2101-12-24" });
-  expect(res.headers.get("location")).toBe(`${f.path}?saved=1&m=2101-12&added=0`);
+  // No view was sent, so it opens on the tapped day's week (rc62).
+  expect(res.headers.get("location")).toBe(`${f.path}?saved=1&m=2101-12-24&added=0`);
   const after = await (await b.request(res.headers.get("location") ?? "")).text();
   expect(after).toContain(
     'Added Sat 24 Dec, 18:30 as A <button class="link" type="submit" name="act" value="remove:0">Undo</button>',
@@ -310,7 +315,7 @@ it("tapping a free day fills the blank A, then adds an option of the defaults, e
   ]);
   // The next tap, with A filled, is a new option after it.
   const next = await f.send({ ...filled, act: "add:2101-12-26" });
-  expect(next.headers.get("location")).toBe(`${f.path}?saved=1&m=2101-12&added=1`);
+  expect(next.headers.get("location")).toBe(`${f.path}?saved=1&m=2101-12-26&added=1`);
   const two = await (await b.request(next.headers.get("location") ?? "")).text();
   expect(two).toContain(
     'Added Mon 26 Dec, 18:30 as B <button class="link" type="submit" name="act" value="remove:1">Undo</button>',
@@ -347,7 +352,7 @@ it("a tap fills only a blank option, keeping its name, and finds none when every
 
   // A blank A with a name of its own: the tap gives it a day and keeps the name.
   expect(await tap({ ...days(""), o0e0name: "Dinner" }, "2101-12-10")).toBe(
-    `${f.path}?saved=1&m=2101-12&added=0`,
+    `${f.path}?saved=1&m=2101-12-10&added=0`,
   );
   expect((await options())[0]?.[0]?.title).toBe("Dinner");
   expect(await starts()).toEqual([["2101-12-10T19:00"]]);
@@ -363,7 +368,7 @@ it("a tap fills only a blank option, keeping its name, and finds none when every
   // "+ A time" adds a blank C after A and B; the tap fills C and leaves A and B as they are.
   await f.send({ ...base, ...days("2101-12-10", "2101-12-11"), act: "option" });
   expect(await tap(days("2101-12-10", "2101-12-11", ""), "2101-12-12")).toBe(
-    `${f.path}?saved=1&m=2101-12&added=2`,
+    `${f.path}?saved=1&m=2101-12-12&added=2`,
   );
   expect(await starts()).toEqual([
     ["2101-12-10T19:00"],
@@ -373,7 +378,7 @@ it("a tap fills only a blank option, keeping its name, and finds none when every
 
   // A emptied in the form is blank again, ahead of the others: the tap fills it, and says A.
   expect(await tap(days("", "2101-12-11", "2101-12-12"), "2101-12-13")).toBe(
-    `${f.path}?saved=1&m=2101-12&added=0`,
+    `${f.path}?saved=1&m=2101-12-13&added=0`,
   );
   expect(await starts()).toEqual([
     ["2101-12-13T19:00"],
@@ -385,7 +390,7 @@ it("a tap fills only a blank option, keeping its name, and finds none when every
   await f.send({ ...base, ...days("2101-12-13", "2101-12-11", "2101-12-12"), act: "option" });
   await f.send({ ...base, ...days("2101-12-13", "2101-12-11", "2101-12-12", ""), act: "and:3" });
   expect(await tap(days("2101-12-13", "2101-12-11", "2101-12-12", ""), "2101-12-14")).toBe(
-    `${f.path}?saved=1&m=2101-12&added=4`,
+    `${f.path}?saved=1&m=2101-12-14&added=4`,
   );
   expect((await options())[3]).toHaveLength(2);
   expect(await starts()).toHaveLength(5);
@@ -526,7 +531,7 @@ it("Hours shows four days by the hour; a free hour adds an option of the length 
     act: "addh:2101-12-18T12:00",
   });
   expect(res.headers.get("location")).toBe(
-    `${f.path}?saved=1&v=hours&m=2101-12&added=1&d=2101-12-17`,
+    `${f.path}?saved=1&v=hours&m=2101-12-18&added=1&d=2101-12-17`,
   );
   const after = await (await b.request(res.headers.get("location") ?? "")).text();
   expect(after).toContain("Added Sun 18 Dec, 12:00 as B");
@@ -723,3 +728,4 @@ it("in Hours a timed event has a grip at each end; dragging one moves it by whol
   expect(full).not.toContain('value="addh:');
   expect(full).toContain('<span class="hour" data-at="2101-12-17T12:00"></span>');
 });
+
