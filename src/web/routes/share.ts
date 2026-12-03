@@ -263,7 +263,7 @@ ${statusLine(s.step)}
 ${move}${body}
 ${keep}
 ${s.notes === "" ? "" : html`<h2>Notes</h2>${s.notes}`}
-<p class="muted">Anyone with this link can answer${who.kind === "account" ? "" : ", no account needed"}.</p></div>${busy === null ? "" : busyAssets()}`;
+${q.open ? html`<p class="muted">Anyone with this link can answer${who.kind === "account" ? "" : ", no account needed"}.</p>` : ""}</div>${busy === null ? "" : busyAssets()}`;
   // Signed in, the page acts as the account: its header says which (§13 rc18).
   return who.kind === "account"
     ? page(c, q.thread.name, content)

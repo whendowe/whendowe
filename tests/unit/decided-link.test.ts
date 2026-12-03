@@ -138,6 +138,8 @@ it("a shared link leads with what was decided at DETAILS, never above", async ()
   );
   expect(page).toContain(`href="${f.shareIcs.replaceAll("&", "&amp;")}" download="event.ics"`);
   expect(page).not.toContain("This is decided.");
+  // Nobody can answer any more, so the page doesn't say they can.
+  expect(page).not.toContain("Anyone with this link can answer");
   const res = await guest.request(f.shareIcs);
   expect(res.status).toBe(200);
   expect(res.headers.get("cache-control")).toBe("no-store");
