@@ -1541,7 +1541,7 @@ it("an editor copies a person's link instead of emailing it: fresh each time, sh
   const ann = await join(h, dm, group, "ann@example.org", "view", "FULL");
   const event = await createVia(h, dm, group);
   const page = await text(h, event, dm);
-  expect(page).toContain(`action="${event}/people/link"`);
+  expect(page).toContain(`action="${event}/people/link#people"`);
   expect(page).toContain("Copy their link");
   const annId = /name="person" value="([^"]+)" \/><button type="submit">Copy their link/.exec(
     page.slice(page.indexOf("ann")),
@@ -1557,10 +1557,11 @@ it("an editor copies a person's link instead of emailing it: fresh each time, sh
   expect(res.headers.get("referrer-policy")).toBe("no-referrer");
   const body = await res.text();
   expect(body).toContain("This link answers as ann. Send it only to ann.");
-  expect(body).toContain("It works for 14 days.");
+  expect(body).toContain("It works for 14 days");
   expect(body).toContain('aria-label="ann&#39;s link"');
-  expect(body).toMatch(/<title>[^<]*Their link/);
-  expect(body).toContain(`<a href="${event}">Back</a>`);
+  // rc62: back on the event, in ann's row, not on a page of its own.
+  expect(body).toMatch(/<title>[^<]*Session 12/);
+  expect(body.indexOf('aria-label="ann&#39;s link"')).toBeGreaterThan(body.indexOf('id="people"'));
   expect(h.sent.length).toBe(before); // copied, not mailed
   const link = /https:\/\/[^\s"<]+\/respond\?t=[A-Za-z0-9_-]+/.exec(body)?.[0] ?? "";
   const path = new URL(link).pathname + new URL(link).search;

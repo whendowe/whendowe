@@ -522,7 +522,7 @@ it("the organizer copies a member's own link instead of emailing it: fresh, show
   const f = await signedInPoll(b, ["david", "ana"]);
   const page = await (await b.request(f.thread)).text();
   expect(page).toContain("Their own links");
-  expect(page).toContain(`action="${f.thread}/links/copy"`);
+  expect(page).toContain(`action="${f.thread}/links/copy#links"`);
   const david = f.rest[0]?.id ?? "";
   const copy = async () =>
     b.request(`${f.thread}/links/copy`, post({ csrf: (await home(b)).csrf, person: david }));
@@ -534,7 +534,7 @@ it("the organizer copies a member's own link instead of emailing it: fresh, show
   // In the name the thread shows him by: he chose none, so a guest name (rc21). His row,
   // by his id: rows go in name order, and guest names are random, so his isn't always first.
   const name = new RegExp(
-    `<strong>([^<]+)</strong></span><form method="post" action="[^"]+/links/copy"><input type="hidden" name="csrf" value="[^"]+" /><input type="hidden" name="person" value="${david}" />`,
+    `<strong>([^<]+)</strong></span><form method="post" action="[^"]+/links/copy#links"><input type="hidden" name="csrf" value="[^"]+" /><input type="hidden" name="person" value="${david}" />`,
   ).exec(page)?.[1];
   expect(name).toMatch(/^Guest \d+$/);
   expect(body).toContain(`This link answers as ${name}. Send it only to ${name}.`);
@@ -955,15 +955,16 @@ it("copying refuses a guest, a form without its token, and a thread with nothing
   const copy = async (person: string, csrf?: string) =>
     b.request(`${f.thread}/links/copy`, post({ csrf: csrf ?? (await home(b)).csrf, person }));
   const ok = await (await copy(f.rest[1]?.id ?? "")).text();
-  expect(ok).toContain("It works for 14 days.");
+  expect(ok).toContain("It works for 14 days");
   expect(ok).toMatch(/aria-label="Guest \d+&#39;s link"/);
-  expect(ok).toMatch(/<title>[^<]*Their link/);
+  // rc62: back on the thread, in their row of its links.
+  expect(ok).toContain('<section class="links" id="links">');
   // A guest answered from the shared link: they have that, and their claim link.
   await b.storage.batch([
     { sql: "UPDATE person SET guest_at = ? WHERE id = ?", params: [NOW, f.rest[0]?.id ?? ""] },
   ]);
   const page = await (await b.request(f.thread)).text();
-  expect(page.match(/\/links\/copy"/g)).toHaveLength(1); // only Ana's
+  expect(page.match(/\/links\/copy#links"/g)).toHaveLength(1); // only Ana's
   const guest = await copy(f.rest[0]?.id ?? "");
   expect(guest.status).toBe(409);
   expect(await guest.text()).toContain("They have no link of their own here.");

@@ -50,6 +50,11 @@ export async function issueVoteLinks(
     readonly only?: string;
     /** To copy, not to email (rc36): replace their link even within the resend hour. */
     readonly copy?: boolean;
+    /**
+     * rc62: only for people with no link that still works, so no link already sent stops
+     * working ("Make links for everyone without one"). A live link counts as throttled.
+     */
+    readonly missing?: boolean;
   },
 ): Promise<IssueVoteLinksResult> {
   if (access.thread.organizerId !== access.personId) return { kind: "forbidden" };
@@ -91,7 +96,7 @@ export async function issueVoteLinks(
             ON CONFLICT (thread_id, person_id) DO UPDATE
               SET token_hash = excluded.token_hash, expires_at = excluded.expires_at, created_at = excluded.created_at,
                 origin = excluded.origin, issued_by = excluded.issued_by
-              WHERE plan_vote_token.created_at <= ?
+              WHERE plan_vote_token.created_at <= ? AND (? = 0 OR plan_vote_token.expires_at <= ?)
             RETURNING person_id`,
       params: [
         issued.hash,
@@ -102,6 +107,8 @@ export async function issueVoteLinks(
         input.copy === true ? "copied" : "mailed",
         input.copy === true ? access.personId : null,
         resendCutoff,
+        input.missing === true ? 1 : 0,
+        input.now,
       ],
     });
     if (stored.length === 1)

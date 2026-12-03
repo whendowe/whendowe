@@ -30,7 +30,9 @@ async function create(b: Browser, path: string, fields: Record<string, string>) 
 }
 
 const participants = async (b: Browser, event: string) =>
-  /<h2>Taking part<\/h2><ul>(.*?)<\/ul>/s.exec(await (await b.request(event)).text())?.[1] ?? "";
+  /<h2 id="people">Taking part<\/h2><ul>(.*?)<\/ul>/s.exec(
+    await (await b.request(event)).text(),
+  )?.[1] ?? "";
 
 it("creates an event for people by email alone, each on their own terms", async () => {
   const b = await browser();
