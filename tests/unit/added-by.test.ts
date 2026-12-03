@@ -5,18 +5,20 @@ import { createEvent, findEventForParticipant } from "../../src/events/event.js"
 import { addParticipant, listParticipants } from "../../src/events/participation.js";
 import { createGroup, findGroupForMember } from "../../src/people/group.js";
 import {
+  appearanceIn,
   findOrCreatePerson,
   type Shown,
   setAccountHandle,
   setAppearance,
 } from "../../src/people/person.js";
-import { askNow, EMPTY_ASK } from "../../src/plans/ask.js";
+import { askNow, EMPTY_ASK, saveAskDraft, startAskDraft } from "../../src/plans/ask.js";
 import { acceptPlan, createPollThread } from "../../src/plans/plan.js";
 import { findThreadForMember, threadMembers } from "../../src/plans/thread.js";
 import { eraseAccount } from "../../src/privacy/erasure.js";
-import { readChips } from "../../src/web/people-picker.js";
-import { fromChips } from "../../src/web/routes/ask.js";
+import { NO_LEVERS, peoplePicker, readChips } from "../../src/web/people-picker.js";
+import { ASK_PATH, fromChips } from "../../src/web/routes/ask.js";
 import { EVENTS_PATH } from "../../src/web/routes/events.js";
+import { PLANS_PATH } from "../../src/web/routes/plans.js";
 import { addAccount, type Browser, browser, home, post } from "../property/one-browser.js";
 
 // The person who added someone sees the address they typed (DESIGN §10 rc62, amending rc21),
@@ -319,4 +321,105 @@ it("asking a question: an address typed with a name, and one typed without", asy
     { name: "Ann", email: "ann@example.org" },
     { name: expect.stringMatching(/^Guest \d{4}$/), email: "cat@example.org" },
   ]);
+});
+
+it("their own settings form shows only a handle of their own, never the name given", async () => {
+  const b = await browser({ now: () => NOW });
+  const f = await event(b, "Ann");
+  const here = { kind: "event", id: f.id } as const;
+  expect((await appearanceIn(b.storage, here, f.ann.id))?.handle).toBeNull();
+  await setAppearance(b.storage, here, f.ann.id, { handle: "Kestrel", showEmail: false });
+  expect((await appearanceIn(b.storage, here, f.ann.id))?.handle).toBe("Kestrel");
+});
+
+it("by the pages: a name typed is kept, and someone picked is not shown by address", async () => {
+  const b = await browser({ now: () => NOW });
+  await addAccount(b, "mara@example.org");
+  const f = await event(b, null); // so Mara knows Bo
+  const csrf = async () => (await home(b)).csrf;
+  const made = await b.request(
+    EVENTS_PATH,
+    post({
+      csrf: await csrf(),
+      title: "Games",
+      location: "",
+      description: "",
+      start: "2101-12-10T19:00",
+      end: "2101-12-10T21:00",
+      tzid: "Europe/Prague",
+      pc_0: "e:cat@example.org",
+      pn_0: "Cat",
+      pc_1: `p:${f.bo.id}`,
+    }),
+  );
+  expect(made.status).toBe(303);
+  const games = (made.headers.get("location") ?? "").split("/").at(-1) ?? "";
+  const cat = await findOrCreatePerson(b.storage, "cat@example.org", { now: NOW });
+  const shown = async (eventId: string, who: string) =>
+    (await listParticipants(b.storage, eventId, f.mara.id)).find((p) => p.personId === who)?.shown;
+  expect(await shown(games, cat.id)).toEqual({ name: "Cat", email: "cat@example.org" });
+  expect((await shown(games, f.bo.id))?.email).toBeNull();
+
+  // Add people on an event: someone picked is not typed either.
+  const dan = await findOrCreatePerson(b.storage, "dan@example.org", { now: NOW });
+  await b.request(
+    `${EVENTS_PATH}/${f.id}/people`,
+    post({ csrf: await csrf(), pc_0: `p:${cat.id}`, pc_1: "e:dan@example.org" }),
+  );
+  expect((await shown(f.id, cat.id))?.email).toBeNull();
+  expect((await shown(f.id, dan.id))?.email).toBe("dan@example.org");
+
+  // A question from the plain form: every address there was typed.
+  const thread = await b.request(
+    PLANS_PATH,
+    post({ csrf: await csrf(), name: "Hike", tzid: "UTC", email: "eve@example.org" }),
+  );
+  const threadId = (thread.headers.get("location") ?? "").split("/").at(-1) ?? "";
+  const eve = (await threadMembers(b.storage, threadId, f.mara.id)).find(
+    (m) => m.shown.email === "eve@example.org",
+  );
+  expect(eve?.shown.name).toMatch(/^Guest \d{4}$/);
+});
+
+it("a draft saved before names were kept still opens, its addresses with no name", async () => {
+  const b = await browser({ now: () => NOW });
+  await addAccount(b, "mara@example.org");
+  const { mara } = await people(b);
+  const draft = await startAskDraft(b.storage, { authorId: mara.id, groupId: null, now: NOW });
+  if (draft === null) throw new Error("draft");
+  // As a draft from before rc62 is stored: no `names` at all.
+  await saveAskDraft(b.storage, {
+    id: draft.id,
+    authorId: mara.id,
+    body: { ...EMPTY_ASK, title: "Dinner", emails: ["ann@example.org"] },
+    now: NOW,
+  });
+  const res = await b.request(`${ASK_PATH}/${draft.id}`);
+  expect(res.status).toBe(200);
+  expect(await res.text()).toContain(
+    '<input type="text" name="pn_0" maxlength="40" value="" autocomplete="off" />',
+  );
+});
+
+it("a chip shows the name given beside the address, to whoever is adding them", () => {
+  const view = peoplePicker({
+    chips: [
+      {
+        kind: "email",
+        value: "ann@example.org",
+        editTier: "view",
+        visibility: "FULL",
+        ask: "",
+        from: null,
+        name: "Ann",
+      },
+    ],
+    known: [],
+    levers: NO_LEVERS,
+    filter: null,
+    lead: "",
+    group: null,
+    exclude: new Set(),
+  });
+  expect(String(view.value)).toContain("<summary>Ann · ann@example.org</summary>");
 });
