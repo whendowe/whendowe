@@ -98,7 +98,7 @@ function participantShown(page: string, personId: string): string {
 /** A thread member's shown name, read off the button that copies their link. */
 function memberShown(page: string, personId: string): string {
   const name = new RegExp(
-    `<strong>([^<]+)</strong></span><form method="post" action="[^"]+/links/copy"><input type="hidden" name="csrf" value="[^"]+" /><input type="hidden" name="person" value="${personId}" />`,
+    `<strong>([^<]+)</strong></span><form method="post" action="[^"]+/links/copy#links"><input type="hidden" name="csrf" value="[^"]+" /><input type="hidden" name="person" value="${personId}" />`,
   ).exec(page)?.[1];
   if (name === undefined) throw new Error("no Copy link for them");
   return name;
