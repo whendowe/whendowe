@@ -1117,10 +1117,10 @@ it("an editor adds someone by email: they're mailed a link, and can then sign in
   expect(h.sent.at(-1)?.text).toMatch(/https:\/\/whendowe\.example\/respond\?t=/);
 
   const page = await text(h, event, dm);
-  // Never signed in, so no handle: a guest name, and never their address (§10 rc21).
-  expect(page).toMatch(/<li>Guest \d{4}/);
+  // Never signed in, so no handle: a guest name (§10 rc21) — and, to dm, who typed it, the
+  // address (rc62).
+  expect(page).toMatch(/<li>Guest \d{4} <span class="muted">newcomer@example.org<\/span>/);
   expect(page).toMatch(/dm added Guest \d{4}/);
-  expect(page).not.toContain("newcomer@example.org");
   // Not in the group: joining an event is not joining its group.
   const newcomer = await signIn(h, "newcomer@example.org");
   expect((await get(h, event, newcomer)).status).toBe(200);
