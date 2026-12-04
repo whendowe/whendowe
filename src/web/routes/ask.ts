@@ -361,12 +361,25 @@ function act(body: AskBody, action: string): AskBody {
   return body;
 }
 
-/** Who asking would email: the group's who see what it plans, and the addresses, not you. */
-async function askedCount(deps: AuthDeps, me: SignedIn, draft: AskDraft): Promise<number> {
+/**
+ * Who asking would email, by name: the group's who see what it plans, then the people chosen,
+ * then the addresses typed (as their given name, else the address). Not you.
+ */
+async function askedNames(
+  deps: AuthDeps,
+  me: SignedIn,
+  draft: AskDraft,
+): Promise<readonly string[]> {
   const membership =
     draft.groupId === null
       ? null
       : await findGroupForMember(deps.storage, draft.groupId, me.personId);
+  const members =
+    membership === null
+      ? new Map<string, string>()
+      : new Map(
+          (await listMembers(deps.storage, membership)).map((m) => [m.personId, m.shown.name]),
+        );
   const fromGroup =
     membership === null
       ? []
@@ -374,30 +387,67 @@ async function askedCount(deps: AuthDeps, me: SignedIn, draft: AskDraft): Promis
           .filter((d) => d.visibility === "FULL" || d.visibility === "DETAILS")
           .map((d) => d.personId)
           .filter((id) => id !== me.personId);
-  const chosen = new Set(
-    (draft.body.people ?? []).map((p) => p.id).filter((id) => !fromGroup.includes(id)),
-  );
-  return fromGroup.length + chosen.size + draft.body.emails.length;
+  const chosen = [
+    ...new Set((draft.body.people ?? []).map((p) => p.id).filter((id) => !fromGroup.includes(id))),
+  ];
+  const known =
+    chosen.length === 0
+      ? new Map<string, string>()
+      : new Map(
+          (await listKnownPeople(deps.storage, me.personId)).map((k) => [k.personId, k.shown.name]),
+        );
+  return [
+    ...fromGroup.map((id) => members.get(id) ?? "someone"),
+    ...chosen.map((id) => known.get(id) ?? "someone"),
+    ...draft.body.emails.map((e) => {
+      const given = givenName(draft.body.names?.[e] ?? "");
+      return given === "" ? e : given;
+    }),
+  ];
 }
 
-function readBack(draft: AskDraft, asked: number, makes: boolean, noMail: boolean): Html {
+/** "Ann", "Ann and Bob", "Ann, Bob and Cy", "Ann, Bob, Cy and 2 others": three named, then counted. */
+function namesLine(names: readonly string[]): string {
+  if (names.length <= 1) return names[0] ?? "";
+  if (names.length <= 3) return `${names.slice(0, -1).join(", ")} and ${names.at(-1) ?? ""}`;
+  const rest = names.length - 3;
+  return `${names.slice(0, 3).join(", ")} and ${rest} ${rest === 1 ? "other" : "others"}`;
+}
+
+/**
+ * What asking does, as one sentence written whole for each case (DESIGN §10 rc63 K1): never
+ * assembled from fragments that don't fit together.
+ */
+function readBack(
+  draft: AskDraft,
+  asked: readonly string[],
+  makes: boolean,
+  noMail: boolean,
+): Html {
   const n = draft.body.options.length;
-  const letters = [...LETTERS.slice(0, n)];
-  const which =
-    n === 0
-      ? "nothing yet"
-      : n === 1
-        ? html`<strong>A</strong>`
-        : html`<strong>${letters.slice(0, -1).join(", ")} or ${letters.at(-1) ?? ""}</strong>`;
-  const what = draft.body.title.trim() === "" ? "this" : `“${draft.body.title.trim()}”`;
+  const title = draft.body.title.trim();
+  if (n === 0)
+    return html`<p class="readback">Tap a day or a time above: each one is an option, A, B, C.</p>`;
   // rc50: one time and nobody to ask is an event, made at once; the button keeps its name.
   if (makes)
-    return html`<p class="readback">Nobody to ask, so asking makes ${what} an event at once and tells nobody.</p>`;
-  const who =
-    asked === 0 ? "nobody yet — add people below" : `${asked} ${asked === 1 ? "person" : "people"}`;
-  return html`<p class="readback">${noMail ? "Asking puts to" : "Asking emails"} ${who} one question: does ${which} suit for ${what}? ${
-    n > 1 ? "One of them will happen." : n === 1 ? "If it suits, it happens." : ""
-  }</p>`;
+    return title === ""
+      ? html`<p class="readback">Nobody to ask, so this makes it an event now and tells nobody.</p>`
+      : html`<p class="readback">Nobody to ask, so this makes “${title}” an event now and tells nobody.</p>`;
+  if (asked.length === 0)
+    return html`<p class="readback">Nobody to ask yet: add people below, or a group.</p>`;
+  const who = namesLine(asked);
+  const letters = [...LETTERS.slice(0, n)];
+  const question =
+    n === 1
+      ? html`whether <strong>A</strong> works`
+      : html`which of <strong>${letters.slice(0, -1).join(", ")} or ${letters.at(-1) ?? ""}</strong> works`;
+  const about = title === "" ? "" : html` for “${title}”`;
+  const then = n === 1 ? "If it does, it happens." : "One of them will happen.";
+  return noMail
+    ? asked.length === 1
+      ? html`<p class="readback">Gives ${who} a link to copy and send them, asking ${question}${about}. ${then}</p>`
+      : html`<p class="readback">Gives ${who} each a link to copy and send them, asking ${question}${about}. ${then}</p>`
+    : html`<p class="readback">Emails ${who} in a minute, asking ${question}${about}. ${then}</p>`;
 }
 
 const MONTHS = [
@@ -842,7 +892,7 @@ function askPage(
   draft: AskDraft,
   me: SignedIn,
   input: {
-    readonly asked: number;
+    readonly asked: readonly string[];
     /** rc50: asking makes an event at once (one time, nobody to ask). */
     readonly makesEvent: boolean;
     readonly saved: boolean;
@@ -921,11 +971,10 @@ ${peoplePicker({
 <p><label>Note <span class="muted">(optional — everyone asked sees it)</span><br /><textarea name="note" rows="2" maxlength="2000" class="wide">${b.note ?? ""}</textarea></label></p>
 ${readBack(draft, input.asked, input.makesEvent, input.noMail)}
 <div class="row wrap"><button class="primary" type="submit" name="act" value="ask">${
-    input.asked === 0
+    input.asked.length === 0
       ? "Ask"
-      : `Ask ${input.asked} ${input.asked === 1 ? "person" : "people"}${input.noMail ? "" : " by email"}`
+      : `Ask ${input.asked.length} ${input.asked.length === 1 ? "person" : "people"}${input.noMail ? "" : " by email"}`
   }</button><button type="submit" name="act" value="save">Save</button></div>
-${input.makesEvent ? "" : html`<p class="muted small">${input.noMail ? "This instance doesn't send email: after asking, copy each person's own link and send it to them." : "Asking emails them a minute later; until then you can undo it."}</p>`}
 <p class="discard"><button class="link" type="submit" name="act" value="discard">Throw this question away</button></p>
 </form></div>${askDragAssets()}${input.editing === null ? "" : editorScript()}`;
 }
@@ -1045,7 +1094,7 @@ export function registerAskRoutes(app: Hono<AppEnv>, deps: AuthDeps): void {
         c,
         "Ask when",
         askPage(draft, me, {
-          asked: await askedCount(deps, me, draft),
+          asked: await askedNames(deps, me, draft),
           makesEvent: await makesEvent(deps.storage, draft, me.personId),
           saved: c.req.query("saved") === "1",
           problem: null,
@@ -1150,7 +1199,7 @@ export function registerAskRoutes(app: Hono<AppEnv>, deps: AuthDeps): void {
           c,
           "Ask when",
           askPage(saved, me, {
-            asked: await askedCount(deps, me, saved),
+            asked: await askedNames(deps, me, saved),
             makesEvent: await makesEvent(deps.storage, saved, me.personId),
             saved: true,
             problem: message,
