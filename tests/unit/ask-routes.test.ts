@@ -278,13 +278,17 @@ it("tapping a free day fills the blank A, then adds an option of the defaults, e
   const b = await browser({ now: () => NOW });
   const f = await start(b);
   const page = await (await b.request(f.path)).text();
-  // December 2101: Monday-first whole weeks, so 28–30 November open it, dashed.
-  expect(page).toContain("<strong>December 2101</strong>");
+  // rc62: five weeks from today's (Thu 1 Dec 2101), Monday-first, so 28–30 November open
+  // it, dashed as gone, and it runs to 1 January.
+  expect(page).toContain("<strong>November 2101 – January 2102</strong>");
+  expect(page).toContain('name="m" value="2101-12-01"');
   expect(page).toContain(
     'value="add:2101-11-28" aria-label="Add 2101-11-28" data-day="2101-11-28">28</button>',
   );
   expect(page).toMatch(/<button class="day out" type="submit" name="act" value="add:2101-11-28"/);
   expect(page).toContain('class="day today"');
+  expect(page).toContain('data-day="2102-01-01"');
+  expect(page).not.toContain('data-day="2102-01-02"');
   const tap = {
     ...PIZZA,
     o0e0day: "",
@@ -298,7 +302,8 @@ it("tapping a free day fills the blank A, then adds an option of the defaults, e
     (await findAskDraft(b.storage, { id: f.id, authorId: f.mara }))?.body.options ?? [];
   // A new question's blank A is the first tap's: never a B beside an empty A.
   const res = await f.send({ ...tap, act: "add:2101-12-24" });
-  expect(res.headers.get("location")).toBe(`${f.path}?saved=1&m=2101-12&added=0`);
+  // No view was sent, so it opens on the tapped day's week (rc62).
+  expect(res.headers.get("location")).toBe(`${f.path}?saved=1&m=2101-12-24&added=0`);
   const after = await (await b.request(res.headers.get("location") ?? "")).text();
   expect(after).toContain(
     'Added Sat 24 Dec, 18:30 as A <button class="link" type="submit" name="act" value="remove:0">Undo</button>',
@@ -310,7 +315,7 @@ it("tapping a free day fills the blank A, then adds an option of the defaults, e
   ]);
   // The next tap, with A filled, is a new option after it.
   const next = await f.send({ ...filled, act: "add:2101-12-26" });
-  expect(next.headers.get("location")).toBe(`${f.path}?saved=1&m=2101-12&added=1`);
+  expect(next.headers.get("location")).toBe(`${f.path}?saved=1&m=2101-12-26&added=1`);
   const two = await (await b.request(next.headers.get("location") ?? "")).text();
   expect(two).toContain(
     'Added Mon 26 Dec, 18:30 as B <button class="link" type="submit" name="act" value="remove:1">Undo</button>',
@@ -347,7 +352,7 @@ it("a tap fills only a blank option, keeping its name, and finds none when every
 
   // A blank A with a name of its own: the tap gives it a day and keeps the name.
   expect(await tap({ ...days(""), o0e0name: "Dinner" }, "2101-12-10")).toBe(
-    `${f.path}?saved=1&m=2101-12&added=0`,
+    `${f.path}?saved=1&m=2101-12-10&added=0`,
   );
   expect((await options())[0]?.[0]?.title).toBe("Dinner");
   expect(await starts()).toEqual([["2101-12-10T19:00"]]);
@@ -363,7 +368,7 @@ it("a tap fills only a blank option, keeping its name, and finds none when every
   // "+ A time" adds a blank C after A and B; the tap fills C and leaves A and B as they are.
   await f.send({ ...base, ...days("2101-12-10", "2101-12-11"), act: "option" });
   expect(await tap(days("2101-12-10", "2101-12-11", ""), "2101-12-12")).toBe(
-    `${f.path}?saved=1&m=2101-12&added=2`,
+    `${f.path}?saved=1&m=2101-12-12&added=2`,
   );
   expect(await starts()).toEqual([
     ["2101-12-10T19:00"],
@@ -373,7 +378,7 @@ it("a tap fills only a blank option, keeping its name, and finds none when every
 
   // A emptied in the form is blank again, ahead of the others: the tap fills it, and says A.
   expect(await tap(days("", "2101-12-11", "2101-12-12"), "2101-12-13")).toBe(
-    `${f.path}?saved=1&m=2101-12&added=0`,
+    `${f.path}?saved=1&m=2101-12-13&added=0`,
   );
   expect(await starts()).toEqual([
     ["2101-12-13T19:00"],
@@ -385,7 +390,7 @@ it("a tap fills only a blank option, keeping its name, and finds none when every
   await f.send({ ...base, ...days("2101-12-13", "2101-12-11", "2101-12-12"), act: "option" });
   await f.send({ ...base, ...days("2101-12-13", "2101-12-11", "2101-12-12", ""), act: "and:3" });
   expect(await tap(days("2101-12-13", "2101-12-11", "2101-12-12", ""), "2101-12-14")).toBe(
-    `${f.path}?saved=1&m=2101-12&added=4`,
+    `${f.path}?saved=1&m=2101-12-14&added=4`,
   );
   expect((await options())[3]).toHaveLength(2);
   expect(await starts()).toHaveLength(5);
@@ -526,7 +531,7 @@ it("Hours shows four days by the hour; a free hour adds an option of the length 
     act: "addh:2101-12-18T12:00",
   });
   expect(res.headers.get("location")).toBe(
-    `${f.path}?saved=1&v=hours&m=2101-12&added=1&d=2101-12-17`,
+    `${f.path}?saved=1&v=hours&m=2101-12-18&added=1&d=2101-12-17`,
   );
   const after = await (await b.request(res.headers.get("location") ?? "")).text();
   expect(after).toContain("Added Sun 18 Dec, 12:00 as B");
@@ -722,4 +727,81 @@ it("in Hours a timed event has a grip at each end; dragging one moves it by whol
   const full = await (await b.request(`${f.path}?v=hours&d=2101-12-17`)).text();
   expect(full).not.toContain('value="addh:');
   expect(full).toContain('<span class="hour" data-at="2101-12-17T12:00"></span>');
+});
+
+// --- rc62 U6a: the Days view opens on today's week ---------------------------------------
+
+it("the Days view opens on today's week, or a draft's first option's, and moves four weeks", async () => {
+  const b = await browser({ now: () => NOW });
+  const f = await start(b);
+  const nav = (page: string) =>
+    /<strong>([^<]+)<\/strong><button type="submit" name="act" value="month:([^"]+)" aria-label="([^"]+)">›/.exec(
+      page,
+    );
+  // Today is Thu 1 Dec 2101: its Monday is 28 November, and five weeks run to 1 January.
+  const blank = await (await b.request(f.path)).text();
+  expect(nav(blank)?.slice(1)).toEqual([
+    "November 2101 – January 2102",
+    "2101-12-26",
+    "Later weeks",
+  ]);
+  expect(blank).toContain('value="month:2101-10-31" aria-label="Earlier weeks"');
+
+  // Saved with A in February: reopened, it opens on A's week, not today's.
+  const saved = await f.send({ ...PIZZA, o0e0day: "2102-02-15", act: "save" });
+  expect(saved.headers.get("location")).toBe(`${f.path}?saved=1`);
+  const reopened = await (await b.request(f.path)).text();
+  expect(reopened).toContain('name="m" value="2102-02-15"');
+  expect(nav(reopened)?.[1]).toBe("February – March 2102");
+  expect(reopened).toContain('data-day="2102-02-13"'); // its Monday
+  expect(reopened).not.toContain('data-day="2102-02-12"');
+
+  // › is four weeks on, a week of overlap kept; the view stays there through a save.
+  const later = await f.send({
+    ...PIZZA,
+    o0e0day: "2102-02-15",
+    m: "2102-02-15",
+    act: "month:2102-03-13",
+  });
+  expect(later.headers.get("location")).toBe(`${f.path}?saved=1&m=2102-03-13`);
+  const page = await (await b.request(later.headers.get("location") ?? "")).text();
+  expect(nav(page)?.slice(1)).toEqual(["March – April 2102", "2102-04-10", "Later weeks"]);
+  // Nothing in March has gone yet, so nothing is dimmed; today's dimmed days were November's.
+  expect(page).not.toContain('class="day out"');
+  expect(blank).toMatch(/<button class="day out" type="submit" name="act" value="add:2101-11-30"/);
+  expect(blank).not.toMatch(
+    /<button class="day out" type="submit" name="act" value="add:2101-12-02"/,
+  );
+});
+
+it("a tap keeps the view when its day is on it, and opens on the day's week when it isn't", async () => {
+  const b = await browser({ now: () => NOW });
+  const f = await start(b);
+  const where = (res: Response) => res.headers.get("location");
+  // On the five weeks from today's: the view stays.
+  expect(where(await f.send({ ...PIZZA, m: "2101-12-01", act: "add:2101-12-20" }))).toBe(
+    `${f.path}?saved=1&m=2101-12-01&added=1`,
+  );
+  // An hour far beyond them, from the Hours view: the Days view then opens on its week.
+  expect(
+    where(
+      await f.send({
+        ...PIZZA,
+        m: "2101-12-01",
+        v: "hours",
+        d: "2102-03-01",
+        act: "addh:2102-03-02T12:00",
+      }),
+    ),
+  ).toBe(`${f.path}?saved=1&v=hours&m=2102-03-02&added=1&d=2102-03-01`);
+  // A month asked for still shows that month, whole, as before.
+  const month = await (await b.request(`${f.path}?m=2102-01`)).text();
+  expect(month).toContain("<strong>January 2102</strong>");
+  expect(month).toContain('aria-label="Later month"');
+  // A day or month that doesn't exist is no view: A's week (17 Dec), as unasked, not an error.
+  for (const m of ["2101-13-40", "2101-02-30", "2101-13", "soon"]) {
+    const res = await b.request(`${f.path}?m=${m}`);
+    expect(res.status).toBe(200);
+    expect(await res.text()).toContain('name="m" value="2101-12-17"');
+  }
 });

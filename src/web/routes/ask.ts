@@ -415,11 +415,82 @@ const MONTHS = [
   "December",
 ];
 
-/** The month shown: asked for, else the first option's, else today's. */
+/**
+ * What the Days view shows, as `m` carries it: a month (`2026-12`), or five weeks from a day's
+ * week (`2026-12-03`). Unasked, it opens on the first option's week, else today's (rc62), so
+ * a phone's first screen is mostly days you can pick, not the start of the month.
+ */
 function monthOf(body: AskBody, asked: string | null, today: string): string {
-  if (asked !== null && /^\d{4}-\d{2}$/.test(asked)) return asked;
+  if (asked !== null && shows(asked)) return asked;
   const first = body.options.flat().find((e) => DAY.test(e.startLocal.slice(0, 10)));
-  return (first?.startLocal ?? today).slice(0, 7);
+  return (first?.startLocal ?? today).slice(0, 10);
+}
+
+const MONTH = /^\d{4}-\d{2}$/;
+
+/** Whether `m` is a month or a day that exists: a link can carry anything. */
+function shows(m: string): boolean {
+  try {
+    if (MONTH.test(m)) Temporal.PlainDate.from(`${m}-01`, { overflow: "reject" });
+    else if (DAY.test(m)) Temporal.PlainDate.from(m, { overflow: "reject" });
+    else return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+/** rc62: how many weeks the Days view shows from a day's week, and how far ‹ and › move. */
+const WINDOW_WEEKS = 5;
+const STEP_WEEKS = 4;
+
+interface Shown {
+  readonly start: Temporal.PlainDate;
+  readonly end: Temporal.PlainDate;
+  /** The month drawn, whose other days are dimmed; null for weeks, where none is. */
+  readonly month: Temporal.PlainDate | null;
+  readonly title: string;
+  readonly prev: string;
+  readonly next: string;
+}
+
+/** The days `m` shows: a month in whole weeks, or WINDOW_WEEKS from a day's Monday. */
+function shownOf(m: string): Shown {
+  if (MONTH.test(m)) {
+    const first = Temporal.PlainDate.from(`${m}-01`);
+    const last = first.add({ months: 1 }).subtract({ days: 1 });
+    return {
+      start: first.subtract({ days: first.dayOfWeek - 1 }),
+      end: last.add({ days: 7 - last.dayOfWeek }),
+      month: first,
+      title: `${MONTHS[first.month - 1] ?? ""} ${String(first.year)}`,
+      prev: first.subtract({ months: 1 }).toString().slice(0, 7),
+      next: first.add({ months: 1 }).toString().slice(0, 7),
+    };
+  }
+  const day = Temporal.PlainDate.from(m);
+  const start = day.subtract({ days: day.dayOfWeek - 1 });
+  const end = start.add({ days: WINDOW_WEEKS * 7 - 1 });
+  const name = (d: Temporal.PlainDate) => MONTHS[d.month - 1] ?? "";
+  return {
+    start,
+    end,
+    month: null,
+    title:
+      start.month === end.month
+        ? `${name(start)} ${String(start.year)}`
+        : start.year === end.year
+          ? `${name(start)} – ${name(end)} ${String(end.year)}`
+          : `${name(start)} ${String(start.year)} – ${name(end)} ${String(end.year)}`,
+    prev: start.subtract({ weeks: STEP_WEEKS }).toString(),
+    next: start.add({ weeks: STEP_WEEKS }).toString(),
+  };
+}
+
+/** rc62: whether a tapped day is on what `m` shows, so the view stays put; else it moves there. */
+function onShown(m: string, day: string): boolean {
+  if (!shows(m) || !shows(day) || !DAY.test(day)) return false;
+  const { start, end } = shownOf(m);
+  return start.toString() <= day && day <= end.toString();
 }
 
 /**
@@ -429,10 +500,8 @@ function monthOf(body: AskBody, asked: string | null, today: string): string {
  * too, so it saves first like every other.
  */
 function daysView(body: AskBody, month: string, today: string): Html {
-  const first = Temporal.PlainDate.from(`${month}-01`);
-  const start = first.subtract({ days: first.dayOfWeek - 1 });
-  const last = first.add({ months: 1 }).subtract({ days: 1 });
-  const end = last.add({ days: 7 - last.dayOfWeek });
+  const shown = shownOf(month);
+  const { start, end } = shown;
   const onDay = new Map<string, number[]>();
   // rc47: an all-day event's first and last day carry a grip on its letter, for dragging.
   const grips = new Map<string, Grip>();
@@ -454,7 +523,10 @@ function daysView(body: AskBody, month: string, today: string): Html {
     for (let k = 0; k < 7; k++) {
       const d = w.add({ days: k });
       const key = d.toString();
-      const out = d.month !== first.month ? " out" : "";
+      // Dimmed: another month's days, or in weeks (rc62) the days already gone.
+      const out = (shown.month === null ? key < today : d.month !== shown.month.month)
+        ? " out"
+        : "";
       const here = onDay.get(key);
       const label = `${d.day}`;
       cells.push(
@@ -470,11 +542,9 @@ function daysView(body: AskBody, month: string, today: string): Html {
     }
     weeks.push(html`<div class="wkrow">${cells}</div>`);
   }
-  const prev = first.subtract({ months: 1 }).toString().slice(0, 7);
-  const next = first.add({ months: 1 }).toString().slice(0, 7);
   const _d = body.defaults;
   return html`<div class="days">
-<div class="row nav"><button type="submit" name="act" value="month:${prev}" aria-label="Earlier month">‹</button><strong>${MONTHS[first.month - 1] ?? ""} ${String(first.year)}</strong><button type="submit" name="act" value="month:${next}" aria-label="Later month">›</button></div>
+<div class="row nav"><button type="submit" name="act" value="month:${shown.prev}" aria-label="${shown.month === null ? "Earlier weeks" : "Earlier month"}">‹</button><strong>${shown.title}</strong><button type="submit" name="act" value="month:${shown.next}" aria-label="${shown.month === null ? "Later weeks" : "Later month"}">›</button></div>
 <div class="wkrow head"><span></span>${["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"].map((x) => html`<span>${x}</span>`)}</div>
 ${weeks}
 </div>`;
@@ -1035,14 +1105,15 @@ export function registerAskRoutes(app: Hono<AppEnv>, deps: AuthDeps): void {
       const q = new URLSearchParams({ saved: "1" });
       const view = /^view:(days|hours)$/.exec(action)?.[1] ?? str(form, "v");
       if (view === "hours") q.set("v", "hours");
-      const month = /^month:(\d{4}-\d{2})$/.exec(action)?.[1] ?? str(form, "m");
+      const month = /^month:(\d{4}-\d{2}(?:-\d{2})?)$/.exec(action)?.[1] ?? str(form, "m");
       const from = /^from:(\d{4}-\d{2}-\d{2})$/.exec(action)?.[1] ?? str(form, "d");
-      const tapped = /^(?:addh?|span):(\d{4}-\d{2})/.exec(action)?.[1];
+      const tapped = /^(?:addh?|span):(\d{4}-\d{2}-\d{2})/.exec(action)?.[1];
       const into = tapped === undefined ? null : tappedInto(before, typed);
       if (tapped !== undefined && into !== null) {
-        q.set("m", tapped);
+        // rc62: the view stays where it was if the day is on it, else opens on its week.
+        q.set("m", onShown(month, tapped) ? month : tapped);
         q.set("added", String(into));
-      } else if (/^\d{4}-\d{2}$/.test(month)) q.set("m", month);
+      } else if (shows(month)) q.set("m", month);
       if (view === "hours" && DAY.test(from)) q.set("d", from);
       if (filter !== null) q.set("f", filter);
       // rc49: "See A" is a view of one option, kept like the month until "Back"; the editor
