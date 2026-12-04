@@ -763,6 +763,39 @@ function eventRow(
 ${many ? html`<button class="link" type="submit" name="act" value="drop:${i}:${j}">Remove</button>` : ""}</div></details></div>`;
 }
 
+/**
+ * The page's one hint line (rc63 K3, rc46's "one changing hint line"): what the next tap does.
+ * It stands for the hints each button had.
+ */
+function hintLine(b: AskBody, view: "days" | "hours"): Html {
+  const unit = view === "hours" ? "hour" : "day";
+  const any = b.options.some((o) => o.some((e) => drawn(e, b.title) !== null));
+  if (!any)
+    return html`<p class="hint">Tap ${view === "hours" ? "an" : "a"} ${unit} to add it as an option.</p>`;
+  if (b.options.length >= MAX_OPTIONS)
+    return html`<p class="hint">That's ${String(MAX_OPTIONS)} options, the most: + and adds to one of them.</p>`;
+  return html`<p class="hint">Tap another ${unit} for another option, or + and to add to A.</p>`;
+}
+
+/**
+ * Time zone, folded to its line once it has one (rc63 K3). Blank, it stays open: the zone
+ * guess fills it with JavaScript, and without it the field must be in view to be typed.
+ */
+function zoneField(tzid: string): Html {
+  const field = html`<p><label>Time zone<br /><input id="tzid" name="tzid" list="zones" value="${tzid}" placeholder="Europe/Prague" /></label></p>`;
+  return tzid === ""
+    ? field
+    : html`<details class="more"><summary>Times are in ${tzid} · Change</summary>${field}</details>`;
+}
+
+/** The note, folded to "+ Add a note" until one is written (rc63 K3); a written one is shown. */
+function noteField(note: string): Html {
+  const field = html`<p><label>Note <span class="muted">(optional — everyone asked sees it)</span><br /><textarea name="note" rows="2" maxlength="2000" class="wide">${note}</textarea></label></p>`;
+  return note === ""
+    ? html`<details class="more"><summary>+ Add a note for everyone asked</summary>${field}</details>`
+    : field;
+}
+
 /** An event as the week rows draw it (rc49), or null while its time is still being typed. */
 function drawn(e: AskBody["options"][number][number], title: string): PlanEventLike | null {
   const ok = e.allDay
@@ -946,7 +979,7 @@ ${
       : ""
 }
 ${events.map((e, j) => eventRow(i, j, { ...rowOf(e), name: e.title ?? "" }, events.length > 1 || b.options.length > 1, b.title, input.added === i || drawn(e, b.title) === null))}
-<p class="row wrap">${events.length < MAX_OPTION_EVENTS ? html`<button type="submit" name="act" value="and:${i}">+ and</button> <span class="muted small">another event, in this option</span>` : ""}${
+<p class="row wrap">${events.length < MAX_OPTION_EVENTS ? html`<button type="submit" name="act" value="and:${i}">+ and</button>` : ""}${
         input.editing?.i === i
           ? ""
           : html` <button type="submit" name="act" value="edit:${String(i)}">Edit on the weeks</button>`
@@ -969,11 +1002,12 @@ ${input.editing === null ? "" : html`<input type="hidden" name="x" value="${Stri
 <p><label>Where <span class="muted">(optional)</span><br /><input name="location" maxlength="200" value="${b.location ?? ""}" class="wide" /></label></p>
 <div class="row spread"><h2>When could it be</h2>${viewSwitch(input.view)}</div>
 ${input.view === "hours" ? hoursView(b, input.from, input.today) : daysView(b, input.month, input.today)}
+${hintLine(b, input.view)}
 ${newOnes(b)}
 ${addedBar(b, input.added)}
-${b.options.length === 0 ? html`<p class="muted">No times yet. Tap ${input.view === "hours" ? "an hour" : "a day"} to add one.</p>` : options}
-${b.options.length < MAX_OPTIONS ? html`<p class="row wrap"><button type="submit" name="act" value="option">+ A time</button>${b.options.length > 0 ? html`<button type="submit" name="act" value="like">+ Like A</button>` : ""} <span class="muted small">another option to choose between${b.options.length > 0 ? "; Like A starts as a copy of A, its changes shown" : ""}</span></p>` : ""}
-<p><label>Time zone<br /><input id="tzid" name="tzid" list="zones" value="${b.tzid ?? ""}" placeholder="Europe/Prague" /></label></p>
+${options}
+${b.options.length < MAX_OPTIONS ? html`<p class="row wrap"><button type="submit" name="act" value="option">+ A time</button>${b.options.length > 0 ? html`<button type="submit" name="act" value="like">+ Like A</button>` : ""}</p>` : ""}
+${zoneField(b.tzid ?? "")}
 ${zoneOptions()}
 ${ZONE_GUESS}
 <h2>Who</h2>
@@ -983,10 +1017,11 @@ ${peoplePicker({
   levers: NO_LEVERS,
   filter: input.filter,
   lead: "Who are you asking? Everyone asked sees the whole question.",
+  foldName: true,
   group: input.people.group,
   exclude: input.people.inGroup,
 })}
-<p><label>Note <span class="muted">(optional — everyone asked sees it)</span><br /><textarea name="note" rows="2" maxlength="2000" class="wide">${b.note ?? ""}</textarea></label></p>
+${noteField(b.note ?? "")}
 ${readBack(draft, input.asked, input.makesEvent, input.noMail)}
 <div class="row wrap"><button class="primary" type="submit" name="act" value="ask">${
     input.asked.length === 0

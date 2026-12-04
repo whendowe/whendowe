@@ -298,7 +298,11 @@ export interface PickerView {
   readonly group: { readonly name: string; readonly members: readonly string[] } | null;
   /** People not to suggest: already in through the group, or already in it. */
   readonly exclude: ReadonlySet<string>;
+  /** rc63 K3: "Their name" for a new address folded to its line (the Ask page). */
+  readonly foldName?: boolean;
 }
+
+const NEW_NAME = html`<p><label>Their name <span class="muted">(optional, for one address: the others see it instead of the address)</span><br /><input type="text" name="newName" maxlength="40" autocomplete="off" /></label></p>`;
 
 const PICKER_STYLE = html`<style>
   .people .chips { list-style: none; padding: 0; margin: .5em 0; display: flex; flex-wrap: wrap; gap: .4em; }
@@ -382,7 +386,7 @@ ${
 <p class="muted">${v.lead}</p>
 ${v.chips.length === 0 && v.group === null ? "" : html`<ul class="chips">${groupChip}${chips}</ul>`}
 <p><label>Add by email <span class="muted">(several at once: spaces, commas or new lines between them)</span><br /><textarea name="email" rows="2" style="width:100%"></textarea></label></p>
-<p><label>Their name <span class="muted">(optional, for one address: the others see it instead of the address)</span><br /><input type="text" name="newName" maxlength="40" autocomplete="off" /></label></p>
+${v.foldName === true ? html`<details class="more"><summary>+ Their name, for one address</summary>${NEW_NAME}</details>` : NEW_NAME}
 <p class="row wrap">${
     v.levers.terms
       ? html`${select("editTier", "Can change it (new)", TIERS, "view")} ${select("visibility", "Sees (new)", SEES, "FULL")} ${
