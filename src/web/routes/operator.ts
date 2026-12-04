@@ -45,6 +45,7 @@ function operatorPage(
   changes: Awaited<ReturnType<typeof listCapabilityChanges>>,
   kept: readonly string[],
   notice: Html | string,
+  google: boolean,
 ): string {
   const csrf = html`<input type="hidden" name="csrf" value="${me.csrfToken}" />`;
   return page(
@@ -56,6 +57,7 @@ function operatorPage(
         ? "This instance gives every account every capability, so grants here change nothing until it is set to give them only to granted accounts."
         : "This instance gives capabilities only to the accounts granted here."
     }</p>
+${google ? "" : html`<p class="muted">Google credentials are not configured on this instance, so nobody can connect Google Calendar or sign in with Google.</p>`}
 ${notice}
 <h2>Operators</h2>
 <ul>${[...config.operators.map((e) => html`<li>${e} <span class="muted">· named in the instance's configuration</span></li>`), ...kept.filter((e) => !config.operators.includes(e)).map((e) => html`<li>${e}</li>`)]}</ul>
@@ -89,7 +91,16 @@ ${
   );
 }
 
-export function registerOperatorRoutes(app: Hono<AppEnv>, deps: AuthDeps): void {
+export interface OperatorOptions {
+  /** Whether the instance has Google credentials; without, the page says so (rc62). */
+  readonly google: boolean;
+}
+
+export function registerOperatorRoutes(
+  app: Hono<AppEnv>,
+  deps: AuthDeps,
+  options: OperatorOptions,
+): void {
   const config = deps.capabilities ?? EVERYTHING;
   /** The signed-in operator, or a response: sign in, or 404 for anyone else. */
   const operator = async (c: Context<AppEnv>): Promise<SignedIn | Response> => {
@@ -115,6 +126,7 @@ export function registerOperatorRoutes(app: Hono<AppEnv>, deps: AuthDeps): void 
         await listCapabilityChanges(deps.storage),
         await listKeptOperators(deps.storage),
         notice,
+        options.google,
       ),
       status,
     );

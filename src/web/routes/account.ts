@@ -95,6 +95,8 @@ export interface AccountOptions {
    * and the WhenDoWe calendar deleted if asked. Present with Google credentials (app.ts).
    */
   readonly calendars?: CalendarGrants;
+  /** rc62: Google Calendar's section, connect it or where it is; absent without credentials. */
+  readonly google?: (me: SignedIn) => Promise<Html>;
 }
 
 const events = (n: number) => (n === 1 ? "1 WhenDoWe event" : `${n} WhenDoWe events`);
@@ -205,6 +207,7 @@ function accountForm(
   error: string | null,
   optOuts: readonly OptOutView[],
   feed: Html | string,
+  google: Html | string,
   /** rc60: Sign in on another device, and where this account is signed in. */
   signedIn: Html,
 ) {
@@ -217,6 +220,7 @@ ${error === null ? "" : html`<p class="error">${error}</p>`}
   <p><button type="submit">Save</button></p>
 </form>
 ${feed}
+${google}
 ${signedIn}
 <h2>Your data</h2>
 <p><a href="${EXPORT_PATH}">Download everything about you</a> <span class="muted">(one file: your groups, events, plans and what you said in them)</span></p>
@@ -657,6 +661,7 @@ ${sessionsSection(await listSessions(deps.storage, me.personId, deps.now()), me.
           null,
           await optOutsOf(deps.storage, me.email),
           await feedSection(deps, { personId: me.personId, groupId: null }, me.csrfToken),
+          options.google === undefined ? "" : await options.google(me),
           await signedInSections(me),
         ),
       ),
@@ -705,6 +710,7 @@ ${shareBox("Your sign-in link", link.toString(), 2)}${SHARE_BUTTONS}
             reason(parsed.error),
             await optOutsOf(deps.storage, me.email),
             await feedSection(deps, { personId: me.personId, groupId: null }, me.csrfToken),
+            options.google === undefined ? "" : await options.google(me),
             await signedInSections(me),
           ),
         ),

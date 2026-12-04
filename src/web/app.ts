@@ -4,7 +4,6 @@ import { Hono } from "hono";
 import type { PublicGet } from "../following/fetch.js";
 import type { HeldRunners } from "../held.js";
 import { revokeGoogleGrant } from "../oauth/token-exchange.js";
-import { UNAVAILABLE } from "../people/capability.js";
 import { findPersonById } from "../people/person.js";
 import type { CalendarGrants } from "../privacy/erasure.js";
 import { suppressingMailPort } from "../privacy/suppression.js";
@@ -21,13 +20,9 @@ import { GROUPS_PATH, registerGroupRoutes } from "./routes/groups.js";
 import { homeList, registerHomeRoutes, showOf } from "./routes/home.js";
 import { registerHookRoutes } from "./routes/hooks.js";
 import {
-  BUSY_PATH,
-  CONNECT_PATH,
-  DISCONNECT_PATH,
   deleteMadeCalendar,
   googleBusySource,
-  googleConnectionOf,
-  maySync,
+  googleSection,
   type OAuthRouteDeps,
   registerOAuthRoutes,
 } from "./routes/oauth.js";
@@ -145,53 +140,12 @@ export function createApp(options: AppOptions = {}): Hono<AppEnv> {
   app.get("/", async (c) => {
     const signedIn = c.get("signedIn");
     // Who is signed in, and the menu, are in every page's header (layout.ts, rc18).
+    // rc62: signed out, home says what WhenDoWe is in one line and offers Sign in. Google
+    // Calendar is on the account page, and its reconnect banner on every page (rc40).
     const account =
-      signedIn !== null
-        ? ""
-        : auth === undefined
-          ? html`<p class="muted">Sign-in is not configured on this instance.</p>`
-          : html`<p><a href="${SIGN_IN_PATH}">Sign in</a></p>`;
-    // POST, not a link: starting a flow sets state, and a GET would let any page
-    // trigger it with an <img> tag.
-    // Connecting a calendar needs a person to own it (MVP-1 E), so the button only
-    // appears signed in, and carries that session's CSRF token.
-    // One Google connection per account (rc40): once connected, this says where, and
-    // offers the button again only to reconnect a grant Google stopped honouring.
-    const connection =
-      oauth === undefined || signedIn === null
-        ? null
-        : await googleConnectionOf(oauth.storage, signedIn.personId);
-    // Without `calendar_sync` (rc43) the button shows disabled with its line, and a
-    // connection already made says why its copies are no longer updated.
-    const allowed =
-      oauth === undefined || signedIn === null
-        ? true
-        : await maySync(oauth.storage, auth?.capabilities, signedIn.personId);
-    const unavailable = html`<span class="muted">${UNAVAILABLE.calendar_sync}</span>`;
-    const button = (label: string) =>
-      signedIn === null
-        ? ""
-        : allowed
-          ? html`<form method="post" action="${CONNECT_PATH}">
-  <input type="hidden" name="csrf" value="${signedIn.csrfToken}" />
-  <button type="submit">${label}</button>
-</form>`
-          : html`<p><button type="button" disabled>${label}</button> ${unavailable}</p>`;
-    // A link to a page that asks (rc40); disconnecting works with or without calendar_sync.
-    const disconnect = html`<a href="${DISCONNECT_PATH}">Disconnect</a>`;
-    const connect =
-      oauth === undefined
-        ? html`<p class="muted">Google credentials are not configured on this instance.</p>`
-        : connection === null
-          ? button("Connect Google Calendar")
-          : connection.status === "disconnected"
-            ? html`<p class="muted">Disconnecting Google Calendar: removing your WhenDoWe events from it.</p>`
-            : connection.status === "auth_error"
-              ? // The Reconnect button is the banner every page shows (rc40), this one included.
-                html`<p>Google stopped accepting WhenDoWe's access to <strong>${connection.accountEmail}</strong>. ${disconnect}</p>`
-              : allowed
-                ? html`<p class="muted">Google Calendar connected: ${connection.accountEmail}. <a href="${BUSY_PATH}">Choose whose busy times count</a> · ${disconnect}</p>`
-                : html`<p class="muted">Google Calendar connected: ${connection.accountEmail}. The events already there stay, and are no longer updated. ${UNAVAILABLE.calendar_sync} ${disconnect}</p>`;
+      auth === undefined
+        ? html`<p class="muted">Sign-in is not configured on this instance.</p>`
+        : html`<p><a href="${SIGN_IN_PATH}">Sign in</a></p>`;
     const view = {
       show: showOf(c.req.query("show")),
       clashes: c.req.query("clashes") === "1",
@@ -203,15 +157,12 @@ export function createApp(options: AppOptions = {}): Hono<AppEnv> {
         c,
         signedIn === null ? "Home" : view.show === "on" ? "What's on" : "Your events",
         signedIn === null || auth === undefined
-          ? html`${noOwner === undefined ? "" : await noOwner()}${account}
-<h1>WhenDoWe</h1>
-<p>One canonical event, projected into many calendars — with attribution.</p>
-<p class="muted">Milestone: MVP-1 — People</p>
-${connect}`
+          ? html`${noOwner === undefined ? "" : await noOwner()}<h1>WhenDoWe</h1>
+<p>Agree on a date with the people you do things with, without anyone installing anything.</p>
+${account}`
           : html`${await nameNudge(auth, signedIn.personId)}${await homeList(auth, signedIn, view)}
 <p class="muted"><a href="${EVENTS_PATH}/new">New repeating event</a></p>
-<p><a href="${GROUPS_PATH}">Your groups</a> · <a href="${FOLLOWING_PATH}">Calendars you follow</a></p>
-${connect}`,
+<p><a href="${GROUPS_PATH}">Your groups</a> · <a href="${FOLLOWING_PATH}">Calendars you follow</a></p>`,
       ),
     );
   });
@@ -224,7 +175,12 @@ ${connect}`,
       ...(noOwner === undefined ? {} : { ownerNotice: noOwner }),
     });
     registerSetupRoutes(app, auth);
-    registerAccountRoutes(app, auth, { calendars: calendarGrants(oauth) });
+    registerAccountRoutes(app, auth, {
+      calendars: calendarGrants(oauth),
+      ...(oauth === undefined
+        ? {}
+        : { google: (me) => googleSection(oauth.storage, auth.capabilities, me) }),
+    });
     registerGroupRoutes(app, auth);
     registerEventRoutes(app, auth);
     registerHomeRoutes(app);
@@ -236,7 +192,7 @@ ${connect}`,
       ...auth,
       ...(oauth === undefined ? {} : { googleBusy: googleBusySource(oauth, auth.capabilities) }),
     });
-    registerOperatorRoutes(app, auth);
+    registerOperatorRoutes(app, auth, { google: oauth !== undefined });
     registerWhatsOnRoutes(app, auth);
     registerFollowingRoutes(app, {
       ...auth,

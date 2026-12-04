@@ -56,12 +56,13 @@ import { findOrCreatePerson, findPersonByEmail, normalizeEmail } from "../../peo
 // What disconnecting does with the copies (rc40); `calendar` only for one WhenDoWe made.
 import { copiesSchema } from "../../privacy/erasure.js";
 import { copiesOn, forgetConnection } from "../../reconcile/tick.js";
-import { GOOGLE_CONNECT_PATH, type Html, html } from "../layout.js";
+import { ACCOUNT_PATH, GOOGLE_CONNECT_PATH, type Html, html } from "../layout.js";
 import {
   type AppEnv,
   page,
   requireSignedIn,
   roomFor,
+  type SignedIn,
   signInAs,
   verifyFormCsrf,
 } from "../session.js";
@@ -175,6 +176,45 @@ export function maySync(
   personId: string,
 ): Promise<boolean> {
   return hasCapability(storage, capabilities ?? EVERYTHING, personId, "calendar_sync");
+}
+
+/**
+ * Google Calendar on the account page (rc62; on home before): connect it, or where it is
+ * connected. POST, not a link: starting a flow sets state, and a GET would let any page
+ * trigger it with an <img> tag. One connection per account (rc40). Without `calendar_sync`
+ * (rc43) the button shows disabled with its line, and a connection already made says why its
+ * copies are no longer updated.
+ */
+export async function googleSection(
+  storage: StoragePort,
+  capabilities: CapabilityConfig | undefined,
+  me: SignedIn,
+): Promise<Html> {
+  const [connection, allowed] = await Promise.all([
+    googleConnectionOf(storage, me.personId),
+    maySync(storage, capabilities, me.personId),
+  ]);
+  const unavailable = html`<span class="muted">${UNAVAILABLE.calendar_sync}</span>`;
+  // A link to a page that asks (rc40); disconnecting works with or without calendar_sync.
+  const disconnect = html`<a href="${DISCONNECT_PATH}">Disconnect</a>`;
+  const body =
+    connection === null
+      ? allowed
+        ? html`<form method="post" action="${CONNECT_PATH}">
+  <input type="hidden" name="csrf" value="${me.csrfToken}" />
+  <button type="submit">Connect Google Calendar</button>
+</form>`
+        : html`<p><button type="button" disabled>Connect Google Calendar</button> ${unavailable}</p>`
+      : connection.status === "disconnected"
+        ? html`<p class="muted">Disconnecting Google Calendar: removing your WhenDoWe events from it.</p>`
+        : connection.status === "auth_error"
+          ? // The Reconnect button is the banner every page shows (rc40), this one included.
+            html`<p>Google stopped accepting WhenDoWe's access to <strong>${connection.accountEmail}</strong>. ${disconnect}</p>`
+          : allowed
+            ? html`<p class="muted">Google Calendar connected: ${connection.accountEmail}. <a href="${BUSY_PATH}">Choose whose busy times count</a> · ${disconnect}</p>`
+            : html`<p class="muted">Google Calendar connected: ${connection.accountEmail}. The events already there stay, and are no longer updated. ${UNAVAILABLE.calendar_sync} ${disconnect}</p>`;
+  return html`<h2 id="google">Google Calendar</h2>
+${body}`;
 }
 
 /** Truncated so a hostile `?error=` cannot flood the response. Escaped by `html`. */
@@ -752,7 +792,8 @@ ${EMAIL_LINK}`,
           stmt("INSERT INTO busy_calendar (connection_id, calendar_id) VALUES (?, ?)", id, cal),
         ),
     ]);
-    return c.redirect("/", 303);
+    // Back to where the connection is shown (rc62: the account page).
+    return c.redirect(`${ACCOUNT_PATH}#google`, 303);
   });
 
   /** The person's Google connection, whatever its status, for disconnecting it (rc40). */

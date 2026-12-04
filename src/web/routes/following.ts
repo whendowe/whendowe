@@ -18,7 +18,7 @@ import {
 } from "../../following/follow.js";
 import { followableLink, type LinkRefusal, MAX_LINK_LENGTH } from "../../following/link.js";
 import { listGroupsFor } from "../../people/group.js";
-import { type Html, html } from "../layout.js";
+import { type Html, html, WHATS_ON_VIEW } from "../layout.js";
 import {
   type AppEnv,
   page,
@@ -154,8 +154,11 @@ async function followingPage(
   deps: FollowingDeps,
   me: SignedIn,
   problem: { readonly link: string; readonly message: string } | null,
+  /** rc62: the follow just made, to say so and lead to What's on; from the query. */
+  followed: string | null = null,
 ): Promise<Html> {
   const follows = await followsFor(deps.storage, me.personId);
+  const made = followed === null ? undefined : follows.find((f) => f.followId === followed);
   const organized = (await listGroupsFor(deps.storage, me.personId)).filter(
     (g) => g.role === "organizer",
   );
@@ -176,6 +179,7 @@ async function followingPage(
   const list = (items: readonly FollowShown[]) =>
     html`<ul class="follows">${items.map((f) => followItem(f, me.csrfToken))}</ul>`;
   return html`${FOLLOW_STYLE}<h1>Calendars you follow</h1>
+${made === undefined ? "" : html`<p role="status"><strong>Following ${shownName(made)}</strong> · <a href="${WHATS_ON_VIEW}">See what's on</a></p>`}
 <p class="muted">What's on beside what you're in: a dance school's classes, a venue's programme. A followed event is never yours: it isn't in your calendar or your feed, and it doesn't make you busy.</p>
 <form method="post" action="${FOLLOWING_PATH}" class="follow-new">
   <input type="hidden" name="csrf" value="${me.csrfToken}" />
@@ -195,7 +199,8 @@ export function registerFollowingRoutes(app: Hono<AppEnv>, deps: FollowingDeps):
     const me = requireSignedIn(c);
     if (me instanceof Response) return me;
     c.header("Cache-Control", "private, no-store");
-    return c.html(page(c, "Calendars you follow", await followingPage(deps, me, null)));
+    const followed = c.req.query("followed") ?? null;
+    return c.html(page(c, "Calendars you follow", await followingPage(deps, me, null, followed)));
   });
 
   app.post(FOLLOWING_PATH, async (c) => {
@@ -215,7 +220,9 @@ export function registerFollowingRoutes(app: Hono<AppEnv>, deps: FollowingDeps):
     // Following a link fetches it at once (rc56), bounded by the fetch's own limits (rc57).
     if (followed.fetchNow && deps.publicGet !== undefined)
       await refreshCalendar(deps.storage, deps.publicGet, followed.calendarId, now);
-    return c.redirect(`${FOLLOWING_PATH}#f-${followed.followId}`, 303);
+    // rc62: the page says what was followed, and leads to What's on.
+    const id = encodeURIComponent(followed.followId);
+    return c.redirect(`${FOLLOWING_PATH}?followed=${id}#f-${id}`, 303);
   });
 
   const change =

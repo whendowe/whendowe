@@ -78,6 +78,8 @@ export const GROUPS_PATH = "/groups";
 export const EVENTS_PATH = "/events";
 /** Busy times for the picker (src/web/routes/feeds.ts, rc41); here for the same reason. */
 export const BUSY_PATH = "/busy";
+/** What's on, as a filter of home's list (rc62); here so the following page can link to it. */
+export const WHATS_ON_VIEW = "/?show=on";
 /** Starting a Google connection (src/web/routes/oauth.ts); here for the reconnect banner. */
 export const GOOGLE_CONNECT_PATH = "/oauth/google/connect";
 

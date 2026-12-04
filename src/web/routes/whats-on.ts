@@ -16,7 +16,7 @@ import {
   saveAskDraft,
   startAskDraft,
 } from "../../plans/ask.js";
-import { EVENTS_PATH, type Html, html } from "../layout.js";
+import { EVENTS_PATH, type Html, html, WHATS_ON_VIEW } from "../layout.js";
 import {
   applyPick,
   type Chip,
@@ -48,8 +48,7 @@ import { PLANS_PATH } from "./plans.js";
 
 export const WHATS_ON_PATH = "/whats-on";
 
-/** What's on, as a filter of home's list (rc62). */
-export const WHATS_ON_VIEW = "/?show=on";
+export { WHATS_ON_VIEW };
 
 /** Which of home's lists a row's Going or Undo was pressed in, to go back to (rc62). */
 export type From = "all" | "on" | "clashes";
