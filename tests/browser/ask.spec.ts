@@ -37,6 +37,26 @@ test("a question being written: lettered options, or between, and inside, and wh
   expect(errors).toEqual([]);
 });
 
+test("each event is its line, opened in place, one at a time (rc63 K2)", async ({ page }) => {
+  const errors = await open(page, "ask");
+  const lines = page.locator("details.evline > summary");
+  await expect(lines).toHaveText([
+    "Thu 5 Nov · 19:00–23:00",
+    "Sat 7 Nov – Sun 8 Nov · all day",
+    /^\S+ \d+ \w+ · \d\d:\d\d–\d\d:\d\d$/,
+  ]);
+  const day = page.locator('input[name="o0e0day"]');
+  await expect(day).toBeHidden();
+  await lines.nth(0).click();
+  await expect(day).toBeVisible();
+  // Opening another closes the first: one open at a time.
+  await lines.nth(1).click();
+  await expect(page.locator('input[name="o0e1day"]')).toBeVisible();
+  await expect(day).toBeHidden();
+  await expect(page.locator("details.evline[open]")).toHaveCount(1);
+  expect(errors).toEqual([]);
+});
+
 test("the same question by the hour: four days, the evenings marked, the weekend all day", async ({
   page,
 }) => {
