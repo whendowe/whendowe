@@ -242,12 +242,26 @@ export const PLAN_STYLE = html`<style>
     gap: 2px; align-items: center; justify-content: center; padding: 2px; }
   .pl.ask .hour .letter { color: Canvas; text-decoration: none; }
   .pl.ask .undo { border-radius: 10px; padding: 6px 12px; background: var(--fg); color: Canvas; }
-  .pl.ask .undo .link { color: Canvas; font-weight: 700; }
+  .pl.ask .undo button { background: transparent; color: Canvas; border-color: currentColor; font-weight: 700; }
   .pl.ask .readback { border-radius: 10px; padding: 10px 12px; background: var(--tile); }
   .pl.ask .hint { margin: .4em 0; }
   .pl.ask details.more > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
   .pl.ask details.evline > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
   .pl.ask details.evline[open] > summary { margin-bottom: 8px; }
+  /*
+   * rc63 K4: on a phone every control on the Ask page is at least 44 px tall. An action is a
+   * button, never a link. In Days, an option's letter stays small to see, and its tap area
+   * reaches up to 44 px inside its own day, never over the week above. In Hours a letter keeps
+   * its size: the drag grips sit above and below it in the same hour. The week rows' ribbons
+   * (rc49) are left as they are: they stack, and a larger tap area would cover the next.
+   */
+  @media (max-width: 640px), (pointer: coarse) {
+    .pl.ask button:not(.rib), .pl.ask input:not([type=checkbox]):not([type=radio]), .pl.ask select,
+    .pl.ask .people .chip summary, .pl.ask .dh { min-height: 44px; box-sizing: border-box; }
+    .pl.ask .people .chip summary { padding: 10px 0; } /* not flex: that hides its ▶ */
+    .pl.ask .day a.letter { position: relative; }
+    .pl.ask .day a.letter::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 44px; }
+  }
   .pl .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 </style>`;
 

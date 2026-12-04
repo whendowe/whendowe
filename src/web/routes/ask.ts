@@ -760,7 +760,7 @@ function eventRow(
 <label>From <span class="muted small">(empty: all day)</span><br /><input type="time" name="${k}from" value="${r.from}" /></label>
 <label>To${nextDay(r) ? html` <span class="muted small">(next day)</span>` : ""}<br /><input type="time" name="${k}to" value="${r.to}" /></label>
 <label>Last day <span class="muted small">(all day, several days)</span><br /><input type="date" name="${k}last" value="${r.last}" /></label>
-${many ? html`<button class="link" type="submit" name="act" value="drop:${i}:${j}">Remove</button>` : ""}</div></details></div>`;
+${many ? html`<button type="submit" name="act" value="drop:${i}:${j}">Remove</button>` : ""}</div></details></div>`;
 }
 
 /**
@@ -936,7 +936,7 @@ function addedBar(b: AskBody, added: number | null): Html | "" {
       ? `${dayLabel(e.startLocal)} – ${dayLabel(last)}`
       : dayLabel(e.startLocal.slice(0, 10))
     : `${dayLabel(e.startLocal.slice(0, 10))}, ${e.startLocal.slice(11, 16)}`;
-  return html`<p class="undo">Added ${when} as ${LETTERS[added] ?? ""} <button class="link" type="submit" name="act" value="remove:${String(added)}">Undo</button></p>`;
+  return html`<p class="undo">Added ${when} as ${LETTERS[added] ?? ""} <button type="submit" name="act" value="remove:${String(added)}">Undo</button></p>`;
 }
 
 function askPage(
@@ -1028,7 +1028,7 @@ ${readBack(draft, input.asked, input.makesEvent, input.noMail)}
       ? "Ask"
       : `Ask ${input.asked.length} ${input.asked.length === 1 ? "person" : "people"}${input.noMail ? "" : " by email"}`
   }</button><button type="submit" name="act" value="save">Save</button></div>
-<p class="discard"><button class="link" type="submit" name="act" value="discard">Throw this question away</button></p>
+<p class="discard"><button type="submit" name="act" value="discard">Throw this question away</button></p>
 </form></div>${askDragAssets()}${input.editing === null ? "" : editorScript()}`;
 }
 
