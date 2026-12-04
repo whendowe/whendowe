@@ -314,7 +314,7 @@ it("tapping a free day fills the blank A, then adds an option of the defaults, e
   expect(res.headers.get("location")).toBe(`${f.path}?saved=1&m=2101-12-24&added=0`);
   const after = await (await b.request(res.headers.get("location") ?? "")).text();
   expect(after).toContain(
-    'Added Sat 24 Dec, 18:30 as A <button class="link" type="submit" name="act" value="remove:0">Undo</button>',
+    'Added Sat 24 Dec, 18:30 as A <button type="submit" name="act" value="remove:0">Undo</button>',
   );
   expect(after).not.toContain('value="add:2101-12-24"'); // a day with an option isn't free
   expect(await options()).toHaveLength(1);
@@ -326,7 +326,7 @@ it("tapping a free day fills the blank A, then adds an option of the defaults, e
   expect(next.headers.get("location")).toBe(`${f.path}?saved=1&m=2101-12-26&added=1`);
   const two = await (await b.request(next.headers.get("location") ?? "")).text();
   expect(two).toContain(
-    'Added Mon 26 Dec, 18:30 as B <button class="link" type="submit" name="act" value="remove:1">Undo</button>',
+    'Added Mon 26 Dec, 18:30 as B <button type="submit" name="act" value="remove:1">Undo</button>',
   );
   expect(two).toMatch(/<a class="letter" href="#o1"[^>]*>B<\/a>/);
   expect(timesOf((await options())[1])).toEqual([
