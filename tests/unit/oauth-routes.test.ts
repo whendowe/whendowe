@@ -25,7 +25,7 @@ import {
 } from "../../src/people/capability.js";
 import { exportPerson } from "../../src/privacy/export.js";
 import { createApp } from "../../src/web/app.js";
-import { BUSY_PATH as PICKER_BUSY_PATH } from "../../src/web/layout.js";
+import { ACCOUNT_PATH, BUSY_PATH as PICKER_BUSY_PATH } from "../../src/web/layout.js";
 import { CONFIRM_PATH, GOOGLE_SIGN_IN_PATH, SIGN_IN_PATH } from "../../src/web/routes/auth.js";
 import { BUSY_PATH, CALLBACK_PATH, CHOOSE_PATH, CONNECT_PATH } from "../../src/web/routes/oauth.js";
 import { loadMigrationSql } from "../conftest.js";
@@ -345,7 +345,7 @@ it("does not start a flow on GET", async () => {
 it("offers the connect button only to a signed-in person, carrying their CSRF token", async () => {
   const h = await harness();
   const signedIn = await (
-    await h.app.request("/", { headers: { cookie: h.session.cookie } })
+    await h.app.request(ACCOUNT_PATH, { headers: { cookie: h.session.cookie } })
   ).text();
   expect(signedIn).toContain(CONNECT_PATH);
   expect(signedIn).toContain(`name="csrf" value="${h.session.csrf}"`);
@@ -354,7 +354,7 @@ it("offers the connect button only to a signed-in person, carrying their CSRF to
   expect(await signedOut.text()).not.toContain(CONNECT_PATH);
   const bare = await (await createApp().request("/")).text();
   expect(bare).not.toContain(CONNECT_PATH);
-  expect(bare).toContain("not configured");
+  expect(bare).not.toContain("Google credentials");
 });
 
 // --- ownership (MVP-1 E) -----------------------------------------------------------
@@ -715,10 +715,10 @@ it("refuses to reconnect through a different Google account, and gives that gran
   expect(row?.account_email).toBe("someone@example.com");
 });
 
-it("home says where the calendar is connected, and offers to reconnect after auth_error", async () => {
+it("the account page says where the calendar is connected, and offers to reconnect after auth_error", async () => {
   const h = await harness();
   const home = async () =>
-    (await h.app.request("/", { headers: { cookie: h.session.cookie } })).text();
+    (await h.app.request(ACCOUNT_PATH, { headers: { cookie: h.session.cookie } })).text();
   expect(await home()).toContain("Connect Google Calendar");
   await connect(h);
   const connected = await home();
@@ -732,7 +732,9 @@ it("home says where the calendar is connected, and offers to reconnect after aut
   expect(broken).toContain(`action="${CONNECT_PATH}"`);
   // Someone else's connection is theirs: this person still has none.
   const other = await signIn(h, "someone-else@example.org");
-  const theirs = await (await h.app.request("/", { headers: { cookie: other.cookie } })).text();
+  const theirs = await (
+    await h.app.request(ACCOUNT_PATH, { headers: { cookie: other.cookie } })
+  ).text();
   expect(theirs).toContain("Connect Google Calendar");
   expect(theirs).not.toContain("someone@example.com");
 });
@@ -747,7 +749,9 @@ it("a connection of another provider is not this account's Google connection", a
       params: [h.personId, NOW, NOW],
     },
   ]);
-  const home = await (await h.app.request("/", { headers: { cookie: h.session.cookie } })).text();
+  const home = await (
+    await h.app.request(ACCOUNT_PATH, { headers: { cookie: h.session.cookie } })
+  ).text();
   expect(home).toContain("Connect Google Calendar");
 });
 
@@ -897,7 +901,7 @@ async function saveBusy(h: Harness, busy: readonly string[], csrf = h.session.cs
 const busyPage = async (h: Harness) =>
   h.app.request(BUSY_PATH, { headers: { cookie: h.session.cookie } });
 
-it("home links to the busy page; it ticks what counts and never lists the calendar WhenDoWe made", async () => {
+it("the account page links to the busy page; it ticks what counts and never lists the calendar WhenDoWe made", async () => {
   const h = await harness(
     googleFake({
       calendars: [...WITH_HOLIDAYS, { id: MADE_ID, summary: "WhenDoWe", accessRole: "owner" }],
@@ -905,7 +909,9 @@ it("home links to the busy page; it ticks what counts and never lists the calend
   );
   const { pending } = await chooser(h);
   await chooseTicking(h, pending, "new", ["someone@example.com"]);
-  const home = await (await h.app.request("/", { headers: { cookie: h.session.cookie } })).text();
+  const home = await (
+    await h.app.request(ACCOUNT_PATH, { headers: { cookie: h.session.cookie } })
+  ).text();
   expect(home).toContain(`<a href="${BUSY_PATH}">Choose whose busy times count</a>`);
   const res = await busyPage(h);
   expect(res.status).toBe(200);
@@ -931,7 +937,7 @@ it("saving replaces the ticks with the ones Google lists; forged and made-by-us 
     MADE_ID,
   ]);
   expect(saved.status).toBe(303);
-  expect(saved.headers.get("location")).toBe("/");
+  expect(saved.headers.get("location")).toBe(`${ACCOUNT_PATH}#google`);
   expect(await busyRows(h)).toEqual(["holidays@group.v.calendar.google.com"]);
   expect((await saveBusy(h, [])).status).toBe(303);
   expect(await busyRows(h)).toEqual([]);
@@ -1112,7 +1118,9 @@ async function revoke(h: Harness): Promise<void> {
 
 it("without calendar_sync, connect shows disabled with its line and its POST is refused", async () => {
   const h = await harness(googleFake(), GRANTED);
-  const home = await (await h.app.request("/", { headers: { cookie: h.session.cookie } })).text();
+  const home = await (
+    await h.app.request(ACCOUNT_PATH, { headers: { cookie: h.session.cookie } })
+  ).text();
   expect(home).toContain('<button type="button" disabled>Connect Google Calendar</button>');
   expect(home).toContain(OFF);
   expect(home).not.toContain(`action="${CONNECT_PATH}"`);
@@ -1124,7 +1132,9 @@ it("without calendar_sync, connect shows disabled with its line and its POST is 
   expect(res.headers.get("set-cookie") ?? "").not.toContain(FLOW_COOKIE_NAME);
   // Granted, the same account connects as anyone does where everyone has everything.
   await grant(h);
-  const now = await (await h.app.request("/", { headers: { cookie: h.session.cookie } })).text();
+  const now = await (
+    await h.app.request(ACCOUNT_PATH, { headers: { cookie: h.session.cookie } })
+  ).text();
   expect(now).toContain(`action="${CONNECT_PATH}"`);
   expect(now).not.toContain(OFF);
   expect((await connect(h)).status).toBe(200);
@@ -1163,13 +1173,13 @@ it("revoked while choosing a calendar, the waiting grant is given back and nothi
   expect(await connections(h)).toEqual([]);
 });
 
-it("losing calendar_sync keeps the connection, says why on home, and refuses a reconnect", async () => {
+it("losing calendar_sync keeps the connection, says why on the account page, and refuses a reconnect", async () => {
   const h = await harness(googleFake(), GRANTED);
   await grant(h);
   await connect(h);
   await revoke(h);
   const home = async () =>
-    (await h.app.request("/", { headers: { cookie: h.session.cookie } })).text();
+    (await h.app.request(ACCOUNT_PATH, { headers: { cookie: h.session.cookie } })).text();
   expect(await home()).toContain(
     `Google Calendar connected: someone@example.com. The events already there stay, and are no longer updated. ${OFF}`,
   );

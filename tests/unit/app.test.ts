@@ -7,9 +7,11 @@ it("serves the hello page", async () => {
   expect(res.status).toBe(200);
   const body = await res.text();
   expect(body).toContain("WhenDoWe");
-  // The page names the current milestone (it was "M0", then "M1", now "MVP-1").
-  // Asserting the label, not weakening the assertion.
-  expect(body).toContain("MVP-1");
+  // rc62: what WhenDoWe is, in one line; the milestone label is gone.
+  expect(body).toContain(
+    "<p>Agree on a date with the people you do things with, without anyone installing anything.</p>",
+  );
+  expect(body).not.toContain("MVP-1");
 });
 
 it("serves a health check", async () => {
