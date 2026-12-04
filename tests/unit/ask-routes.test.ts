@@ -66,7 +66,9 @@ it("a new question: one time to fill in, the status line, a read-back; GET write
   expect(page).toMatch(/<legend><span class="letter" style="background:var\(--o0\)">A<\/span>/);
   expect(page).toContain('name="o0e0day"');
   expect(page).not.toContain('name="o1e0day"');
-  expect(page).toContain("Asking emails nobody yet — add people below one question");
+  expect(page).toContain(
+    '<p class="readback">Nobody to ask yet: add people below, or a group.</p>',
+  );
   expect(page).toContain(">Ask</button>");
 });
 
@@ -95,7 +97,7 @@ it("every button saves first; the read-back and the button say who and what", as
   expect(page).toContain('name="pc_0" value="e:lea@example.org"');
   expect(page).toContain('name="pc_1" value="e:cat@example.org"');
   expect(page).toContain(
-    "Asking emails 2 people one question: does <strong>A</strong> suit for “Pizza”? If it suits, it happens.",
+    "Emails lea@example.org and cat@example.org in a minute, asking whether <strong>A</strong> works for “Pizza”. If it does, it happens.",
   );
   expect(page).toContain(">Ask 2 people by email</button>");
 
@@ -106,7 +108,7 @@ it("every button saves first; the read-back and the button say who and what", as
   expect(two).toContain('<p class="or">or</p>');
   expect(two).toMatch(/<legend><span class="letter" style="background:var\(--o1\)">B<\/span>/);
   expect(two).toContain(
-    "does <strong>A or B</strong> suit for “Pizza night”? One of them will happen.",
+    "asking which of <strong>A or B</strong> works for “Pizza night”. One of them will happen.",
   );
 });
 
@@ -238,7 +240,9 @@ it("the read-back counts a group's people who see what it plans, not you, and na
   await send({ ...PIZZA, email: "", act: "option" });
   const page = await (await b.request(path)).text();
   // FULL and DETAILS see what the group plans; BUSY doesn't; Mara isn't asked herself.
-  expect(page).toContain("Asking emails 2 people one question: does <strong>A, B or C</strong>");
+  expect(page).toMatch(
+    /Emails Guest \d+ and Guest \d+ in a minute, asking which of <strong>A, B or C<\/strong> works/,
+  );
   expect(page).toContain(">Ask 2 people by email</button>");
   // Someone else's group can't start a question.
   await addAccount(b, "lea@example.org");
@@ -252,7 +256,9 @@ it("one person; no times; a time with no end kept as typed; ten options and no m
   const f = await start(b);
   await f.send({ ...PIZZA, email: "lea@example.org", o0e0to: "", act: "save" });
   const one = await (await b.request(f.path)).text();
-  expect(one).toContain("Asking emails 1 person one question");
+  expect(one).toContain(
+    "Emails lea@example.org in a minute, asking whether <strong>A</strong> works",
+  );
   expect(one).toContain(">Ask 1 person by email</button>");
   expect(one).toContain('name="o0e0to" value=""');
   const draft = await findAskDraft(b.storage, { id: f.id, authorId: f.mara });
@@ -262,7 +268,9 @@ it("one person; no times; a time with no end kept as typed; ten options and no m
   await f.send({ ...PIZZA, act: "drop:0:0" });
   const none = await (await b.request(f.path)).text();
   expect(none).toContain('<p class="muted">No times yet. Tap a day to add one.</p>');
-  expect(none).toContain("does nothing yet suit for “Pizza”? </p>");
+  expect(none).toContain(
+    '<p class="readback">Tap a day or a time above: each one is an option, A, B, C.</p>',
+  );
   for (let i = 0; i < 11; i++) await f.send({ ...PIZZA, act: "option" });
   const ten = await (await b.request(f.path)).text();
   expect(ten).toMatch(/<legend><span class="letter" style="background:var\(--o1\)">J<\/span>/);

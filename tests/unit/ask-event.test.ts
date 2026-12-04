@@ -36,8 +36,9 @@ const PIZZA = {
   new_hours: "2",
 };
 
-const MAKES = "Nobody to ask, so asking makes “Pizza” an event at once and tells nobody.";
-const LATER = "Asking emails them a minute later; until then you can undo it.";
+const MAKES = "Nobody to ask, so this makes “Pizza” an event now and tells nobody.";
+// rc63 K1: the line under the button is gone; "in a minute" in the read-back carries it.
+const LATER = "in a minute";
 
 /** Mara signs in and starts a question, from a group when one is given. */
 async function start(b: Browser, group: string | null = null) {
@@ -76,7 +77,7 @@ it("one time and nobody to ask: the read-back says so, and Ask makes the event a
   const f = await start(b);
   // A new question's blank time is not a time yet: it reads as a question.
   const blank = await (await b.request(f.path)).text();
-  expect(blank).toContain("Asking emails nobody yet — add people below");
+  expect(blank).toContain("Nobody to ask yet: add people below, or a group.");
   expect(blank).not.toContain(MAKES);
 
   await f.send({ ...PIZZA, act: "save" });
@@ -275,6 +276,6 @@ it("with no title yet, the read-back says it makes this an event", async () => {
   const f = await start(b);
   await f.send({ ...PIZZA, title: "  ", act: "save" });
   expect(await (await b.request(f.path)).text()).toContain(
-    "Nobody to ask, so asking makes this an event at once and tells nobody.",
+    "Nobody to ask, so this makes it an event now and tells nobody.",
   );
 });
