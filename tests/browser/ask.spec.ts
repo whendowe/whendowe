@@ -25,7 +25,7 @@ test("a question being written: lettered options, or between, and inside, and wh
   await expect(page.locator(".or")).toHaveText(["or"]);
   await expect(page.locator(".and")).toHaveText(["and"]);
   await expect(page.locator(".readback")).toHaveText(
-    "Asking emails 2 people one question: does A or B suit for “Session 17”? One of them will happen.",
+    "Emails ann@example.org and bob@example.org in a minute, asking which of A or B works for “Session 17”. One of them will happen.",
   );
   await expect(page.getByRole("button", { name: "Ask 2 people by email" })).toBeVisible();
   // The Days view: five weeks from A's (2 Nov) (rc62); A's days carry its letter, B's too.

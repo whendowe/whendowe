@@ -269,13 +269,10 @@ it("asking holds nothing to send and lands on each person's link to copy", async
   const { mara, page, refused: redrawn, location, thread } = await askedThread(h);
   expect(page).toContain(">Ask 2 people</button>");
   expect(redrawn).toContain(">Ask 2 people</button>");
-  expect(page).toContain("Asking puts to 2 people one question:");
   expect(page).toContain(
-    esc(
-      "This instance doesn't send email: after asking, copy each person's own link and send it to them.",
-    ),
+    "Gives ann@example.org and bo@example.org each a link to copy and send them, asking whether",
   );
-  expect(page).not.toContain("Asking emails");
+  expect(page).not.toContain("in a minute");
   expect(location).toBe(`${thread}#links`);
   expect(await h.rows("held_action")).toBe(0);
 
@@ -359,8 +356,7 @@ it("with mail, asking holds the vote links and the thread offers to email them",
   const { mara, page, refused: redrawn, location, thread } = await askedThread(h);
   expect(page).toContain(">Ask 2 people by email</button>");
   expect(redrawn).toContain(">Ask 2 people by email</button>");
-  expect(page).toContain("Asking emails 2 people one question:");
-  expect(page).toContain("Asking emails them a minute later; until then you can undo it.");
+  expect(page).toContain("Emails ann@example.org and bo@example.org in a minute, asking whether");
   expect(location).toBe(thread);
   expect(await h.rows("held_action")).toBe(1);
   const tpage = await text(h, thread, mara);
