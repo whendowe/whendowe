@@ -244,6 +244,8 @@ export const PLAN_STYLE = html`<style>
   .pl.ask .undo { border-radius: 10px; padding: 6px 12px; background: var(--fg); color: Canvas; }
   .pl.ask .undo .link { color: Canvas; font-weight: 700; }
   .pl.ask .readback { border-radius: 10px; padding: 10px 12px; background: var(--tile); }
+  .pl.ask details.evline > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
+  .pl.ask details.evline[open] > summary { margin-bottom: 8px; }
   .pl .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 </style>`;
 
