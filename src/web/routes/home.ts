@@ -386,7 +386,10 @@ ${
 }
 ${
   nothing
-    ? html`<p class="muted">Nothing planned yet. Events you create, or are added to, show up here.</p>`
+    ? // rc62: an empty list offers the starts, Ask when being the page's one primary button.
+      html`<p class="muted">Nothing planned yet. Events you create, or are added to, show up here.</p>
+<ul class="starts"><li><strong>Ask when</strong>, above: offer some dates and send one link, and everyone says which work.</li>
+<li><a href="${FOLLOWING_PATH}">Follow a calendar</a>: a dance school's classes or a venue's programme, beside your own.</li></ul>`
     : days.length === 0
       ? html`<p class="muted">Nothing in the next ${LIST_DAYS} days.</p>`
       : // The page's script marks, and never hides, what Google says you're busy for (rc58).

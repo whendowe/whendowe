@@ -2,6 +2,7 @@
 import { expect, it } from "vitest";
 import { stmt } from "../../src/db/port.js";
 import { GOOGLE_CALENDARS_URL } from "../../src/oauth/primary-calendar.js";
+import { ACCOUNT_PATH } from "../../src/web/layout.js";
 import { SIGN_IN_PATH } from "../../src/web/routes/auth.js";
 import { DISCONNECT_PATH } from "../../src/web/routes/oauth.js";
 import { form, harness, MADE_ID, NOW, OWN_ID, REFRESH } from "./google-harness.js";
@@ -18,11 +19,11 @@ const title = (t: string) => `<h1>${t}</h1>`;
 const button = (value: string, label: string) =>
   `<button type="submit" name="copies" value="${value}">${label}</button>`;
 
-it("home links to the page, which asks about the copies and asks Google nothing", async () => {
+it("the account page links to the page, which asks about the copies and asks Google nothing", async () => {
   const h = await harness();
   await h.connect();
   await h.copies(2);
-  expect(await h.page("/")).toContain(`<a href="${DISCONNECT_PATH}">Disconnect</a>`);
+  expect(await h.page(ACCOUNT_PATH)).toContain(`<a href="${DISCONNECT_PATH}">Disconnect</a>`);
   const before = h.log.length;
   const res = await h.get(DISCONNECT_PATH);
   expect(res.status).toBe(200);
@@ -77,7 +78,7 @@ it("Keep them: the grant goes back to Google and the connection is forgotten; th
   expect(await h.count("projection")).toBe(0);
   expect(await h.count("busy_calendar")).toBe(0);
   expect(h.log.some((c) => c.method === "DELETE")).toBe(false);
-  const home = await h.page("/");
+  const home = await h.page(ACCOUNT_PATH);
   expect(home).toContain(">Connect Google Calendar</button>");
   expect(home).not.toContain(DISCONNECT_PATH);
   for (const res of [await h.get(DISCONNECT_PATH), await h.leave("keep")]) {
@@ -107,7 +108,7 @@ it("Remove them: the connection is marked for the tick, its busy times stop, Goo
   expect(await h.count("busy_calendar")).toBe(0);
   expect(await h.count("projection")).toBe(4); // the tick's to go through
   expect(h.log.length).toBe(calls);
-  expect(await h.page("/")).toContain(
+  expect(await h.page(ACCOUNT_PATH)).toContain(
     "Disconnecting Google Calendar: removing your WhenDoWe events from it.",
   );
   const again = await h.page(DISCONNECT_PATH);
@@ -169,7 +170,7 @@ it("after Google stopped accepting: only Disconnect, and the copies are yours to
   await h.connect();
   await h.copies(2);
   await h.storage.batch([stmt("UPDATE calendar_connection SET status = 'auth_error'")]);
-  expect(await h.page("/")).toContain(
+  expect(await h.page(ACCOUNT_PATH)).toContain(
     `<p>Google stopped accepting WhenDoWe's access to <strong>ann@example.com</strong>. <a href="${DISCONNECT_PATH}">Disconnect</a></p>`,
   );
   const text = await h.page(DISCONNECT_PATH);
@@ -221,7 +222,7 @@ it("without calendar_sync, disconnecting and removing the copies still work", as
     ),
   ]);
   await h.copies(2);
-  expect(await h.page("/")).toContain(`<a href="${DISCONNECT_PATH}">Disconnect</a>`);
+  expect(await h.page(ACCOUNT_PATH)).toContain(`<a href="${DISCONNECT_PATH}">Disconnect</a>`);
   expect(await h.page(DISCONNECT_PATH)).toContain(ASK);
   expect((await h.leave("remove")).status).toBe(200);
   expect((await h.connection())?.status).toBe("disconnected");

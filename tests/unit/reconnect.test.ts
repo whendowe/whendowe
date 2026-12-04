@@ -5,7 +5,7 @@ import { grantCapability, revokeCapability } from "../../src/people/capability.j
 import { suppress } from "../../src/privacy/suppression.js";
 import { RECONNECT_MAIL_MAX, reconnectMailPass } from "../../src/reconcile/tick.js";
 import { reconnectMailer } from "../../src/web/app.js";
-import { EVENTS_PATH, GROUPS_PATH } from "../../src/web/layout.js";
+import { ACCOUNT_PATH, EVENTS_PATH, GROUPS_PATH } from "../../src/web/layout.js";
 import { CALLBACK_PATH, CONNECT_PATH } from "../../src/web/routes/oauth.js";
 import { form, harness, NOW } from "./google-harness.js";
 
@@ -49,8 +49,8 @@ it("every page shows Reconnect Google Calendar while Google refuses, and none be
 </form>`);
     expect(text.split(">Reconnect Google Calendar</button>").length, path).toBe(2); // once
   }
-  // Home still says which account, and offers Disconnect.
-  expect(await h.page("/")).toContain(
+  // The account page still says which account, and offers Disconnect.
+  expect(await h.page(ACCOUNT_PATH)).toContain(
     "Google stopped accepting WhenDoWe's access to <strong>ann@example.com</strong>.",
   );
   await reconnect(h);
