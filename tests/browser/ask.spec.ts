@@ -57,6 +57,44 @@ test("each event is its line, opened in place, one at a time (rc63 K2)", async (
   expect(errors).toEqual([]);
 });
 
+test("on a phone every control on the Ask page is at least 44 px tall (rc63 K4)", async ({
+  page,
+}, info) => {
+  test.skip(!info.project.name.startsWith("phone"));
+  for (const name of ["ask", "ask-hours"]) {
+    const errors = await open(page, name);
+    // Open every fold, so the controls inside are measured too.
+    await page.evaluate(
+      `for (const d of document.querySelectorAll(".pl.ask details")) d.setAttribute("open", "")`,
+    );
+    const small = z.array(z.string()).parse(
+      await page.evaluate(`[...document.querySelectorAll(
+        ".pl.ask button:not(.rib), .pl.ask input:not([type=hidden]), .pl.ask select, .pl.ask summary, .pl.ask textarea",
+      )]
+        .filter((e) => e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().height < 44)
+        .map((e) => e.tagName + " " + (e.textContent ?? "").trim().slice(0, 30))`),
+    );
+    expect(small).toEqual([]);
+    // An option's letter in the calendar: small to see, and 44 px to tap, inside its own day.
+    const letter = page.locator(".pl.ask .day a.letter").first();
+    const box = (await letter.count()) > 0 ? await letter.boundingBox() : null;
+    const day = box === null ? null : await letter.locator("xpath=..").boundingBox();
+    if (box !== null && day !== null) {
+      const top = box.y + box.height - 44;
+      const hit = z
+        .string()
+        .parse(
+          await page.evaluate(
+            `document.elementFromPoint(${box.x + box.width / 2}, ${top + 2})?.className ?? ""`,
+          ),
+        );
+      expect(hit).toBe("letter");
+      expect(top).toBeGreaterThanOrEqual(day.y - 4); // never over the week above
+    }
+    expect(errors).toEqual([]);
+  }
+});
+
 test("the same question by the hour: four days, the evenings marked, the weekend all day", async ({
   page,
 }) => {
