@@ -63,9 +63,7 @@ it("Edit opens the option's week rows with its first event chosen; another is ch
   expect(plain).not.toContain("data-plan-editor");
   expect(plain).not.toContain("WhenDoWePlanEditor");
   expect(plain).not.toContain('name="x"');
-  expect(plain).toContain(
-    '<button type="submit" name="act" value="and:0">+ and</button> <span class="muted small">another event, in this option</span> <button',
-  );
+  expect(plain).toContain('<button type="submit" name="act" value="and:0">+ and</button> <button');
   const opened = await f.send({ ...WEEKEND, act: "edit:0" });
   expect(where(opened)).toBe(`${f.path}?saved=1&x=0&e=${dinner}#o0`);
   const page = await f.page(`?x=0&e=${dinner}`);
@@ -75,9 +73,7 @@ it("Edit opens the option's week rows with its first event chosen; another is ch
   expect(page).toContain("data-hint>Tap a day to move it there; its times are below.</p>");
   // Its days are drawn in its colour, and tapping one stays on its card.
   expect(page).toMatch(/<a class="dh[^"]*" style="grid-column:1;--ev:var\(--o0\)" href="#o0"/);
-  expect(page).toContain(
-    '+ and</button> <span class="muted small">another event, in this option</span></p>',
-  );
+  expect(page).toContain("+ and</button></p>");
   expect(page).toContain('<div class="weeks editing">');
   expect(page).toContain(`<form method="post" action="${f.path}" id="ask">`);
   expect(page).toContain(

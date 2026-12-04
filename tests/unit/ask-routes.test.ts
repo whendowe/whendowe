@@ -267,7 +267,7 @@ it("one person; no times; a time with no end kept as typed; ten options and no m
   ]);
   await f.send({ ...PIZZA, act: "drop:0:0" });
   const none = await (await b.request(f.path)).text();
-  expect(none).toContain('<p class="muted">No times yet. Tap a day to add one.</p>');
+  expect(none).toContain('<p class="hint">Tap a day to add it as an option.</p>');
   expect(none).toContain(
     '<p class="readback">Tap a day or a time above: each one is an option, A, B, C.</p>',
   );
