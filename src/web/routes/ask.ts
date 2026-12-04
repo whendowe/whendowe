@@ -728,21 +728,39 @@ function viewSwitch(view: "days" | "hours"): Html {
 /** rc58: a To earlier than From ends on the next day; the sheet says so beside it. */
 const nextDay = (r: EventRow) => TIME.test(r.from) && TIME.test(r.to) && r.to < r.from;
 
+/** rc63 K2: an event as its one line — "Thu 5 Nov · 19:00–23:00", its own name before it. */
+function eventLine(r: EventRow & { readonly name: string }): string {
+  const name = r.name.trim() === "" ? "" : `${r.name.trim()} · `;
+  if (!DAY.test(r.day)) return `${name}No day yet`;
+  if (!TIME.test(r.from))
+    return DAY.test(r.last)
+      ? `${name}${dayLabel(r.day)} – ${dayLabel(r.last)} · all day`
+      : `${name}${dayLabel(r.day)} · all day`;
+  if (!TIME.test(r.to)) return `${name}${dayLabel(r.day)} · from ${r.from}`;
+  return `${name}${dayLabel(r.day)} · ${r.from}–${r.to}${nextDay(r) ? " (next day)" : ""}`;
+}
+
+/**
+ * One event: its line, opening its fields in place (rc63 K2). A `<details>`, so it opens
+ * without JavaScript; sharing a name, the browser keeps one open at a time. Closed fields are
+ * still in the form, so every button saves them. Remove is inside, never on the line.
+ */
 function eventRow(
   i: number,
   j: number,
   r: EventRow & { readonly name: string },
   many: boolean,
   title: string,
+  open: boolean,
 ): Html {
   const k = `o${i}e${j}`;
-  return html`<div class="ev">${j > 0 ? html`<p class="and">and</p>` : ""}<div class="row wrap">
+  return html`<div class="ev">${j > 0 ? html`<p class="and">and</p>` : ""}<details class="evline" name="ev" id="${k}"${open ? html` open` : ""}><summary>${eventLine(r)}</summary><div class="row wrap">
 <label>Name <span class="muted small">(optional)</span><br /><input name="${k}name" maxlength="200" value="${r.name}" placeholder="${title.trim() === "" ? "As the question" : title.trim()}" /></label>
 <label>Day<br /><input type="date" name="${k}day" value="${r.day}" /></label>
 <label>From <span class="muted small">(empty: all day)</span><br /><input type="time" name="${k}from" value="${r.from}" /></label>
 <label>To${nextDay(r) ? html` <span class="muted small">(next day)</span>` : ""}<br /><input type="time" name="${k}to" value="${r.to}" /></label>
 <label>Last day <span class="muted small">(all day, several days)</span><br /><input type="date" name="${k}last" value="${r.last}" /></label>
-${many ? html`<button class="link" type="submit" name="act" value="drop:${i}:${j}">Remove</button>` : ""}</div></div>`;
+${many ? html`<button class="link" type="submit" name="act" value="drop:${i}:${j}">Remove</button>` : ""}</div></details></div>`;
 }
 
 /** An event as the week rows draw it (rc49), or null while its time is still being typed. */
@@ -927,7 +945,7 @@ ${
       ? likeA(b, i, input.today, input.seeing === i)
       : ""
 }
-${events.map((e, j) => eventRow(i, j, { ...rowOf(e), name: e.title ?? "" }, events.length > 1 || b.options.length > 1, b.title))}
+${events.map((e, j) => eventRow(i, j, { ...rowOf(e), name: e.title ?? "" }, events.length > 1 || b.options.length > 1, b.title, input.added === i || drawn(e, b.title) === null))}
 <p class="row wrap">${events.length < MAX_OPTION_EVENTS ? html`<button type="submit" name="act" value="and:${i}">+ and</button> <span class="muted small">another event, in this option</span>` : ""}${
         input.editing?.i === i
           ? ""
