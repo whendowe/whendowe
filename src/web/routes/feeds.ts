@@ -141,7 +141,7 @@ export async function sharedLinksSection(
     links.length === 0
       ? html`<p class="muted">Nobody outside the group can see its calendar.</p>`
       : html`<p class="muted">People outside the group can see its calendar through these links: what's coming, never notes or anyone's name.</p>
-<ul class="stack">${links.map(row)}</ul>${organizer ? SHARE_BUTTONS : ""}`;
+<ul class="stack lines">${links.map(row)}</ul>${organizer ? SHARE_BUTTONS : ""}`;
   const make = organizer
     ? html`<form method="post" action="${action("")}" class="stack">
   <input type="hidden" name="csrf" value="${csrf}" />
@@ -405,7 +405,7 @@ function sharedPage(
   };
   return html`<h1>${link.groupName}</h1>
 <p class="muted">What's coming, shared by its organizers${link.tier === "BUSY" ? ": when they're busy, not what with" : ""}.</p>
-${coming.length === 0 ? html`<p>Nothing coming up.</p>` : html`<ul class="shared-cal">${coming.map(line)}</ul>`}
+${coming.length === 0 ? html`<p>Nothing coming up.</p>` : html`<ul class="shared-cal lines">${coming.map(line)}</ul>`}
 <p><a href="${webcal}">Open in your calendar app</a> · <a href="${google}" rel="noreferrer">Add to Google Calendar</a></p>
 <p class="muted">Google Calendar checks a calendar like this every few hours. Apple Calendar and others check more often.</p>`;
 }

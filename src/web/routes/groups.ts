@@ -183,7 +183,7 @@ ${error === null ? "" : html`<p class="error">${error}</p>`}
   <input type="hidden" name="csrf" value="${csrf}" />
   <label for="name">Name</label>
   <input id="name" name="name" required maxlength="80" value="${name}" placeholder="Thursday Table" />
-  <p><button type="submit">Create group</button></p>
+  <p><button class="primary" type="submit">Create group</button></p>
 </form>`;
 }
 

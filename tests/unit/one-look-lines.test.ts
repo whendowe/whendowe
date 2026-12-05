@@ -2,6 +2,7 @@
 import { expect, it } from "vitest";
 import { peoplePicker } from "../../src/web/people-picker.js";
 import { PLAN_STYLE } from "../../src/web/plan-editor.js";
+import { SIGN_IN_PATH } from "../../src/web/routes/auth.js";
 import { tone } from "../../src/web/routes/plans.js";
 import { addAccount, browser } from "../property/one-browser.js";
 
@@ -70,5 +71,17 @@ it("a bar's label breaks between words, two lines at most, and its grips stay 24
   expect(plan).toContain(".pl .grip { position: absolute; top: 0; bottom: 0; width: 14px;");
   expect(plan).toContain(
     ".pl .grip.s::before { left: 0; right: -10px; } .pl .grip.e::before { left: -10px; right: 0; }",
+  );
+});
+
+it("every page's plain lists are lines, and the last pages' main actions are the main button (rc64 L7)", async () => {
+  const b = await browser();
+  const signIn = await (await b.request(SIGN_IN_PATH)).text();
+  expect(signIn).toContain("ul:not([class]), ul.lines { list-style: none; padding: 0;");
+  expect(signIn).toContain(
+    "li ul:not([class]) > li, li ul:not([class]) > li:first-child { padding: 2px 0; border: 0; }",
+  );
+  expect(signIn).toContain(
+    '<button class="primary" type="submit">Email me a sign-in link</button>',
   );
 });

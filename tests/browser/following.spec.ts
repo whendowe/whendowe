@@ -28,13 +28,16 @@ test("each calendar in its colour, with what its last read found", async ({ page
   await expect(item(page, "cinema.example")).toContainText("Couldn't read this calendar.");
   await expect(page.getByRole("heading", { name: "Thursday Table" })).toBeVisible();
   await expect(item(page, "Board game café")).toContainText("1 event in the next 60 days");
-  // Each its own colour, as its bar: the renamed one in the colour it was given.
+  // Each its own colour, as the dot before its name (rc64 L7; a bar down its side before):
+  // the renamed one in the colour it was given.
   const bar = async (name: string) => {
     const id = z.string().parse(await item(page, name).getAttribute("id"));
     return z
       .string()
       .parse(
-        await page.evaluate(`getComputedStyle(document.getElementById("${id}")).borderLeftColor`),
+        await page.evaluate(
+          `getComputedStyle(document.querySelector("#${id} > strong"), "::before").backgroundColor`,
+        ),
       );
   };
   const colours = new Set([await bar("Lindy Hop"), await bar("Board game café")]);
