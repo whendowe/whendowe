@@ -86,6 +86,8 @@ test("home's list keeps what's on: what clashes named, what Google says is busy 
   await expect(page.getByRole("heading", { name: "Tuesday 3 November" })).toBeVisible();
   await expect(page.locator("ul.one > li.on", { hasText: "Game night" })).not.toHaveClass(/clash/);
   expect(await asked(page)).toEqual(["/busy?from=2026-10-23&to=2026-11-08&tz=UTC"]);
+  // rc64 L4: home's list as lines, a day as its numeral, what needs you as a sun sticker.
+  await expect(page).toHaveScreenshot("home.png", { fullPage: true });
   expect(errors).toEqual([]);
 });
 
