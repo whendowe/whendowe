@@ -162,7 +162,7 @@ ${error === null ? "" : html`<p class="error">${error}</p>`}
   ${nextField}
   <label for="email">Email address</label>
   <input id="email" name="email" type="email" autocomplete="email" required value="${email}" />
-  <p><button type="submit">Email me a sign-in link</button></p>
+  <p><button class="primary" type="submit">Email me a sign-in link</button></p>
 </form>
 ${
   options.google

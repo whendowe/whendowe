@@ -54,8 +54,12 @@ export const FOLLOW_STYLE = html`<style>
   ${FOLLOW_COLOURS.map((k) => `.fc-${k} { --fc: var(--${k}); }`).join("\n  ")}
   .fc-dot { display: inline-block; width: .8em; height: .8em; border-radius: 50%; background: var(--fc);
     vertical-align: -.05em; margin-right: .4em; }
-  .follows { list-style: none; padding: 0; display: grid; gap: .75rem; }
-  .follows > li { border-left: 4px solid var(--fc); padding: .25rem 0 .25rem .75rem; }
+  /* rc64 L7: a followed calendar is a line, its colour a dot before its name, as on home. */
+  .follows { list-style: none; padding: 0; margin: 0 0 1rem; }
+  .follows > li { padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .follows > li:first-child { border-top: 1px solid var(--line); }
+  .follows > li > strong::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 50%;
+    background: var(--fc); margin-right: 8px; vertical-align: 1px; }
   .follows details form { margin: .5rem 0; }
   .follows input[type=text] { font: inherit; padding: .4rem; width: 100%; box-sizing: border-box; }
   .colours { display: flex; flex-wrap: wrap; gap: .5rem; border: 0; padding: 0; margin: 0 0 .5rem; }
@@ -174,7 +178,7 @@ ${made === undefined ? "" : html`<p role="status"><strong>Following ${shownName(
   ${problem === null ? "" : html`<p class="error" role="alert">${problem.message}</p>`}
   <p><label>Calendar link <input type="text" inputmode="url" name="link" required maxlength="${MAX_LINK_LENGTH}" value="${problem?.link ?? ""}" placeholder="webcal://… or https://calendar.google.com/…" /></label></p>
   ${forWhom}
-  <p><button type="submit">Follow</button></p>
+  <p><button class="primary" type="submit">Follow</button></p>
   <p class="muted">An iCal link, or a Google calendar's embed or share link. Only public calendars: nothing is signed in to read it. Each calendar is read again every six hours.</p>
 </form>
 <h2>Yours</h2>

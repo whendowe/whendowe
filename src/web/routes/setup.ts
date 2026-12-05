@@ -70,7 +70,7 @@ ${error === null ? "" : html`<p class="error">${error}</p>`}
   <p><label>Your name<br /><input name="name" maxlength="40" required autocomplete="name" value="${values.name}" /></label></p>
   <p><label>Your email address<br /><input name="email" type="email" required autocomplete="email" value="${values.email}" /></label></p>
   <p class="muted">The address is how people find you here. Nothing is sent to it unless this instance is given a way to send email.</p>
-  <p><button type="submit">Make me the owner</button></p>
+  <p><button class="primary" type="submit">Make me the owner</button></p>
 </form>`;
 }
 

@@ -438,6 +438,12 @@ ${
   textarea { padding: 10px 12px; }
   input[type=checkbox], input[type=radio] { accent-color: var(--fg); }
   input[type=email] { width: 100%; }
+  /* rc64 L7: a list is a list of lines (DESIGN §10 *One look*); a list inside a line is quieter. */
+  ul:not([class]), ul.lines { list-style: none; padding: 0; margin: 0 0 1rem; }
+  ul:not([class]) > li, ul.lines > li { padding: 10px 0; border-bottom: 1px solid var(--line); }
+  ul:not([class]) > li:first-child, ul.lines > li:first-child { border-top: 1px solid var(--line); }
+  li ul:not([class]) { margin: 6px 0 0; }
+  li ul:not([class]) > li, li ul:not([class]) > li:first-child { padding: 2px 0; border: 0; }
   .muted { color: var(--muted); }
   .error { color: var(--bad); }
   header form { margin: 0; }
