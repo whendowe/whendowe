@@ -121,9 +121,13 @@ it("lists what's on by day, in the calendar's own time, escaped, cancelled left 
   const before = b.writes;
   const page = await text(b, WHATS_ON_VIEW);
   expect(b.writes).toBe(before);
-  expect(page).toContain('<h2 class="day">Today · Saturday 21 November</h2>');
-  expect(page).toContain('<h2 class="day">Tomorrow · Sunday 22 November</h2>');
-  expect(page).toContain('<h2 class="day">Saturday 28 November</h2>');
+  expect(page).toContain(
+    '<h2 class="day">Today · Saturday <span class="n">21</span> November</h2>',
+  );
+  expect(page).toContain(
+    '<h2 class="day">Tomorrow · Sunday <span class="n">22</span> November</h2>',
+  );
+  expect(page).toContain('<h2 class="day">Saturday <span class="n">28</span> November</h2>');
   expect(page).toContain('<span class="when">19:00–23:00</span>');
   expect(page).toContain('<span class="when">20:00 – Mon 01:00</span>');
   expect(page).toContain(
@@ -325,8 +329,8 @@ it("a sheet's time: past midnight, a moment, and all day to its last day", async
 it("today is the calendar's own: past midnight in Prague, before it in UTC", async () => {
   const { b } = await following("2026-11-21T23:30:00.000Z");
   const page = await text(b, WHATS_ON_VIEW);
-  expect(page).toContain('<h2 class="day">Today · Sunday 22 November</h2>');
-  expect(page).toContain('<h2 class="day">Tuesday 24 November</h2>');
+  expect(page).toContain('<h2 class="day">Today · Sunday <span class="n">22</span> November</h2>');
+  expect(page).toContain('<h2 class="day">Tuesday <span class="n">24</span> November</h2>');
 });
 
 it("a link a feed shouldn't have given is never a link", async () => {
