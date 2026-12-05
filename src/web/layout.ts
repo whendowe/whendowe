@@ -397,7 +397,7 @@ ${
     --tile: light-dark(#e8e2d5, #2c2a26); --card: light-dark(#fbf9f4, #2a2723);
     --accent: light-dark(#c23a1f, #e36f55); --on: light-dark(#ffffff, #1d1b19); --hi: light-dark(#fff1c2, #3a3214);
     --ok: light-dark(#1f6f43, #6db58a); --bad: light-dark(#9a2a1f, #f19185); --attn: light-dark(#d18f00, #e3b947);
-    --sun: light-dark(#ffcf3f, #e3b947); --shadow: light-dark(#121212, #121110);
+    --sun: light-dark(#ffcf3f, #e3b947); --on-sun: #121212; --shadow: light-dark(#121212, #121110);
     --fill-edge: light-dark(#121212, rgb(0 0 0 / .42));
     --o0: light-dark(#2b4c9e, #8fb0e8); --o1: light-dark(#6a3fb4, #c3a6f2); --o2: light-dark(#0a6272, #6cc3cf);
     --o3: light-dark(#9a2d63, #ef8fb9); --o4: light-dark(#4f5d75, #a9b4c8); --o5: light-dark(#6b3d6e, #d1a0d0);

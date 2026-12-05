@@ -67,17 +67,38 @@ export interface HomeDeps {
 }
 
 const STYLE = html`<style>
-  .one { list-style: none; padding: 0; display: grid; gap: .4rem; }
-  .one > li { border-left: 4px solid var(--fg, currentColor); padding: .15rem 0 .15rem .75rem; }
-  .one > li.opt { border-left-style: dashed; opacity: .85; }
-  .one > li.on { border-left-color: var(--fc); opacity: .75; }
+  /* rc64 L4 (DESIGN §10 *One look*): a list of lines. A day is its numeral, big, over a firm
+     rule; each row is a line with a hairline under it; a followed calendar's colour is a dot;
+     an open question's option is dashed, with its letter as a sticker. Whole pixels throughout. */
+  .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; color: var(--muted); margin: 8px 0 16px; }
+  .filters a, .filters strong { display: inline-flex; align-items: center; min-height: 44px; }
+  .filters a { color: var(--muted); text-decoration: none; }
+  .filters strong { color: var(--fg); font-weight: 600; text-decoration: underline 2px; text-underline-offset: 6px; }
+  h2.day, .needs > h2 { display: flex; align-items: baseline; gap: 10px; margin: 24px 0 0; padding-bottom: 6px;
+    border-bottom: 1px solid var(--rule); font-family: inherit; font-size: .75rem; font-weight: 600; line-height: 16px;
+    letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+  /* The page's script hides a day whose rows Google's busy times all took out (rc58). */
+  h2.day[hidden] { display: none; }
+  h2.day .n { order: -1; font-family: var(--display); font-size: 36px; font-weight: 700; line-height: 36px; letter-spacing: -.04em;
+    text-transform: none; color: var(--fg); }
+  .one, .needs ul { list-style: none; padding: 0; margin: 0; }
+  .one > li, .needs li { padding: 10px 0; border-bottom: 1px solid var(--line); line-height: 24px; }
+  .one > li.opt { border-bottom-style: dashed; }
   .one > li.on.clash { opacity: .5; }
-  .filters a, .filters strong { margin-right: .25rem; }
-  .one .when { font-variant-numeric: tabular-nums; margin-right: .5rem; }
+  .one > li.on .when::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--fc);
+    margin-right: 6px; vertical-align: 1px; }
+  .one .when { font-variant-numeric: tabular-nums; font-weight: 600; margin-right: .5rem; }
+  .one .letter { display: inline-grid; place-items: center; box-sizing: border-box; width: 24px; height: 24px; margin-right: 8px;
+    border: 2px solid var(--fg); border-radius: 7px; background: color-mix(in srgb, var(--fg) 16%, var(--paper));
+    box-shadow: 2px 2px 0 var(--shadow); transform: rotate(-5deg); font-family: var(--display); font-weight: 700; font-size: 13px;
+    line-height: 1; vertical-align: middle; }
   .one form.go { display: inline; }
-  .one form.go button { padding: .1rem .6rem; font-size: .9rem; }
+  .one form.go button { padding: 0 .75rem; font-size: .9rem; }
   .one .went { margin: .25rem 0 0; scroll-margin-top: 4rem; }
-  .day { font-size: 1.05rem; margin: 1.25rem 0 .5rem; }
+  /* What needs you: the one attention colour, as a sticker (rc50, rc64). */
+  .needs strong.attn { display: inline-block; padding: 0 10px; border: 2px solid var(--fill-edge); border-radius: 999px;
+    background: var(--sun); color: var(--on-sun); font-size: .8rem; line-height: 20px; transform: rotate(-3deg); }
+  .needs strong.attn::before { content: none; }
 </style>`;
 
 /** "19:00–21:00", "20:00 – Sat 01:00", or "All day". */
@@ -88,6 +109,18 @@ export function timeOf(d: Dated): string {
   if (d.endLocal.slice(0, 10) === d.startLocal.slice(0, 10))
     return from === to ? from : `${from}–${to}`;
   return `${from} – ${dayLabel(d.endLocal.slice(0, 10)).split(" ")[0]} ${to}`;
+}
+
+/**
+ * A day's heading (rc64 L4): its words as dayHeading has them, with the day of the month in a
+ * span the page draws as a big numeral. The text, and so what a screen reader says, is unchanged.
+ */
+function dayTitle(day: string, zone: string | null, now: string): Html {
+  const text = dayHeading(day, zone, now);
+  const n = String(Number(day.slice(8, 10)));
+  const at = text.lastIndexOf(` ${n} `);
+  if (at < 0) return html`${text}`;
+  return html`${text.slice(0, at)} <span class="n">${n}</span> ${text.slice(at + n.length + 2)}`;
 }
 
 const ANSWER: Record<Answer, string> = { yes: "yes", ifneedbe: "if need be", no: "no" };
@@ -178,7 +211,7 @@ function row(r: Row, ctx: RowContext): Html {
     }</li>`;
   }
   if (r.kind === "option")
-    return html`<li class="opt">${when}${r.letter} · <a href="${PLANS_PATH}/${r.threadId}">${r.name}</a> <span class="muted">· ${
+    return html`<li class="opt">${when}<span class="letter">${r.letter}</span><a href="${PLANS_PATH}/${r.threadId}">${r.name}</a> <span class="muted">· ${
       r.answer === null ? "not answered" : `you: ${ANSWER[r.answer]}`
     }</span></li>`;
   const e = r.access.event;
@@ -267,7 +300,7 @@ ${noscript}
 ${toggle}
 <p class="muted" data-none${shown.length === 0 ? "" : " hidden"}>Nothing on when you're free in the next ${WHATS_ON_DAYS} days.</p>${days.map(
     (d) =>
-      html`<h2 class="day">${dayHeading(d.day, d.rows[0]?.when.tzid ?? null, now)}</h2><ul class="one">${d.rows.map((r) => row(r, ctx))}</ul>`,
+      html`<h2 class="day">${dayTitle(d.day, d.rows[0]?.when.tzid ?? null, now)}</h2><ul class="one">${d.rows.map((r) => row(r, ctx))}</ul>`,
   )}</div>${whatsOnBusyAssets()}`;
 }
 
@@ -378,7 +411,7 @@ export async function homeList(deps: HomeDeps, me: SignedIn, view: HomeView): Pr
 ${
   needs.length === 0 && others.length === 0
     ? ""
-    : html`<section><h2>Needs you</h2>${needs.length === 0 ? html`<p class="muted">Nothing right now.</p>` : items(needs)}${
+    : html`<section class="needs"><h2>Needs you</h2>${needs.length === 0 ? html`<p class="muted">Nothing right now.</p>` : items(needs)}${
         others.length === 0
           ? ""
           : html`<details><summary>${others.length} ${others.length === 1 ? "question" : "questions"} waiting for others</summary>${items(others)}</details>`
@@ -395,7 +428,7 @@ ${
       : // The page's script marks, and never hides, what Google says you're busy for (rc58).
         html`<div data-whats-on="${BUSY_PATH}" data-from="${range.from}" data-to="${range.to}" data-clashes="1">${days.map(
           (d) =>
-            html`<h2 class="day">${dayHeading(d.day, d.rows[0]?.when.tzid ?? null, now)}</h2><ul class="one">${d.rows.map((r) => row(r, ctx))}</ul>`,
+            html`<h2 class="day">${dayTitle(d.day, d.rows[0]?.when.tzid ?? null, now)}</h2><ul class="one">${d.rows.map((r) => row(r, ctx))}</ul>`,
         )}</div>${on.length === 0 ? "" : whatsOnBusyAssets()}`
 }
 ${split.later.length === 0 ? "" : html`<details><summary>Later (${split.later.length})</summary>${summaries(split.later)}</details>`}
