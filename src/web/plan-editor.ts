@@ -105,7 +105,10 @@ export const PLAN_STYLE = html`<style>
   .pl .clash { font-weight: 700; }
   .pl span.clash::before { content: " · "; font-weight: 400; }
   .pl .rib { box-sizing: border-box; display: block; min-width: 0; min-height: 44px; padding: 14px 8px; border-radius: 8px; font-size: 13px; line-height: 16px;
-    overflow: hidden; overflow-wrap: anywhere; position: relative; text-decoration: none; color: var(--fg); }
+    overflow: hidden; overflow-wrap: break-word; position: relative; text-decoration: none; color: var(--fg); }
+  /* A bar's label breaks only between words (a word longer than the bar is the one exception),
+     at two lines at most, then "…" (owner, 2026-12-05). The whole title is its aria-label. */
+  .pl .rib:not(.one) .t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
   /* A ribbon that is a button (rc49, the Ask page: choosing one saves the form first). */
   .pl button.rib { font: inherit; font-size: 13px; line-height: 16px; border: 0; background: none; text-align: left; width: 100%; cursor: pointer; }
   .pl .rib small { font-weight: 400; font-size: .7rem; }
@@ -129,13 +132,16 @@ export const PLAN_STYLE = html`<style>
   .pl .rib.one.right.ghost { border-left: 0; border-right: 1.5px dashed var(--muted); }
   .pl .rib:focus-visible, .pl .dh:focus-visible { outline: 3px solid var(--fg); }
   .pl .rib.sel { outline: 3px solid var(--fg); outline-offset: 1px; touch-action: none; }
-  .pl .grip { position: absolute; top: 0; bottom: 0; width: 24px; cursor: ew-resize; display: grid; place-items: center; }
+  /* A grip is drawn 14 px wide, leaving the label room, and is still 24 px to grab. */
+  .pl .grip { position: absolute; top: 0; bottom: 0; width: 14px; cursor: ew-resize; display: grid; place-items: center; }
+  .pl .grip::before { content: ""; position: absolute; top: 0; bottom: 0; }
+  .pl .grip.s::before { left: 0; right: -10px; } .pl .grip.e::before { left: -10px; right: 0; }
   .pl .grip::after { content: ""; width: 5px; height: 70%; min-height: 12px; border-radius: 3px; background: var(--fg); }
   .pl .rib.sel { --cw: calc((100% - (var(--n) - 1) * 3px) / var(--n)); }
   .pl .grip.s { left: calc(var(--a) * (var(--cw) + 3px)); }
-  .pl .grip.e { left: calc((var(--b) + 1) * (var(--cw) + 3px) - 3px - 24px); }
+  .pl .grip.e { left: calc((var(--b) + 1) * (var(--cw) + 3px) - 3px - 14px); }
   .pl .grip.on::after { width: 9px; height: 100%; background: var(--fg); }
-  .pl .rib.sel.gs { padding-left: 26px; } .pl .rib.sel.ge { padding-right: 26px; }
+  .pl .rib.sel.gs { padding-left: 16px; } .pl .rib.sel.ge { padding-right: 16px; }
   .pl .rib.sel.one { padding-left: calc(var(--cw) + 8px); padding-right: 6px; }
   .pl .rib.sel.one.right { padding-left: 6px; padding-right: calc(var(--cw) + 8px); }
   .pl .editing .rib:not(.sel), .pl .editing .wl { opacity: .35; }

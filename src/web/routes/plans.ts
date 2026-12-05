@@ -399,11 +399,11 @@ function weekHtml(
     const style = `grid-column:${r.colStart} / ${r.colEnd};grid-row:${r.row};--x:${tone(hue, r.colour)}${g === null ? "" : `;--n:${g.n};--a:${g.a};--b:${g.b}`}`;
     const inner = html`${
       g?.start ? html`<span class="grip s" data-grip="start" aria-hidden="true"></span>` : ""
-    }${g?.end ? html`<span class="grip e" data-grip="end" aria-hidden="true"></span>` : ""}${r.head ? "" : "‹ "}${
+    }${g?.end ? html`<span class="grip e" data-grip="end" aria-hidden="true"></span>` : ""}<span class="t">${r.head ? "" : "‹ "}${
       r.time === null ? "" : html`<small>${r.time}</small> `
     }${r.title}${r.who === null ? "" : html` <small class="who">${r.who}</small>`}${r.tail ? "" : " ›"}${
       r.badge === null ? "" : html`<span class="badge">${r.badge}</span>`
-    }${r.kind === "agreed" ? html`<span class="lock" aria-hidden="true">✓</span>` : ""}`;
+    }${r.kind === "agreed" ? html`<span class="lock" aria-hidden="true">✓</span>` : ""}</span>`;
     const act = links.act?.(r) ?? null;
     return act === null
       ? html`<a class="${cls}" style="${style}" href="${links.ribbon(r)}" data-sid="${r.sid}" data-kind="${r.kind}" data-k="${r.day}" aria-label="${r.aria}">${inner}</a>`

@@ -59,3 +59,16 @@ it("in the week rows a person's colour is a calendar colour, and on the Ask page
   expect(PLAN_STYLE.value).toContain(".pl .rib.one.plan, .pl .rib.one.right.plan { border: 0;");
   expect(PLAN_STYLE.value).toMatch(/\.pl \.rib \{[^}]*min-height: 44px;/);
 });
+
+it("a bar's label breaks between words, two lines at most, and its grips stay 24 px to grab (owner, 2026-12-05)", () => {
+  const plan = PLAN_STYLE.value;
+  expect(plan).toContain(
+    ".pl .rib:not(.one) .t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }",
+  );
+  // Not anywhere: a word breaks only when it is longer than the bar.
+  expect(/\.pl \.rib \{[^}]*\}/.exec(plan)?.[0]).toContain("overflow-wrap: break-word;");
+  expect(plan).toContain(".pl .grip { position: absolute; top: 0; bottom: 0; width: 14px;");
+  expect(plan).toContain(
+    ".pl .grip.s::before { left: 0; right: -10px; } .pl .grip.e::before { left: -10px; right: 0; }",
+  );
+});
