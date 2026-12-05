@@ -82,15 +82,18 @@ export const PLAN_STYLE = html`<style>
   .pl .seg.answer button[aria-pressed=true][data-answer=yes] { background: var(--ok); color: var(--on); }
 
   .pl .weeks { display: grid; gap: 8px; }
-  .pl .week { scroll-margin-top: 150px; border: 1px solid var(--line); border-radius: 10px; padding: 6px; background: var(--card); display: grid; gap: 5px; }
+  /* rc64 L6: a week is a section under a firm rule and its days numerals on a hairline, as on
+     the Ask page; an event bar is a sticker in its person's colour, at least 44 px to tap. */
+  .pl .week { scroll-margin-top: 150px; border: 0; border-top: 1px solid var(--rule); border-radius: 0; padding: 8px 0; background: transparent;
+    display: grid; gap: 6px; }
   .pl .wh { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: .85rem; padding: 0 2px; }
   .pl .st { font-size: .72rem; font-weight: 700; color: var(--muted); white-space: nowrap; }
   .pl .wg { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; grid-auto-rows: minmax(1.7rem, auto); }
-  .pl .dh { position: relative; padding: 2px 0; border-radius: 6px; border: 1px solid transparent; background: var(--tile); font-size: .68rem;
-    line-height: 1.1; display: grid; place-items: center; min-height: 2.3rem; color: var(--muted); text-decoration: none; grid-row: 1; }
+  .pl .dh { position: relative; padding: 2px 0; border-radius: 6px; border: 0; border-bottom: 1px solid var(--line); background: transparent;
+    font-size: 11px; line-height: 13px; display: grid; place-items: center; min-height: 44px; color: var(--muted); text-decoration: none; grid-row: 1; }
   .pl .dh b { font-size: .92rem; color: var(--fg); }
   .pl .dh.we b { font-weight: 800; }
-  .pl .dh.today { border-color: var(--fg); }
+  .pl .dh.today { box-shadow: inset 0 0 0 2px var(--fg); }
   .pl .dh.picked { outline: 3px solid var(--fg); outline-offset: 1px; }
   .pl .dh.sel-end { background: var(--ev); } .pl .dh.sel-end, .pl .dh.sel-end b { color: var(--on); }
   .pl .dh.sel-mid { background: color-mix(in srgb, var(--ev) 35%, var(--tile)); }
@@ -101,12 +104,13 @@ export const PLAN_STYLE = html`<style>
   .pl .dh.busy { background-image: repeating-linear-gradient(135deg, color-mix(in srgb, var(--fg) 30%, transparent) 0 1.5px, transparent 1.5px 6px); }
   .pl .clash { font-weight: 700; }
   .pl span.clash::before { content: " · "; font-weight: 400; }
-  .pl .rib { box-sizing: border-box; display: block; min-width: 0; padding: 3px 6px; border-radius: 6px; font-size: .78rem; line-height: 1.25;
+  .pl .rib { box-sizing: border-box; display: block; min-width: 0; min-height: 44px; padding: 14px 8px; border-radius: 8px; font-size: 13px; line-height: 16px;
     overflow: hidden; overflow-wrap: anywhere; position: relative; text-decoration: none; color: var(--fg); }
   /* A ribbon that is a button (rc49, the Ask page: choosing one saves the form first). */
-  .pl button.rib { font: inherit; font-size: .78rem; line-height: 1.25; border: 0; background: none; text-align: left; width: 100%; cursor: pointer; }
+  .pl button.rib { font: inherit; font-size: 13px; line-height: 16px; border: 0; background: none; text-align: left; width: 100%; cursor: pointer; }
   .pl .rib small { font-weight: 400; font-size: .7rem; }
-  .pl .rib.plan { background: color-mix(in srgb, var(--x) 24%, var(--card)); border-left: 4px solid var(--x); font-weight: 700; }
+  .pl .rib.plan { background: color-mix(in srgb, var(--x) 16%, var(--paper)); border: 2px solid var(--x); padding: 12px 8px; font-weight: 700;
+    box-shadow: 2px 2px 0 var(--shadow); }
   .pl .rib.agreed { background: color-mix(in srgb, var(--x) 10%, var(--tile)); color: var(--muted); }
   .pl .rib.ghost { border: 1.5px dashed var(--muted); color: var(--muted); text-decoration: line-through; }
   .pl .rib .badge { display: inline-block; margin-left: 4px; font-size: .6rem; font-weight: 800; text-transform: uppercase; letter-spacing: .04em;
@@ -115,7 +119,9 @@ export const PLAN_STYLE = html`<style>
   .pl .rib .lock { margin-left: 4px; font-size: .7rem; }
   .pl .rib.one { --w: calc((100% - 6px) / 3); white-space: nowrap; text-overflow: ellipsis; border-left: 0; padding-left: 8px; }
   .pl .rib.one.plan { background: linear-gradient(90deg, color-mix(in srgb, var(--x) 24%, var(--card)) 0 var(--w), transparent var(--w)); box-shadow: inset 4px 0 var(--x); }
-  .pl .rib.one.right { text-align: right; padding: 3px 8px 3px 6px; }
+  /* A one-day bar shows its day as a third of the bar: no sticker outline around the rest. */
+  .pl .rib.one.plan, .pl .rib.one.right.plan { border: 0; padding: 14px 8px; }
+  .pl .rib.one.right { text-align: right; padding: 14px 8px 14px 6px; }
   .pl .rib.one.right.plan { background: linear-gradient(270deg, color-mix(in srgb, var(--x) 24%, var(--card)) 0 var(--w), transparent var(--w)); box-shadow: inset -4px 0 var(--x); }
   .pl .rib.one.agreed { background: linear-gradient(90deg, color-mix(in srgb, var(--x) 10%, var(--tile)) 0 var(--w), transparent var(--w)); }
   .pl .rib.one.right.agreed { background: linear-gradient(270deg, color-mix(in srgb, var(--x) 10%, var(--tile)) 0 var(--w), transparent var(--w)); }
@@ -141,7 +147,7 @@ export const PLAN_STYLE = html`<style>
   .pl .wl li.warn::before { content: "!"; color: var(--bad); }
   .pl .wch summary { font-size: .72rem; font-weight: 700; cursor: pointer; padding: 2px 8px; border-radius: 999px; background: var(--hi); width: fit-content; }
   .pl details.fold > summary { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 2px 8px; cursor: pointer; list-style: none;
-    border: 1px dashed var(--line); border-radius: 8px; padding: .45rem .9rem; font-size: .85rem; }
+    border: 0; border-top: 1px dashed var(--line); border-radius: 0; padding: 12px 0; font-size: .85rem; }
   .pl details.fold > summary::-webkit-details-marker { display: none; }
   .pl details.fold[open] > summary { margin-bottom: 8px; }
   .pl details.fold[open] { display: grid; gap: 8px; }
@@ -183,8 +189,9 @@ export const PLAN_STYLE = html`<style>
   .pl .whorow label { padding: .2rem .6rem; font-size: .85rem; border-radius: 999px; border: 1px solid var(--line); }
   .pl .whorow label:has(input:checked) { background: var(--fg); color: var(--paper); border-color: var(--fg); }
 
-  .pl .msg { border: 1px solid var(--line); border-radius: 10px; background: var(--card); display: grid; grid-template-columns: minmax(0, 1fr) auto; }
-  .pl .msg.mine { border-color: var(--fg); }
+  /* rc64 L6: the thread's plans are lines; yours has the ink rule. */
+  .pl .msg { border: 0; border-top: 1px solid var(--line); border-radius: 0; background: transparent; display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+  .pl .msg.mine { border-top: 2px solid var(--fg); }
   .pl .msg.replaced, .pl .msg.withdrawn { opacity: .8; border-style: dashed; }
   .pl .msg > a { display: grid; gap: 2px; padding: 8px 10px; min-width: 0; text-decoration: none; }
   .pl .msg .t1 { font-weight: 700; display: flex; gap: 6px; align-items: center; min-width: 0; overflow-wrap: anywhere; }

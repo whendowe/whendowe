@@ -22,13 +22,15 @@ const PICKER_STYLE = html`<style>
   .wd-cal-head { display: flex; justify-content: space-between; align-items: center; }
   .wd-cal-head button { width: 2.4rem; height: 2.4rem; padding: 0; }
   .wd-cal { display: grid; grid-template-columns: 1.6rem repeat(7, 1fr); gap: 4px; font-variant-numeric: tabular-nums; }
-  .wd-dow, .wd-wk { font-size: .72rem; opacity: .7; text-align: center; align-self: center; }
-  .wd-dow { font-weight: 700; }
-  .wd-day { aspect-ratio: 1; max-width: 100%; min-height: 0; padding: 0; border: 1px solid transparent; border-radius: 8px;
-    background: var(--tile); color: inherit; font: inherit; cursor: pointer; }
+  .wd-dow, .wd-wk { font-size: .72rem; color: var(--muted); text-align: center; align-self: center; }
+  /* rc64 L6: as on the Ask page, a day is its numeral on a hairline, not a tile. */
+  .wd-dow { font-size: 10px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; line-height: 16px;
+    padding-bottom: 4px; border-bottom: 1px solid var(--line); align-self: end; }
+  .wd-day { max-width: 100%; min-height: 48px; padding: 0; border: 0; border-bottom: 1px solid var(--line); border-radius: 0;
+    background: transparent; color: inherit; font: inherit; font-size: 18px; font-weight: 600; cursor: pointer; }
   .wd-we { font-weight: 700; }
-  .wd-out { background: transparent; border: 1px dashed var(--line); opacity: .75; }
-  .wd-today { border-color: currentColor; }
+  .wd-out { background: transparent; border: 0; border-bottom: 1px dashed var(--line); color: var(--muted); }
+  .wd-today { box-shadow: inset 0 0 0 2px var(--fg); }
   /* rc50: what is picked is in the neutral ink; the brand colour is for actions only. */
   .wd-on { background: var(--fg); color: var(--paper); border-color: transparent; opacity: 1; }
   .wd-span { background: color-mix(in srgb, var(--fg) 14%, var(--tile)); opacity: 1; }

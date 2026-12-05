@@ -105,3 +105,38 @@ it("the main button and the answer you chose are stickers; yes pressed is forest
   );
   expect(plan).toContain(".pl .status.accepted { background: var(--ok); color: var(--on);");
 });
+
+/** OKLab, from sRGB: the distance between two colours as they are seen. */
+const linear = (v: number) => {
+  const s = v / 255;
+  return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+};
+const oklab = ([cr, cg, cb]: Rgb): readonly [number, number, number] => {
+  const [r, g, b] = [linear(cr), linear(cg), linear(cb)];
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  return [
+    0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
+    1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
+    0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s,
+  ];
+};
+const distance = (a: Rgb, b: Rgb) => {
+  const [x, y] = [oklab(a), oklab(b)];
+  return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]);
+};
+const GIVEN = ["f1", "f2", "f3", "f4", "f5", "f6"];
+
+it("what calendars and people are given is never an option's colour, nor tomato, forest or sun (rc56, rc64 L6)", async () => {
+  const style = await shell();
+  for (const theme of ["light", "dark"] as const) {
+    for (const f of GIVEN) {
+      const own = token(style, f)[theme];
+      for (const o of [...OPTIONS, "accent", "ok", "sun"])
+        expect(distance(own, token(style, o)[theme]), `${f} ${o} ${theme}`).toBeGreaterThanOrEqual(
+          0.05,
+        );
+    }
+  }
+});

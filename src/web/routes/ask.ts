@@ -878,7 +878,7 @@ function likeA(body: AskBody, i: number, today: string, seeing: boolean): Html {
   return html`<div class="like">${head}${weeksHtml(
     blocks,
     { day: () => `#o${i}`, ribbon: () => `#o${i}` },
-    { compareLetter: seeing ? null : "A", selColour: null, editing: false },
+    { compareLetter: seeing ? null : "A", selColour: null, editing: false, hue: "option" },
   )}</div>`;
 }
 
@@ -920,7 +920,12 @@ function editWeeks(body: AskBody, editing: Editing, today: string): Html {
       ribbon: () => `#o${i}`,
       act: (r) => (r.kind === "plan" ? `edit:${String(i)}:${r.sid}` : null),
     },
-    { compareLetter: like ? "A" : null, selColour: `var(--o${hue})`, editing: sel !== undefined },
+    {
+      compareLetter: like ? "A" : null,
+      selColour: `var(--o${hue})`,
+      editing: sel !== undefined,
+      hue: "option",
+    },
   )}</div>
 <p><button type="submit" name="act" value="edit:">Done</button></p></div>`;
 }

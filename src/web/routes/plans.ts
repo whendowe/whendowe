@@ -316,8 +316,16 @@ const STATUS_WORD: Record<Plan["status"], string> = {
 const chip = (p: Plan) => html`<span class="letter">${p.letter ?? "·"}</span>`;
 const statusBadge = (p: Plan) =>
   html`<span class="status ${p.status}">${STATUS_WORD[p.status]}</span>`;
+/**
+ * Whose colour a ribbon takes (rc64 L6): on the Ask page an option's (rc46, its hue is the
+ * option); everywhere else the person's, or the title's, from the calendar colours --f1…--f6,
+ * never an option's.
+ */
+export type Hue = "option" | "person";
+export const tone = (hue: Hue, n: number): string =>
+  hue === "option" ? `var(--o${n})` : `var(--f${(n % 6) + 1})`;
 const colour = (v: View, e: { title: string; who: readonly string[] }) =>
-  `var(--o${v.colours.get(colourKey(e)) ?? 0})`;
+  tone("person", v.colours.get(colourKey(e)) ?? 0);
 const parts = (ps: readonly Part[]) =>
   ps.map((p) => (p.strong ? html`<strong>${p.text}</strong>` : p.text));
 
@@ -372,6 +380,7 @@ function weekHtml(
   links: Links,
   compareLetter: string | null,
   selColour: string | null,
+  hue: Hue,
 ): Html {
   const warn = row.lines.filter((l) => l.kind === "warn");
   const changes = row.lines.filter((l) => l.kind !== "warn");
@@ -387,7 +396,7 @@ function weekHtml(
   )}${row.ribbons.map((r) => {
     const g = r.grips;
     const cls = `rib ${r.kind}${r.one ? ` one${r.right ? " right" : ""}` : ""}${r.selected ? ` sel${g?.start ? " gs" : ""}${g?.end ? " ge" : ""}` : ""}`;
-    const style = `grid-column:${r.colStart} / ${r.colEnd};grid-row:${r.row};--x:var(--o${r.colour})${g === null ? "" : `;--n:${g.n};--a:${g.a};--b:${g.b}`}`;
+    const style = `grid-column:${r.colStart} / ${r.colEnd};grid-row:${r.row};--x:${tone(hue, r.colour)}${g === null ? "" : `;--n:${g.n};--a:${g.a};--b:${g.b}`}`;
     const inner = html`${
       g?.start ? html`<span class="grip s" data-grip="start" aria-hidden="true"></span>` : ""
     }${g?.end ? html`<span class="grip e" data-grip="end" aria-hidden="true"></span>` : ""}${r.head ? "" : "‹ "}${
@@ -412,13 +421,19 @@ ${
 export function weeksHtml(
   blocks: readonly Block[],
   links: Links,
-  opts: { compareLetter: string | null; selColour: string | null; editing: boolean },
+  opts: {
+    compareLetter: string | null;
+    selColour: string | null;
+    editing: boolean;
+    /** Whose colour a ribbon is: the option's on the Ask page, the person's elsewhere. */
+    hue: Hue;
+  },
 ): Html {
   return html`<div class="weeks${opts.editing ? " editing" : ""}">${blocks.map((b) =>
     b.kind === "week"
-      ? weekHtml(b.row, links, opts.compareLetter, opts.selColour)
+      ? weekHtml(b.row, links, opts.compareLetter, opts.selColour, opts.hue)
       : html`<details class="fold"><summary><span><strong>${b.label}</strong></span><span class="muted">${b.summary} ▸</span></summary>${b.rows.map(
-          (r) => weekHtml(r, links, opts.compareLetter, opts.selColour),
+          (r) => weekHtml(r, links, opts.compareLetter, opts.selColour, opts.hue),
         )}</details>`,
   )}</div>`;
 }
@@ -933,7 +948,7 @@ ${
           day: (k) => `${threadPath(t.id)}?day=${k}#w-${k}`,
           ribbon: (r) => `${EVENTS_PATH}/${eventOf(r.sid)}`,
         },
-        { compareLetter: null, selColour: null, editing: false },
+        { compareLetter: null, selColour: null, editing: false, hue: "person" },
       )
 }
 ${
@@ -1181,7 +1196,7 @@ ${
       day: (k) => `${here}?day=${k}${seeing ? "&see=base" : ""}#w-${k}`,
       ribbon: (r) => `${here}?day=${r.day}${seeing ? "&see=base" : ""}`,
     },
-    { compareLetter: base?.letter ?? null, selColour: null, editing: false },
+    { compareLetter: base?.letter ?? null, selColour: null, editing: false, hue: "person" },
   )}<a class="btn small" href="${here}?more=${q.more + 1}">Show another week</a>`
 }
 <section class="sheet">${planSheet(v, p, base, q, model, link)}</section>
@@ -1251,7 +1266,7 @@ function editor(
   const lengths = LENGTHS.includes(len) ? LENGTHS : [...LENGTHS, len].sort((a, b) => a - b);
   const action = e === null ? `${draftPath(t.id)}/events` : `${draftPath(t.id)}/events/${e.sid}`;
   const clash = e !== null && v.agreed.some((a) => overlaps(a, e));
-  const ev = e === null ? "var(--o0)" : colour(v, e);
+  const ev = e === null ? tone("person", 0) : colour(v, e);
   return html`<form method="post" action="${action}" class="ed" id="editor" style="--ev:${ev}" data-sid="${e?.sid ?? ""}">${csrf}
 <div class="spread"><h3>${e === null ? "A new event" : "Change this event"}</h3><a class="x" href="${draftPath(t.id)}" aria-label="Close">×</a></div>
 <div class="eh"><span class="dot"></span><input name="title" value="${e?.title ?? ""}" placeholder="What is it? e.g. Session 15" aria-label="What is it" maxlength="200" required /></div>
@@ -1396,6 +1411,7 @@ ${weeksHtml(
   {
     compareLetter: base?.letter ?? null,
     selColour: sel === null ? null : colour(v, sel),
+    hue: "person",
     editing: sel !== null,
   },
 )}</div>

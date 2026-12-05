@@ -2,6 +2,7 @@
 import { expect, it } from "vitest";
 import { peoplePicker } from "../../src/web/people-picker.js";
 import { PLAN_STYLE } from "../../src/web/plan-editor.js";
+import { tone } from "../../src/web/routes/plans.js";
 import { addAccount, browser } from "../property/one-browser.js";
 
 // rc64 L4 and L5 (DESIGN §10 *One look*): lists of lines, not cards or tiles — home and What's
@@ -48,4 +49,13 @@ it("the people picker is a section under a rule, in the page's colours only", ()
   )?.[0];
   expect(style).toContain(".people { border: 0; border-top: 1px solid var(--rule);");
   expect(style).not.toMatch(/#[0-9a-f]{3,8}\b/i);
+});
+
+it("in the week rows a person's colour is a calendar colour, and on the Ask page the option's (rc64 L6)", () => {
+  expect(tone("person", 0)).toBe("var(--f1)");
+  expect(tone("person", 6)).toBe("var(--f1)");
+  expect(tone("option", 3)).toBe("var(--o3)");
+  // A one-day bar shows its day as a third of the bar: no outline around the other two.
+  expect(PLAN_STYLE.value).toContain(".pl .rib.one.plan, .pl .rib.one.right.plan { border: 0;");
+  expect(PLAN_STYLE.value).toMatch(/\.pl \.rib \{[^}]*min-height: 44px;/);
 });
