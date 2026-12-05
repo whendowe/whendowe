@@ -3179,8 +3179,7 @@ editorial direction carries the structure, and the sticker direction marks what 
   - **Space Grotesk** for headlines, date numerals, the wordmark and option letters: bold,
     tracked tight. No italics anywhere (it has none).
   - **The phone's own system font for everything else**, so Space Grotesk is the one font
-    shipped (recommended on 2026-12-05; the owner confirms it in review of this section, the
-    other choice being Instrument Sans, whose licence is checked before it is added).
+    shipped (owner, 2026-12-05).
 - **Light:** warm paper (#f3f0e8), ink (#121212), grey text (#5f5b55); tomato #c23a1f, forest
   #1f6f43, sun #ffcf3f.
 - **Dark is not high contrast** (owner, 2026-12-05): warm charcoal (#22201d) and cream text
