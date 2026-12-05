@@ -305,12 +305,16 @@ export interface PickerView {
 const NEW_NAME = html`<p><label>Their name <span class="muted">(optional, for one address: the others see it instead of the address)</span><br /><input type="text" name="newName" maxlength="40" autocomplete="off" /></label></p>`;
 
 const PICKER_STYLE = html`<style>
+  /* rc64 L5: a section under a firm rule, its legend a small-capitals label. */
+  .people { border: 0; border-top: 1px solid var(--rule); margin: 0; padding: 8px 0 0; }
+  .people > legend { padding: 0 8px 0 0; font-size: .75rem; font-weight: 600; line-height: 16px; letter-spacing: .14em;
+    text-transform: uppercase; color: var(--muted); }
   .people .chips { list-style: none; padding: 0; margin: .5em 0; display: flex; flex-wrap: wrap; gap: .4em; }
-  .people .chip { border: 1px solid var(--line, #8886); border-radius: 1em; padding: .15em .7em; }
+  .people .chip { border: 1px solid var(--line); border-radius: 1em; padding: .15em .7em; }
   .people .chip[open], .people .chip details[open] { border-radius: .5em; }
   .people .chip summary { cursor: pointer; }
-  .people .chip.bad { border-color: var(--error, #b00020); border-style: dashed; }
-  .people .chip .why { color: var(--error, #b00020); }
+  .people .chip.bad { border-color: var(--bad); border-style: dashed; }
+  .people .chip .why { color: var(--bad); }
   .people .chip details > :not(summary) { margin: .4em 0; }
   .people .known { list-style: none; padding: 0; }
   .people .known li { margin: .25em 0; }
