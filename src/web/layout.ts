@@ -408,7 +408,9 @@ ${
   body { font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; max-width: 34rem; margin: 3rem auto; padding: 0 1.25rem;
     background: var(--paper); color: var(--fg); }
   h1, h2 { font-family: var(--display); font-weight: 700; }
-  h1 { line-height: 1.15; letter-spacing: -.03em; }
+  /* Whole pixels, like the header below: a headline of fractional height moves everything under
+     it to a sub-pixel offset, where edges are drawn a shade differently from one paint to the next. */
+  h1 { line-height: round(1.15em, 1px); letter-spacing: -.03em; }
   h2 { letter-spacing: -.02em; }
   a { color: inherit; text-decoration-thickness: 1px; text-underline-offset: 3px; }
   :focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }

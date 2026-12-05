@@ -23,6 +23,7 @@ export const PLAN_STYLE = html`<style>
   .pl h1 { margin: 0; font-size: 1.3rem; }
   .pl h2 { margin: 0; font-size: 1.1rem; }
   .pl h3 { margin: 0; font-size: 1rem; }
+  .pl h1, .pl h2, .pl h3 { line-height: round(1.45em, 1px); }
   .pl a { color: inherit; }
   .pl button, .pl .btn { font: inherit; font-size: .95rem; font-weight: 600; padding: .45rem .9rem; cursor: pointer; border-radius: 999px;
     border: 1.5px solid var(--edge); background: transparent; color: var(--fg); text-decoration: none; display: inline-block; line-height: 1.3; }
