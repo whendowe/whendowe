@@ -37,6 +37,9 @@ export const PLAN_STYLE = html`<style>
   .pl .muted { color: var(--muted); opacity: 1; }
   .pl .small { font-size: .85rem; }
   .pl .stack { display: grid; gap: 12px; }
+  /* rc64 L5: the options to answer are sections under a firm rule, not a stack of boxes. */
+  .pl h2 + ul.stack { gap: 0; }
+  .pl h2 + ul.stack > li { padding-top: 12px; padding-bottom: 12px; border-top: 1px solid var(--rule); }
   .pl .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   .pl .spread { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
   .pl .notice { padding: 8px 10px; border-radius: 8px; background: var(--tile); }
@@ -221,8 +224,11 @@ export const PLAN_STYLE = html`<style>
   /* rc46: Ask when, the plain page. */
   .pl .askstatus { font-size: .85rem; }
   .pl.ask .discard { margin-top: 1.5rem; }
-  .pl.ask .option { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; display: grid; gap: 6px; }
-  .pl.ask .option legend { padding: 0 4px; }
+  /* rc64 L5: an option is a section under a firm rule, not a card; its letter, larger, sits
+     on the rule like a tab. */
+  .pl.ask .option { border: 0; border-top: 1px solid var(--rule); border-radius: 0; margin: 0; padding: 4px 0 8px; display: grid; gap: 6px; }
+  .pl.ask .option legend { padding: 0 8px 0 0; }
+  .pl.ask .option legend .letter { width: 32px; height: 32px; border-radius: 8px; font-size: 16px; }
   .pl.ask .or, .pl.ask .and { margin: 2px 0; font-size: .75rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
   .pl.ask .or { text-align: center; }
   .pl.ask .row.wrap { flex-wrap: wrap; align-items: end; gap: 8px; }
@@ -231,11 +237,15 @@ export const PLAN_STYLE = html`<style>
   .pl.ask .days .nav button { min-width: 44px; min-height: 44px; }
   .pl.ask .wkrow { display: grid; grid-template-columns: 1.4rem repeat(7, minmax(0, 1fr)); gap: 4px; }
   .pl.ask .wkrow.head span, .pl.ask .wk { font-size: .7rem; color: var(--muted); text-align: center; align-self: center; }
-  .pl.ask .day { min-height: 44px; border-radius: 8px; border: 0; background: var(--tile); color: inherit; font: inherit; font-family: var(--display);
+  .pl.ask .wkrow.head span { font-size: 10px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; line-height: 16px;
+    padding-bottom: 4px; border-bottom: 1px solid var(--line); align-self: end; }
+  /* rc64 L5: a day is its numeral on a hairline, not a tile. */
+  .pl.ask .day { min-height: 46px; border-radius: 0; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: inherit;
+    font: inherit; font-family: var(--display); font-size: 18px; font-weight: 600; line-height: 22px;
     display: flex; flex-wrap: wrap; gap: 2px; align-items: center; justify-content: center; padding: 2px; }
-  .pl.ask .day.out { background: transparent; border: 1px dashed var(--line); color: var(--muted); }
+  .pl.ask .day.out { background: transparent; border: 0; border-bottom: 1px dashed var(--line); color: var(--muted); }
   .pl.ask .day.today { outline: 2px solid var(--fg); outline-offset: -2px; }
-  .pl.ask .day.has b { width: 100%; text-align: center; font-weight: 400; font-size: .8rem; }
+  .pl.ask .day.has b { width: 100%; text-align: center; font-weight: 400; font-size: 13px; line-height: 16px; color: var(--muted); }
   .pl.ask .spread { justify-content: space-between; align-items: center; }
   .pl.ask .viewswitch button { min-height: 40px; padding: 0 14px; }
   .pl.ask .hours { display: grid; gap: 3px; }

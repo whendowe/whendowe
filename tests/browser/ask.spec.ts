@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { z } from "zod";
-import { expect, type Page, test } from "./fixtures.js";
+import { expect, type Page, scrollIntoPlace, test } from "./fixtures.js";
 
 // Ask when as a plain page (DESIGN §10 *Asking when*, rc46, A2) in a real browser: pages.ts
 // leaves a question being written — A is a Thursday evening and a weekend, B another evening.
@@ -145,6 +145,7 @@ test.describe("the week-row editor behind Edit", () => {
     await expect(editor.locator("[data-hint]")).toHaveText(
       "Tap its first or last day to pick it up, then tap where it goes. Or drag an end.",
     );
+    expect(await scrollIntoPlace(page, "#o0 .like.edit")).toBe(true);
     await expect(editor).toHaveScreenshot("ask-edit.png");
     await page.locator(cell("2026-11-07")).click();
     await expect(page.locator(cell("2026-11-07"))).toHaveClass(/grab/);

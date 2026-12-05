@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { writeFileSync } from "node:fs";
 import { test as base, type Page } from "@playwright/test";
-import type { z } from "zod";
+import { z } from "zod";
 import { createApp } from "../../src/web/app.js";
 import { RAW_NAME, type runSchema, SCRIPTS } from "./coverage.js";
 
@@ -103,3 +103,20 @@ export const test = base.extend<{ pickerCoverage: { flush: () => Promise<void> }
 });
 
 export { expect, type Page } from "@playwright/test";
+
+/**
+ * Before a screenshot of one element: scroll so the element's top sits a whole pixel, and 8 px,
+ * below the top of the window, so it is in view with room around it and the screenshot need not
+ * scroll. Left to the screenshot, the element lands flush with an edge of the window, and some of
+ * its antialiased edges come out a shade different from one run to the next (rc64: group-shared,
+ * then ask-edit, each 1/255 on a few pixels). Returns whether the element fits whole.
+ */
+export async function scrollIntoPlace(page: Page, selector: string): Promise<boolean> {
+  return z.boolean().parse(
+    await page.evaluate(`(() => {
+      const e = document.querySelector(${JSON.stringify(selector)});
+      window.scrollTo(0, Math.floor(e.getBoundingClientRect().top + window.scrollY) - 8);
+      return e.getBoundingClientRect().bottom <= window.innerHeight;
+    })()`),
+  );
+}
