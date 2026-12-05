@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { z } from "zod";
-import { expect, type Page, test } from "./fixtures.js";
+import { expect, type Page, scrollIntoPlace, test } from "./fixtures.js";
 
 // The calendar feed on the account page (DESIGN §10 rc34), in a real browser: the link,
 // Copy where the browser can, never the share sheet (a feed link is a secret), the two
@@ -59,18 +59,8 @@ test("a group's calendar shared outside it: who each link is for, the links to s
   await expect(section.getByRole("button", { name: "New link" })).toHaveCount(2);
   await expect(section.getByRole("button", { name: "Stop sharing" })).toHaveCount(2);
   await expect(section.getByRole("button", { name: "Make a link" })).toBeVisible();
-  // The section is nearly a viewport tall and starts at a fractional y. Scrolled into view by
-  // the screenshot itself, its bottom ended a fraction of a pixel past the viewport, and the
-  // edges of the buttons near there were drawn a shade differently from run to run in CI. So it
-  // is scrolled to its own top, on a whole pixel, where it fits whole and nothing need scroll.
-  const fits = z.boolean().parse(
-    await page.evaluate(`(() => {
-      const s = document.querySelector("#shared").closest(".pl");
-      window.scrollTo(0, Math.floor(s.getBoundingClientRect().top + window.scrollY));
-      return s.getBoundingClientRect().bottom <= window.innerHeight;
-    })()`),
-  );
-  expect(fits).toBe(true);
+  // In place before the screenshot, so it need not scroll (fixtures.ts, scrollIntoPlace).
+  expect(await scrollIntoPlace(page, ".pl:has(#shared)")).toBe(true);
   // The links are new on every render; mask them, not the section.
   await expect(section).toHaveScreenshot("group-shared.png", { mask: [boxes] });
   expect(errors).toEqual([]);
