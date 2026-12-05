@@ -88,7 +88,7 @@ it("draws what's on in the days, muted, with its calendar; Mine leaves it out", 
     `<p class="filters"><strong>All</strong> · <a href="${MINE}">Mine</a> · <a href="${WHATS_ON_VIEW}">What's on</a></p>`,
   );
   expect(all).toContain(
-    `<h2 class="day">Today · Saturday 21 November</h2><ul class="one"><li class="on fc-f1" data-start="2026-11-21T18:00:00Z" data-end="2026-11-21T22:00:00Z"><span class="when">19:00–23:00</span><a href="${sheetPath({ calendarId: cal, uid: "social" })}">Social</a> <span class="muted">· Swing school</span> <form class="go" method="post" action="${WHATS_ON_PATH}/${cal}/going">`,
+    `<h2 class="day">Today · Saturday <span class="n">21</span> November</h2><ul class="one"><li class="on fc-f1" data-start="2026-11-21T18:00:00Z" data-end="2026-11-21T22:00:00Z"><span class="when">19:00–23:00</span><a href="${sheetPath({ calendarId: cal, uid: "social" })}">Social</a> <span class="muted">· Swing school</span> <form class="go" method="post" action="${WHATS_ON_PATH}/${cal}/going">`,
   );
   // The page's script marks what Google says is busy, and never takes anything out here.
   expect(all).toContain(

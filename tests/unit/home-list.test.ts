@@ -50,16 +50,16 @@ it("draws each option of an open question dashed on its day, with its letter and
 
   // Ann asked, and her own options start as her yes; it waits for Bob.
   let text = (await home(b)).text;
-  expect(text).toContain('<h2 class="day">Thursday 3 November</h2>');
+  expect(text).toContain('<h2 class="day">Thursday <span class="n">3</span> November</h2>');
   expect(text).toContain(
-    `<li class="opt"><span class="when">19:00–22:00</span>A · <a href="${path}">When next?</a> <span class="muted">· you: yes</span></li>`,
+    `<li class="opt"><span class="when">19:00–22:00</span><span class="letter">A</span><a href="${path}">When next?</a> <span class="muted">· you: yes</span></li>`,
   );
   expect(text).not.toContain("B · "); // the 20th is after the 14 days
 
   await addAccount(b, "bob@example.org");
   text = (await home(b)).text;
   expect(text).toContain(
-    `A · <a href="${path}">When next?</a> <span class="muted">· not answered</span>`,
+    `<span class="letter">A</span><a href="${path}">When next?</a> <span class="muted">· not answered</span>`,
   );
   expect(text).toContain("2 waiting for your vote");
 
@@ -180,8 +180,8 @@ it("counts questions waiting for others, and draws no option that isn't on the t
   await withdrawPlan(b.storage, access, { planId: one.planIds[0] ?? "", now: NOW });
   const text = (await home(b)).text;
   expect(text).toContain("2 questions waiting for others");
-  expect(text).toContain(`A · <a href="/plans/`);
-  expect(text).not.toContain(`A · <a href="/plans/${one.threadId}">`);
+  expect(text).toContain(`<span class="letter">A</span><a href="/plans/`);
+  expect(text).not.toContain(`<span class="letter">A</span><a href="/plans/${one.threadId}">`);
 });
 
 it("marks a repeating event's days with how it repeats", async () => {
