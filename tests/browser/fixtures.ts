@@ -2,6 +2,7 @@
 import { writeFileSync } from "node:fs";
 import { test as base, type Page } from "@playwright/test";
 import type { z } from "zod";
+import { createApp } from "../../src/web/app.js";
 import { RAW_NAME, type runSchema, SCRIPTS } from "./coverage.js";
 
 // Every browser test imports `test` from here. It records which parts of the pages' scripts
@@ -22,15 +23,19 @@ type Run = z.infer<typeof runSchema>;
  * edge at a fraction of a pixel comes out a shade different from one load to the next. The
  * screenshots compare to zero pixels (playwright.config.ts), so each page is shown as it is
  * when drawn whole, whatever order it arrived in. It changes nothing on the page.
+ *
+ * rc64: first it waits for the page's fonts. Space Grotesk swaps in when it arrives
+ * (`font-display: swap`), and a headline redrawn in it moves what is below by a fraction of a
+ * pixel; the page is drawn whole only once it is in its final font.
  */
-const REDRAW = `new Promise((done) => {
+const REDRAW = `document.fonts.ready.then(() => new Promise((done) => {
   const frame = (f) => requestAnimationFrame(() => requestAnimationFrame(f));
   document.documentElement.style.visibility = "hidden";
   frame(() => {
     document.documentElement.style.visibility = "";
     frame(() => done(0));
   });
-})`;
+}))`;
 
 async function collect(page: Page, into: Run[]): Promise<void> {
   for (const e of await page.coverage.stopJSCoverage()) {
@@ -41,10 +46,28 @@ async function collect(page: Page, into: Run[]): Promise<void> {
   }
 }
 
+/**
+ * rc64: the pages are opened as files, so the font they link (`/fonts/…`) is asked for at
+ * `file:///fonts/…`. It is answered by the app's own font route, so the screenshots are drawn
+ * in the font as served — the same bytes, the same headers, a 404 for any other name.
+ */
+async function serveFonts(page: Page): Promise<void> {
+  const app = createApp();
+  await page.route("file:///fonts/**", async (route) => {
+    const res = await app.request(new URL(route.request().url()).pathname);
+    await route.fulfill({
+      status: res.status,
+      headers: Object.fromEntries(res.headers),
+      body: Buffer.from(await res.arrayBuffer()),
+    });
+  });
+}
+
 export const test = base.extend<{ pickerCoverage: { flush: () => Promise<void> } }>({
   // Every navigation by URL ends with the page drawn whole (REDRAW). Not without JavaScript:
   // no frame callback runs there, and with no script nothing is drawn over the first paint.
   page: async ({ page, javaScriptEnabled }, use) => {
+    await serveFonts(page);
     if (!javaScriptEnabled) {
       await use(page);
       return;

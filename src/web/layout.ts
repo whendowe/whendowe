@@ -4,6 +4,7 @@ import { UNAVAILABLE } from "../people/capability.js";
 import { RETAIN_CHOICES, retainLabel } from "../privacy/retention.js";
 import { META_CONTENT_SECURITY_POLICY } from "./csp.js";
 import { escapeHtml } from "./escape.js";
+import { SPACE_GROTESK_URL } from "./routes/fonts.js";
 
 // The page shell, and a template tag that makes escaping the DEFAULT (§13).
 //
@@ -375,6 +376,7 @@ export function renderPage(
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <meta http-equiv="Content-Security-Policy" content="${META_CONTENT_SECURITY_POLICY}" />
 <title>${title} · WhenDoWe</title>
+<link rel="preload" href="${SPACE_GROTESK_URL}" as="font" type="font/woff2" crossorigin />
 ${
   preview === null
     ? ""
@@ -394,13 +396,22 @@ ${
     --line: light-dark(#d6cfc2, #4a4640); --rule: light-dark(#121212, #4a4640); --edge: light-dark(#121212, #8d867b);
     --tile: light-dark(#e8e2d5, #2c2a26); --card: light-dark(#fbf9f4, #2a2723);
     --accent: light-dark(#c23a1f, #e36f55); --on: light-dark(#ffffff, #1d1b19); --hi: light-dark(#fff1c2, #3a3214);
-    --ok: light-dark(#1f6f43, #6db58a); --bad: light-dark(#9a2a1f, #f19185); --attn: light-dark(#d18f00, #e3b947); }
+    --ok: light-dark(#1f6f43, #6db58a); --bad: light-dark(#9a2a1f, #f19185); --attn: light-dark(#d18f00, #e3b947);
+    --display: "Space Grotesk", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  /* rc64 L2: Space Grotesk, self-hosted (routes/fonts.ts), for headlines, date numerals, the
+     wordmark and option letters; everything else is the system font. swap: no page waits for it. */
+  @font-face { font-family: "Space Grotesk"; src: url("${SPACE_GROTESK_URL}") format("woff2");
+    font-weight: 300 700; font-style: normal; font-display: swap; }
   .attn::before { content: ""; display: inline-block; width: .6em; height: .6em; border-radius: 50%;
     background: var(--attn); margin-right: .4em; vertical-align: .02em; }
   .waits { box-shadow: inset 4px 0 0 var(--attn); }
   body { font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; max-width: 34rem; margin: 3rem auto; padding: 0 1.25rem;
     background: var(--paper); color: var(--fg); }
-  h1 { line-height: 1.15; letter-spacing: -.01em; }
+  h1, h2 { font-family: var(--display); font-weight: 700; }
+  /* Whole pixels, like the header below: a headline of fractional height moves everything under
+     it to a sub-pixel offset, where edges are drawn a shade differently from one paint to the next. */
+  h1 { line-height: round(1.15em, 1px); letter-spacing: -.03em; }
+  h2 { letter-spacing: -.02em; }
   a { color: inherit; text-decoration-thickness: 1px; text-underline-offset: 3px; }
   :focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
   /* Plain controls, on every page: an outlined button and a quiet field, each 44 px tall (rc46). */
@@ -419,7 +430,7 @@ ${
      fractional height redraws everything below it at a sub-pixel offset. */
   .wd-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;
     margin: -24px 0 24px; padding-bottom: 11px; border-bottom: 1px solid var(--rule); }
-  .wd-home { font-weight: 600; text-decoration: none; color: inherit; padding: 6px 0; line-height: 24px; }
+  .wd-home { font-family: var(--display); font-weight: 700; letter-spacing: -.02em; text-decoration: none; color: inherit; padding: 6px 0; line-height: 24px; }
   .wd-who { position: relative; min-width: 0; text-align: right; }
   .wd-who summary { cursor: pointer; padding: 6px 10px; line-height: 24px; border-radius: 8px; overflow-wrap: anywhere;
     background: var(--tile); }

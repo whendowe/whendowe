@@ -30,6 +30,8 @@ function policy(withFrameAncestors: boolean): string {
     `script-src ${SCRIPT_HASHES.map((h) => `'${h}'`).join(" ")}`,
     "style-src 'unsafe-inline'",
     "img-src 'self' data:",
+    // rc64: the one self-hosted font (routes/fonts.ts); no font is loaded from elsewhere.
+    "font-src 'self'",
     "connect-src 'self'",
     "form-action 'self' https://accounts.google.com",
     "base-uri 'none'",

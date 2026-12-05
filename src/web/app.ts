@@ -16,6 +16,7 @@ import { type AuthDeps, registerAuthRoutes, SIGN_IN_PATH } from "./routes/auth.j
 import { EVENTS_PATH, googleNoticeRunner, registerEventRoutes } from "./routes/events.js";
 import { registerFeedRoutes } from "./routes/feeds.js";
 import { FOLLOWING_PATH, registerFollowingRoutes } from "./routes/following.js";
+import { registerFontRoutes } from "./routes/fonts.js";
 import { GROUPS_PATH, registerGroupRoutes } from "./routes/groups.js";
 import { homeList, registerHomeRoutes, showOf } from "./routes/home.js";
 import { registerHookRoutes } from "./routes/hooks.js";
@@ -123,6 +124,8 @@ export function createApp(options: AppOptions = {}): Hono<AppEnv> {
   const auth = options.auth === undefined ? undefined : withOptOut(options.auth);
   // First, so every response — errors and redirects included — carries them (§13 rc21).
   app.use(securityHeaders());
+  // rc64: the self-hosted font, ahead of the session — a font request reads no cookie or storage.
+  registerFontRoutes(app);
 
   if (auth === undefined) {
     app.use(async (c, next) => {
