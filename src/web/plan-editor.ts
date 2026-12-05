@@ -12,13 +12,8 @@ import { BUSY_PATH, type Html, html } from "./layout.js";
 // actions. Scoped under .pl; light and dark through light-dark(), like the picker.
 
 export const PLAN_STYLE = html`<style>
-  /* rc64 L1: the colours are the page's own (layout.ts :root); only the option hues are the
-     editor's, retuned in L3. */
-  .pl {
-    --o0: light-dark(#0e6b66, #4fc0b6); --o1: light-dark(#b4511f, #f08a52); --o2: light-dark(#5b4bb3, #a99bf0);
-    --o3: light-dark(#8a6a00, #e2c050); --o4: light-dark(#a3336b, #ef7db4); --o5: light-dark(#2a6a9e, #7fb6e6);
-    --o6: light-dark(#5f7a12, #b9cf6a); --o7: light-dark(#8c4a2f, #d9a07f);
-    display: grid; gap: 8px; font-size: 1rem; line-height: 1.45; }
+  /* rc64: the colours are the page's own (layout.ts :root), the option hues included. */
+  .pl { display: grid; gap: 8px; font-size: 1rem; line-height: 1.45; }
   .pl p { margin: 0; }
   .pl h1 { margin: 0; font-size: 1.3rem; }
   .pl h2 { margin: 0; font-size: 1.1rem; }
@@ -27,7 +22,8 @@ export const PLAN_STYLE = html`<style>
   .pl a { color: inherit; }
   .pl button, .pl .btn { font: inherit; font-size: .95rem; font-weight: 600; padding: .45rem .9rem; cursor: pointer; border-radius: 999px;
     border: 1.5px solid var(--edge); background: transparent; color: var(--fg); text-decoration: none; display: inline-block; line-height: 1.3; }
-  .pl .primary { background: var(--accent); color: var(--on); border-color: transparent; font-weight: 700; border-radius: 12px; }
+  .pl .primary { background: var(--accent); color: var(--on); border: 2px solid var(--fill-edge); font-weight: 700; border-radius: 12px; box-shadow: 3px 3px 0 var(--shadow); }
+  .pl .primary:active { transform: translate(3px, 3px); box-shadow: none; }
   .pl .link { background: none; border: 0; padding: 0; text-decoration: underline; }
   .pl button:disabled { opacity: .5; cursor: default; }
   /* The button rules above set display; hidden must still hide: Share… and Copy until the
@@ -57,19 +53,30 @@ export const PLAN_STYLE = html`<style>
   .pl .head .l3 details { min-width: 0; }
   .pl .head .l3 summary { cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
   .pl .head .l3 ul { font-weight: 400; }
-  .pl .status { font-size: .68rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; padding: 1px 6px;
-    border-radius: 999px; border: 1px solid currentColor; white-space: nowrap; }
-  .pl .status.on_table { color: var(--fg); } .pl .status.accepted { color: var(--ok); }
-  .pl .status.replaced, .pl .status.withdrawn { color: var(--muted); } .pl .status.draft { border-style: dashed; }
+  /* rc64 L3: a status is a sticker, tilted a little; it's on is forest, as yes is. */
+  .pl .status { display: inline-block; font-size: .75rem; font-weight: 700; line-height: 1.3; padding: 0 8px; border-radius: 999px;
+    border: 2px solid var(--edge); background: var(--paper); color: var(--fg); white-space: nowrap; transform: rotate(-4deg); }
+  .pl .status.accepted { background: var(--ok); color: var(--on); border-color: var(--fill-edge); }
+  .pl .status.replaced, .pl .status.withdrawn { color: var(--muted); border-color: var(--line); } .pl .status.draft { border-style: dashed; }
   .pl .letter, .pl .dh b { font-family: var(--display); }
-  .pl .letter { display: inline-grid; place-items: center; width: 1.35rem; height: 1.35rem; border-radius: 5px; font-weight: 700;
-    font-size: .78rem; color: var(--paper); background: var(--muted); flex: 0 0 auto; }
+  /* rc64 L3 (amends rc46): an option's letter is outlined and lettered in its colour (--x, set
+     where it is drawn), on a light tint of it; a letter with no colour of its own is in ink. */
+  .pl .letter { --x: var(--fg); display: inline-grid; place-items: center; box-sizing: border-box; width: 1.35rem; height: 1.35rem;
+    border-radius: 6px; border: 2px solid var(--x); color: var(--x); background: color-mix(in srgb, var(--x) 16%, var(--paper));
+    box-shadow: 2px 2px 0 var(--shadow); transform: rotate(-5deg); font-weight: 700; font-size: .78rem; text-decoration: none; flex: 0 0 auto; }
 
   .pl .seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; padding: 3px; border-radius: 999px; border: 1px solid var(--line); }
   .pl .seg button { border: 0; border-radius: 999px; padding: .35rem; background: transparent; font-size: .9rem; }
   /* rc50: your answer is fill, in the neutral ink; only a choice of view is an action's colour. */
   .pl .seg button[aria-pressed=true] { background: var(--fg); color: var(--paper); font-weight: 700; }
   .pl .seg.viewswitch button[aria-pressed=true] { background: var(--accent); color: var(--on); }
+  /* rc64 L3: your answer is three stickers, at least 48 px (rc46); the one you chose is pressed
+     into its shadow, forest for yes (forest means yes), ink for the others (rc50). */
+  .pl .seg.answer { border: 0; padding: 0 3px 3px 0; gap: 8px; }
+  .pl .seg.answer button { min-height: 48px; border: 2px solid var(--edge); border-radius: 12px; background: var(--paper);
+    box-shadow: 3px 3px 0 var(--shadow); font-weight: 700; }
+  .pl .seg.answer button[aria-pressed=true] { transform: translate(3px, 3px); box-shadow: none; border-color: var(--fill-edge); }
+  .pl .seg.answer button[aria-pressed=true][data-answer=yes] { background: var(--ok); color: var(--on); }
 
   .pl .weeks { display: grid; gap: 8px; }
   .pl .week { scroll-margin-top: 150px; border: 1px solid var(--line); border-radius: 10px; padding: 6px; background: var(--card); display: grid; gap: 5px; }
@@ -229,7 +236,6 @@ export const PLAN_STYLE = html`<style>
   .pl.ask .day.out { background: transparent; border: 1px dashed var(--line); color: var(--muted); }
   .pl.ask .day.today { outline: 2px solid var(--fg); outline-offset: -2px; }
   .pl.ask .day.has b { width: 100%; text-align: center; font-weight: 400; font-size: .8rem; }
-  .pl.ask .day .letter { color: var(--paper); text-decoration: none; }
   .pl.ask .spread { justify-content: space-between; align-items: center; }
   .pl.ask .viewswitch button { min-height: 40px; padding: 0 14px; }
   .pl.ask .hours { display: grid; gap: 3px; }
@@ -241,7 +247,6 @@ export const PLAN_STYLE = html`<style>
   .pl.ask .hr { font-size: .7rem; color: var(--muted); align-self: center; }
   .pl.ask .hour { min-height: 44px; border-radius: 6px; border: 0; background: var(--tile); display: flex; flex-wrap: wrap;
     gap: 2px; align-items: center; justify-content: center; padding: 2px; }
-  .pl.ask .hour .letter { color: var(--paper); text-decoration: none; }
   .pl.ask .undo { border-radius: 10px; padding: 6px 12px; background: var(--fg); color: var(--paper); }
   .pl.ask .undo button { background: transparent; color: var(--paper); border-color: currentColor; font-weight: 700; }
   .pl.ask .readback { border-radius: 10px; padding: 10px 12px; background: var(--tile); }

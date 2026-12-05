@@ -35,11 +35,12 @@ it("every page carries one set of colours, with a light and a dark value each", 
   expect(style).toContain("background: var(--paper); color: var(--fg);");
 });
 
-it("the plan editor uses the page's colours instead of its own, keeping only the option hues", () => {
+it("the plan editor uses the page's colours instead of its own", () => {
   const plan = PLAN_STYLE.value;
   for (const token of ["fg", "muted", "line", "tile", "card", "accent", "on", "hi", "ok", "bad"])
     expect(plan).not.toMatch(new RegExp(`--${token}: light-dark`));
-  expect(plan).toContain("--o0: light-dark(");
+  // rc64 L3: the option hues moved to the page too (one-look-stickers.test.ts).
+  expect(plan).not.toContain("--o0: light-dark(");
   expect(plan).not.toContain("color: Canvas;");
 });
 

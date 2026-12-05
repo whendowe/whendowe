@@ -397,7 +397,17 @@ ${
     --tile: light-dark(#e8e2d5, #2c2a26); --card: light-dark(#fbf9f4, #2a2723);
     --accent: light-dark(#c23a1f, #e36f55); --on: light-dark(#ffffff, #1d1b19); --hi: light-dark(#fff1c2, #3a3214);
     --ok: light-dark(#1f6f43, #6db58a); --bad: light-dark(#9a2a1f, #f19185); --attn: light-dark(#d18f00, #e3b947);
+    --sun: light-dark(#ffcf3f, #e3b947); --shadow: light-dark(#121212, #121110);
+    --fill-edge: light-dark(#121212, rgb(0 0 0 / .42));
+    --o0: light-dark(#2b4c9e, #8fb0e8); --o1: light-dark(#6a3fb4, #c3a6f2); --o2: light-dark(#0a6272, #6cc3cf);
+    --o3: light-dark(#9a2d63, #ef8fb9); --o4: light-dark(#4f5d75, #a9b4c8); --o5: light-dark(#6b3d6e, #d1a0d0);
+    --o6: light-dark(#1a5f8c, #82c0e8); --o7: light-dark(#3c3a8f, #a7a5ec);
     --display: "Space Grotesk", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  /* rc64 L3, stickers: a 2 px outline and a hard 3 px shadow, only on what you act on and on
+     state. Sun is the one attention colour (rc50). A coloured fill's outline in dark is a deeper
+     tone of the fill itself (--fill-edge), never a grey. The option colours --o0…--o7 are a
+     reserved set (rc46, retuned in rc64): none is tomato, forest or sun, and calendars, groups
+     and people are never given one. Each passes 4.5:1 as a letter on its own 16% tint. */
   /* rc64 L2: Space Grotesk, self-hosted (routes/fonts.ts), for headlines, date numerals, the
      wordmark and option letters; everything else is the system font. swap: no page waits for it. */
   @font-face { font-family: "Space Grotesk"; src: url("${SPACE_GROTESK_URL}") format("woff2");
@@ -417,7 +427,8 @@ ${
   /* Plain controls, on every page: an outlined button and a quiet field, each 44 px tall (rc46). */
   button { font: inherit; font-weight: 600; min-height: 44px; padding: 0 16px; cursor: pointer; border: 1.5px solid var(--edge);
     border-radius: 999px; background: transparent; color: var(--fg); }
-  button.primary { background: var(--accent); color: var(--on); border-color: transparent; border-radius: 12px; }
+  button.primary { background: var(--accent); color: var(--on); border: 2px solid var(--fill-edge); border-radius: 12px; font-weight: 700; box-shadow: 3px 3px 0 var(--shadow); }
+  button.primary:active { transform: translate(3px, 3px); box-shadow: none; }
   input:not([type=checkbox]):not([type=radio]):not([type=hidden]), select, textarea { font: inherit; min-height: 44px;
     box-sizing: border-box; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--fg); }
   textarea { padding: 10px 12px; }
