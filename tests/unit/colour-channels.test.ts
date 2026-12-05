@@ -19,18 +19,18 @@ const NOW = "2101-12-01T09:00:00.000Z";
 it("the brand colour is on the main button and a pressed choice of view, and nothing else", () => {
   const plan = PLAN_STYLE.value;
   expect([...plan.matchAll(/^.*var\(--accent\).*$/gm)].map((m) => m[0].trim())).toEqual([
-    ".pl .primary { background: var(--accent); color: var(--on); border-color: transparent; font-weight: 700; border-radius: 12px; }",
+    ".pl .primary { background: var(--accent); color: var(--on); border: 2px solid var(--fill-edge); font-weight: 700; border-radius: 12px; box-shadow: 3px 3px 0 var(--shadow); }",
     ".pl .seg.viewswitch button[aria-pressed=true] { background: var(--accent); color: var(--on); }",
   ]);
   // rc64 L1: the picker's choice of kind takes the page's brand colour, and nothing else does;
-  // option A's own hue is still written out (retuned in L3).
+  // rc64 L3: option A takes its colour from the page too (one-look-stickers.test.ts).
   const picker = pickerAssets().value;
   expect(
     [...picker.matchAll(/^.*var\(--accent\).*$/gm)].map((m) => m[0].trim().split(" {")[0]),
   ).toEqual([".wd-kind button[aria-pressed=true]"]);
-  expect([...picker.matchAll(/^.*#0e6b66.*$/gm)].map((m) => m[0].trim().split(" {")[0])).toEqual([
-    ".wd-o0",
-  ]);
+  expect(
+    [...picker.matchAll(/^.*var\(--o0\).*$/gm)].map((m) => m[0].trim().split(" {")[0]),
+  ).toEqual([".wd-o0"]);
   // Busy is hatching on both, not a dot.
   expect(plan).toContain(".pl .dh.busy { background-image: repeating-linear-gradient(");
   expect(picker).toContain(".wd-busy { background-image: repeating-linear-gradient(");
