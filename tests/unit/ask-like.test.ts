@@ -300,7 +300,7 @@ it("what the week rows leave out, and the levers around them", async () => {
   expect(like).toContain('<div class="weeks">');
   expect(like.match(/class="rib /g)).toHaveLength(2);
   expect(like).toMatch(
-    /<a class="rib plan[^"]*" [^>]*href="#o1"[^>]*>[^<]*<small>19:00<\/small> Untitled/,
+    /<a class="rib plan[^"]*" [^>]*href="#o1"[^>]*><span class="t">[^<]*<small>19:00<\/small> Untitled/,
   );
   expect(like).toContain('<span class="st">same as A</span>');
   // + Like A does nothing with ten options, or with none.
