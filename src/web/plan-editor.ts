@@ -60,6 +60,7 @@ export const PLAN_STYLE = html`<style>
     border-radius: 999px; border: 1px solid currentColor; white-space: nowrap; }
   .pl .status.on_table { color: var(--fg); } .pl .status.accepted { color: var(--ok); }
   .pl .status.replaced, .pl .status.withdrawn { color: var(--muted); } .pl .status.draft { border-style: dashed; }
+  .pl .letter, .pl .dh b { font-family: var(--display); }
   .pl .letter { display: inline-grid; place-items: center; width: 1.35rem; height: 1.35rem; border-radius: 5px; font-weight: 700;
     font-size: .78rem; color: var(--paper); background: var(--muted); flex: 0 0 auto; }
 
@@ -222,7 +223,7 @@ export const PLAN_STYLE = html`<style>
   .pl.ask .days .nav button { min-width: 44px; min-height: 44px; }
   .pl.ask .wkrow { display: grid; grid-template-columns: 1.4rem repeat(7, minmax(0, 1fr)); gap: 4px; }
   .pl.ask .wkrow.head span, .pl.ask .wk { font-size: .7rem; color: var(--muted); text-align: center; align-self: center; }
-  .pl.ask .day { min-height: 44px; border-radius: 8px; border: 0; background: var(--tile); color: inherit; font: inherit;
+  .pl.ask .day { min-height: 44px; border-radius: 8px; border: 0; background: var(--tile); color: inherit; font: inherit; font-family: var(--display);
     display: flex; flex-wrap: wrap; gap: 2px; align-items: center; justify-content: center; padding: 2px; }
   .pl.ask .day.out { background: transparent; border: 1px dashed var(--line); color: var(--muted); }
   .pl.ask .day.today { outline: 2px solid var(--fg); outline-offset: -2px; }

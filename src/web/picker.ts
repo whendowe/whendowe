@@ -53,6 +53,7 @@ const PICKER_STYLE = html`<style>
   .wd-o0 { background: light-dark(#0e6b66, #4fc0b6); } .wd-o1 { background: light-dark(#b4511f, #f08a52); }
   .wd-o2 { background: light-dark(#5b4bb3, #a99bf0); } .wd-o3 { background: light-dark(#8a6a00, #e2c050); }
   .wd-o4 { background: light-dark(#a3336b, #ef7db4); }
+  .wd-day, .wd-legend { font-family: var(--display); }
   .wd-legend { display: inline-grid; place-items: center; width: 1.5rem; height: 1.5rem; border-radius: 6px;
     font-weight: 700; font-size: .85rem; color: var(--paper); flex: 0 0 auto; }
   .wd-kind { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: 999px;
