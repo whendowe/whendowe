@@ -386,28 +386,47 @@ ${
 }<style>
   /* rc50: one attention colour for what waits for you, used for nothing else; as a mark beside
      words (.attn) or a bar along a card (.waits), never as the words' own colour. */
-  :root { color-scheme: light dark; --attn: light-dark(#e09a00, #ffc247); }
+  /* rc64 L1 (DESIGN §10 *One look*): one set of colours for every page, the plan editor's
+     included. Warm paper and ink; a soft dark theme, never inverted black and white. The brand
+     colour (--accent, tomato) is on actions only (rc50); --attn is the one attention colour. */
+  :root { color-scheme: light dark;
+    --paper: light-dark(#f3f0e8, #22201d); --fg: light-dark(#121212, #ddd5c8); --muted: light-dark(#5f5b55, #a0998e);
+    --line: light-dark(#d6cfc2, #4a4640); --rule: light-dark(#121212, #4a4640); --edge: light-dark(#121212, #8d867b);
+    --tile: light-dark(#e8e2d5, #2c2a26); --card: light-dark(#fbf9f4, #2a2723);
+    --accent: light-dark(#c23a1f, #e36f55); --on: light-dark(#ffffff, #1d1b19); --hi: light-dark(#fff1c2, #3a3214);
+    --ok: light-dark(#1f6f43, #6db58a); --bad: light-dark(#9a2a1f, #f19185); --attn: light-dark(#d18f00, #e3b947); }
   .attn::before { content: ""; display: inline-block; width: .6em; height: .6em; border-radius: 50%;
     background: var(--attn); margin-right: .4em; vertical-align: .02em; }
   .waits { box-shadow: inset 4px 0 0 var(--attn); }
-  body { font: 16px/1.6 system-ui, sans-serif; max-width: 34rem; margin: 3rem auto; padding: 0 1.25rem; }
-  input[type=email] { font: inherit; padding: .5rem; width: 100%; box-sizing: border-box; }
-  button { font: inherit; padding: .5rem 1rem; cursor: pointer; }
-  .muted { opacity: .7; }
-  .error { color: #b3261e; }
+  body { font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; max-width: 34rem; margin: 3rem auto; padding: 0 1.25rem;
+    background: var(--paper); color: var(--fg); }
+  h1 { line-height: 1.15; letter-spacing: -.01em; }
+  a { color: inherit; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+  :focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+  /* Plain controls, on every page: an outlined button and a quiet field, each 44 px tall (rc46). */
+  button { font: inherit; font-weight: 600; min-height: 44px; padding: 0 16px; cursor: pointer; border: 1.5px solid var(--edge);
+    border-radius: 999px; background: transparent; color: var(--fg); }
+  button.primary { background: var(--accent); color: var(--on); border-color: transparent; border-radius: 12px; }
+  input:not([type=checkbox]):not([type=radio]):not([type=hidden]), select, textarea { font: inherit; min-height: 44px;
+    box-sizing: border-box; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--fg); }
+  textarea { padding: 10px 12px; }
+  input[type=checkbox], input[type=radio] { accent-color: var(--fg); }
+  input[type=email] { width: 100%; }
+  .muted { color: var(--muted); }
+  .error { color: var(--bad); }
   header form { margin: 0; }
   /* Whole pixels throughout: the header moves every page down by its height, and a
      fractional height redraws everything below it at a sub-pixel offset. */
   .wd-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;
-    margin: -24px 0 24px; padding-bottom: 11px; border-bottom: 1px solid color-mix(in srgb, currentColor 20%, transparent); }
+    margin: -24px 0 24px; padding-bottom: 11px; border-bottom: 1px solid var(--rule); }
   .wd-home { font-weight: 600; text-decoration: none; color: inherit; padding: 6px 0; line-height: 24px; }
   .wd-who { position: relative; min-width: 0; text-align: right; }
   .wd-who summary { cursor: pointer; padding: 6px 10px; line-height: 24px; border-radius: 8px; overflow-wrap: anywhere;
-    background: color-mix(in srgb, currentColor 8%, transparent); }
+    background: var(--tile); }
   .wd-who summary strong { font-weight: 600; }
   .wd-menu { position: absolute; right: 0; z-index: 1; margin-top: 6px; padding: 8px; width: max-content;
     max-width: min(22rem, calc(100vw - 2.5rem)); display: grid; gap: .4rem; text-align: left;
-    background: Canvas; color: CanvasText; border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+    background: var(--paper); color: var(--fg); border: 1px solid var(--line);
     border-radius: .6rem; box-shadow: 0 .4rem 1.2rem rgb(0 0 0 / .18); }
   .wd-menu button { width: 100%; text-align: left; overflow-wrap: anywhere; }
   .wd-menu a { padding: .5rem 1rem; }
