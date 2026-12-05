@@ -133,7 +133,8 @@ export function colourKey(e: Pick<PlanEventLike, "title" | "who">): string {
   return only !== undefined && rest.length === 0 ? `@${only}` : e.title.trim().toLowerCase();
 }
 
-export const COLOURS = 8;
+/** People and titles take the calendar colours, --f1…--f6 (rc64 L6), never an option's. */
+export const COLOURS = 6;
 
 /** Colours in first-seen order over the thread, so an event has its colour in every plan. */
 export function colourMap(

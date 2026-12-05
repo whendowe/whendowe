@@ -400,14 +400,18 @@ ${
     --sun: light-dark(#ffcf3f, #e3b947); --on-sun: #121212; --shadow: light-dark(#121212, #121110);
     --fill-edge: light-dark(#121212, rgb(0 0 0 / .42));
     --o0: light-dark(#2b4c9e, #8fb0e8); --o1: light-dark(#6a3fb4, #c3a6f2); --o2: light-dark(#0a6272, #6cc3cf);
-    --o3: light-dark(#9a2d63, #ef8fb9); --o4: light-dark(#4f5d75, #a9b4c8); --o5: light-dark(#6b3d6e, #d1a0d0);
+    --o3: light-dark(#9a2d63, #ef8fb9); --o4: light-dark(#4f5d75, #a6b8c8); --o5: light-dark(#713976, #d59dd2);
     --o6: light-dark(#1a5f8c, #82c0e8); --o7: light-dark(#3c3a8f, #a7a5ec);
+    --f1: light-dark(#603f62, #e3bbe4); --f2: light-dark(#5d492d, #dec7a7); --f3: light-dark(#295171, #a5d0f6);
+    --f4: light-dark(#74607d, #bda8c7); --f5: light-dark(#626e4f, #aab795); --f6: light-dark(#2a583c, #a7d9b7);
     --display: "Space Grotesk", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
   /* rc64 L3, stickers: a 2 px outline and a hard 3 px shadow, only on what you act on and on
      state. Sun is the one attention colour (rc50). A coloured fill's outline in dark is a deeper
      tone of the fill itself (--fill-edge), never a grey. The option colours --o0…--o7 are a
      reserved set (rc46, retuned in rc64): none is tomato, forest or sun, and calendars, groups
-     and people are never given one. Each passes 4.5:1 as a letter on its own 16% tint. */
+     and people are never given one. Each passes 4.5:1 as a letter on its own 16% tint.
+     --f1…--f6 are what calendars (rc56) and people (rc64 L6) are given: muted, each at least
+     0.05 in OKLab from every option colour and from tomato, forest and sun, in light and dark. */
   /* rc64 L2: Space Grotesk, self-hosted (routes/fonts.ts), for headlines, date numerals, the
      wordmark and option letters; everything else is the system font. swap: no page waits for it. */
   @font-face { font-family: "Space Grotesk"; src: url("${SPACE_GROTESK_URL}") format("woff2");

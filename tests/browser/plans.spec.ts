@@ -353,6 +353,21 @@ test.describe("the week-row editor", () => {
   test("drag the last day's grip across the week boundary", async ({ page }) => {
     const errors = await open(page, "plan-draft-editing");
     await recordSends(page);
+    // The next week's Wednesday is brought just above the editor's sheet first, with the grip
+    // still in view, so the drag crosses the boundary without waiting on the edge scroll
+    // (rc64 L6: 44 px days and bars put it further under the sheet than the scroll covers
+    // before the class is checked).
+    const placed = z.boolean().parse(
+      await page.evaluate(`(() => {
+        const day = document.querySelector('[data-plan-editor] .dh[data-k="2026-11-18"]');
+        const sheet = document.querySelector(".sheet").getBoundingClientRect().top;
+        window.scrollBy(0, Math.ceil(day.getBoundingClientRect().top - (sheet - 24)));
+        const grip = document.querySelector(".rib.sel .grip.e").getBoundingClientRect();
+        const head = document.querySelector(".head").getBoundingClientRect().bottom;
+        return grip.top >= head && day.getBoundingClientRect().top < sheet - 4;
+      })()`),
+    );
+    expect(placed).toBe(true);
     const from = await centre(page, ".rib.sel .grip.e");
     const to = await centre(page, '[data-plan-editor] .dh[data-k="2026-11-18"]');
     await page.mouse.move(from.x, from.y);

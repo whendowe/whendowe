@@ -47,22 +47,10 @@ export interface FollowingDeps {
 
 /**
  * A followed calendar's colour (rc56): six of its own, never an option's letter colour (rc46).
- * Muted, as a followed event isn't yours: each is about as far from every option colour, from
- * the status colours and from the attention amber (rc50), in OKLab, as two option colours are
- * from each other, in light and dark alike.
+ * The colours themselves, --f1…--f6, are the page's (layout.ts :root, rc64), as people in the
+ * week rows are given them too.
  */
-const FOLLOW_TOKENS: Readonly<Record<FollowColour, string>> = {
-  f1: "light-dark(#603f62, #e3bbe4)",
-  f2: "light-dark(#5d492d, #dec7a7)",
-  f3: "light-dark(#295171, #a5d0f6)",
-  f4: "light-dark(#74607d, #bda8c7)",
-  f5: "light-dark(#626e4f, #aab795)",
-  f6: "light-dark(#2a583c, #a7d9b7)",
-};
-
-/** The follow colours, for any page that draws a followed calendar (F2 too). */
 export const FOLLOW_STYLE = html`<style>
-  :root { ${FOLLOW_COLOURS.map((k) => `--${k}: ${FOLLOW_TOKENS[k]};`).join(" ")} }
   ${FOLLOW_COLOURS.map((k) => `.fc-${k} { --fc: var(--${k}); }`).join("\n  ")}
   .fc-dot { display: inline-block; width: .8em; height: .8em; border-radius: 50%; background: var(--fc);
     vertical-align: -.05em; margin-right: .4em; }
