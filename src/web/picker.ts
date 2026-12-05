@@ -46,16 +46,16 @@ const PICKER_STYLE = html`<style>
   .wd-badge { position: absolute; bottom: 2px; left: 50%; transform: translateX(-50%); font-size: .62rem; font-weight: 700; line-height: 1;
     padding: 2px 4px; border-radius: 999px; background: var(--fg); color: var(--paper); }
   .wd-bars { position: absolute; left: 0; right: 0; bottom: 3px; display: grid; gap: 2px; }
-  .wd-bar { height: 4px; }
+  .wd-bar { height: 4px; background: var(--x); }
   .wd-bar.wd-first { margin-left: 4px; border-radius: 3px 0 0 3px; }
   .wd-bar.wd-last { margin-right: 4px; border-radius: 0 3px 3px 0; }
   .wd-bar.wd-first.wd-last { border-radius: 3px; }
-  .wd-o0 { background: light-dark(#0e6b66, #4fc0b6); } .wd-o1 { background: light-dark(#b4511f, #f08a52); }
-  .wd-o2 { background: light-dark(#5b4bb3, #a99bf0); } .wd-o3 { background: light-dark(#8a6a00, #e2c050); }
-  .wd-o4 { background: light-dark(#a3336b, #ef7db4); }
+  /* rc64 L3: the option colours are the page's (layout.ts), and a letter is a sticker in its colour. */
+  .wd-o0 { --x: var(--o0); } .wd-o1 { --x: var(--o1); } .wd-o2 { --x: var(--o2); } .wd-o3 { --x: var(--o3); } .wd-o4 { --x: var(--o4); }
   .wd-day, .wd-legend { font-family: var(--display); }
-  .wd-legend { display: inline-grid; place-items: center; width: 1.5rem; height: 1.5rem; border-radius: 6px;
-    font-weight: 700; font-size: .85rem; color: var(--paper); flex: 0 0 auto; }
+  .wd-legend { display: inline-grid; place-items: center; box-sizing: border-box; width: 1.5rem; height: 1.5rem; border-radius: 6px;
+    border: 2px solid var(--x); color: var(--x); background: color-mix(in srgb, var(--x) 16%, var(--paper));
+    box-shadow: 2px 2px 0 var(--shadow); transform: rotate(-5deg); font-weight: 700; font-size: .85rem; flex: 0 0 auto; }
   .wd-kind { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: 999px;
     border: 1px solid var(--line); }
   .wd-kind button { border: 0; border-radius: 999px; padding: .4rem; background: transparent; color: inherit; font: inherit; font-size: .9rem; }

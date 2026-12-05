@@ -1100,7 +1100,7 @@ ${shareBox("Message to paste", html`${t.name}: I've proposed “${p.name}” (${
     decidesByConsensus(v.access) &&
     p.votes.some((x) => x.personId !== v.access.personId && x.answer === "yes");
   const voteButton = (a: Answer, label: string) =>
-    html`<button type="submit" name="answer" value="${mine === a ? "none" : a}" aria-pressed="${mine === a ? "true" : "false"}">${
+    html`<button type="submit" data-answer="${a}" name="answer" value="${mine === a ? "none" : a}" aria-pressed="${mine === a ? "true" : "false"}">${
       a === "yes" && theyAgreed && mine !== "yes" ? "Yes, and agree it" : label
     }</button>`;
   const agreesLine =
@@ -1114,7 +1114,7 @@ ${shareBox("Message to paste", html`${t.name}: I've proposed “${p.name}” (${
         ? html`<p class="small"><strong class="attn">Not answered</strong></p>`
         : html`<p class="small muted">Saved: ${ANSWER_WORD[mine]}. Tap it again to take it back.</p>`;
   return html`${sent}${about}${busyClash(p.events, true)}
-<form method="post" action="${here}/vote">${csrf}<div class="seg" role="group" aria-label="Your vote">${voteButton("yes", "Yes")}${voteButton("ifneedbe", "If need be")}${voteButton("no", "No")}</div>${state}${agreesLine}</form>
+<form method="post" action="${here}/vote">${csrf}<div class="seg answer" role="group" aria-label="Your vote">${voteButton("yes", "Yes")}${voteButton("ifneedbe", "If need be")}${voteButton("no", "No")}</div>${state}${agreesLine}</form>
 <details class="suggest"><summary>Add a note</summary><form method="post" action="${threadPath(t.id)}/notes">${csrf}<input type="hidden" name="back" value="${p.id}" />
 <p><textarea name="note" rows="2" maxlength="500" class="wide" aria-label="Note" placeholder="Thursday's bad next week"></textarea></p>
 <p><button type="submit">Add it</button> <span class="small muted">Everyone in it sees it, on the days on the table.</span></p></form></details>

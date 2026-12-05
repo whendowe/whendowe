@@ -380,9 +380,9 @@ function agreesIt(voter: Voter, p: Plan, mine: Answer | null): boolean {
 
 function answerButtons(voter: Voter, p: Plan, mine: Answer | null): Html {
   const theyAgreed = agreesIt(voter, p, mine);
-  return html`<div class="seg" role="group" aria-label="Your answer">${answerSchema.options.map(
+  return html`<div class="seg answer" role="group" aria-label="Your answer">${answerSchema.options.map(
     (a) =>
-      html`<button type="submit" name="plan_${p.id}" value="${mine === a ? "none" : a}" aria-pressed="${String(mine === a)}">${
+      html`<button type="submit" data-answer="${a}" name="plan_${p.id}" value="${mine === a ? "none" : a}" aria-pressed="${String(mine === a)}">${
         a === "yes" && theyAgreed ? "Yes, and agree it" : ANSWER_LABEL[a]
       }</button>`,
   )}</div>`;

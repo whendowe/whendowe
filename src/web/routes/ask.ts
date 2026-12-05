@@ -583,7 +583,7 @@ function daysView(body: AskBody, month: string, today: string): Html {
         here !== undefined
           ? html`<span class="day has${out}" data-day="${key}"><b>${label}</b>${here.map((i) => {
               const g = grips.get(`${key}|${i}`);
-              return html`<a class="letter" href="#o${i}" style="background:var(--o${i % 8})" aria-label="Option ${LETTERS[i] ?? ""}"${g === undefined ? "" : html` data-grip="${String(i)}:${String(g.j)}" data-ends="${g.ends}" draggable="false"`}>${LETTERS[i] ?? ""}</a>`;
+              return html`<a class="letter" href="#o${i}" style="--x:var(--o${i % 8})" aria-label="Option ${LETTERS[i] ?? ""}"${g === undefined ? "" : html` data-grip="${String(i)}:${String(g.j)}" data-ends="${g.ends}" draggable="false"`}>${LETTERS[i] ?? ""}</a>`;
             })}</span>`
           : body.options.length < MAX_OPTIONS
             ? html`<button class="day${out}${key === today ? " today" : ""}" type="submit" name="act" value="add:${key}" aria-label="Add ${key}" data-day="${key}">${label}</button>`
@@ -663,7 +663,7 @@ function hoursView(body: AskBody, from: string, today: string): Html {
   const letters = (is: readonly number[]) =>
     is.map(
       (i) =>
-        html`<a class="letter" href="#o${i}" style="background:var(--o${i % 8})" aria-label="Option ${LETTERS[i] ?? ""}">${LETTERS[i] ?? ""}</a>`,
+        html`<a class="letter" href="#o${i}" style="--x:var(--o${i % 8})" aria-label="Option ${LETTERS[i] ?? ""}">${LETTERS[i] ?? ""}</a>`,
     );
   const full = body.options.length >= MAX_OPTIONS;
   // rc47: a timed event's first and last hour on screen carry a grip, for dragging that end.
@@ -970,7 +970,7 @@ function askPage(
   const [first] = b.options;
   const options = b.options.map(
     (events, i) =>
-      html`${i > 0 ? html`<p class="or">or</p>` : ""}<fieldset class="option" id="o${i}"><legend><span class="letter" style="background:var(--o${i % 8})">${LETTERS[i] ?? "?"}</span>${i > 0 && first !== undefined && madeLike(first, events) ? " like A" : ""}</legend>
+      html`${i > 0 ? html`<p class="or">or</p>` : ""}<fieldset class="option" id="o${i}"><legend><span class="letter" style="--x:var(--o${i % 8})">${LETTERS[i] ?? "?"}</span>${i > 0 && first !== undefined && madeLike(first, events) ? " like A" : ""}</legend>
 ${
   input.editing?.i === i
     ? editWeeks(b, input.editing, input.today)
