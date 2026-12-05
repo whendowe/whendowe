@@ -2,6 +2,7 @@
 import { writeFileSync } from "node:fs";
 import { test as base, type Page } from "@playwright/test";
 import type { z } from "zod";
+import { createApp } from "../../src/web/app.js";
 import { RAW_NAME, type runSchema, SCRIPTS } from "./coverage.js";
 
 // Every browser test imports `test` from here. It records which parts of the pages' scripts
@@ -41,10 +42,28 @@ async function collect(page: Page, into: Run[]): Promise<void> {
   }
 }
 
+/**
+ * rc64: the pages are opened as files, so the font they link (`/fonts/…`) is asked for at
+ * `file:///fonts/…`. It is answered by the app's own font route, so the screenshots are drawn
+ * in the font as served — the same bytes, the same headers, a 404 for any other name.
+ */
+async function serveFonts(page: Page): Promise<void> {
+  const app = createApp();
+  await page.route("file:///fonts/**", async (route) => {
+    const res = await app.request(new URL(route.request().url()).pathname);
+    await route.fulfill({
+      status: res.status,
+      headers: Object.fromEntries(res.headers),
+      body: Buffer.from(await res.arrayBuffer()),
+    });
+  });
+}
+
 export const test = base.extend<{ pickerCoverage: { flush: () => Promise<void> } }>({
   // Every navigation by URL ends with the page drawn whole (REDRAW). Not without JavaScript:
   // no frame callback runs there, and with no script nothing is drawn over the first paint.
   page: async ({ page, javaScriptEnabled }, use) => {
+    await serveFonts(page);
     if (!javaScriptEnabled) {
       await use(page);
       return;
