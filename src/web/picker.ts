@@ -24,27 +24,27 @@ const PICKER_STYLE = html`<style>
   .wd-cal { display: grid; grid-template-columns: 1.6rem repeat(7, 1fr); gap: 4px; font-variant-numeric: tabular-nums; }
   .wd-dow, .wd-wk { font-size: .72rem; opacity: .7; text-align: center; align-self: center; }
   .wd-dow { font-weight: 700; }
-  .wd-day { aspect-ratio: 1; max-width: 100%; padding: 0; border: 1px solid transparent; border-radius: 8px;
-    background: light-dark(#eef2f1, #222b2a); color: inherit; font: inherit; cursor: pointer; }
+  .wd-day { aspect-ratio: 1; max-width: 100%; min-height: 0; padding: 0; border: 1px solid transparent; border-radius: 8px;
+    background: var(--tile); color: inherit; font: inherit; cursor: pointer; }
   .wd-we { font-weight: 700; }
-  .wd-out { background: transparent; border: 1px dashed light-dark(#c9d1cf, #3a4644); opacity: .75; }
+  .wd-out { background: transparent; border: 1px dashed var(--line); opacity: .75; }
   .wd-today { border-color: currentColor; }
   /* rc50: what is picked is in the neutral ink; the brand colour is for actions only. */
-  .wd-on { background: light-dark(#17201f, #e6eeec); color: light-dark(#fff, #111716); border-color: transparent; opacity: 1; }
-  .wd-span { background: light-dark(#dfe5e4, #2c3634); opacity: 1; }
-  .wd-pending { border: 2px dashed light-dark(#17201f, #e6eeec); }
+  .wd-on { background: var(--fg); color: var(--paper); border-color: transparent; opacity: 1; }
+  .wd-span { background: color-mix(in srgb, var(--fg) 14%, var(--tile)); opacity: 1; }
+  .wd-pending { border: 2px dashed var(--fg); }
   .wd-row { display: flex; flex-wrap: wrap; gap: .75rem; }
   .wd-field { display: grid; gap: .25rem; font-weight: 700; font-size: .9rem; }
   .wd-field input, .wd-field select { font: inherit; padding: .4rem; }
-  .wd-summary { font-weight: 700; font-size: 1.1rem; padding: .6rem .8rem; border-radius: 8px; background: light-dark(#eef2f1, #222b2a); }
+  .wd-summary { font-weight: 700; font-size: 1.1rem; padding: .6rem .8rem; border-radius: 8px; background: var(--tile); }
   .wd-summary small { display: block; font-weight: 400; font-size: .85rem; opacity: .8; }
   .wd-hint { margin: 0; font-size: .9rem; }
   .wd-tz { margin: 0; font-size: .9rem; opacity: .85; }
   .wd-link { background: none; border: 0; padding: 0; color: inherit; text-decoration: underline; cursor: pointer; }
   .wd-day { position: relative; padding-bottom: 14px; }
-  .wd-asking { outline: 3px solid light-dark(#17201f, #e6eeec); outline-offset: 2px; }
+  .wd-asking { outline: 3px solid var(--fg); outline-offset: 2px; }
   .wd-badge { position: absolute; bottom: 2px; left: 50%; transform: translateX(-50%); font-size: .62rem; font-weight: 700; line-height: 1;
-    padding: 2px 4px; border-radius: 999px; background: light-dark(#17201f, #e6eeec); color: light-dark(#fff, #111716); }
+    padding: 2px 4px; border-radius: 999px; background: var(--fg); color: var(--paper); }
   .wd-bars { position: absolute; left: 0; right: 0; bottom: 3px; display: grid; gap: 2px; }
   .wd-bar { height: 4px; }
   .wd-bar.wd-first { margin-left: 4px; border-radius: 3px 0 0 3px; }
@@ -54,26 +54,26 @@ const PICKER_STYLE = html`<style>
   .wd-o2 { background: light-dark(#5b4bb3, #a99bf0); } .wd-o3 { background: light-dark(#8a6a00, #e2c050); }
   .wd-o4 { background: light-dark(#a3336b, #ef7db4); }
   .wd-legend { display: inline-grid; place-items: center; width: 1.5rem; height: 1.5rem; border-radius: 6px;
-    font-weight: 700; font-size: .85rem; color: light-dark(#fff, #111716); flex: 0 0 auto; }
+    font-weight: 700; font-size: .85rem; color: var(--paper); flex: 0 0 auto; }
   .wd-kind { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: 999px;
-    border: 1px solid light-dark(#c9d1cf, #3a4644); }
+    border: 1px solid var(--line); }
   .wd-kind button { border: 0; border-radius: 999px; padding: .4rem; background: transparent; color: inherit; font: inherit; font-size: .9rem; }
-  .wd-kind button[aria-pressed=true] { background: light-dark(#0e6b66, #4fc0b6); color: light-dark(#fff, #062523); font-weight: 700; }
+  .wd-kind button[aria-pressed=true] { background: var(--accent); color: var(--on); font-weight: 700; }
   .wd-opts { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
   .wd-opts li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 6px 10px; padding: 8px 10px; border-radius: 8px;
-    border: 1px solid light-dark(#c9d1cf, #3a4644); font-variant-numeric: tabular-nums; }
+    border: 1px solid var(--line); font-variant-numeric: tabular-nums; }
   .wd-opts .wd-when { min-width: 0; font-weight: 700; }
   .wd-opts .wd-times { display: block; font-weight: 400; }
   .wd-opts li.wd-empty { display: block; }
   .wd-opts small { display: block; font-weight: 400; font-size: .8rem; opacity: .8; }
   .wd-opts input[type=time] { padding: .3rem .4rem; font: inherit; font-size: .9rem; }
   .wd-x { background: none; border: 0; padding: 4px 6px; color: inherit; opacity: .7; font: inherit; font-size: 1.1rem; line-height: 1; }
-  .wd-chooser { display: grid; gap: 8px; padding: 10px 12px; border-radius: 8px; border: 2px solid light-dark(#17201f, #e6eeec);
-    background: light-dark(#eef2f1, #222b2a); }
+  .wd-chooser { display: grid; gap: 8px; padding: 10px 12px; border-radius: 8px; border: 2px solid var(--fg);
+    background: var(--tile); }
   .wd-chooser p { margin: 0; font-weight: 700; }
   .wd-chips { display: flex; flex-wrap: wrap; gap: 6px; }
   .wd-chips button { font: inherit; font-size: .85rem; padding: .3rem .75rem; border-radius: 999px;
-    border: 1px solid light-dark(#c9d1cf, #3a4644); background: light-dark(#fff, #1a2221); color: inherit; }
+    border: 1px solid var(--line); background: var(--card); color: inherit; }
   .wd-headrow { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
   .wd-headrow h3 { margin: 0; font-size: 1rem; }
   /* Busy (rc41) is hatching in the neutral ink (rc50), over whatever else the day shows. */

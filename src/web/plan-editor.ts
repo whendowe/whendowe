@@ -12,10 +12,9 @@ import { BUSY_PATH, type Html, html } from "./layout.js";
 // actions. Scoped under .pl; light and dark through light-dark(), like the picker.
 
 export const PLAN_STYLE = html`<style>
-  .pl { --fg: CanvasText; --muted: light-dark(#5d6b69, #9aa9a6); --line: light-dark(#c9d1cf, #3a4644);
-    --tile: light-dark(#eef2f1, #222b2a); --card: light-dark(#ffffff, #1a2221); --accent: light-dark(#0e6b66, #4fc0b6);
-    --on: light-dark(#ffffff, #062523); --hi: light-dark(#fff4cc, #3a3214);
-    --ok: light-dark(#1f6b2e, #7fd08e); --bad: light-dark(#9a2a1f, #f19185);
+  /* rc64 L1: the colours are the page's own (layout.ts :root); only the option hues are the
+     editor's, retuned in L3. */
+  .pl {
     --o0: light-dark(#0e6b66, #4fc0b6); --o1: light-dark(#b4511f, #f08a52); --o2: light-dark(#5b4bb3, #a99bf0);
     --o3: light-dark(#8a6a00, #e2c050); --o4: light-dark(#a3336b, #ef7db4); --o5: light-dark(#2a6a9e, #7fb6e6);
     --o6: light-dark(#5f7a12, #b9cf6a); --o7: light-dark(#8c4a2f, #d9a07f);
@@ -25,9 +24,9 @@ export const PLAN_STYLE = html`<style>
   .pl h2 { margin: 0; font-size: 1.1rem; }
   .pl h3 { margin: 0; font-size: 1rem; }
   .pl a { color: inherit; }
-  .pl button, .pl .btn { font: inherit; font-size: .95rem; padding: .45rem .9rem; cursor: pointer; border-radius: 8px; border: 1px solid var(--line);
-    background: var(--card); color: var(--fg); text-decoration: none; display: inline-block; line-height: 1.3; }
-  .pl .primary { background: var(--accent); color: var(--on); border-color: transparent; font-weight: 700; }
+  .pl button, .pl .btn { font: inherit; font-size: .95rem; font-weight: 600; padding: .45rem .9rem; cursor: pointer; border-radius: 999px;
+    border: 1.5px solid var(--edge); background: transparent; color: var(--fg); text-decoration: none; display: inline-block; line-height: 1.3; }
+  .pl .primary { background: var(--accent); color: var(--on); border-color: transparent; font-weight: 700; border-radius: 12px; }
   .pl .link { background: none; border: 0; padding: 0; text-decoration: underline; }
   .pl button:disabled { opacity: .5; cursor: default; }
   /* The button rules above set display; hidden must still hide: Share… and Copy until the
@@ -47,7 +46,7 @@ export const PLAN_STYLE = html`<style>
   .pl .error { color: var(--bad); font-weight: 700; }
   .pl label.f { display: grid; gap: 2px; font-size: .85rem; font-weight: 700; }
 
-  .pl .head { position: sticky; top: 0; z-index: 2; background: Canvas; padding: 6px 0; border-bottom: 1px solid var(--line);
+  .pl .head { position: sticky; top: 0; z-index: 2; background: var(--paper); padding: 6px 0; border-bottom: 1px solid var(--line);
     display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; align-items: center; }
   .pl .head.waits { padding-left: 12px; }
   .pl li.waits { padding-left: 12px; }
@@ -62,12 +61,12 @@ export const PLAN_STYLE = html`<style>
   .pl .status.on_table { color: var(--fg); } .pl .status.accepted { color: var(--ok); }
   .pl .status.replaced, .pl .status.withdrawn { color: var(--muted); } .pl .status.draft { border-style: dashed; }
   .pl .letter { display: inline-grid; place-items: center; width: 1.35rem; height: 1.35rem; border-radius: 5px; font-weight: 700;
-    font-size: .78rem; color: Canvas; background: var(--muted); flex: 0 0 auto; }
+    font-size: .78rem; color: var(--paper); background: var(--muted); flex: 0 0 auto; }
 
   .pl .seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; padding: 3px; border-radius: 999px; border: 1px solid var(--line); }
   .pl .seg button { border: 0; border-radius: 999px; padding: .35rem; background: transparent; font-size: .9rem; }
   /* rc50: your answer is fill, in the neutral ink; only a choice of view is an action's colour. */
-  .pl .seg button[aria-pressed=true] { background: var(--fg); color: Canvas; font-weight: 700; }
+  .pl .seg button[aria-pressed=true] { background: var(--fg); color: var(--paper); font-weight: 700; }
   .pl .seg.viewswitch button[aria-pressed=true] { background: var(--accent); color: var(--on); }
 
   .pl .weeks { display: grid; gap: 8px; }
@@ -99,7 +98,7 @@ export const PLAN_STYLE = html`<style>
   .pl .rib.agreed { background: color-mix(in srgb, var(--x) 10%, var(--tile)); color: var(--muted); }
   .pl .rib.ghost { border: 1.5px dashed var(--muted); color: var(--muted); text-decoration: line-through; }
   .pl .rib .badge { display: inline-block; margin-left: 4px; font-size: .6rem; font-weight: 800; text-transform: uppercase; letter-spacing: .04em;
-    padding: 0 4px; border-radius: 4px; background: var(--fg); color: Canvas; text-decoration: none; vertical-align: 1px; white-space: nowrap; }
+    padding: 0 4px; border-radius: 4px; background: var(--fg); color: var(--paper); text-decoration: none; vertical-align: 1px; white-space: nowrap; }
   .pl .rib.ghost .badge { background: var(--muted); }
   .pl .rib .lock { margin-left: 4px; font-size: .7rem; }
   .pl .rib.one { --w: calc((100% - 6px) / 3); white-space: nowrap; text-overflow: ellipsis; border-left: 0; padding-left: 8px; }
@@ -170,7 +169,7 @@ export const PLAN_STYLE = html`<style>
   .pl .whorow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
   .pl .whorow .lbl { width: 3rem; }
   .pl .whorow label { padding: .2rem .6rem; font-size: .85rem; border-radius: 999px; border: 1px solid var(--line); }
-  .pl .whorow label:has(input:checked) { background: var(--fg); color: Canvas; border-color: var(--fg); }
+  .pl .whorow label:has(input:checked) { background: var(--fg); color: var(--paper); border-color: var(--fg); }
 
   .pl .msg { border: 1px solid var(--line); border-radius: 10px; background: var(--card); display: grid; grid-template-columns: minmax(0, 1fr) auto; }
   .pl .msg.mine { border-color: var(--fg); }
@@ -197,7 +196,7 @@ export const PLAN_STYLE = html`<style>
   .pl .answers thead th + th { vertical-align: bottom; border: 1px solid var(--line); border-radius: 8px; padding: 4px 6px; white-space: normal; min-width: 5.5rem; }
   .pl .answers thead th a { color: inherit; text-decoration: none; display: grid; gap: 2px; }
   .pl .answers td { text-align: center; border-radius: 6px; padding: .45rem .3rem; min-width: 4.5rem; }
-  .pl .answers .a-yes { background: var(--fg); color: Canvas; font-weight: 700; }
+  .pl .answers .a-yes { background: var(--fg); color: var(--paper); font-weight: 700; }
   .pl .answers .a-ifneedbe { background: color-mix(in srgb, var(--fg) 22%, transparent); }
   .pl .answers .a-no { border: 1px solid var(--muted); }
   .pl .answers .a-none { border: 1px dashed var(--line); color: var(--muted); }
@@ -228,7 +227,7 @@ export const PLAN_STYLE = html`<style>
   .pl.ask .day.out { background: transparent; border: 1px dashed var(--line); color: var(--muted); }
   .pl.ask .day.today { outline: 2px solid var(--fg); outline-offset: -2px; }
   .pl.ask .day.has b { width: 100%; text-align: center; font-weight: 400; font-size: .8rem; }
-  .pl.ask .day .letter { color: Canvas; text-decoration: none; }
+  .pl.ask .day .letter { color: var(--paper); text-decoration: none; }
   .pl.ask .spread { justify-content: space-between; align-items: center; }
   .pl.ask .viewswitch button { min-height: 40px; padding: 0 14px; }
   .pl.ask .hours { display: grid; gap: 3px; }
@@ -240,9 +239,9 @@ export const PLAN_STYLE = html`<style>
   .pl.ask .hr { font-size: .7rem; color: var(--muted); align-self: center; }
   .pl.ask .hour { min-height: 44px; border-radius: 6px; border: 0; background: var(--tile); display: flex; flex-wrap: wrap;
     gap: 2px; align-items: center; justify-content: center; padding: 2px; }
-  .pl.ask .hour .letter { color: Canvas; text-decoration: none; }
-  .pl.ask .undo { border-radius: 10px; padding: 6px 12px; background: var(--fg); color: Canvas; }
-  .pl.ask .undo button { background: transparent; color: Canvas; border-color: currentColor; font-weight: 700; }
+  .pl.ask .hour .letter { color: var(--paper); text-decoration: none; }
+  .pl.ask .undo { border-radius: 10px; padding: 6px 12px; background: var(--fg); color: var(--paper); }
+  .pl.ask .undo button { background: transparent; color: var(--paper); border-color: currentColor; font-weight: 700; }
   .pl.ask .readback { border-radius: 10px; padding: 10px 12px; background: var(--tile); }
   .pl.ask .hint { margin: .4em 0; }
   .pl.ask details.more > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }

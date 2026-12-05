@@ -19,14 +19,17 @@ const NOW = "2101-12-01T09:00:00.000Z";
 it("the brand colour is on the main button and a pressed choice of view, and nothing else", () => {
   const plan = PLAN_STYLE.value;
   expect([...plan.matchAll(/^.*var\(--accent\).*$/gm)].map((m) => m[0].trim())).toEqual([
-    ".pl .primary { background: var(--accent); color: var(--on); border-color: transparent; font-weight: 700; }",
+    ".pl .primary { background: var(--accent); color: var(--on); border-color: transparent; font-weight: 700; border-radius: 12px; }",
     ".pl .seg.viewswitch button[aria-pressed=true] { background: var(--accent); color: var(--on); }",
   ]);
-  // The picker writes the brand colour out: its choice of kind, and option A's own hue.
+  // rc64 L1: the picker's choice of kind takes the page's brand colour, and nothing else does;
+  // option A's own hue is still written out (retuned in L3).
   const picker = pickerAssets().value;
+  expect(
+    [...picker.matchAll(/^.*var\(--accent\).*$/gm)].map((m) => m[0].trim().split(" {")[0]),
+  ).toEqual([".wd-kind button[aria-pressed=true]"]);
   expect([...picker.matchAll(/^.*#0e6b66.*$/gm)].map((m) => m[0].trim().split(" {")[0])).toEqual([
     ".wd-o0",
-    ".wd-kind button[aria-pressed=true]",
   ]);
   // Busy is hatching on both, not a dot.
   expect(plan).toContain(".pl .dh.busy { background-image: repeating-linear-gradient(");
