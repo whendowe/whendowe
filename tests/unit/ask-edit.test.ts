@@ -371,7 +371,8 @@ it("an option made any other way is edited alone, compared with nothing; a copy 
   // See A draws A alone: B's new event isn't on it.
   const seeing = await f.page("?s=1");
   expect(seeing).toContain("Showing <strong>A</strong>, which B is like.");
-  const later = /aria-label="Fri 30 Dec, all day: Later, for everyone \(new\)">Later</;
+  const later =
+    /aria-label="Fri 30 Dec, all day: Later, for everyone \(new\)"><span class="t">Later</;
   expect(page2).toMatch(later);
   expect(seeing).not.toMatch(later);
 });
