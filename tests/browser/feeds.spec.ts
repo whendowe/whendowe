@@ -59,8 +59,19 @@ test("a group's calendar shared outside it: who each link is for, the links to s
   await expect(section.getByRole("button", { name: "New link" })).toHaveCount(2);
   await expect(section.getByRole("button", { name: "Stop sharing" })).toHaveCount(2);
   await expect(section.getByRole("button", { name: "Make a link" })).toBeVisible();
+  // The section is nearly a viewport tall and starts at a fractional y. Scrolled into view by
+  // the screenshot itself, its bottom ended a fraction of a pixel past the viewport, and the
+  // edges of the buttons near there were drawn a shade differently from run to run in CI. So it
+  // is scrolled to its own top, on a whole pixel, where it fits whole and nothing need scroll.
+  const fits = z.boolean().parse(
+    await page.evaluate(`(() => {
+      const s = document.querySelector("#shared").closest(".pl");
+      window.scrollTo(0, Math.floor(s.getBoundingClientRect().top + window.scrollY));
+      return s.getBoundingClientRect().bottom <= window.innerHeight;
+    })()`),
+  );
+  expect(fits).toBe(true);
   // The links are new on every render; mask them, not the section.
-  await page.locator("#shared").scrollIntoViewIfNeeded();
   await expect(section).toHaveScreenshot("group-shared.png", { mask: [boxes] });
   expect(errors).toEqual([]);
 });
