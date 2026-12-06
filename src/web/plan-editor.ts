@@ -81,6 +81,17 @@ export const PLAN_STYLE = html`<style>
   .pl .seg.answer button[aria-pressed=true] { transform: translate(3px, 3px); box-shadow: none; border-color: var(--fill-edge);
     background: var(--fg); color: var(--paper); }
   .pl .seg.answer button[aria-pressed=true][data-answer=yes] { background: var(--ok); color: var(--on); }
+  /* rc65: under an option's buttons, who can come — a sticker per person, filled by their
+     answer: forest yes, grey if need be, outlined no, dashed not yet. Names wrap, never cut. */
+  .pl .said { margin-top: 12px; }
+  .pl .said p { margin: 0 0 8px; }
+  .pl ul.said-people { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+  .pl .said-people li { position: relative; max-width: 100%; box-sizing: border-box; padding: 4px 12px; border: 2px solid var(--edge);
+    border-radius: 16px; line-height: 1.3; overflow-wrap: break-word; }
+  .pl .said-people .a-yes { background: var(--ok); color: var(--on); border-color: var(--fill-edge); font-weight: 700; }
+  .pl .said-people .a-ifneedbe { background: color-mix(in srgb, var(--fg) 22%, var(--paper)); font-weight: 700; }
+  .pl .said-people .a-no { background: var(--paper); }
+  .pl .said-people .a-none { border-style: dashed; border-color: var(--muted); color: var(--muted); }
 
   .pl .weeks { display: grid; gap: 8px; }
   /* rc64 L6: a week is a section under a firm rule and its days numerals on a hairline, as on
