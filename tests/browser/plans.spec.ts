@@ -133,6 +133,39 @@ test("one time on the shared page: each answer is a button; Enter in the name pi
   expect(errors).toEqual([]);
 });
 
+test("a pressed answer's word stays readable on its fill, whichever answer it is", async ({
+  page,
+}) => {
+  const errors = await open(page, "share-one-time");
+  // Press each answer in turn, as the page renders a saved one, and read the colours the
+  // browser paints: the word against the fill, as WCAG measures contrast.
+  const painted = z.array(z.object({ answer: z.string(), fg: z.string(), bg: z.string() }));
+  const colours = painted.parse(
+    await page.evaluate(`[...document.querySelectorAll(".seg.answer button")].map((b, _, all) => {
+      for (const o of all) o.setAttribute("aria-pressed", String(o === b));
+      const s = getComputedStyle(b);
+      return { answer: b.dataset.answer, fg: s.color, bg: s.backgroundColor };
+    })`),
+  );
+  expect(colours.map((c) => c.answer)).toEqual(["yes", "ifneedbe", "no"]);
+  const rgb = (c: string) =>
+    z
+      .tuple([z.coerce.number(), z.coerce.number(), z.coerce.number()])
+      .parse(/rgb\((\d+), (\d+), (\d+)\)/.exec(c)?.slice(1));
+  const lum = (c: string) => {
+    const [r, g, b] = rgb(c).map((v) => {
+      const x = v / 255;
+      return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * (r ?? 0) + 0.7152 * (g ?? 0) + 0.0722 * (b ?? 0);
+  };
+  for (const { answer, fg, bg } of colours) {
+    const [hi, lo] = [lum(fg), lum(bg)].sort((a, b) => b - a);
+    expect(((hi ?? 0) + 0.05) / ((lo ?? 0) + 0.05), answer).toBeGreaterThanOrEqual(4.5);
+  }
+  expect(errors).toEqual([]);
+});
+
 test("a decided question's shared link leads with what was decided (rc62)", async ({ page }) => {
   const errors = await open(page, "share-decided");
   await expect(page.getByText("Decided: Thu 5 Nov, 19:00–22:00")).toBeVisible();
