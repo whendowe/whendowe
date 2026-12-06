@@ -294,8 +294,12 @@ test.describe("busy times while you choose (rc41)", () => {
   test("voting signed in: each option says whether it clashes", async ({ page }) => {
     await answerBusy(page, { status: 200, busy: BUSY });
     const errors = await open(page, "share-over-claim");
-    await expect(page.locator(".clash")).toHaveText(["", "You're busy during 1 of these events"]);
-    await expect(page.locator(".clash").first()).toBeHidden();
+    // rc65: the list and the table each say it under their own copy of the option.
+    for (const view of ["list", "table"]) {
+      const clash = page.locator(`[data-view=${view}] .clash`);
+      await expect(clash).toHaveText(["", "You're busy during 1 of these events"]);
+    }
+    await expect(page.locator("[data-view=list] .clash").first()).toBeHidden();
     expect(await asked(page)).toEqual(["/busy?from=2026-11-05&to=2026-12-12&tz=Europe%2FPrague"]);
     expect(errors).toEqual([]);
   });
