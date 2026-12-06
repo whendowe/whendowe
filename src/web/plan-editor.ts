@@ -78,7 +78,8 @@ export const PLAN_STYLE = html`<style>
   .pl .seg.answer { border: 0; padding: 0 3px 3px 0; gap: 8px; }
   .pl .seg.answer button { min-height: 48px; border: 2px solid var(--edge); border-radius: 12px; background: var(--paper);
     box-shadow: 3px 3px 0 var(--shadow); font-weight: 700; }
-  .pl .seg.answer button[aria-pressed=true] { transform: translate(3px, 3px); box-shadow: none; border-color: var(--fill-edge); }
+  .pl .seg.answer button[aria-pressed=true] { transform: translate(3px, 3px); box-shadow: none; border-color: var(--fill-edge);
+    background: var(--fg); color: var(--paper); }
   .pl .seg.answer button[aria-pressed=true][data-answer=yes] { background: var(--ok); color: var(--on); }
 
   .pl .weeks { display: grid; gap: 8px; }
