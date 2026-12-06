@@ -350,18 +350,57 @@ function mineOf(voter: Voter, p: Plan, chosen: ReadonlyMap<string, VoteValue>): 
     : (p.votes.find((v) => v.personId === voter.personId)?.answer ?? null);
 }
 
-/** A plan on the table: when, or its name and span, then who suggested it and the counts. */
+/** A plan on the table: when, or its name and span, then who suggested it (rc65: no counts). */
 function planSummary(access: Voter, p: Plan): Html {
   const [e, ...more] = p.events;
   const author = access.members.find((m) => m.personId === p.authorId);
-  const n = (a: Answer) => p.votes.filter((v) => v.answer === a).length;
   const what =
     e !== undefined && more.length === 0
       ? html`<strong>${whenText(e)}</strong>${busyClash(p.events)}${e.location === null ? "" : html`<br />📍 ${e.location}`}${
           e.description === null ? "" : html`<br /><span class="muted">${e.description}</span>`
         }`
       : html`<strong>${p.name}</strong> · ${p.events.length} events, ${spanText(p.events)}${busyClash(p.events)}`;
-  return html`${what}<br /><span class="muted">${author === undefined ? "" : `from ${memberName(author)} · `}${n("yes")} yes · ${n("ifneedbe")} if need be · ${n("no")} no</span>`;
+  return html`${what}${author === undefined ? "" : html`<br /><span class="muted small">from ${memberName(author)}</span>`}`;
+}
+
+/** An answer, or none yet: what a person's sticker is filled by (rc65). */
+type Said = Answer | "none";
+
+const SAID_ORDER: readonly Said[] = ["yes", "ifneedbe", "no", "none"];
+const SAID_WORD: Record<Said, string> = {
+  yes: "yes",
+  ifneedbe: "if need be",
+  no: "no",
+  none: "not answered yet",
+};
+
+/**
+ * rc65 (DESIGN §10 *What the others said*): under an option's buttons, how many can come and
+ * a sticker per person, filled by their answer — yes, if need be, no, then not yet, with yours
+ * as "you" and as you just chose it. Names are whole; each sticker says its answer to a
+ * screen reader.
+ */
+function othersSaid(voter: Voter, p: Plan, chosen: ReadonlyMap<string, VoteValue>): Html {
+  const said = (personId: string): Said =>
+    personId === voter.personId
+      ? (mineOf(voter, p, chosen) ?? "none")
+      : (p.votes.find((v) => v.personId === personId)?.answer ?? "none");
+  const people = [
+    ...voter.members.filter((m) => m.personId === voter.personId),
+    ...voter.members.filter((m) => m.personId !== voter.personId),
+  ].map((m) => ({
+    name: m.personId === voter.personId ? "you" : memberName(m),
+    said: said(m.personId),
+  }));
+  const can = people.filter((x) => x.said === "yes" || x.said === "ifneedbe").length;
+  return html`<div class="said"><p><strong>${can} of ${people.length} can come</strong></p><ul class="said-people">${SAID_ORDER.map(
+    (a) =>
+      people
+        .filter((x) => x.said === a)
+        .map(
+          (x) => html`<li class="a-${a}">${x.name}<span class="vh">: ${SAID_WORD[a]}</span></li>`,
+        ),
+  )}</ul></div>`;
 }
 
 /**
@@ -428,7 +467,7 @@ export function answerPart(
   const [only] = onTable;
   const card = (p: Plan) => {
     const mine = mineOf(voter, p, chosen);
-    return html`${answerButtons(voter, p, mine)}${answerState(p, mine, took.get(p.id), agreesIt(voter, p, mine))}`;
+    return html`${answerButtons(voter, p, mine)}${answerState(p, mine, took.get(p.id), agreesIt(voter, p, mine))}${othersSaid(voter, p, chosen)}`;
   };
   const saved = html`<p class="muted small">Each tap is saved as you make it.</p>`;
   // One time: the note sits above the buttons, so it goes with the tap (rc33).

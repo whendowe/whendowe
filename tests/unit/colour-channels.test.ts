@@ -133,8 +133,12 @@ it("what waits for you carries the attention mark, and what doesn't, doesn't", a
   expect(vote.match(/<li class="waits">/g)?.length).toBe(1);
   const waiting = vote.slice(vote.indexOf('<li class="waits">'));
   expect(waiting.slice(0, waiting.indexOf("</li>"))).toContain(`plan_${f.second}`);
-  const list = vote.slice(vote.indexOf("Which of these work for you?"), vote.indexOf("</ul>"));
-  expect(list.match(/<li[^>]*>/g)).toEqual(["<li>", '<li class="waits">']);
+  // The options' list ends at the line under it: since rc65 each option holds a list of its own.
+  const list = vote.slice(
+    vote.indexOf("Which of these work for you?"),
+    vote.indexOf("Each tap is saved as you make it."),
+  );
+  expect(list.match(/<li(?: class="waits")?>/g)).toEqual(["<li>", '<li class="waits">']);
 
   // Withdrawn, B no longer waits for anyone: its page's header is plain.
   await withdrawPlan(b.storage, f.maraAccess, { planId: f.second, now: NOW });

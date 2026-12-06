@@ -94,9 +94,14 @@ it("the page shows what's on the table, escaped, as nobody signed in, and writes
   expect(text).toContain("📍 &lt;b&gt;The park&lt;/b&gt;");
   expect(text.indexOf("Mon 14 Nov")).toBeLessThan(text.indexOf("Mon 21 Nov"));
   expect(text).toContain(`name="plan_${f.planIds[0]}" value="yes"`);
-  expect(text).toContain("1 yes · 0 if need be · 0 no"); // Mara's own yes
+  // rc65: who can come, by name, under the buttons — Mara's own yes, and David ("you") not yet.
+  expect(text).toMatch(
+    /<strong>1 of 3 can come<\/strong><\/p><ul class="said-people"><li class="a-yes">Guest \d{4}<span class="vh">: yes<\/span><\/li>/,
+  );
+  expect(text).toContain('<li class="a-none">you<span class="vh">: not answered yet</span></li>');
+  expect(text).not.toContain(" if need be · ");
   expect(text).toContain("Bring a cake");
-  expect(text).toMatch(/from Guest \d{4} · /); // no handle yet: a pseudonym, never the address
+  expect(text).toMatch(/from Guest \d{4}<\/span>/); // no handle yet: a pseudonym, never the address
   expect(text).toContain("<title>Your vote");
   expect(text).not.toContain("Signed in as");
   expect(text).not.toContain("<h2>Notes</h2>");
@@ -1233,4 +1238,33 @@ it("mail that stops (rc51): in a verified thread of two, the line and Copy link 
   const three = await (await b.request(g.thread)).text();
   expect(three).not.toMatch(/receiving email about this/);
   expect(three).toContain("Email vote links");
+});
+
+it("under each option, who can come, by name: yes, if need be, no, then not yet (rc65)", async () => {
+  const b = await browser({ now: () => NOW });
+  const f = await pollWith(b, ["david", "ana"]);
+  const [first] = f.planIds;
+  if (first === undefined) throw new Error("plan");
+  await vote(b, f.token(1), { [`plan_${first}`]: "no" });
+  await vote(b, f.token(0), { [`plan_${first}`]: "ifneedbe" });
+  const text = await (await b.request(f.link(0))).text();
+  const from = text.indexOf(`name="plan_${first}"`);
+  const card = text.slice(from, text.indexOf("</ul></div>", from));
+  const people = [
+    ...card.matchAll(/<li class="a-(\w+)">([^<]*)<span class="vh">: ([^<]*)<\/span><\/li>/g),
+  ].map((m) => [m[1], m[2], m[3]]);
+  // Everyone in the question, once each, ordered by answer; David is "you".
+  expect(people).toHaveLength(3);
+  expect(people.map(([a]) => a)).toEqual(
+    [...people.map(([a]) => a)].sort(
+      (x, y) =>
+        ["yes", "ifneedbe", "no", "none"].indexOf(x ?? "") -
+        ["yes", "ifneedbe", "no", "none"].indexOf(y ?? ""),
+    ),
+  );
+  expect(people).toContainEqual(["ifneedbe", "you", "if need be"]);
+  expect(people.filter(([a]) => a === "no")).toHaveLength(1);
+  // Can come is yes and if need be.
+  const can = people.filter(([a]) => a === "yes" || a === "ifneedbe").length;
+  expect(card).toContain(`<strong>${can} of 3 can come</strong>`);
 });
