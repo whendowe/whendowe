@@ -21,6 +21,8 @@ it("the brand colour is on the main button and a pressed choice of view, and not
   expect([...plan.matchAll(/^.*var\(--accent\).*$/gm)].map((m) => m[0].trim())).toEqual([
     ".pl .primary { background: var(--accent); color: var(--on); border: 2px solid var(--fill-edge); font-weight: 700; border-radius: 12px; box-shadow: 3px 3px 0 var(--shadow); }",
     ".pl .seg.viewswitch button[aria-pressed=true] { background: var(--accent); color: var(--on); }",
+    // rc65: the answer pages' list/table switch is a choice of view too.
+    ".pl .views a[aria-current=true] svg { background: var(--accent); color: var(--on); border-color: var(--fill-edge); }",
   ]);
   // rc64 L1: the picker's choice of kind takes the page's brand colour, and nothing else does;
   // rc64 L3: option A takes its colour from the page too (one-look-stickers.test.ts).

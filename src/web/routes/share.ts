@@ -31,6 +31,7 @@ import { type AppEnv, page, rejectedPage, type SignedIn, verifyFormCsrf } from "
 import { type AuthDeps, notSent, sendSignInLink } from "./auth.js";
 import {
   type Answers,
+  type AnswerView,
   answerPart,
   applyAnswers,
   calendarFile,
@@ -44,6 +45,7 @@ import {
   readAnswers,
   readToken,
   readTook,
+  readView,
   sensitive,
   tookParam,
   type VoteValue,
@@ -186,6 +188,8 @@ async function sharePage(
   },
   /** A plan whose answer was just taken back (rc46), for its Undo. */
   took: ReadonlyMap<string, Answer> = new Map(),
+  /** rc65: the view asked for, or null for the list (or what this device remembers). */
+  view: AnswerView | null = null,
 ): Promise<string> {
   const held = who.kind === "claim" ? who : who.kind === "account" ? who.held : null;
   const claimField =
@@ -229,6 +233,11 @@ async function sharePage(
     html`<button type="submit">Add the note</button>`,
     typed.votes,
     took,
+    {
+      view: view ?? "list",
+      chosen: view !== null,
+      href: (v) => viewHref(token, held?.token ?? null, v),
+    },
   )}
 </form>`;
   // A guest's answer is kept by this browser only; the page offers to keep it for good.
@@ -323,14 +332,25 @@ function claimedName(access: ThreadAccess): string {
   return me === undefined ? "you" : memberName(me);
 }
 
-const saved = (token: string, took: string | null = null) => {
+const saved = (token: string, took: string | null, view: AnswerView | null) => {
   const back = new URL(SHARE_PATH, "http://placeholder");
   back.searchParams.set("t", token);
   // A take-back (rc46) comes back with its Undo instead of a thank-you.
   if (took === null) back.searchParams.set("saved", "1");
   else back.searchParams.set("took", took);
+  // rc65: and in the view it was tapped in.
+  if (view !== null) back.searchParams.set("view", view);
   return `${back.pathname}${back.search}`;
 };
+
+/** rc65: this page in a view; a claim the link carried (rc30) goes along, or the page forgets it. */
+function viewHref(token: string, claim: string | null, view: AnswerView): string {
+  const to = new URL(SHARE_PATH, "http://placeholder");
+  to.searchParams.set("t", token);
+  if (claim !== null) to.searchParams.set("c", claim);
+  to.searchParams.set("view", view);
+  return `${to.pathname}${to.search}`;
+}
 
 export function registerShareRoutes(app: Hono<AppEnv>, deps: ShareRouteDeps): void {
   app.get(SHARE_PATH, async (c) => {
@@ -344,7 +364,17 @@ export function registerShareRoutes(app: Hono<AppEnv>, deps: ShareRouteDeps): vo
         : "";
     const who = await answering(c, deps, q, c.req.query("c"));
     return c.html(
-      await sharePage(c, deps, q, token, who, notice, undefined, readTook(c.req.query("took"))),
+      await sharePage(
+        c,
+        deps,
+        q,
+        token,
+        who,
+        notice,
+        undefined,
+        readTook(c.req.query("took")),
+        readView(c.req.query("view")),
+      ),
     );
   });
 
@@ -380,10 +410,17 @@ export function registerShareRoutes(app: Hono<AppEnv>, deps: ShareRouteDeps): vo
     const name = typeof form.name === "string" ? form.name : "";
     const again = async (message: string, status: 400 | 404 | 409 | 429) =>
       c.html(
-        await sharePage(c, deps, q, token, who, html`<p class="error">${message}</p>`, {
-          name,
-          votes: answers?.votes ?? new Map(),
-        }),
+        await sharePage(
+          c,
+          deps,
+          q,
+          token,
+          who,
+          html`<p class="error">${message}</p>`,
+          { name, votes: answers?.votes ?? new Map() },
+          new Map(),
+          readView(form.view),
+        ),
         status,
       );
     if (!q.open) return again("This was decided meanwhile.", 409);
@@ -438,7 +475,8 @@ export function registerShareRoutes(app: Hono<AppEnv>, deps: ShareRouteDeps): vo
         refused.status,
       );
     }
-    if (claimedNow === null) return c.redirect(saved(token, tookParam(recorded)), 303);
+    if (claimedNow === null)
+      return c.redirect(saved(token, tookParam(recorded), readView(form.view)), 303);
     // Just claimed: the one time the claim link is shown (rc30), so this page isn't a redirect.
     return c.html(
       await sharePage(
@@ -450,6 +488,9 @@ export function registerShareRoutes(app: Hono<AppEnv>, deps: ShareRouteDeps): vo
         html`<div class="notice stack"><p><strong>Thanks — your answer is saved.</strong> This phone remembers you're ${claimedName(access)}.</p>
 <p><label>To change it from anywhere else, keep this link — it's yours, so don't share it:<br />
 <input readonly value="${keepLink(deps, token, claimedNow)}" class="wide" /></label></p></div>`,
+        undefined,
+        new Map(),
+        readView(form.view),
       ),
     );
   });

@@ -38,6 +38,7 @@ import { findPersonById } from "../../people/person.js";
 import { addVoteNote, listNotes, type PlanNote } from "../../plans/note.js";
 import {
   castVote,
+  letterFor,
   listPlans,
   type Plan,
   type PlanEvent,
@@ -374,6 +375,50 @@ const SAID_WORD: Record<Said, string> = {
   none: "not answered yet",
 };
 
+/** Who answers on a page: you first, as "you", then the others in the thread (rc65). */
+function peopleOf(voter: Voter): { readonly personId: string; readonly name: string }[] {
+  return [
+    ...voter.members.filter((m) => m.personId === voter.personId),
+    ...voter.members.filter((m) => m.personId !== voter.personId),
+  ].map((m) => ({
+    personId: m.personId,
+    name: m.personId === voter.personId ? "you" : memberName(m),
+  }));
+}
+
+/** What someone said to an option: yours as you just chose it, theirs as saved. */
+function saidBy(
+  voter: Voter,
+  p: Plan,
+  chosen: ReadonlyMap<string, VoteValue>,
+  personId: string,
+): Said {
+  return personId === voter.personId
+    ? (mineOf(voter, p, chosen) ?? "none")
+    : (p.votes.find((v) => v.personId === personId)?.answer ?? "none");
+}
+
+const comes = (a: Said) => a === "yes" || a === "ifneedbe";
+
+/**
+ * rc46: the option that leads, or null — most who can come, then most yeses. A tie leads
+ * nothing: the page doesn't pick between two the answers haven't told apart (rc31).
+ */
+export function leadingOf<T>(
+  options: readonly T[],
+  score: (o: T) => readonly [number, number],
+): T | null {
+  const ranked = [...options].sort((a, b) => {
+    const [ca, ya] = score(a);
+    const [cb, yb] = score(b);
+    return cb - ca || yb - ya;
+  });
+  const [first, second] = ranked;
+  if (first === undefined || score(first)[0] === 0) return null;
+  if (second !== undefined && score(second).join() === score(first).join()) return null;
+  return first;
+}
+
 /**
  * rc65 (DESIGN §10 *What the others said*): under an option's buttons, how many can come and
  * a sticker per person, filled by their answer — yes, if need be, no, then not yet, with yours
@@ -381,18 +426,11 @@ const SAID_WORD: Record<Said, string> = {
  * screen reader.
  */
 function othersSaid(voter: Voter, p: Plan, chosen: ReadonlyMap<string, VoteValue>): Html {
-  const said = (personId: string): Said =>
-    personId === voter.personId
-      ? (mineOf(voter, p, chosen) ?? "none")
-      : (p.votes.find((v) => v.personId === personId)?.answer ?? "none");
-  const people = [
-    ...voter.members.filter((m) => m.personId === voter.personId),
-    ...voter.members.filter((m) => m.personId !== voter.personId),
-  ].map((m) => ({
-    name: m.personId === voter.personId ? "you" : memberName(m),
-    said: said(m.personId),
+  const people = peopleOf(voter).map((m) => ({
+    name: m.name,
+    said: saidBy(voter, p, chosen, m.personId),
   }));
-  const can = people.filter((x) => x.said === "yes" || x.said === "ifneedbe").length;
+  const can = people.filter((x) => comes(x.said)).length;
   return html`<div class="said"><p><strong>${can} of ${people.length} can come</strong></p><ul class="said-people">${SAID_ORDER.map(
     (a) =>
       people
@@ -401,6 +439,150 @@ function othersSaid(voter: Voter, p: Plan, chosen: ReadonlyMap<string, VoteValue
           (x) => html`<li class="a-${a}">${x.name}<span class="vh">: ${SAID_WORD[a]}</span></li>`,
         ),
   )}</ul></div>`;
+}
+
+/** rc65: a tap on your cell in the table moves your answer on, round to nothing again. */
+const NEXT: Record<Said, Said> = { none: "yes", yes: "ifneedbe", ifneedbe: "no", no: "none" };
+const CELL_WORD: Record<Answer, string> = { yes: "Yes", ifneedbe: "If need be", no: "No" };
+const TAP_FOR: Record<Said, string> = {
+  yes: "tap for yes",
+  ifneedbe: "tap for if need be",
+  no: "tap for no",
+  none: "tap to take it back",
+};
+
+/** A cell of the table: the answer's word, or a dash that says "not answered yet". */
+function cellWord(a: Said): Html {
+  return a === "none"
+    ? html`<span aria-hidden="true">–</span><span class="vh">${SAID_WORD.none}</span>`
+    : html`${CELL_WORD[a]}`;
+}
+
+/**
+ * rc65 (DESIGN §10 *What the others said*), the table: the options listed by letter, then
+ * people down and letters across. Your row is your answer: each cell a submit that saves at
+ * once and moves your answer on (nothing → yes → if need be → no → nothing); in a pair, a
+ * cell whose tap would agree it says "Agree". Under each letter how many can come, the
+ * leading option under the strongest rule. Undo for an answer just taken back sits under it.
+ */
+function othersTable(
+  voter: Voter,
+  onTable: readonly Plan[],
+  chosen: ReadonlyMap<string, VoteValue>,
+  took: ReadonlyMap<string, Answer>,
+): Html {
+  const letter = (p: Plan) => p.letter ?? letterFor(onTable.indexOf(p));
+  const people = peopleOf(voter);
+  const said = (p: Plan, personId: string) => saidBy(voter, p, chosen, personId);
+  const count = (p: Plan, a: (s: Said) => boolean) =>
+    people.filter((m) => a(said(p, m.personId))).length;
+  const lead = leadingOf(onTable, (p) => [count(p, comes), count(p, (s) => s === "yes")]);
+  const leads = (p: Plan) => (p === lead ? html` class="lead"` : "");
+  const agrees = (p: Plan) => {
+    const mine = mineOf(voter, p, chosen);
+    return mine === null && agreesIt(voter, p, mine);
+  };
+  const myCell = (p: Plan) => {
+    const now = said(p, voter.personId);
+    const next = NEXT[now];
+    const label = agrees(p)
+      ? `${letter(p)}: ${SAID_WORD.none}, tap to agree it`
+      : `${letter(p)}: ${SAID_WORD[now]}, ${TAP_FOR[next]}`;
+    return html`<td class="mine"><button type="submit" class="a-${now}" name="plan_${p.id}" value="${next}" aria-label="${label}">${
+      agrees(p) ? "Agree" : cellWord(now)
+    }</button></td>`;
+  };
+  const undo = onTable.flatMap((p) => {
+    const back = took.get(p.id);
+    return back === undefined || mineOf(voter, p, chosen) !== null
+      ? []
+      : [
+          html`<p class="small">Took back your ${VOTE_WORD[back]} for ${letter(p)}. <button class="link" type="submit" name="plan_${p.id}" value="${back}">Undo</button></p>`,
+        ];
+  });
+  return html`<ol class="opts">${onTable.map(
+    (p) =>
+      html`<li><span class="letter">${letter(p)}</span><span>${planSummary(voter, p)}</span></li>`,
+  )}</ol><div class="said-scroll"><table class="said-table"><thead><tr><th scope="col"><span class="vh">Who</span></th>${onTable.map(
+    (p) => html`<th scope="col"${leads(p)}><span class="letter">${letter(p)}</span></th>`,
+  )}</tr></thead><tbody>${people.map(
+    (m) =>
+      html`<tr><th scope="row">${m.name}</th>${onTable.map((p) =>
+        m.personId === voter.personId
+          ? myCell(p)
+          : html`<td class="a-${said(p, m.personId)}">${cellWord(said(p, m.personId))}</td>`,
+      )}</tr>`,
+  )}</tbody><tfoot><tr><th scope="row">Can come</th>${onTable.map(
+    (p) => html`<td${leads(p)}>${count(p, comes)}</td>`,
+  )}</tr></tfoot></table></div>${undo}${
+    onTable.some(agrees)
+      ? html`<p class="small muted">"Agree" is your yes: it agrees the time, and emails you both.</p>`
+      : ""
+  }<p class="muted small">Each tap on your row moves your answer on, and is saved as you make it.</p>`;
+}
+
+/** rc65: which way the answer page shows what the others said. */
+export type AnswerView = "list" | "table";
+
+/** A `view` from a query or a form: only "list" or "table" mean anything. */
+export function readView(value: unknown): AnswerView | null {
+  return value === "list" || value === "table" ? value : null;
+}
+
+/** The view an answer page shows, whether it was asked for, and the link to each view. */
+export interface Views {
+  readonly view: AnswerView;
+  /** Asked for on this request: then it wins over what this device remembers. */
+  readonly chosen: boolean;
+  readonly href: (view: AnswerView) => string;
+}
+
+const LIST_ICON = html`<svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M7 5h10M7 10h10M7 15h10M3 5h0M3 10h0M3 15h0"/></svg>`;
+const TABLE_ICON = html`<svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><rect x="2.5" y="3.5" width="15" height="13" rx="2"/><path d="M2.5 8.5h15M8 8.5v8M12.5 8.5v8"/></svg>`;
+
+/** rc65: two icons beside the heading, plain links to the page in each view. */
+function viewSwitch(views: Views): Html {
+  const link = (view: AnswerView, name: string, icon: Html) =>
+    html`<a href="${views.href(view)}" data-show="${view}" aria-current="${String(views.view === view)}">${icon}<span class="vh">${name}</span></a>`;
+  return html`<div class="views" role="group" aria-label="View">${link("list", "List", LIST_ICON)}${link("table", "Table", TABLE_ICON)}</div>`;
+}
+
+// rc65: with the script, the icons switch the view in place and this device remembers the
+// choice; a view asked for by the link (data-chosen) wins over what is remembered. A literal
+// inside the html tag, like the plan pages' scripts: no backtick, dollar-brace or backslash.
+const VIEW_SCRIPT = html`<script>
+(function () {
+  "use strict";
+  var KEY = "whendowe.answerView";
+  var box = document.querySelector("[data-views]");
+  if (!box) return;
+  var field = box.querySelector("input[name=view]");
+  function show(view) {
+    box.querySelectorAll("[data-view]").forEach(function (el) {
+      el.hidden = el.getAttribute("data-view") !== view;
+    });
+    box.querySelectorAll("[data-show]").forEach(function (a) {
+      a.setAttribute("aria-current", String(a.getAttribute("data-show") === view));
+    });
+    if (field) field.value = view;
+  }
+  box.querySelectorAll("[data-show]").forEach(function (a) {
+    a.addEventListener("click", function (ev) {
+      var view = a.getAttribute("data-show");
+      ev.preventDefault();
+      show(view);
+      try { localStorage.setItem(KEY, view); } catch (e) { return; }
+    });
+  });
+  var kept = null;
+  try { kept = localStorage.getItem(KEY); } catch (e) { kept = null; }
+  if (!box.hasAttribute("data-chosen") && (kept === "list" || kept === "table")) show(kept);
+})();
+</script>`;
+
+/** The answer pages' view script, for the CSP's list of hashes. */
+export function answerViewAssets() {
+  return VIEW_SCRIPT;
 }
 
 /**
@@ -463,6 +645,8 @@ export function answerPart(
   chosen: ReadonlyMap<string, VoteValue> = new Map(),
   /** A plan whose answer was just taken back, and what it was: for its Undo. */
   took: ReadonlyMap<string, Answer> = new Map(),
+  /** rc65: the list and the table, with a switch between them; null shows the list alone. */
+  views: Views | null = null,
 ): Html {
   const [only] = onTable;
   const card = (p: Plan) => {
@@ -476,13 +660,23 @@ export function answerPart(
   <p>${planSummary(voter, only)}</p>
   ${note}
   <button type="submit" disabled hidden></button>${card(only)}${saved}`;
-  return html`<button type="submit" disabled hidden></button><h2>Which of these work for you?</h2>
-  <ul class="stack" style="list-style:none;padding:0;margin:0">${onTable.map(
+  const heading = html`<h2>Which of these work for you?</h2>`;
+  const list = html`<ul class="stack" style="list-style:none;padding:0;margin:0">${onTable.map(
     (p) =>
       html`<li${mineOf(voter, p, chosen) === null ? html` class="waits"` : ""}>${planSummary(voter, p)}${card(p)}</li>`,
-  )}</ul>${saved}
+  )}</ul>${saved}`;
+  if (views === null)
+    return html`<button type="submit" disabled hidden></button>${heading}
+  ${list}
   ${note}
   <p>${sendNote}</p>`;
+  const shown = (v: AnswerView) => html` data-view="${v}"${views.view === v ? "" : html` hidden`}`;
+  return html`<button type="submit" disabled hidden></button><div data-views${views.chosen ? html` data-chosen` : ""}><input type="hidden" name="view" value="${views.view}" />
+  <div class="said-head">${heading}${viewSwitch(views)}</div>
+  <div${shown("list")}>${list}</div>
+  <div${shown("table")}>${othersTable(voter, onTable, chosen, took)}</div></div>
+  ${note}
+  <p>${sendNote}</p>${VIEW_SCRIPT}`;
 }
 
 /**
@@ -506,6 +700,8 @@ async function votePage(
   mailed: boolean,
   /** A plan whose answer was just taken back (rc46), for its Undo. */
   took: ReadonlyMap<string, Answer> = new Map(),
+  /** rc65: the view asked for, or null for the list (or what this device remembers). */
+  view: AnswerView | null = null,
 ): Promise<string> {
   const plans = await listPlans(storage, access);
   const ownSwitch =
@@ -545,6 +741,11 @@ async function votePage(
     html`<button type="submit">Add the note</button>`,
     new Map(),
     took,
+    {
+      view: view ?? "list",
+      chosen: view !== null,
+      href: (v) => `${VOTE_PATH}?t=${encodeURIComponent(token)}&view=${v}`,
+    },
   )}
 </form>`;
   return linkPage(
@@ -1067,6 +1268,7 @@ export function registerRespondRoutes(app: Hono<AppEnv>, deps: RespondRouteDeps)
         voteGivenBy(link),
         link.arrival?.via === "mailed",
         readTook(c.req.query("took")),
+        readView(c.req.query("view")),
       ),
     );
   });
@@ -1111,6 +1313,8 @@ export function registerRespondRoutes(app: Hono<AppEnv>, deps: RespondRouteDeps)
           ownLink(c, access),
           voteGivenBy(link),
           link.arrival?.via === "mailed",
+          new Map(),
+          readView(form.view),
         ),
         status,
       );
@@ -1131,6 +1335,9 @@ export function registerRespondRoutes(app: Hono<AppEnv>, deps: RespondRouteDeps)
     const took = tookParam(recorded);
     if (took === null) back.searchParams.set("saved", "1");
     else back.searchParams.set("took", took);
+    // rc65: the page comes back in the view it was tapped in.
+    const view = readView(form.view);
+    if (view !== null) back.searchParams.set("view", view);
     return c.redirect(`${back.pathname}${back.search}`, 303);
   });
 }

@@ -187,6 +187,67 @@ test("under each option, who can come by name; a long name shows whole (rc65)", 
   expect(errors).toEqual([]);
 });
 
+test("the table: your row is your answer; the toggle switches and this device remembers (rc65)", async ({
+  page,
+}) => {
+  const errors = await open(page, "share-long-name");
+  const list = page.locator("[data-view=list]");
+  const table = page.locator("[data-view=table]");
+  await expect(list).toBeVisible();
+  await expect(table).toBeHidden();
+  // Two icons, each named and each a 44 px target.
+  const views = page.getByRole("group", { name: "View" });
+  for (const name of ["List", "Table"]) {
+    const icon = views.getByRole("link", { name });
+    await expect(icon).toHaveAttribute("href", new RegExp(`view=${name.toLowerCase()}$`));
+    const box = z.object({ width: z.number(), height: z.number() }).parse(await icon.boundingBox());
+    expect(box.width).toBeGreaterThanOrEqual(44);
+    expect(box.height).toBeGreaterThanOrEqual(44);
+  }
+  await expect(views.getByRole("link", { name: "List" })).toHaveAttribute("aria-current", "true");
+
+  await views.getByRole("link", { name: "Table" }).click();
+  await expect(table).toBeVisible();
+  await expect(list).toBeHidden();
+  await expect(views.getByRole("link", { name: "Table" })).toHaveAttribute("aria-current", "true");
+  // A tap from here comes back as the table.
+  await expect(page.locator("input[name=view]")).toHaveValue("table");
+
+  // Your row: a button per option, at least 44 px, saying what a tap does.
+  const mine = table.locator("td.mine button");
+  const options = await table.locator(".opts > li").count();
+  await expect(mine).toHaveCount(options);
+  await expect(mine.first()).toHaveAccessibleName("A: yes, tap for if need be");
+  for (const cell of await mine.all()) {
+    const box = z.object({ width: z.number(), height: z.number() }).parse(await cell.boundingBox());
+    expect(box.width).toBeGreaterThanOrEqual(44);
+    expect(box.height).toBeGreaterThanOrEqual(44);
+  }
+  // The long name is whole in its row, and the names hold while the table scrolls sideways.
+  const name = table.getByRole("rowheader", { name: "Maximilian Alexander Hohenberg-Lindqvist" });
+  await expect(name).toBeVisible();
+  const width = z.number().parse(await page.evaluate("document.documentElement.clientWidth"));
+  const x = () => name.boundingBox().then((b) => z.object({ x: z.number() }).parse(b).x);
+  const before = await x();
+  await page.evaluate('document.querySelector(".said-scroll").scrollLeft = 10000');
+  expect(await x()).toBe(before);
+  await page.evaluate('document.querySelector(".said-scroll").scrollLeft = 0');
+  expect(
+    z.number().parse(await page.evaluate("document.documentElement.scrollWidth")),
+  ).toBeLessThanOrEqual(width);
+  expect(await scrollIntoPlace(page, "[data-view=table]")).toBe(true);
+  await expect(table).toHaveScreenshot("share-table.png");
+
+  // This device remembers: the table again after a reload, until the list is chosen.
+  await page.reload();
+  await expect(table).toBeVisible();
+  await views.getByRole("link", { name: "List" }).click();
+  await page.reload();
+  await expect(list).toBeVisible();
+  await expect(table).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
 test("a decided question's shared link leads with what was decided (rc62)", async ({ page }) => {
   const errors = await open(page, "share-decided");
   await expect(page.getByText("Decided: Thu 5 Nov, 19:00–22:00")).toBeVisible();
@@ -294,8 +355,12 @@ test.describe("busy times while you choose (rc41)", () => {
   test("voting signed in: each option says whether it clashes", async ({ page }) => {
     await answerBusy(page, { status: 200, busy: BUSY });
     const errors = await open(page, "share-over-claim");
-    await expect(page.locator(".clash")).toHaveText(["", "You're busy during 1 of these events"]);
-    await expect(page.locator(".clash").first()).toBeHidden();
+    // rc65: the list and the table each say it under their own copy of the option.
+    for (const view of ["list", "table"]) {
+      const clash = page.locator(`[data-view=${view}] .clash`);
+      await expect(clash).toHaveText(["", "You're busy during 1 of these events"]);
+    }
+    await expect(page.locator("[data-view=list] .clash").first()).toBeHidden();
     expect(await asked(page)).toEqual(["/busy?from=2026-11-05&to=2026-12-12&tz=Europe%2FPrague"]);
     expect(errors).toEqual([]);
   });
