@@ -6,7 +6,7 @@ import { bytesToBase64 } from "../../src/crypto/base64.js";
 import { createApp } from "../../src/web/app.js";
 import { askDragAssets } from "../../src/web/ask-drag.js";
 import { CONTENT_SECURITY_POLICY, SCRIPT_HASHES } from "../../src/web/csp.js";
-import { SHARE_BUTTONS, ZONE_GUESS } from "../../src/web/layout.js";
+import { REGISTER_WORKER, SHARE_BUTTONS, ZONE_GUESS } from "../../src/web/layout.js";
 import { pickerAssets } from "../../src/web/picker.js";
 import { busyAssets, planAssets } from "../../src/web/plan-editor.js";
 import { answerViewAssets } from "../../src/web/routes/respond.js";
@@ -25,6 +25,7 @@ const SHIPPED = [
   askDragAssets().value,
   whatsOnBusyAssets().value,
   answerViewAssets().value,
+  REGISTER_WORKER.value,
 ];
 
 function bodyOf(assets: string): string {
