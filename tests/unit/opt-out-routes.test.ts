@@ -561,7 +561,8 @@ it("mail that stops (rc51): with someone else as the other one, the warning name
   expect(o.words(p)).toContain(
     "In a verified plan with only one other person, they'll see in its history that you stopped these emails, and when.",
   );
-  expect(p).not.toContain("cat");
+  // Nobody's name, anywhere on the page but its fixed scripts (whose "location" holds "cat").
+  expect(p.replace(/<script>[\s\S]*?<\/script>/g, "")).not.toContain("cat");
   expect(p).not.toContain("Handover");
   expect(o.buttons(p).some((b) => b.includes("can send me the link"))).toBe(false);
 });
