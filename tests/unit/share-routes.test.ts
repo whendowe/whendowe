@@ -205,6 +205,8 @@ describe("the shared link's page (rc25, rc29)", () => {
     const forgot = await guest.request(`${SHARE_PATH}/forget`, post({ t }));
     expect(forgot.status).toBe(303);
     expect(forgot.headers.get("location")).toBe(`${SHARE_PATH}?t=${encodeURIComponent(t)}`);
+    // rc66: and the app's copies on this device go with the claim.
+    expect(forgot.headers.get("clear-site-data")).toBe('"cache", "storage"');
     expect(org.writes).toBe(writes);
     expect(guest.jar.has(CLAIM_COOKIE)).toBe(false);
     expect(await (await guest.request(path)).text()).toContain('name="name"');
