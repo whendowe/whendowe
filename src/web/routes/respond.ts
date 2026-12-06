@@ -77,6 +77,7 @@ import {
 } from "../layout.js";
 import { busyAssets, busyAttrs, busyClash, PLAN_STYLE, statusLine } from "../plan-editor.js";
 import type { AppEnv } from "../session.js";
+import { keepCopy } from "./app-shell.js";
 import { BUSY_LABEL, describeRRule, EVENTS_PATH, formatWhen, verifiedLine } from "./events.js";
 
 // Account-less responses (MVP-2 slice 2D; WORKFLOWS §2: responding never requires an
@@ -1253,6 +1254,8 @@ export function registerRespondRoutes(app: Hono<AppEnv>, deps: RespondRouteDeps)
     const token = readToken(c.req.query("t"));
     const link = token === null ? null : await resolveVoteLink(deps.storage, token, deps.now());
     if (token === null || link === null) return c.html(deadLink(), 404);
+    // rc66 P2: kept on the phone it was opened on, for reading offline (DESIGN §10).
+    keepCopy(c);
     const { access } = link;
     const notice =
       c.req.query("saved") === "1"

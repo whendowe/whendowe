@@ -5,6 +5,7 @@ import { html, renderPage } from "../layout.js";
 import {
   ICONS,
   ICONS_PATH,
+  KEEP_HEADER,
   MANIFEST_PATH,
   manifest,
   OFFLINE_PATH,
@@ -26,12 +27,24 @@ export function clearThisDevice(c: Context<AppEnv>): void {
   c.header("Clear-Site-Data", '"cache", "storage"');
 }
 
-/** The page shown offline: the same for everyone, so it holds nothing of anyone's. */
+/**
+ * rc66 P2: this page is kept on the phone that opens it, for reading offline, and dropped once
+ * the instance stops saying so (a dead link, signed out). Only a page's GET says it.
+ */
+export function keepCopy(c: Context<AppEnv>): void {
+  c.header(KEEP_HEADER, "copy");
+}
+
+/**
+ * The page shown offline: the same for everyone, so it holds nothing of anyone's. The service
+ * worker links home at the mark (offline.ts HOME_MARK) when home is kept on that device.
+ */
 export function offlinePage(): string {
   return renderPage(
     "Offline",
     html`<main><h1>You're offline</h1>
 <p>This page needs a connection. It will open again once you're back online.</p>
+<!--wd:home-->
 <p><a href="">Try again</a></p></main>`,
     null,
   );

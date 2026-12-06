@@ -485,10 +485,14 @@ ${
   .wd-menu button { width: 100%; text-align: left; overflow-wrap: anywhere; }
   .wd-menu a { padding: .5rem 1rem; }
   .wd-menu p { margin: .25rem .5rem; font-size: .9rem; }
+  /* rc66 P2: a page kept for reading offline says so at its top; the service worker writes it at
+     the mark after <body> (offline.ts COPY_MARK), only when it serves the copy. */
+  .wd-copy { margin: -32px 0 32px; padding: 6px 12px; border-radius: 8px; background: var(--hi); font-weight: 600; }
   .wd-deleting { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 0 0 24px; }
 </style>
 </head>
 <body>
+<!--wd:copy-->
 ${viewer === null ? "" : accountHeader(viewer)}
 ${viewer === null || viewer.deletesAt === null ? "" : deletionNotice(viewer, viewer.deletesAt)}
 ${viewer === null || viewer.reconnect === null ? "" : reconnectNotice(viewer, viewer.reconnect)}
