@@ -545,6 +545,23 @@ const withGuest = await app.request(table, { headers: { cookie } });
 if (withGuest.status !== 200) throw new Error(`${table} with a guest answered ${withGuest.status}`);
 writeFileSync(new URL("plan-thread-guest.html", OUT), await withGuest.text());
 
+// Another phone claims a long name on the table's shared link and answers "if need be" (rc65).
+// Kestrel's phone, opening the link again, sees its sticker under each option with the whole
+// name, wrapped, never cut. After every page that shows the table's people, so they are drawn
+// without it.
+const longName = "Maximilian Alexander Hohenberg-Lindqvist";
+const longClaimed = await app.request(
+  shareUrl.pathname,
+  asPost({ t: shareUrl.searchParams.get("t") ?? "", name: longName, [firstPlan]: "ifneedbe" }, ""),
+);
+if (longClaimed.status !== 200)
+  throw new Error(`claiming a long name answered ${longClaimed.status}`);
+const asKestrel = await app.request(`${shareUrl.pathname}${shareUrl.search}`, {
+  headers: { cookie: claims },
+});
+if (asKestrel.status !== 200) throw new Error(`the link as Kestrel answered ${asKestrel.status}`);
+writeFileSync(new URL("share-long-name.html", OUT), await asKestrel.text());
+
 // Pizza at Ann's decided (rc62): its shared link now leads with what was decided, and Add to
 // your calendar. After every page that shows the pizza question open.
 const storage = sqliteStoragePort(client);

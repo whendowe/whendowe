@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { z } from "zod";
 import { answerBusy, asked } from "./busy.js";
-import { expect, type Page, test } from "./fixtures.js";
+import { expect, type Page, scrollIntoPlace, test } from "./fixtures.js";
 
 // The plan pages (DESIGN §10 rc19) in a real browser. pages.ts renders a game table of
 // three where Lea's plan answers the DM's, and a pair drawing week-long stretches.
@@ -163,6 +163,27 @@ test("a pressed answer's word stays readable on its fill, whichever answer it is
     const [hi, lo] = [lum(fg), lum(bg)].sort((a, b) => b - a);
     expect(((hi ?? 0) + 0.05) / ((lo ?? 0) + 0.05), answer).toBeGreaterThanOrEqual(4.5);
   }
+  expect(errors).toEqual([]);
+});
+
+test("under each option, who can come by name; a long name shows whole (rc65)", async ({
+  page,
+}) => {
+  const errors = await open(page, "share-long-name");
+  const option = page.locator("ul.stack > li").first();
+  const said = option.locator(".said");
+  await expect(said.getByText(/^\d+ of \d+ can come$/)).toBeVisible();
+  // The long name is one sticker holding the whole name, inside the screen.
+  const sticker = said.locator("li", { hasText: "Maximilian Alexander Hohenberg-Lindqvist" });
+  await expect(sticker).toHaveText("Maximilian Alexander Hohenberg-Lindqvist: if need be");
+  await expect(sticker).toHaveClass("a-ifneedbe");
+  const box = z.object({ x: z.number(), width: z.number() }).parse(await sticker.boundingBox());
+  const width = z.number().parse(await page.evaluate("document.documentElement.clientWidth"));
+  expect(box.x + box.width).toBeLessThanOrEqual(width);
+  // Each sticker says its answer to a screen reader; on screen it is the name alone.
+  await expect(said.locator("li .vh")).toHaveCount(await said.locator("li").count());
+  expect(await scrollIntoPlace(page, "ul.stack > li:first-child")).toBe(true);
+  await expect(option).toHaveScreenshot("share-long-name.png");
   expect(errors).toEqual([]);
 });
 
