@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { APPLE_TOUCH_ICON, ICON_192, ICON_512, type IconFile } from "./icons/icons.js";
+import {
+  APPLE_TOUCH_ICON,
+  ICON_192,
+  ICON_512,
+  type IconFile,
+  MASKABLE_ICON_512,
+} from "./icons/icons.js";
 import { SPACE_GROTESK_URL } from "./routes/fonts.js";
 
 // Works offline (DESIGN §10, rc66). P1, installable: a manifest, the icon, and a service worker
@@ -19,7 +25,7 @@ export function iconUrl(icon: IconFile): string {
 }
 
 /** The icons the instance serves, by file name. */
-export const ICONS: readonly IconFile[] = [ICON_192, ICON_512, APPLE_TOUCH_ICON];
+export const ICONS: readonly IconFile[] = [ICON_192, ICON_512, APPLE_TOUCH_ICON, MASKABLE_ICON_512];
 
 /** The app's colours as a phone shows them around it: the page's paper (rc64). */
 export const PAPER = { light: "#f3f0e8", dark: "#22201d" } as const;
@@ -39,8 +45,8 @@ export function manifest(): string {
     icons: [
       { src: iconUrl(ICON_192), sizes: "192x192", type: "image/png", purpose: "any" },
       { src: iconUrl(ICON_512), sizes: "512x512", type: "image/png", purpose: "any" },
-      // Full bleed, the W inside the safe zone: a phone may cut any shape from it.
-      { src: iconUrl(ICON_512), sizes: "512x512", type: "image/png", purpose: "maskable" },
+      // Its own drawing, the face smaller, inside the safe zone: a phone may cut any shape from it.
+      { src: iconUrl(MASKABLE_ICON_512), sizes: "512x512", type: "image/png", purpose: "maskable" },
     ],
   });
 }

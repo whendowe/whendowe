@@ -1,15 +1,15 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <title>WhenDoWe</title>
   <!-- The app icon (DESIGN §10 Works offline, rc66): a face made of the name's letters, W D W,
-       the two Ws for eyes and a D turned on its side for a grin, drawn by the owner's kid. Full
-       bleed tomato so a phone's mask can cut any shape from it; the face is scaled and centred
-       to sit inside the maskable safe zone (the middle 80% circle), with the ink shadow
-       stickers carry (rc64). -->
+       the two Ws for eyes and a D turned on its side for a grin, drawn by the owner's kid, with
+       the ink shadow stickers carry (rc64). Full bleed tomato; the face at 90%, centred, so an
+       iPhone's rounded corners never cut an eye. Android's round mask has its own drawing,
+       icon-maskable.svg, with the face smaller. -->
   <rect
      width="512"
      height="512"
      fill="#c23a1f"/>
-  <g transform="translate(95.0 88.3) scale(0.64)">
+  <g transform="translate(29.6 20.2) scale(0.9)">
   <g
      fill="none"
      stroke-linecap="round"

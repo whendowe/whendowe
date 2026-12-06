@@ -50,6 +50,8 @@ it("the manifest opens home in its own window, in the page's colours, with its i
     ["512x512", "any"],
     ["512x512", "maskable"],
   ]);
+  // The maskable icon is its own drawing, the face smaller for a phone's own shape.
+  expect(m.icons[2]?.src).toMatch(/^\/icons\/icon-maskable-512-[0-9a-f]{12}\.png$/);
   // Every icon it names is served, as a PNG of that size, cached for good: a new icon is a new name.
   for (const icon of m.icons) {
     const png = await b.request(icon.src);
