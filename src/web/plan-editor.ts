@@ -40,6 +40,9 @@ export const PLAN_STYLE = html`<style>
   /* rc64 L5: the options to answer are sections under a firm rule, not a stack of boxes. */
   .pl h2 + ul.stack { gap: 0; }
   .pl h2 + ul.stack > li { padding-top: 12px; padding-bottom: 12px; border-top: 1px solid var(--rule); }
+  /* rc65: the same list, inside the list view of an answer page with a list/table switch. */
+  .pl [data-view=list] > ul.stack { gap: 0; }
+  .pl [data-view=list] > ul.stack > li { padding-top: 12px; padding-bottom: 12px; border-top: 1px solid var(--rule); }
   .pl .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   .pl .spread { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
   .pl .notice { padding: 8px 10px; border-radius: 8px; background: var(--tile); }
