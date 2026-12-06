@@ -66,7 +66,7 @@ it("the manifest opens home in its own window, in the page's colours, with its i
   expect(iconUrl(ICON_512)).toMatch(/^\/icons\/icon-512-[0-9a-f]{12}\.png$/);
 });
 
-it("the service worker is checked on every visit, and only falls back to the offline page", async () => {
+it("the service worker is checked on every visit, never touches a POST, and never logs", async () => {
   const b = await browser();
   const res = await b.request(SERVICE_WORKER_PATH);
   expect(res.status).toBe(200);
@@ -78,8 +78,9 @@ it("the service worker is checked on every visit, and only falls back to the off
   expect(cache).toBeDefined();
   expect(await (await b.request(SERVICE_WORKER_PATH)).text()).toContain(`"${cache}"`);
   expect(source).toContain(`var OFFLINE = "${OFFLINE_PATH}";`);
-  // Only page loads, and never a POST; nothing logs.
-  expect(source).toContain('if (request.mode !== "navigate" || request.method !== "GET") return;');
+  // Never a POST; nothing logs. (Since rc66 P2 it serves the font and icons it keeps, too, not
+  // only page loads: tests/unit/offline-copies.test.ts.)
+  expect(source).toContain('if (request.method !== "GET") return;');
   expect(source).not.toContain("console.");
 });
 
