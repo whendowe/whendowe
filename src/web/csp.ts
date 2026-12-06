@@ -4,7 +4,7 @@ import type { MiddlewareHandler } from "hono";
 // Security headers on every response (DESIGN §13 rc21).
 //
 // Scripts are allowed by HASH, never 'unsafe-inline': the pages' inline scripts are
-// fixed strings (picker.ts, plan-editor.ts, ask-drag.ts, whats-on-busy.ts, layout.ts ZONE_GUESS and SHARE_BUTTONS), so their hashes are
+// fixed strings (picker.ts, plan-editor.ts, ask-drag.ts, whats-on-busy.ts, layout.ts ZONE_GUESS and SHARE_BUTTONS, routes/respond.ts's view switch), so their hashes are
 // constants. An injected <script> — the day an escaping bug slips through — matches none
 // of them and does not run. tests/unit/csp.test.ts recomputes these from the shipped
 // scripts and fails, naming the new values, whenever a script changes.
@@ -16,6 +16,7 @@ export const SCRIPT_HASHES: readonly string[] = [
   "sha256-YbIyj0t2JPpMpPRvvlMC2q6UDSeuZ/WHtxoB4L/hG4A=",
   "sha256-LVKCHLWDNry28yhXTyjVNXxhF/ao9cSuytJeFBXp/oI=",
   "sha256-sNWQW8WASEkjKhY1orJgUCL3uSObLX8Pgl9iD+i94PU=",
+  "sha256-A75K9PlbYh9oW7FVJoueZgi9ZIb/HCFQZrXfF/6cuCE=",
 ];
 
 /**

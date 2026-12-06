@@ -92,6 +92,39 @@ export const PLAN_STYLE = html`<style>
   .pl .said-people .a-ifneedbe { background: color-mix(in srgb, var(--fg) 22%, var(--paper)); font-weight: 700; }
   .pl .said-people .a-no { background: var(--paper); }
   .pl .said-people .a-none { border-style: dashed; border-color: var(--muted); color: var(--muted); }
+  /* rc65 O2: two icons beside the heading switch between the list and the table; the view
+     shown is pressed in tomato (rc50), each a 44 px target around a smaller drawing (rc63). */
+  .pl .said-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .pl .said-head h2 { margin: 0; }
+  .pl .views { display: flex; flex: 0 0 auto; }
+  .pl .views a { display: inline-grid; place-items: center; width: 44px; height: 44px; color: var(--fg); }
+  .pl .views svg { box-sizing: border-box; width: 32px; height: 32px; padding: 4px; border: 2px solid var(--edge); border-radius: 8px;
+    background: var(--paper); }
+  .pl .views a[aria-current=true] svg { background: var(--accent); color: var(--on); border-color: var(--fill-edge); }
+  /* The table: options by letter above it, people down, letters across; your row's cells are
+     the stickers you tap, at least 44 px; the names column holds while the table scrolls. */
+  .pl .opts { list-style: none; padding: 0; margin: 0 0 12px; display: grid; gap: 8px; }
+  .pl .opts li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; align-items: start; }
+  .pl .said-scroll { overflow-x: auto; margin: 0 -4px; }
+  .pl .said-table { border-collapse: separate; border-spacing: 4px; }
+  .pl .said-table th { font-weight: 400; text-align: left; padding: 0 4px; }
+  .pl .said-table thead th { text-align: center; padding: 2px 0 6px; border-bottom: 1px solid var(--line); }
+  .pl .said-table thead th.lead { border-bottom: 3px solid var(--fg); }
+  .pl .said-table th[scope=row] { position: sticky; left: 0; z-index: 1; background: var(--paper); max-width: 8rem;
+    overflow-wrap: break-word; }
+  .pl .said-table td { box-sizing: border-box; min-width: 44px; height: 44px; padding: 2px 6px; text-align: center; font-size: .85rem;
+    line-height: 1.2; border: 2px solid var(--edge); border-radius: 8px; }
+  .pl .said-table .a-yes { background: var(--ok); color: var(--on); border-color: var(--fill-edge); font-weight: 700; }
+  .pl .said-table .a-ifneedbe { background: color-mix(in srgb, var(--fg) 22%, var(--paper)); color: var(--fg); font-weight: 700; }
+  .pl .said-table .a-no { background: var(--paper); color: var(--fg); }
+  .pl .said-table .a-none { border-style: dashed; border-color: var(--muted); color: var(--muted); }
+  .pl .said-table td.mine { padding: 0 3px 3px 0; border: 0; background: none; }
+  .pl .said-table td.mine button { box-sizing: border-box; width: 100%; min-width: 44px; min-height: 44px; padding: 2px 6px;
+    font: inherit; font-size: .85rem; line-height: 1.2; border: 2px solid var(--edge); border-radius: 8px; box-shadow: 3px 3px 0 var(--shadow); }
+  .pl .said-table td.mine button.a-none { color: var(--fg); background: var(--paper); }
+  .pl .said-table tfoot th { font-weight: 700; }
+  .pl .said-table tfoot td { border: 0; font-family: var(--display); font-weight: 700; font-size: 1.1rem; }
+  .pl .said-table tfoot td.lead { text-decoration: underline 3px; text-underline-offset: 4px; }
 
   .pl .weeks { display: grid; gap: 8px; }
   /* rc64 L6: a week is a section under a firm rule and its days numerals on a hairline, as on

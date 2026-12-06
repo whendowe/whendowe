@@ -145,6 +145,7 @@ import {
   visibleHistory,
 } from "./events.js";
 import {
+  leadingOf,
   noteList,
   oneTime,
   sendResultMail,
@@ -491,21 +492,12 @@ function canCome(p: Plan): number {
   return p.votes.filter((x) => x.answer !== "no").length;
 }
 
-/**
- * The option that leads, or null: most who can come, then most yeses. A tie leads nothing —
- * the page doesn't pick between two the answers haven't told apart (rc31: don't assume).
- */
+/** The option that leads, or null (rc46): most who can come, then most yeses; a tie, none. */
 function leading(options: readonly Plan[]): string | null {
-  const score = (p: Plan) => [canCome(p), p.votes.filter((x) => x.answer === "yes").length];
-  const ranked = [...options].sort((a, b) => {
-    const [ca = 0, ya = 0] = score(a);
-    const [cb = 0, yb = 0] = score(b);
-    return cb - ca || yb - ya;
-  });
-  const [first, second] = ranked;
-  if (first === undefined || canCome(first) === 0) return null;
-  if (second !== undefined && score(second).join() === score(first).join()) return null;
-  return first.id;
+  return (
+    leadingOf(options, (p) => [canCome(p), p.votes.filter((x) => x.answer === "yes").length])?.id ??
+    null
+  );
 }
 
 /** An option's column head: its time for one event, else its name and how many events. */

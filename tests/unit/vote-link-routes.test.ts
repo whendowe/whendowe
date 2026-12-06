@@ -1268,3 +1268,103 @@ it("under each option, who can come, by name: yes, if need be, no, then not yet 
   const can = people.filter(([a]) => a === "yes" || a === "ifneedbe").length;
   expect(card).toContain(`<strong>${can} of 3 can come</strong>`);
 });
+
+it("the list or the table, by a link that only chooses the view; the list is the default (rc65)", async () => {
+  const b = await browser({ now: () => NOW });
+  const f = await pollWith(b, ["david", "ana"]);
+  const before = b.writes;
+  const list = await (await b.request(f.link(0))).text();
+  // Both views are on the page; the table is hidden, and nothing was asked for.
+  expect(list).toContain('<div data-views><input type="hidden" name="view" value="list" />');
+  expect(list).toContain('<div data-view="list">');
+  expect(list).toContain('<div data-view="table" hidden>');
+  expect(list).toContain(
+    `href="${f.link(0)}&amp;view=table" data-show="table" aria-current="false"`,
+  );
+  expect(list).toContain('data-show="list" aria-current="true"><svg');
+  expect(list).toContain('<span class="vh">Table</span></a>');
+  const table = await (await b.request(`${f.link(0)}&view=table`)).text();
+  expect(table).toContain(
+    '<div data-views data-chosen><input type="hidden" name="view" value="table" />',
+  );
+  expect(table).toContain('<div data-view="list" hidden>');
+  expect(table).toContain('<div data-view="table">');
+  expect(table).toContain('data-show="table" aria-current="true"');
+  // An unknown view is no view; choosing one writes nothing.
+  expect(await (await b.request(`${f.link(0)}&view=grid`)).text()).toContain(
+    '<div data-views><input type="hidden" name="view" value="list" />',
+  );
+  expect(b.writes).toBe(before);
+});
+
+it("the table: options by letter, people down, and your row cycles nothing, yes, if need be, no (rc65)", async () => {
+  const b = await browser({ now: () => NOW });
+  const f = await pollWith(b, ["david", "ana"]);
+  const [first, second] = f.planIds;
+  if (first === undefined || second === undefined) throw new Error("plans");
+  await vote(b, f.token(1), { [`plan_${first}`]: "yes", [`plan_${second}`]: "no" });
+  const cell = async () => {
+    const text = await (await b.request(`${f.link(0)}&view=table`)).text();
+    const table = text.slice(text.indexOf('<table class="said-table">'), text.indexOf("</table>"));
+    const mine =
+      /<td class="mine"><button type="submit" class="a-(\w+)" name="plan_([^"]+)" value="(\w+)" aria-label="([^"]+)">/.exec(
+        table,
+      );
+    return { text, table, mine: mine?.slice(1) };
+  };
+  const start = await cell();
+  expect(start.text).toMatch(/<ol class="opts"><li><span class="letter">A<\/span>/);
+  expect(start.table).toMatch(
+    /<th scope="col"( class="lead")?><span class="letter">A<\/span><\/th>/,
+  );
+  // You first, then the others; their cells say their answers (the organizer's yes to both).
+  const rows = [...start.table.matchAll(/<tr><th scope="row">([^<]*)<\/th>/g)].map((m) => m[1]);
+  expect(rows[0]).toBe("you");
+  expect(rows).toHaveLength(4); // you, two others, and "Can come"
+  expect(start.table).toContain('<td class="a-yes">Yes</td>');
+  expect(start.table).toContain('<td class="a-no">No</td>');
+  // Not answered yet is a dash, its words for a screen reader.
+  expect(start.table).toContain(
+    '<span aria-hidden="true">–</span><span class="vh">not answered yet</span></button>',
+  );
+  // Two can come to A and one to B: A leads, under the strongest rule.
+  expect(start.table).toContain('<th scope="col" class="lead"><span class="letter">A</span></th>');
+  expect(start.table).toContain(
+    '<tfoot><tr><th scope="row">Can come</th><td class="lead">2</td><td>1</td>',
+  );
+
+  expect(start.mine).toEqual(["none", first, "yes", "A: not answered yet, tap for yes"]);
+  const steps: [string, string, string][] = [
+    ["yes", "ifneedbe", "A: yes, tap for if need be"],
+    ["ifneedbe", "no", "A: if need be, tap for no"],
+    ["no", "none", "A: no, tap to take it back"],
+  ];
+  for (const [now, next, label] of steps) {
+    const res = await vote(b, f.token(0), { [`plan_${first}`]: now, view: "table" });
+    expect(res.status).toBe(303);
+    // The page comes back in the view it was tapped in.
+    expect(res.headers.get("location")).toBe(`${f.link(0)}&saved=1&view=table`);
+    expect((await cell()).mine).toEqual([now, first, next, label]);
+  }
+  // Round to nothing again: the Undo is under the table, and the page stays the table.
+  const back = await vote(b, f.token(0), { [`plan_${first}`]: "none", view: "table" });
+  expect(back.headers.get("location")).toBe(`${f.link(0)}&took=${first}%3Ano&view=table`);
+  const after = await (await b.request(back.headers.get("location") ?? "")).text();
+  expect(after).toContain(
+    `<p class="small">Took back your no for A. <button class="link" type="submit" name="plan_${first}" value="no">Undo</button></p>`,
+  );
+  expect(after).toContain('<div data-view="table">');
+});
+
+it("in a pair, the table's cell that would agree it says so (rc65)", async () => {
+  const b = await browser({ now: () => NOW });
+  const f = await pollWith(b, ["david"]);
+  const [first] = f.planIds;
+  if (first === undefined) throw new Error("plan");
+  // The organizer's yes is in already: David's would agree it.
+  const text = await (await b.request(`${f.link(0)}&view=table`)).text();
+  expect(text).toContain(
+    `<button type="submit" class="a-none" name="plan_${first}" value="yes" aria-label="A: not answered yet, tap to agree it">Agree</button>`,
+  );
+  expect(text).toContain('"Agree" is your yes: it agrees the time, and emails you both.');
+});
