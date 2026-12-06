@@ -34,6 +34,7 @@ import {
   verifyFormCsrf,
   writeAccountsCookie,
 } from "../session.js";
+import { clearThisDevice } from "./app-shell.js";
 
 // Magic-link sign-in (MVP-1 slice C). Sign-up and sign-in are one flow.
 //
@@ -388,6 +389,8 @@ export function registerAuthRoutes(
     const { accounts, signedOut } = signOutActive(c.get("accounts"));
     if (signedOut !== null) await revokeSession(deps.storage, signedOut.token, deps.now());
     writeAccountsCookie(c, accounts, deps.secureCookies);
+    // rc66: nothing the app kept on this device outlives signing out of it.
+    clearThisDevice(c);
     return c.redirect("/", 303);
   });
 
@@ -399,6 +402,7 @@ export function registerAuthRoutes(
     const now = deps.now();
     for (const a of c.get("accounts")) await revokeSession(deps.storage, a.token, now);
     writeAccountsCookie(c, [], deps.secureCookies);
+    clearThisDevice(c);
     return c.redirect("/", 303);
   });
 

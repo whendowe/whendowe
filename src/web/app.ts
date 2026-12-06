@@ -11,6 +11,7 @@ import { reconnectMailPass } from "../reconcile/tick.js";
 import { securityHeaders } from "./csp.js";
 import { ACCOUNT_PATH, html } from "./layout.js";
 import { registerAccountRoutes } from "./routes/account.js";
+import { registerAppShellRoutes } from "./routes/app-shell.js";
 import { registerAskRoutes } from "./routes/ask.js";
 import { type AuthDeps, registerAuthRoutes, SIGN_IN_PATH } from "./routes/auth.js";
 import { EVENTS_PATH, googleNoticeRunner, registerEventRoutes } from "./routes/events.js";
@@ -126,6 +127,8 @@ export function createApp(options: AppOptions = {}): Hono<AppEnv> {
   app.use(securityHeaders());
   // rc64: the self-hosted font, ahead of the session — a font request reads no cookie or storage.
   registerFontRoutes(app);
+  // rc66: the manifest, the icons, the service worker and its offline page; no cookie either.
+  registerAppShellRoutes(app);
 
   if (auth === undefined) {
     app.use(async (c, next) => {

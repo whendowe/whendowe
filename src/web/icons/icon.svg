@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <title>WhenDoWe</title>
+  <!-- The app icon (DESIGN §10 Works offline, rc66): the wordmark's W on a tomato sticker,
+       full bleed so a phone's mask can cut any shape from it; the W sits well inside the
+       maskable safe zone, with the ink shadow stickers carry (rc64). -->
+  <rect width="512" height="512" fill="#c23a1f"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="46">
+    <polyline points="140,172 190,340 256,220 322,340 372,172" stroke="#121212" transform="translate(12 12)"/>
+    <polyline points="140,172 190,340 256,220 322,340 372,172" stroke="#ffffff"/>
+  </g>
+</svg>

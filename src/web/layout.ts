@@ -4,6 +4,8 @@ import { UNAVAILABLE } from "../people/capability.js";
 import { RETAIN_CHOICES, retainLabel } from "../privacy/retention.js";
 import { META_CONTENT_SECURITY_POLICY } from "./csp.js";
 import { escapeHtml } from "./escape.js";
+import { APPLE_TOUCH_ICON } from "./icons/icons.js";
+import { iconUrl, MANIFEST_PATH, PAPER } from "./offline.js";
 import { SPACE_GROTESK_URL } from "./routes/fonts.js";
 
 // The page shell, and a template tag that makes escaping the DEFAULT (§13).
@@ -355,6 +357,25 @@ export const ZONE_GUESS = html`<script>
 </script>`;
 
 /**
+ * rc66 (DESIGN §10 *Works offline*): registers the service worker on every page. One fixed
+ * script, so the CSP allows it by hash (csp.ts); not on pages opened from files, as the
+ * browser tier's fixtures are, where there is no worker to register.
+ */
+export const REGISTER_WORKER = html`<script>
+  if ("serviceWorker" in navigator && location.protocol !== "file:")
+    navigator.serviceWorker.register("/sw.js").catch(function () {});
+</script>`;
+
+/** rc66: what every page's head carries for installing — the manifest, the colours, the icon. */
+function installHead(): Html {
+  return html`<link rel="manifest" href="${MANIFEST_PATH}" />
+<meta name="theme-color" content="${PAPER.light}" media="(prefers-color-scheme: light)" />
+<meta name="theme-color" content="${PAPER.dark}" media="(prefers-color-scheme: dark)" />
+<link rel="apple-touch-icon" href="${iconUrl(APPLE_TOUCH_ICON)}" />
+${REGISTER_WORKER}`;
+}
+
+/**
  * What a chat app's card shows for a pasted link page (§10 rc25): the question's title and
  * its times, never the place, notes or people. Only link pages carry one.
  */
@@ -377,6 +398,7 @@ export function renderPage(
 <meta http-equiv="Content-Security-Policy" content="${META_CONTENT_SECURITY_POLICY}" />
 <title>${title} · WhenDoWe</title>
 <link rel="preload" href="${SPACE_GROTESK_URL}" as="font" type="font/woff2" crossorigin />
+${installHead()}
 ${
   preview === null
     ? ""

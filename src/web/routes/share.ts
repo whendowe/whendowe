@@ -28,6 +28,7 @@ import {
 import { type Html, html, PLANS_PATH } from "../layout.js";
 import { busyAssets, busyAttrs, PLAN_STYLE, statusLine } from "../plan-editor.js";
 import { type AppEnv, page, rejectedPage, type SignedIn, verifyFormCsrf } from "../session.js";
+import { clearThisDevice } from "./app-shell.js";
 import { type AuthDeps, notSent, sendSignInLink } from "./auth.js";
 import {
   type Answers,
@@ -566,6 +567,8 @@ export function registerShareRoutes(app: Hono<AppEnv>, deps: ShareRouteDeps): vo
     const q = token === null ? null : await resolveShareLink(deps.storage, token, deps.now());
     const claims = parseClaims(getCookie(c, CLAIM_COOKIE));
     if (q !== null) writeClaims(c, withoutClaim(claims, q.thread.id), deps.secureCookies);
+    // rc66: "Not you?" leaves nothing of the answers given here on this device.
+    clearThisDevice(c);
     if (token === null || q === null) return c.html(deadLink(), 404);
     const back = new URL(SHARE_PATH, "http://placeholder");
     back.searchParams.set("t", token);
