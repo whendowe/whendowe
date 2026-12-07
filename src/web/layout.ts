@@ -4,7 +4,7 @@ import { UNAVAILABLE } from "../people/capability.js";
 import { RETAIN_CHOICES, retainLabel } from "../privacy/retention.js";
 import { META_CONTENT_SECURITY_POLICY } from "./csp.js";
 import { escapeHtml } from "./escape.js";
-import { APPLE_TOUCH_ICON } from "./icons/icons.js";
+import { APPLE_TOUCH_ICON, FACE_SVG } from "./icons/icons.js";
 import { iconUrl, MANIFEST_PATH, PAPER } from "./offline.js";
 import { SPACE_GROTESK_URL } from "./routes/fonts.js";
 
@@ -45,6 +45,19 @@ export function html(strings: TemplateStringsArray, ...values: readonly Interpol
     out += render(values[i]) + (strings[i + 1] ?? "");
   }
   return new Html(out);
+}
+
+/**
+ * rc67 H1 (DESIGN §10 *The header and home*): the icon's face, drawn inline before the wordmark.
+ * The one Html not made by the tag above: FACE_SVG is generated from the committed icon.svg by
+ * scripts/icons.mjs, never from anything a person typed, and a unit test pins it to drawing
+ * elements only. Hidden from screen readers: the link's name stays "WhenDoWe".
+ */
+const FACE = new Html(FACE_SVG);
+
+/** The link home that leads every page: the face and the wordmark. */
+function homeLink(): Html {
+  return html`<a class="wd-home" href="/"><span class="wd-face" aria-hidden="true">${FACE}</span>WhenDoWe</a>`;
 }
 
 /**
@@ -156,9 +169,9 @@ export function switchForm(v: Viewer, to: { sessionId: string; email: string }):
 function accountHeader(v: Viewer): Html {
   const csrf = html`<input type="hidden" name="csrf" value="${v.csrfToken}" />`;
   return html`<header class="wd-top">
-  <a class="wd-home" href="/">WhenDoWe</a>
+  ${homeLink()}
   <details class="wd-who">
-    <summary><span class="muted">Signed in as</span> <strong>${v.email}</strong></summary>
+    <summary><span class="muted wd-as">Signed in as</span> <strong>${v.email}</strong></summary>
     <div class="wd-menu">
       <a href="${ACCOUNT_PATH}">Your name and account</a>
       ${v.others.map((o) => switchForm(v, o))}
@@ -473,7 +486,18 @@ ${
      fractional height redraws everything below it at a sub-pixel offset. */
   .wd-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;
     margin: -24px 0 24px; padding-bottom: 11px; border-bottom: 1px solid var(--rule); }
-  .wd-home { font-family: var(--display); font-weight: 700; letter-spacing: -.02em; text-decoration: none; color: inherit; padding: 6px 0; line-height: 24px; }
+  .wd-home { font-family: var(--display); font-weight: 700; letter-spacing: -.02em; text-decoration: none; color: inherit; padding: 2px 0; line-height: 24px;
+    display: flex; align-items: center; gap: 8px; }
+  /* rc67 H1: the face at 32 px, its corners rounded as a phone rounds the icon; 2 px above and
+     below keep the header the height it was (36 px). */
+  .wd-face { flex: none; width: 32px; height: 32px; border-radius: 22%; overflow: hidden; }
+  .wd-face svg { display: block; width: 100%; height: 100%; }
+  /* On a phone the face takes the room the account button's leading words had: they are still
+     read out, and the address still shows (rc18), so the header keeps one line. rc67 H2 replaces
+     this with the avatar. */
+  @media (max-width: 30rem) {
+    .wd-as { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  }
   .wd-who { position: relative; min-width: 0; text-align: right; }
   .wd-who summary { cursor: pointer; padding: 6px 10px; line-height: 24px; border-radius: 8px; overflow-wrap: anywhere;
     background: var(--tile); }
@@ -493,7 +517,7 @@ ${
 </head>
 <body>
 <!--wd:copy-->
-${viewer === null ? "" : accountHeader(viewer)}
+${viewer === null ? html`<header class="wd-top">${homeLink()}</header>` : accountHeader(viewer)}
 ${viewer === null || viewer.deletesAt === null ? "" : deletionNotice(viewer, viewer.deletesAt)}
 ${viewer === null || viewer.reconnect === null ? "" : reconnectNotice(viewer, viewer.reconnect)}
 ${body}

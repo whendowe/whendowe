@@ -74,8 +74,13 @@ it("the header escapes what it shows, and a lone account has no 'all' button", (
   expect(page).not.toContain("Add another account");
 });
 
-it("a page with no account signed in has no header", () => {
-  expect(renderPage("x", html`<p>x</p>`, null)).not.toContain('class="wd-top"');
+it("a page with no account signed in shows no account: its header is the link home alone (rc67)", () => {
+  const page = renderPage("x", html`<p>x</p>`, null);
+  expect(page).toMatch(
+    /<header class="wd-top"><a class="wd-home" href="\/">[\s\S]*?WhenDoWe<\/a><\/header>/,
+  );
+  expect(page).not.toContain('class="wd-who"');
+  expect(page).not.toContain("Signed in as");
 });
 
 it("with nothing to warn of, nothing stands between the header and the page (rc22, rc40)", () => {
