@@ -3435,8 +3435,11 @@ decisions, 2026-12-07, with the proposals as written below.
 signed-in page says who you are, and switching is easy).
 - **The avatar** is a circle with the account's initial: the first letter of its name, or of its
   address when it has no name. Its colour is the account's own, from the people colours (rc64), so
-  it is never tomato, forest, sun or an option's colour. It comes from the person's id, so it is the
-  same on every page and every device.
+  it is never tomato, forest, sun or an option's colour. It comes from the account's address, which
+  never changes, so it is the same on every page and every device. *(Amended 2026-12-07, before H2
+  shipped: the proposal said the person's id. Ids are random, so the example pages the screenshots
+  are taken from drew every avatar in a new colour on each run; an address is as stable and is
+  fixed in the examples. Owner decision.)*
 - **The address beside it.** With one account on this browser, the avatar stands alone; its
   accessible name is "Signed in as *address*". With several accounts on this browser, the address
   is shown beside the avatar at both widths, as rc18 has it now: that is when confusing them costs
