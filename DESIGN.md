@@ -2346,7 +2346,8 @@ each kind of information has a channel of its own:
 
 Hue goes to what the screen is about. On the Ask page it is the option. In week rows it is the
 person (as P4). In the answers grid it is nothing, so the fill carries the result. Every colour
-pair that must be told apart also differs in lightness.
+pair that must be told apart also differs in lightness. *(Amended by rc64: a yes is filled in
+forest, in the answers grid too; see §10 One look.)*
 - *Decided (rc50; owner decisions 2026-11-17).* **The brand colour is on actions only:** the
   main button and a pressed choice of view. What uses it today for anything else — a plan's
   status, the day picked, your own messages, a picked-up end, the confirm box — takes the
@@ -3170,7 +3171,11 @@ editorial direction carries the structure, and the sticker direction marks what 
   are drawn:
   - Tomato is the brand colour, on actions only (rc50).
   - Sun yellow is the one attention colour: what waits for you (rc50).
-  - Forest means yes: going, coming, agreed, the answer chosen.
+  - Forest means yes: going, coming, agreed, the answer chosen. That includes a yes in the
+    organizer's answers grid and its folded bars, as in the answer pages' table (rc65): the fill
+    still carries the answer (solid forest = yes, grey = if need be, empty = no, dashed = nothing
+    yet), and nothing else in the grid takes a hue. *Amends rc46*, whose grid filled yes in ink
+    (owner, 2026-12-07).
   - Calendars, groups and people own the colours they are given: a calendar's dot in a list,
     a person's bar in the week rows (rc19, P4), a followed calendar's colour (rc56).
   - **Options keep their hue, lightly** (owner, 2026-12-05, chosen against ink-only letters,
