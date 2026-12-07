@@ -15,6 +15,7 @@ import {
 import { csrfTokenFor } from "../people/tokens.js";
 import {
   ADD_ACCOUNT_PATH,
+  avatarColour,
   type Html,
   html,
   renderPage,
@@ -254,13 +255,19 @@ ${switchForm(viewer, other)}`,
 export function viewerOf(c: Context<AppEnv>): Viewer | null {
   const active = c.get("signedIn");
   if (active === null) return null;
+  const accounts = c.get("accounts");
+  const rest = accounts.filter((a) => a.personId !== active.personId);
   return {
     email: active.email,
+    name: accounts.find((a) => a.personId === active.personId)?.name ?? null,
+    colour: avatarColour(active.email),
     csrfToken: active.csrfToken,
-    others: c
-      .get("accounts")
-      .slice(1)
-      .map((a) => ({ sessionId: a.sessionId, email: a.email })),
+    others: rest.map((a) => ({
+      sessionId: a.sessionId,
+      email: a.email,
+      name: a.name,
+      colour: avatarColour(a.email),
+    })),
     canAddAccount: canAdd(c.get("accounts"), null),
     deletesAt: active.deletesAt,
     reconnect: active.reconnect,

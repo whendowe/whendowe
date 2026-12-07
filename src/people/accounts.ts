@@ -19,6 +19,8 @@ export interface Account {
   readonly sessionId: string;
   readonly personId: string;
   readonly email: string;
+  /** The account's own name (the account page's "Your name"), or null when it has none. */
+  readonly name: string | null;
   /** When this account will be deleted, if its deletion was asked for (§10 rc22). */
   readonly deletesAt: string | null;
   /** Google stopped accepting this account's calendar connection (rc40): every page says so. */
