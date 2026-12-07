@@ -11,7 +11,7 @@ import { reconnectMailPass } from "../reconcile/tick.js";
 import { securityHeaders } from "./csp.js";
 import { ACCOUNT_PATH, html } from "./layout.js";
 import { registerAccountRoutes } from "./routes/account.js";
-import { registerAppShellRoutes } from "./routes/app-shell.js";
+import { keepCopy, registerAppShellRoutes } from "./routes/app-shell.js";
 import { registerAskRoutes } from "./routes/ask.js";
 import { type AuthDeps, registerAuthRoutes, SIGN_IN_PATH } from "./routes/auth.js";
 import { EVENTS_PATH, googleNoticeRunner, registerEventRoutes } from "./routes/events.js";
@@ -158,6 +158,8 @@ export function createApp(options: AppOptions = {}): Hono<AppEnv> {
       google: oauth !== undefined,
       went: c.req.query("went") ?? null,
     };
+    // rc66 P2: a signed-in home is kept on the phone for reading offline; signed out, it isn't.
+    if (signedIn !== null && auth !== undefined) keepCopy(c);
     return c.html(
       page(
         c,

@@ -28,7 +28,7 @@ import {
 import { type Html, html, PLANS_PATH } from "../layout.js";
 import { busyAssets, busyAttrs, PLAN_STYLE, statusLine } from "../plan-editor.js";
 import { type AppEnv, page, rejectedPage, type SignedIn, verifyFormCsrf } from "../session.js";
-import { clearThisDevice } from "./app-shell.js";
+import { clearThisDevice, keepCopy } from "./app-shell.js";
 import { type AuthDeps, notSent, sendSignInLink } from "./auth.js";
 import {
   type Answers,
@@ -359,6 +359,8 @@ export function registerShareRoutes(app: Hono<AppEnv>, deps: ShareRouteDeps): vo
     const token = readToken(c.req.query("t"));
     const q = token === null ? null : await resolveShareLink(deps.storage, token, deps.now());
     if (token === null || q === null) return c.html(deadLink(), 404);
+    // rc66 P2: kept on the phone it was opened on, for reading offline (DESIGN §10).
+    keepCopy(c);
     const notice =
       c.req.query("saved") === "1"
         ? html`<p class="notice"><strong>Thanks — your answer is saved.</strong> Open this link again to change it.</p>`

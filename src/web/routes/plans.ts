@@ -136,6 +136,7 @@ import {
   verifyFormCsrf,
 } from "../session.js";
 import { appearanceSection, saveAppearance } from "./account.js";
+import { keepCopy } from "./app-shell.js";
 import {
   arrivalNote,
   EVENTS_PATH,
@@ -1651,6 +1652,8 @@ export function registerPlanRoutes(app: Hono<AppEnv>, deps: PlanRouteDeps): void
     if (me instanceof Response) return me;
     const access = await gate(c, deps, me);
     if (access instanceof Response) return access;
+    // rc66 P2: a thread's own page is kept on the phone for reading offline (DESIGN §10).
+    keepCopy(c);
     return renderThread(c, access, me);
   });
 
