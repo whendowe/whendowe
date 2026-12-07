@@ -485,13 +485,9 @@ function othersTable(
   };
   const myCell = (p: Plan) => {
     const now = said(p, voter.personId);
-    const next = NEXT[now];
-    const label = agrees(p)
-      ? `${letter(p)}: ${SAID_WORD.none}, tap to agree it`
-      : `${letter(p)}: ${SAID_WORD[now]}, ${TAP_FOR[next]}`;
-    return html`<td class="mine"><button type="submit" class="a-${now}" name="plan_${p.id}" value="${next}" aria-label="${label}">${
-      agrees(p) ? "Agree" : cellWord(now)
-    }</button></td>`;
+    return agrees(p)
+      ? ownCell(p.id, now, `${letter(p)}: ${SAID_WORD.none}, tap to agree it`, "Agree")
+      : ownCell(p.id, now, cellLabel(letter(p), now), cellWord(now));
   };
   const undo = onTable.flatMap((p) => {
     const back = took.get(p.id);
@@ -519,7 +515,43 @@ function othersTable(
     onTable.some(agrees)
       ? html`<p class="small muted">"Agree" is your yes: it agrees the time, and emails you both.</p>`
       : ""
-  }<p class="muted small">Each tap on your row moves your answer on, and is saved as you make it.</p>`;
+  }<!--wd:waiting--><p class="muted small">Each tap on your row moves your answer on, and is saved as you make it.</p>`;
+}
+
+/** Your own cell of the table (rc65): a submit that moves your answer on from `now`. */
+function ownCell(planId: string, now: Said, label: string, word: Html | string): Html {
+  return html`<td class="mine"><button type="submit" class="a-${now}" name="plan_${planId}" value="${NEXT[now]}" aria-label="${label}">${word}</button></td>`;
+}
+
+const cellLabel = (letter: string, now: Said) =>
+  `${letter}: ${SAID_WORD[now]}, ${TAP_FOR[NEXT[now]]}`;
+
+/**
+ * rc66 P3 (DESIGN §10 *Answers wait for a connection*): what the service worker draws on a kept
+ * answer page for an answer tapped offline — the same markup as the page's own, so it can't
+ * drift. `cells` are your table cell for each answer, with `@L@` for the option's letter and
+ * `@P@` for its plan; `lines` take the place of "Saved" under the list's buttons (at the
+ * `wd:state` marks); `table` goes under the table, at its `wd:waiting` mark.
+ */
+export interface WaitingMarkup {
+  readonly cells: Readonly<Record<string, string>>;
+  readonly lines: Readonly<Record<string, string>>;
+  readonly table: string;
+}
+
+export function waitingMarkup(): WaitingMarkup {
+  const waiting = (what: string) =>
+    html`<p class="small"><strong class="attn">Waiting to send:</strong> ${what}. It goes when you're back online.</p>`.toString();
+  return {
+    cells: Object.fromEntries(
+      SAID_ORDER.map((a) => [a, ownCell("@P@", a, cellLabel("@L@", a), cellWord(a)).toString()]),
+    ),
+    lines: Object.fromEntries(
+      SAID_ORDER.map((a) => [a, waiting(a === "none" ? "taking your answer back" : VOTE_WORD[a])]),
+    ),
+    table:
+      html`<p class="small"><strong class="attn">Waiting to send.</strong> Your answers go when you're back online.</p>`.toString(),
+  };
 }
 
 /** rc65: which way the answer page shows what the others said. */
@@ -620,7 +652,8 @@ function answerState(
   const line = agrees
     ? html`<p class="small muted">Your yes agrees it, and emails you both.</p>`
     : "";
-  return html`${answerStateLine(p, mine, took)}${line}`;
+  // rc66 P3: the marks the service worker writes "Waiting to send" between, offline.
+  return html`<!--wd:state ${p.id}-->${answerStateLine(p, mine, took)}<!--/wd:state-->${line}`;
 }
 
 function answerStateLine(p: Plan, mine: Answer | null, took: Answer | undefined): Html {
@@ -1259,7 +1292,7 @@ export function registerRespondRoutes(app: Hono<AppEnv>, deps: RespondRouteDeps)
     const { access } = link;
     const notice =
       c.req.query("saved") === "1"
-        ? html`<p><strong>Thanks — your vote is saved.</strong> You can change it any time with this link.</p>`
+        ? html`<!--wd:said--><p><strong>Thanks — your vote is saved.</strong> You can change it any time with this link.</p><!--/wd:said-->`
         : "";
     return c.html(
       await votePage(

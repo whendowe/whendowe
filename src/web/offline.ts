@@ -7,12 +7,14 @@ import {
   MASKABLE_ICON_512,
 } from "./icons/icons.js";
 import { SPACE_GROTESK_URL } from "./routes/fonts.js";
+import type { WaitingMarkup } from "./routes/respond.js";
 
 // Works offline (DESIGN §10, rc66). P1, installable: a manifest, the icon, and a service worker
 // that changes nothing while the network answers. P2, reading offline: pages that opt in are kept
 // as they were last opened, and offline are served as copies that say so. Any other page, offline,
-// is one fixed page saying so, instead of the browser's own error. The worker never logs, and
-// never talks to anything but this instance.
+// is one fixed page saying so, instead of the browser's own error. P3, answers wait for a
+// connection: a tap on an answer, offline, is kept on the phone and sent when it is back online.
+// The worker never logs, and never talks to anything but this instance.
 
 export const MANIFEST_PATH = "/app.webmanifest";
 export const SERVICE_WORKER_PATH = "/sw.js";
@@ -73,13 +75,34 @@ export const KEEP_DAYS = 14;
 export const PASSING_FIELDS: readonly string[] = ["took", "view", "saved"];
 
 /**
+ * rc66 P3: the cache answers wait in. Not named for the release, so a new one doesn't drop
+ * answers not sent yet; signing out clears it with the rest (Clear-Site-Data).
+ */
+export const QUEUE = "whendowe-queue";
+
+/**
+ * The fields an answer's form sends besides the answer, and which go with it when it waits:
+ * the link (`t`), a held name's link (`c`, rc30), the account's CSRF token and the view (rc65).
+ */
+export const ANSWER_FIELDS: readonly string[] = ["t", "c", "csrf", "view"];
+
+/** rc66 P3: what the worker needs to know of the answer pages, from the pages themselves. */
+export interface AnswerPages {
+  /** Where an answer is posted: the mailed link's page and the shared link's. */
+  readonly paths: readonly string[];
+  readonly markup: WaitingMarkup;
+}
+
+/**
  * The service worker. `cache` names its one cache, and changes whenever this script or the
  * offline page does, so a new release replaces the copies and drops the old cache. Page loads
  * go to the network first; a page that opts in is kept as it came, and served from the copy only
- * when the network fails. The offline page, the font and the icons are kept on install. Anything
- * else, and every POST, goes to the network as if the worker weren't here.
+ * when the network fails. The offline page, the font and the icons are kept on install. An answer
+ * posted where `answers.paths` say goes to the network too, after anything waiting; offline, it
+ * waits (DESIGN §10 *Answers wait for a connection*). Anything else, and every other POST, goes
+ * to the network as if the worker weren't here.
  */
-export function serviceWorkerSource(cache: string): string {
+export function serviceWorkerSource(cache: string, answers: AnswerPages): string {
   return `"use strict";
 // WhenDoWe's service worker (DESIGN §10 Works offline, rc66). Nothing here logs.
 var CACHE = ${JSON.stringify(cache)};
@@ -92,6 +115,21 @@ var HOME_MARK = ${JSON.stringify(HOME_MARK)};
 var KEEP_MS = ${KEEP_DAYS} * 24 * 60 * 60 * 1000;
 var KEPT_AT = "whendowe-kept-at";
 var OPENED_AT = "whendowe-opened-at";
+var QUEUE = ${JSON.stringify(QUEUE)};
+var ANSWER_PATHS = ${JSON.stringify(answers.paths)};
+var ANSWER_FIELDS = ${JSON.stringify(ANSWER_FIELDS)};
+var ANSWERS = ["yes", "ifneedbe", "no", "none"];
+var CELLS = ${JSON.stringify(answers.markup.cells)};
+var LINES = ${JSON.stringify(answers.markup.lines)};
+var TABLE_LINE = ${JSON.stringify(answers.markup.table)};
+var NOTE_LINE = "<br />Your note needs a connection; your answer is waiting.";
+// The queue's own entries, under addresses no page has: an answer waiting, what the instance
+// said to one when it was sent, and a note that couldn't wait.
+var WAITING = "/__wd/waiting";
+var SAID = "/__wd/said";
+var NOTE = "/__wd/note";
+var ACTION = "whendowe-action";
+var WAITING_AT = "whendowe-waiting-at";
 
 self.addEventListener("install", function (event) {
   event.waitUntil(
@@ -108,7 +146,7 @@ self.addEventListener("activate", function (event) {
     caches.keys()
       .then(function (names) {
         return Promise.all(names.filter(function (name) {
-          return name !== CACHE && name.indexOf("whendowe-") === 0;
+          return name !== CACHE && name !== QUEUE && name.indexOf("whendowe-") === 0;
         }).map(function (name) { return caches.delete(name); }));
       })
       .then(prune)
@@ -118,9 +156,13 @@ self.addEventListener("activate", function (event) {
 
 self.addEventListener("fetch", function (event) {
   var request = event.request;
-  if (request.method !== "GET") return;
   var url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
+  if (request.method === "POST" && request.mode === "navigate" && ANSWER_PATHS.indexOf(url.pathname) !== -1) {
+    event.respondWith(answer(request, url));
+    return;
+  }
+  if (request.method !== "GET") return;
   if (request.mode === "navigate") {
     event.respondWith(page(request, event));
     return;
@@ -145,11 +187,15 @@ function stale(kept) {
 
 function page(request, event) {
   var key = keyOf(request.url);
-  return fetch(request).then(function (response) {
-    event.waitUntil(remember(key, response.clone()).then(prune));
-    return response;
-  }, function () {
-    return copyOf(key);
+  // Anything waiting goes first, so the page shows it; what the instance said to it shows once.
+  return send().then(function () { return said(key); }).then(function (once) {
+    if (once) return once;
+    return fetch(request).then(function (response) {
+      event.waitUntil(remember(key, response.clone()).then(prune));
+      return response;
+    }, function () {
+      return copyOf(key);
+    });
   });
 }
 
@@ -184,7 +230,9 @@ function copyOf(key) {
         return cache.put(key, new Response(body, { status: 200, headers: headers })).then(function () {
           var line = '<p class="wd-copy" role="status">Offline — a copy from ' +
             when(Number(kept.headers.get(KEPT_AT))) + "</p>";
-          return new Response(body.replace(COPY_MARK, line), { status: 200, headers: kept.headers });
+          return waitingOn(key, body, line).then(function (shown) {
+            return new Response(shown, { status: 200, headers: kept.headers });
+          });
         });
       });
     });
@@ -223,6 +271,184 @@ function prune() {
       }));
     });
   });
+}
+
+// --- Answers wait for a connection (rc66 P3) ----------------------------------------------
+
+self.addEventListener("sync", function (event) {
+  if (event.tag === QUEUE) event.waitUntil(send());
+});
+
+function queueAddress(path, fields) {
+  return self.location.origin + path + "?" + new URLSearchParams(fields).toString();
+}
+
+/** An answer posted: sent after anything waiting; if the network fails, it waits. */
+function answer(request, url) {
+  var form = request.clone();
+  return send().then(function () {
+    return fetch(request).catch(function () {
+      return form.formData().then(function (fields) { return wait(url, fields); }, function () {
+        return caches.open(CACHE).then(offline);
+      });
+    });
+  });
+}
+
+/**
+ * Keeps a tap on one answer, with the link's own fields, for the page it was tapped on, and
+ * shows that page's copy with it waiting. A note can't wait: the answer waits without it. Anything
+ * else a form carries — a name being claimed, a second answer — needs a connection.
+ */
+function wait(url, fields) {
+  var plan = null;
+  var ok = true;
+  var note = false;
+  fields.forEach(function (value, name) {
+    var text = String(value);
+    if (plan === null && /^plan_[0-9a-f-]{1,64}$/.test(name) && ANSWERS.indexOf(text) !== -1) plan = name;
+    else if (ANSWER_FIELDS.indexOf(name) !== -1) return;
+    else if (name === "note") note = note || text.trim() !== "";
+    else if (!(name === "name" && text.trim() === "")) ok = false;
+  });
+  return caches.open(CACHE).then(function (cache) {
+    if (!ok || plan === null) return offline(cache);
+    var body = new URLSearchParams();
+    fields.forEach(function (value, name) {
+      if (name === plan || ANSWER_FIELDS.indexOf(name) !== -1) body.append(name, String(value));
+    });
+    // The page it was tapped on: the link, with a held name's link when the page had one.
+    var link = { t: String(fields.get("t") || "") };
+    var keys = [keyOf(queueAddress(url.pathname, link))];
+    if (fields.get("c")) keys.unshift(keyOf(queueAddress(url.pathname, { t: link.t, c: String(fields.get("c")) })));
+    return Promise.all(keys.map(function (key) { return cache.match(key); })).then(function (found) {
+      var at = found.findIndex(function (kept) { return kept && kept.headers.has(KEPT_AT) && !stale(kept); });
+      if (at === -1) return offline(cache);
+      var key = keys[at];
+      var headers = {};
+      headers[ACTION] = url.pathname;
+      headers[WAITING_AT] = String(Date.now());
+      return caches.open(QUEUE).then(function (queue) {
+        return Promise.all([
+          queue.put(queueAddress(WAITING, { page: key, plan: plan }), new Response(body.toString(), { headers: headers })),
+          note ? queue.put(queueAddress(NOTE, { page: key }), new Response("")) : null,
+        ]);
+      }).then(function () {
+        if (self.registration.sync) return self.registration.sync.register(QUEUE).catch(function () { return null; });
+        return null;
+      }).then(function () { return Response.redirect(key, 303); });
+    });
+  });
+}
+
+var sending = null;
+
+/**
+ * Sends what waits, oldest first, one request each, as the taps would have gone. It stops at the
+ * first that can't go — no network, a server error — and those stay. Anything the instance
+ * answers comes off the queue: a page to keep, or a refusal, to show once. Never fails.
+ */
+function send() {
+  if (sending) return sending;
+  sending = caches.open(QUEUE).then(function (queue) {
+    return queue.keys().then(function (requests) {
+      return Promise.all(requests.filter(function (request) {
+        return new URL(request.url).pathname === WAITING;
+      }).map(function (request) {
+        return queue.match(request).then(function (waiting) { return { request: request, waiting: waiting }; });
+      }));
+    }).then(function (entries) {
+      entries.sort(function (a, b) {
+        return Number(a.waiting.headers.get(WAITING_AT)) - Number(b.waiting.headers.get(WAITING_AT));
+      });
+      return entries.reduce(function (going, entry) {
+        return going.then(function (on) { return on && sendOne(queue, entry); });
+      }, Promise.resolve(true));
+    });
+  }).catch(function () { return false; }).then(function () { sending = null; });
+  return sending;
+}
+
+function sendOne(queue, entry) {
+  var at = entry.waiting.headers.get(WAITING_AT);
+  var key = new URL(entry.request.url).searchParams.get("page");
+  return entry.waiting.clone().text().then(function (body) {
+    return fetch(entry.waiting.headers.get(ACTION), { method: "POST", body: new URLSearchParams(body), credentials: "same-origin" });
+  }).then(function (response) {
+    if (response.status >= 500) return false;
+    // Tapped again meanwhile: the newer tap still waits.
+    return queue.match(entry.request).then(function (still) {
+      return still && still.headers.get(WAITING_AT) === at ? queue.delete(entry.request) : null;
+    }).then(function () {
+      return Promise.all([response.ok ? remember(key, response.clone()) : null, tell(queue, key, response)]);
+    }).then(function () { return true; });
+  }, function () { return false; });
+}
+
+/** What the instance said to an answer sent for this page; a refusal is never overwritten. */
+function tell(queue, key, response) {
+  var address = queueAddress(SAID, { page: key });
+  return queue.match(address).then(function (before) {
+    if (response.ok && before && !before.ok) return null;
+    return response.text().then(function (body) {
+      return queue.put(address, new Response(body, { status: response.status, headers: response.headers }));
+    });
+  });
+}
+
+/** What the instance said to this page's answers, once, or nothing. */
+function said(key) {
+  return caches.open(QUEUE).then(function (queue) {
+    var address = queueAddress(SAID, { page: key });
+    return queue.match(address).then(function (once) {
+      return once ? queue.delete(address).then(function () { return once; }) : null;
+    });
+  }).catch(function () { return null; });
+}
+
+/**
+ * A copy's body with the line saying it is one, and the answers waiting for it drawn in, the
+ * way the page draws its own.
+ */
+function waitingOn(key, body, line) {
+  return caches.open(QUEUE).then(function (queue) {
+    var note = queueAddress(NOTE, { page: key });
+    return Promise.all([queue.keys(), queue.match(note)]).then(function (found) {
+      var mine = found[0].filter(function (request) {
+        var url = new URL(request.url);
+        return url.pathname === WAITING && url.searchParams.get("page") === key;
+      });
+      return Promise.all(mine.map(function (request) {
+        return queue.match(request).then(function (waiting) { return waiting.text(); }).then(function (text) {
+          var plan = new URL(request.url).searchParams.get("plan");
+          return { plan: plan, answer: new URLSearchParams(text).get(plan) };
+        });
+      })).then(function (taps) {
+        if (taps.length === 0) return body.replace(COPY_MARK, line);
+        // What was said before the tap no longer is: "Thanks — your vote is saved".
+        var shown = body.replace(new RegExp("<!--wd:said-->[^]*?<!--/wd:said-->", "g"), "");
+        taps.forEach(function (tap) { shown = draw(shown, tap.plan, tap.answer); });
+        shown = shown.replace("<!--wd:waiting-->", TABLE_LINE);
+        if (!found[1]) return shown.replace(COPY_MARK, line);
+        return queue.delete(note).then(function () { return shown.replace(COPY_MARK, line.replace("</p>", NOTE_LINE + "</p>")); });
+      });
+    });
+  });
+}
+
+/** One answer waiting, drawn: the list's buttons pressed as tapped, "Waiting to send", the cell. */
+function draw(body, plan, answer) {
+  var id = plan.slice("plan_".length);
+  return body
+    .replace(new RegExp('<button type="submit" data-answer="(yes|ifneedbe|no)" name="' + plan + '" value="[a-z]*" aria-pressed="(true|false)">', "g"), function (_, a) {
+      return '<button type="submit" data-answer="' + a + '" name="' + plan + '" value="' + (answer === a ? "none" : a) + '" aria-pressed="' + String(answer === a) + '">';
+    })
+    .replace(new RegExp("<!--wd:state " + id + "-->[^]*?<!--/wd:state-->"), function () {
+      return "<!--wd:state " + id + "-->" + LINES[answer] + "<!--/wd:state-->";
+    })
+    .replace(new RegExp('<td class="mine"><button type="submit" class="a-[a-z]+" name="' + plan + '" value="[a-z]+" aria-label="([^":]+): [^"]*">[^]*?</button></td>'), function (_, letter) {
+      return CELLS[answer].split("@L@").join(letter).split("@P@").join(id);
+    });
 }
 `;
 }

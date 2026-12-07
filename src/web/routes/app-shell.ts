@@ -3,6 +3,7 @@ import type { Context, Hono } from "hono";
 import { base64ToBytes } from "../../crypto/base64.js";
 import { html, renderPage } from "../layout.js";
 import {
+  type AnswerPages,
   ICONS,
   ICONS_PATH,
   KEEP_HEADER,
@@ -52,14 +53,14 @@ export function offlinePage(): string {
 
 /** The worker's cache, named for this release's worker and offline page together. */
 let worker: Promise<string> | null = null;
-function workerScript(): Promise<string> {
+function workerScript(answers: AnswerPages): Promise<string> {
   worker ??= (async () => {
     const digest = await crypto.subtle.digest(
       "SHA-256",
-      new TextEncoder().encode(serviceWorkerSource("") + offlinePage()),
+      new TextEncoder().encode(serviceWorkerSource("", answers) + offlinePage()),
     );
     const hex = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
-    return serviceWorkerSource(`whendowe-${hex.slice(0, 12)}`);
+    return serviceWorkerSource(`whendowe-${hex.slice(0, 12)}`, answers);
   })();
   return worker;
 }
@@ -75,7 +76,11 @@ function iconFile(file: string): Uint8Array<ArrayBuffer> | null {
   return bytes;
 }
 
-export function registerAppShellRoutes(app: Hono<AppEnv>): void {
+/**
+ * `answers` is what the worker needs of the answer pages (rc66 P3), handed in by the app, which
+ * has both: the pages' own routes register after the session.
+ */
+export function registerAppShellRoutes(app: Hono<AppEnv>, answers: AnswerPages): void {
   app.get(MANIFEST_PATH, (c) =>
     c.body(manifest(), 200, {
       "Content-Type": "application/manifest+json",
@@ -84,7 +89,7 @@ export function registerAppShellRoutes(app: Hono<AppEnv>): void {
   );
   // Checked again on every visit, so a new release reaches phones the next time they open it.
   app.get(SERVICE_WORKER_PATH, async (c) =>
-    c.body(await workerScript(), 200, {
+    c.body(await workerScript(answers), 200, {
       "Content-Type": "text/javascript; charset=utf-8",
       "Cache-Control": "no-cache",
     }),

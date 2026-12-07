@@ -12,6 +12,8 @@ import {
   SERVICE_WORKER_PATH,
 } from "../../src/web/offline.js";
 import { SIGN_OUT_ALL_PATH, SIGN_OUT_PATH } from "../../src/web/routes/auth.js";
+import { VOTE_PATH } from "../../src/web/routes/respond.js";
+import { SHARE_PATH } from "../../src/web/routes/share.js";
 import { addAccount, browser, home, post } from "../property/one-browser.js";
 
 // Works offline (DESIGN §10 rc66), P1 installable: the manifest, the icons, the service worker
@@ -68,7 +70,7 @@ it("the manifest opens home in its own window, in the page's colours, with its i
   expect(iconUrl(ICON_512)).toMatch(/^\/icons\/icon-512-[0-9a-f]{12}\.png$/);
 });
 
-it("the service worker is checked on every visit, never touches a POST, and never logs", async () => {
+it("the service worker is checked on every visit, touches no POST but an answer's, and never logs", async () => {
   const b = await browser();
   const res = await b.request(SERVICE_WORKER_PATH);
   expect(res.status).toBe(200);
@@ -80,8 +82,13 @@ it("the service worker is checked on every visit, never touches a POST, and neve
   expect(cache).toBeDefined();
   expect(await (await b.request(SERVICE_WORKER_PATH)).text()).toContain(`"${cache}"`);
   expect(source).toContain(`var OFFLINE = "${OFFLINE_PATH}";`);
-  // Never a POST; nothing logs. (Since rc66 P2 it serves the font and icons it keeps, too, not
-  // only page loads: tests/unit/offline-copies.test.ts.)
+  // No POST but an answer to the mailed or the shared link (rc66 P3, which waits offline:
+  // tests/unit/offline-queue.test.ts); nothing logs. (Since rc66 P2 it serves the font and icons
+  // it keeps, too, not only page loads: tests/unit/offline-copies.test.ts.)
+  expect(source).toContain(`var ANSWER_PATHS = ${JSON.stringify([VOTE_PATH, SHARE_PATH])};`);
+  expect(source).toContain(
+    'if (request.method === "POST" && request.mode === "navigate" && ANSWER_PATHS.indexOf(url.pathname) !== -1) {',
+  );
   expect(source).toContain('if (request.method !== "GET") return;');
   expect(source).not.toContain("console.");
 });

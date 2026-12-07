@@ -30,9 +30,9 @@ import {
 } from "./routes/oauth.js";
 import { registerOperatorRoutes } from "./routes/operator.js";
 import { chooseRunner, registerPlanRoutes, voteLinksRunner } from "./routes/plans.js";
-import { registerRespondRoutes } from "./routes/respond.js";
+import { registerRespondRoutes, VOTE_PATH, waitingMarkup } from "./routes/respond.js";
 import { ownerNotice, registerSetupRoutes } from "./routes/setup.js";
-import { registerShareRoutes } from "./routes/share.js";
+import { registerShareRoutes, SHARE_PATH } from "./routes/share.js";
 import { registerWhatsOnRoutes } from "./routes/whats-on.js";
 import { type AppEnv, page, sessionMiddleware } from "./session.js";
 
@@ -128,7 +128,7 @@ export function createApp(options: AppOptions = {}): Hono<AppEnv> {
   // rc64: the self-hosted font, ahead of the session — a font request reads no cookie or storage.
   registerFontRoutes(app);
   // rc66: the manifest, the icons, the service worker and its offline page; no cookie either.
-  registerAppShellRoutes(app);
+  registerAppShellRoutes(app, { paths: [VOTE_PATH, SHARE_PATH], markup: waitingMarkup() });
 
   if (auth === undefined) {
     app.use(async (c, next) => {

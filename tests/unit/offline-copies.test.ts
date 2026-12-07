@@ -13,7 +13,8 @@ import {
 } from "../../src/web/offline.js";
 import { SPACE_GROTESK_URL } from "../../src/web/routes/fonts.js";
 import { PLANS_PATH } from "../../src/web/routes/plans.js";
-import { VOTE_PATH } from "../../src/web/routes/respond.js";
+import { VOTE_PATH, waitingMarkup } from "../../src/web/routes/respond.js";
+import { SHARE_PATH } from "../../src/web/routes/share.js";
 import { addAccount, type Browser, browser, home, post } from "../property/one-browser.js";
 
 // Works offline (DESIGN §10 rc66), P2 reading offline: only pages that say so are kept on the
@@ -98,7 +99,10 @@ it("every page has the place a copy says it is one, at its top; the offline page
 });
 
 it("the worker keeps the offline page, the font and the icons, and asks only this instance", () => {
-  const source = serviceWorkerSource("whendowe-test");
+  const source = serviceWorkerSource("whendowe-test", {
+    paths: [VOTE_PATH, SHARE_PATH],
+    markup: waitingMarkup(),
+  });
   for (const path of [OFFLINE_PATH, SPACE_GROTESK_URL, ...ICONS.map(iconUrl)])
     expect(source).toContain(JSON.stringify(path));
   expect(source).toContain('var KEEP = "whendowe-keep";');
