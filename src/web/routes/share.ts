@@ -363,7 +363,7 @@ export function registerShareRoutes(app: Hono<AppEnv>, deps: ShareRouteDeps): vo
     keepCopy(c);
     const notice =
       c.req.query("saved") === "1"
-        ? html`<p class="notice"><strong>Thanks — your answer is saved.</strong> Open this link again to change it.</p>`
+        ? html`<!--wd:said--><p class="notice"><strong>Thanks — your answer is saved.</strong> Open this link again to change it.</p><!--/wd:said-->`
         : "";
     const who = await answering(c, deps, q, c.req.query("c"));
     return c.html(
