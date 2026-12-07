@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Draws the app icon (DESIGN §10 *Works offline*, rc66) from src/web/icons/icon.svg and
 // icon-maskable.svg into the PNG sizes phones ask for, and writes src/web/icons/icons.ts: each PNG base64, at an address
-// named by a hash of its bytes, as the font is (scripts/font-module.mjs). Run it in the
+// named by a hash of its bytes, as the font is (scripts/font-module.mjs); and icon.svg itself, without its comments
+// and title, for the face the header draws inline (rc67 H1). Run it in the
 // browser tier's pinned image, so the same SVG always draws the same pixels:
 //   podman run --rm --userns=keep-id -e HOME=/tmp -v "$PWD:/work" -w /work <image> node scripts/icons.mjs
 import { createHash } from "node:crypto";
@@ -35,6 +36,13 @@ for (const { name, size, from, file } of SIZES) {
 }
 await browser.close();
 
+// The face as the page draws it: the same drawing, its comments, title and line breaks taken out.
+const face = readFileSync(new URL("icon.svg", dir), "utf8")
+  .replace(/<!--[\s\S]*?-->/g, "")
+  .replace(/<title>[^<]*<\/title>/, "")
+  .replace(/\s+/g, " ")
+  .replace(/> </g, "><")
+  .trim();
 const lines = (b64) => (b64.match(/.{1,96}/g) ?? []).map((l) => `  "${l}",`).join("\n");
 writeFileSync(
   new URL("icons.ts", dir),
@@ -59,5 +67,8 @@ ${lines(i.base64)}
 };`,
   )
   .join("\n")}
+
+/** rc67 H1: icon.svg as the header draws it, inline: the same drawing, without comments or title. */
+export const FACE_SVG = ${JSON.stringify(face)};
 `,
 );
