@@ -388,7 +388,7 @@ it("joining while signed in as someone else adds the invited account and keeps t
   const both = (joined.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
   const home = await (await h.app.request("/", { headers: { cookie: both } })).text();
   expect(home).toMatch(/<summary>.*<strong>newbie4@example\.org<\/strong>/s);
-  expect(home).toContain("Switch to <strong>inv-dm4@example.org</strong>");
+  expect(home).toContain('Switch<span class="wd-sr"> to inv-dm4@example.org</span>');
   // The DM's own session is still alive, and still theirs.
   expect(await (await h.app.request("/", { headers: { cookie: dm.cookie } })).text()).toMatch(
     /<summary>.*<strong>inv-dm4@example\.org<\/strong>/s,
