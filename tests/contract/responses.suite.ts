@@ -272,7 +272,8 @@ export function runResponsesContract(makePort: () => Promise<StoragePort>): void
         const r = await listResponses(port, asDm);
         return {
           attendance: Object.fromEntries(r.attendance.map((a) => [a.personId, a.arrival])),
-          notes: r.feedback.map((f) => [f.personId, f.arrival]),
+          // By what each note says: they are all written at T0, so their order is no one's.
+          notes: Object.fromEntries(r.feedback.map((f) => [f.body, [f.personId, f.arrival]])),
         };
       };
       const mailed = await issueResponseLinks(port, asDm, { now: T0 });
@@ -312,10 +313,10 @@ export function runResponsesContract(makePort: () => Promise<StoragePort>): void
           [ann]: { via: "mailed", by: null },
           [bob]: { via: "copied", by: dm.id },
         },
-        notes: [
-          [ann, { via: "mailed", by: null }],
-          [bob, { via: "copied", by: dm.id }],
-        ],
+        notes: {
+          "might be late": [ann, { via: "mailed", by: null }],
+          ok: [bob, { via: "copied", by: dm.id }],
+        },
       });
 
       // Bob then answers signed in: his label follows his new answer; Ann's hasn't moved,
@@ -327,10 +328,10 @@ export function runResponsesContract(makePort: () => Promise<StoragePort>): void
       });
       expect(await arrivals()).toMatchObject({
         attendance: { [ann]: { via: "mailed", by: null }, [bob]: { via: "session", by: null } },
-        notes: [
-          [ann, { via: "mailed" }],
-          [bob, { via: "copied", by: dm.id }],
-        ],
+        notes: {
+          "might be late": [ann, { via: "mailed" }],
+          ok: [bob, { via: "copied", by: dm.id }],
+        },
       });
 
       // Mailing Bob a link again makes his link a mailed one: the label is the link's, each time.
@@ -367,7 +368,7 @@ export function runResponsesContract(makePort: () => Promise<StoragePort>): void
       await addFeedback(port, old.access, { body: "old link", now: T0, arrival: old.arrival });
       const after = await arrivals();
       expect(after.attendance[ann]).toBeNull();
-      expect(after.notes.at(-1)).toEqual([ann, null]);
+      expect(after.notes["old link"]).toEqual([ann, null]);
     });
 
     it("only my own email (rc42): no copy, copied links dead, set only by the person themselves", async () => {
