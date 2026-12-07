@@ -245,7 +245,7 @@ whendowe/
       people-picker.ts         # (rc48) the people picker: chips as plain form fields, read and drawn; one component for Ask, events and groups
       fonts/                   # (rc64) Space Grotesk's Latin and Latin Extended woff2 files and their OFL.txt, pinned to an upstream release
       offline.ts               # (rc66) the service worker's source and its registration script: copies of pages that opt in, the answer queue
-      icons/                   # (rc66) the app icon: its SVG and the PNGs drawn from it
+      icons/                   # (rc66) the app icon: its two SVGs and the PNGs drawn from them
       session.ts               # session middleware: cookie -> this browser's accounts, the active one on the request context; CSRF check (rc18)
       routes/                  # OAuth, events UI (HTMX)
         oauth.ts               # POST connect + POST sign-in (GET never mutates); one GET callback for both: state, PKCE, purpose; (rc41) choosing whose busy times count, and Google's busy times for GET /busy
@@ -3335,9 +3335,13 @@ parent):
 **Installing.**
 - `GET /app.webmanifest`: the name, the icon, `display: standalone`, the start page `/` and the
   page's own colours (paper and tomato, rc64). Every page links it.
-- **The icon** is the wordmark's W on a tomato sticker, drawn once from an SVG into the PNG sizes
-  phones ask for (a maskable one among them) and committed with it; Apple's touch icon is one of
-  them. The owner sees it in the PR before it ships.
+- **The icon** is a smiling face made of the letters W D W — two W eyes over a D turned on its side
+  for a mouth — white with the ink shadow stickers carry, on tomato (the owner's drawing). It is
+  drawn in two sizes, each from its own SVG into the PNGs phones ask for and committed with them:
+  the face fills 90% of the square for browsers, desktops and Apple's touch icon, whose rounded
+  corners leave the eyes whole, and 64% for the maskable icon, so a phone's circle or other shape
+  keeps all of it inside the safe zone. The owner sees it in the PR before it ships (owner
+  decisions 2026-12-06).
 - No install button of our own. Browsers offer installing an app with a manifest, and a phone's
   "Add to Home Screen" works without one.
 
