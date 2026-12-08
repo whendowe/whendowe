@@ -178,6 +178,8 @@ it("one list of what is being decided: threads waiting for you, then the rest (r
     JSON.stringify(positions),
   ).toBe(true);
   expect([...positions].sort((x, y) => x - y)).toEqual(positions);
+  // rc67 H3: the folded line is under the sun box, not in it.
+  expect(finding).toContain("</ul></div><details><summary>1 question waiting for others</summary>");
   expect(finding).not.toContain("Settled"); // decided: on the plans page, not here
   expect(finding.split("His").length).toBe(2); // once
   expect(text).not.toContain("Nothing planned yet");

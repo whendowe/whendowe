@@ -89,12 +89,20 @@ it("tells the organizer to choose once everyone has answered every option", asyn
   let text = (await home(b)).text;
   expect(text).not.toContain("everyone answered: choose"); // Cat hasn't
   expect(text).toContain("1 question waiting for others");
-  expect(text).toContain('<h2>Needs you</h2><p class="muted">Nothing right now.</p>');
+  // rc67 H3: nothing waits for Ann, so there is no Needs you box; only the folded line.
+  expect(text).not.toContain("Needs you");
+  expect(text).toContain(
+    '<section class="needs"><details><summary>1 question waiting for others</summary>',
+  );
 
   for (const p of q.planIds) await vote(b, q.threadId, cat, p);
   text = (await home(b)).text;
   expect(text).toContain(
     `<a href="/plans/${q.threadId}">When next?</a> · <strong class="attn">everyone answered: choose</strong>`,
+  );
+  // rc67 H3: it waits for Ann, in the sun box, its heading inside.
+  expect(text).toMatch(
+    /<section class="needs"><div class="sun"><h2>Needs you<\/h2><ul[^>]*><li><a href="\/plans\/[0-9a-f-]{36}">When next\?<\/a> · <strong class="attn">everyone answered: choose<\/strong><\/li><\/ul><\/div><\/section>/,
   );
   expect(text).not.toContain("waiting for others");
 });

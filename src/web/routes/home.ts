@@ -74,7 +74,7 @@ const STYLE = html`<style>
   .filters a, .filters strong { display: inline-flex; align-items: center; min-height: 44px; }
   .filters a { color: var(--muted); text-decoration: none; }
   .filters strong { color: var(--fg); font-weight: 600; text-decoration: underline 2px; text-underline-offset: 6px; }
-  h2.day, .needs > h2 { display: flex; align-items: baseline; gap: 10px; margin: 24px 0 0; padding-bottom: 6px;
+  h2.day, .needs h2 { display: flex; align-items: baseline; gap: 10px; margin: 24px 0 0; padding-bottom: 6px;
     border-bottom: 1px solid var(--rule); font-family: inherit; font-size: .75rem; font-weight: 600; line-height: 16px;
     letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
   /* The page's script hides a day whose rows Google's busy times all took out (rc58). */
@@ -99,6 +99,15 @@ const STYLE = html`<style>
   .needs strong.attn { display: inline-block; padding: 0 10px; border: 2px solid var(--fill-edge); border-radius: 999px;
     background: var(--sun); color: var(--on-sun); font-size: .8rem; line-height: 20px; transform: rotate(-3deg); }
   .needs strong.attn::before { content: none; }
+  /* rc67 H3 (DESIGN §10 *The header and home*): what waits for you is a box tinted sun, the
+     colour that means "waits for you", its heading inside; what waits for others stays a folded
+     line under it. (No heading's words here: this style ships in every home page.) */
+  .needs .sun { margin: 24px 0 0; padding: 2px 16px 4px; border-radius: 12px; background: var(--hi); }
+  .needs .sun h2 { margin-top: 12px; border-bottom-color: var(--attn); color: var(--fg); }
+  .needs .sun li:last-child { border-bottom: 0; }
+  .needs .sun li { border-bottom-color: color-mix(in srgb, var(--attn) 45%, var(--hi)); }
+  .needs details { margin: 8px 0 0; }
+  .needs details > summary { padding: 10px 0; line-height: 24px; cursor: pointer; }
 </style>`;
 
 /** "19:00–21:00", "20:00 – Sat 01:00", or "All day". */
@@ -411,7 +420,8 @@ export async function homeList(deps: HomeDeps, me: SignedIn, view: HomeView): Pr
 ${
   needs.length === 0 && others.length === 0
     ? ""
-    : html`<section class="needs"><h2>Needs you</h2>${needs.length === 0 ? html`<p class="muted">Nothing right now.</p>` : items(needs)}${
+    : // rc67 H3: what waits for you in a box of sun; what waits for others folded under it.
+      html`<section class="needs">${needs.length === 0 ? "" : html`<div class="sun"><h2>Needs you</h2>${items(needs)}</div>`}${
         others.length === 0
           ? ""
           : html`<details><summary>${others.length} ${others.length === 1 ? "question" : "questions"} waiting for others</summary>${items(others)}</details>`
