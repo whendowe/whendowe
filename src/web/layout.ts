@@ -65,11 +65,10 @@ function homeLink(): Html {
  * this browser's accounts (src/web/session.ts `viewerOf`); never carries a token but
  * the active account's CSRF token, which every page already renders into its forms.
  */
-export interface Viewer {
-  readonly email: string;
+export interface Viewer extends Avatar {
   readonly csrfToken: string;
-  /** The other accounts on this browser, each a switch button. */
-  readonly others: readonly { readonly sessionId: string; readonly email: string }[];
+  /** The other accounts on this browser, each with its avatar and a switch button. */
+  readonly others: readonly (Avatar & { readonly sessionId: string })[];
   readonly canAddAccount: boolean;
   /** This page's path, so a switch comes back to it. */
   readonly here: string;
@@ -162,19 +161,76 @@ export function switchForm(v: Viewer, to: { sessionId: string; email: string }):
 }
 
 /**
- * Every signed-in page names the account in use, with a menu to switch, add one, or
- * sign out. Plain HTML: <details> opens it and each action is a POST form, so it works
- * without JavaScript (rc15).
+ * rc67 H2 (DESIGN §10 *The header and home*): an account as the header draws it. Its initial
+ * comes from its name, or its address when it has none; its colour is one of the people
+ * colours, --f1…--f6 (rc64), never tomato, forest, sun or an option's.
+ */
+export interface Avatar {
+  readonly email: string;
+  /** The account's own name, or null when it has none. */
+  readonly name: string | null;
+  /** 1…6: which people colour, from avatarColour. */
+  readonly colour: number;
+}
+
+/** The people colours an avatar is drawn in (layout.ts :root --f1…--f6). */
+export const AVATAR_COLOURS = 6;
+
+/**
+ * An account's colour, from its address (FNV-1a), which never changes: the same on every page
+ * and every device, and nothing stored. Not its id: ids are random, so the example pages the
+ * screenshots are taken from would draw a new colour on every run.
+ */
+export function avatarColour(email: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < email.length; i += 1) h = Math.imul(h ^ email.charCodeAt(i), 0x01000193);
+  return ((h >>> 0) % AVATAR_COLOURS) + 1;
+}
+
+const GRAPHEMES = new Intl.Segmenter("en", { granularity: "grapheme" });
+
+/** The letter on an avatar: the first character of the name, else of the address. */
+export function initialOf(a: Pick<Avatar, "name" | "email">): string {
+  const from = a.name?.trim() || a.email.trim();
+  const first = GRAPHEMES.segment(from)[Symbol.iterator]().next();
+  return first.done === true ? "?" : first.value.segment.toUpperCase();
+}
+
+/** The avatar itself: decoration, as the address or "Signed in as" beside it says who. */
+function avatar(a: Avatar, big = false): Html {
+  return html`<span class="wd-av wd-f${a.colour}${big ? " wd-big" : ""}" aria-hidden="true">${initialOf(a)}</span>`;
+}
+
+/** Name over address, or the address alone. */
+function identity(a: Avatar): Html {
+  const name = a.name?.trim();
+  return html`<span class="wd-id">${name ? html`<strong>${name}</strong>` : ""}<span class="muted">${a.email}</span></span>`;
+}
+
+/**
+ * Every signed-in page says who you are (rc18, whendowe#54), as an avatar; its menu switches,
+ * adds and signs out. Plain HTML: <details> opens it and each action is a POST form, so it
+ * works without JavaScript (rc15). The address shows beside the avatar only when several
+ * accounts share this browser, when confusing them costs something; alone, it is the
+ * summary's accessible name.
  */
 function accountHeader(v: Viewer): Html {
   const csrf = html`<input type="hidden" name="csrf" value="${v.csrfToken}" />`;
+  const several = v.others.length > 0;
   return html`<header class="wd-top">
   ${homeLink()}
-  <details class="wd-who">
-    <summary><span class="muted wd-as">Signed in as</span> <strong>${v.email}</strong></summary>
+  <details class="wd-who${several ? " wd-many" : ""}">
+    <summary>${avatar(v)}<span class="wd-sr">Signed in as </span><strong>${v.email}</strong></summary>
     <div class="wd-menu">
+      <div class="wd-me">${avatar(v, true)}${identity(v)}</div>
       <a href="${ACCOUNT_PATH}">Your name and account</a>
-      ${v.others.map((o) => switchForm(v, o))}
+      ${v.others.map(
+        (o) => html`<form method="post" action="${SWITCH_PATH}" class="wd-acct">${csrf}
+        <input type="hidden" name="session" value="${o.sessionId}" />
+        <input type="hidden" name="back" value="${v.here}" />
+        ${avatar(o)}${identity(o)}<button type="submit">Switch<span class="wd-sr"> to ${o.email}</span></button>
+      </form>`,
+      )}
       ${
         v.canAddAccount
           ? html`<a href="${ADD_ACCOUNT_PATH}">Add another account</a>`
@@ -182,7 +238,7 @@ function accountHeader(v: Viewer): Html {
       }
       <form method="post" action="${SIGN_OUT_PATH}">${csrf}<button type="submit">Sign out of ${v.email}</button></form>
       ${
-        v.others.length > 0
+        several
           ? html`<form method="post" action="${SIGN_OUT_ALL_PATH}">${csrf}<button type="submit">Sign out of all accounts on this browser</button></form>`
           : ""
       }
@@ -492,22 +548,36 @@ ${
      below keep the header the height it was (36 px). */
   .wd-face { flex: none; width: 32px; height: 32px; border-radius: 22%; overflow: hidden; }
   .wd-face svg { display: block; width: 100%; height: 100%; }
-  /* On a phone the face takes the room the account button's leading words had: they are still
-     read out, and the address still shows (rc18), so the header keeps one line. rc67 H2 replaces
-     this with the avatar. */
-  @media (max-width: 30rem) {
-    .wd-as { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  }
-  .wd-who { position: relative; min-width: 0; text-align: right; }
-  .wd-who summary { cursor: pointer; padding: 6px 10px; line-height: 24px; border-radius: 8px; overflow-wrap: anywhere;
-    background: var(--tile); }
+  /* Read out, not shown. */
+  .wd-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  /* rc67 H2: who you are is an avatar, a people colour (--f1…--f6) with the account's initial.
+     The summary is a 44 px target drawn in the header's 36 px: the 4 px above and below
+     overlap the header's padding, so the header keeps its height. */
+  .wd-who { position: relative; min-width: 0; }
+  .wd-who summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px; min-height: 44px;
+    box-sizing: border-box; margin: -4px 0; padding: 4px; border-radius: 22px; overflow-wrap: anywhere; }
+  .wd-who summary::-webkit-details-marker { display: none; }
+  .wd-many summary { padding-right: 14px; }
+  .wd-who:not(.wd-many) summary strong { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+    white-space: nowrap; }
+  .wd-who summary:hover, .wd-who[open] summary { background: var(--tile); }
   .wd-who summary strong { font-weight: 600; }
-  .wd-menu { position: absolute; right: 0; z-index: 1; margin-top: 6px; padding: 8px; width: max-content;
-    max-width: min(22rem, calc(100vw - 2.5rem)); display: grid; gap: .4rem; text-align: left;
+  .wd-av { flex: none; display: inline-grid; place-items: center; width: 36px; height: 36px; border-radius: 50%;
+    background: var(--fc); color: var(--on); font: 700 18px/1 var(--display); }
+  .wd-av.wd-big { width: 48px; height: 48px; font-size: 24px; }
+  .wd-f1 { --fc: var(--f1); } .wd-f2 { --fc: var(--f2); } .wd-f3 { --fc: var(--f3); }
+  .wd-f4 { --fc: var(--f4); } .wd-f5 { --fc: var(--f5); } .wd-f6 { --fc: var(--f6); }
+  .wd-id { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; overflow-wrap: anywhere; }
+  .wd-menu { position: absolute; right: 0; z-index: 1; margin-top: 10px; padding: 8px; width: max-content;
+    max-width: min(22rem, calc(100vw - 2.5rem)); display: grid; gap: 4px; text-align: left;
     background: var(--paper); color: var(--fg); border: 1px solid var(--line);
     border-radius: .6rem; box-shadow: 0 .4rem 1.2rem rgb(0 0 0 / .18); }
-  .wd-menu button { width: 100%; text-align: left; overflow-wrap: anywhere; }
-  .wd-menu a { padding: .5rem 1rem; }
+  .wd-me { display: flex; align-items: center; gap: 12px; padding: 8px 8px 12px; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
+  .wd-me strong { font-family: var(--display); font-size: 1.15rem; }
+  .wd-acct { display: flex; align-items: center; gap: 12px; padding: 4px 0 4px 8px; }
+  .wd-acct .wd-id { flex: 1; }
+  .wd-menu > form:not(.wd-acct) > button { width: 100%; text-align: left; overflow-wrap: anywhere; }
+  .wd-menu a { display: flex; align-items: center; min-height: 44px; padding: 0 16px; }
   .wd-menu p { margin: .25rem .5rem; font-size: .9rem; }
   /* rc66 P2: a page kept for reading offline says so at its top; the service worker writes it at
      the mark after <body> (offline.ts COPY_MARK), only when it serves the copy. */

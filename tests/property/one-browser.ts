@@ -157,7 +157,7 @@ export async function nameActive(b: Browser, email: string): Promise<void> {
 export async function home(b: Browser) {
   const text = await (await b.request("/")).text();
   const switches = text.matchAll(
-    /name="session" value="([^"]+)" \/>\s*<input type="hidden" name="back"[^>]*>\s*<button type="submit">Switch to <strong>([^<]+)/g,
+    /name="session" value="([^"]+)" \/>\s*<input type="hidden" name="back"[^>]*>(?:(?!<\/form>)[\s\S])*?<button type="submit">Switch<span class="wd-sr"> to ([^<]+)/g,
   );
   return {
     text,

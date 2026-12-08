@@ -216,7 +216,7 @@ const planA = await send(cookie, table, "Every other Thursday", "Same as before,
 const leaCookie = await (async () => {
   const h = await (await app.request("/", { headers: { cookie } })).text();
   const lea = must(
-    /name="session" value="([^"]+)" \/>\s*<input type="hidden" name="back"[^>]*>\s*<button type="submit">Switch to <strong>lea@/.exec(
+    /name="session" value="([^"]+)" \/>\s*<input type="hidden" name="back"[^>]*>(?:(?!<\/form>)[\s\S])*?<button type="submit">Switch<span class="wd-sr"> to lea@/.exec(
       h,
     )?.[1],
     "Lea's session",
@@ -586,7 +586,7 @@ writeFileSync(new URL("share-decided.html", OUT), await pizzaDecided.text());
 // Lea is signed in here but not in the group; switched to her, the DM's event offers
 // the switch back (DESIGN §13 rc18). A 404, as the page is not hers to see.
 const leaSession = must(
-  /name="session" value="([^"]+)" \/>\s*<input type="hidden" name="back"[^>]*>\s*<button type="submit">Switch to <strong>lea@/.exec(
+  /name="session" value="([^"]+)" \/>\s*<input type="hidden" name="back"[^>]*>(?:(?!<\/form>)[\s\S])*?<button type="submit">Switch<span class="wd-sr"> to lea@/.exec(
     home,
   )?.[1],
   "Lea's session",

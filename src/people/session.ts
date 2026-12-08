@@ -89,6 +89,7 @@ const accountRowSchema = z.object({
   id: z.string(),
   person_id: z.string(),
   email: z.string(),
+  display_name: z.string().nullable(),
   token_hash: z.string(),
   erase_after: z.string().nullable(),
   google_lost: z.number(),
@@ -110,7 +111,7 @@ export async function resolveAccounts(
   const hashes = await Promise.all(wanted.map(hashToken));
   const slots = Array.from({ length: MAX_ACCOUNTS }, (_, i) => hashes[i] ?? "");
   const rows = await storage.query({
-    sql: `SELECT session.id, session.person_id, person.email, session.token_hash,
+    sql: `SELECT session.id, session.person_id, person.email, person.display_name, session.token_hash,
                  account_deletion.erase_after,
                  EXISTS (SELECT 1 FROM calendar_connection c
                           WHERE c.owner_id = session.person_id AND c.provider = 'google'
@@ -135,6 +136,7 @@ export async function resolveAccounts(
         sessionId: row.id,
         personId: row.person_id,
         email: row.email,
+        name: row.display_name,
         deletesAt: row.erase_after,
         googleLost: row.google_lost === 1,
       });

@@ -40,8 +40,10 @@ it("the page shell escapes its title", () => {
 
 const viewer = {
   email: "ann@example.org",
+  name: null,
+  colour: 1,
   csrfToken: "csrf-ann",
-  others: [{ sessionId: "s-bob", email: "bob@example.org" }],
+  others: [{ sessionId: "s-bob", email: "bob@example.org", name: "Bob", colour: 4 }],
   canAddAccount: true,
   here: "/groups",
   deletesAt: null,
@@ -52,7 +54,7 @@ it("a signed-in page names its account in the header, with the menu (rc18)", () 
   const page = renderPage("Groups", html`<h1>Groups</h1>`, viewer);
   expect(page).toMatch(/<summary>.*Signed in as.*<strong>ann@example\.org<\/strong>/s);
   expect(page).toContain('<input type="hidden" name="session" value="s-bob" />');
-  expect(page).toContain("Switch to <strong>bob@example.org</strong>");
+  expect(page).toContain('Switch<span class="wd-sr"> to bob@example.org</span>');
   expect(page).toContain('<input type="hidden" name="back" value="/groups" />');
   expect(page).toContain("Add another account");
   expect(page).toContain("Sign out of all accounts on this browser");
