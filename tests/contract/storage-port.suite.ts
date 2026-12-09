@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from "vitest";
-import type { StoragePort } from "../../src/db/port.js";
+import { type StoragePort, stmt } from "../../src/db/port.js";
 
 // The storage-port contract suite (DESIGN.md §9): MUST pass on BOTH drivers.
 // tests/contract/sqlite.contract.test.ts runs it against libsql in-memory;
@@ -208,6 +208,135 @@ export function runStoragePortContract(makePort: () => Promise<StoragePort>): vo
         params: ["ovr-cascade"],
       });
       expect(left).toHaveLength(0);
+    });
+
+    // rc68 (DESIGN §10 *An account's picture*): the first blobs. Each test makes its own
+    // person and group, so the shared D1 database's residue never collides.
+    describe("pictures", () => {
+      const BYTES = Uint8Array.from([0xff, 0xd8, 0x00, 0x01, 0x7f, 0x80, 0xfe, 0xff, 0xd9]);
+      const person = (id: string) =>
+        stmt(
+          "INSERT INTO person (id, email, created_at) VALUES (?, ?, ?)",
+          id,
+          `${id}@example.org`,
+          NOW,
+        );
+      const group = (id: string, by: string) =>
+        stmt(
+          "INSERT INTO person_group (id, name, created_by, created_at) VALUES (?, ?, ?, ?)",
+          id,
+          id,
+          by,
+          NOW,
+        );
+      const member = (groupId: string, personId: string) =>
+        stmt(
+          "INSERT INTO group_member (group_id, person_id, role, joined_at) VALUES (?, ?, 'member', ?)",
+          groupId,
+          personId,
+          NOW,
+        );
+      const picture = (id: string, personId: string, groupId: string | null) =>
+        stmt(
+          "INSERT INTO picture (id, person_id, group_id, type, bytes, created_at) VALUES (?, ?, ?, 'image/jpeg', ?, ?)",
+          id,
+          personId,
+          groupId,
+          BYTES,
+          NOW,
+        );
+      const ids = async (port: StoragePort, personId: string) =>
+        (
+          await port.query(stmt("SELECT id FROM picture WHERE person_id = ? ORDER BY id", personId))
+        ).map((r) => r.id);
+
+      it("a picture's bytes come back as the same bytes, on both drivers", async () => {
+        const port = await makePort();
+        await port.batch([person("pic-p1"), picture("pic-1", "pic-p1", null)]);
+        const rows = await port.query(
+          stmt("SELECT type, bytes FROM picture WHERE id = ?", "pic-1"),
+        );
+        expect(rows[0]?.type).toBe("image/jpeg");
+        const bytes = rows[0]?.bytes;
+        expect(bytes).toBeInstanceOf(Uint8Array);
+        expect(bytes instanceof Uint8Array ? [...bytes] : bytes).toEqual([...BYTES]);
+      });
+
+      it("one picture for the account and one per group; a membership starts without “No picture here”", async () => {
+        const port = await makePort();
+        await port.batch([
+          person("pic-p2"),
+          group("pic-g2", "pic-p2"),
+          member("pic-g2", "pic-p2"),
+          picture("pic-2a", "pic-p2", null),
+          picture("pic-2b", "pic-p2", "pic-g2"),
+        ]);
+        await expect(port.batch([picture("pic-2c", "pic-p2", null)])).rejects.toThrow();
+        await expect(port.batch([picture("pic-2d", "pic-p2", "pic-g2")])).rejects.toThrow();
+        expect(await ids(port, "pic-p2")).toEqual(["pic-2a", "pic-2b"]);
+        const flag = await port.query(
+          stmt(
+            "SELECT no_picture FROM group_member WHERE group_id = ? AND person_id = ?",
+            "pic-g2",
+            "pic-p2",
+          ),
+        );
+        expect(flag[0]?.no_picture).toBe(0);
+      });
+
+      it("a group's picture needs the membership, and goes with it", async () => {
+        const port = await makePort();
+        await port.batch([
+          person("pic-p3"),
+          group("pic-g3", "pic-p3"),
+          group("pic-g3x", "pic-p3"),
+          member("pic-g3", "pic-p3"),
+          member("pic-g3x", "pic-p3"),
+          picture("pic-3a", "pic-p3", null),
+          picture("pic-3b", "pic-p3", "pic-g3"),
+          picture("pic-3c", "pic-p3", "pic-g3x"),
+        ]);
+        // Not a member of this group (it does not exist): refused.
+        await expect(port.batch([picture("pic-3d", "pic-p3", "pic-no-group")])).rejects.toThrow();
+        // Leaving takes that group's picture only.
+        await port.batch([
+          stmt("DELETE FROM group_member WHERE group_id = ? AND person_id = ?", "pic-g3", "pic-p3"),
+        ]);
+        expect(await ids(port, "pic-p3")).toEqual(["pic-3a", "pic-3c"]);
+        // Deleting a group takes its members' pictures with the memberships.
+        await port.batch([stmt("DELETE FROM person_group WHERE id = ?", "pic-g3x")]);
+        expect(await ids(port, "pic-p3")).toEqual(["pic-3a"]);
+      });
+
+      it("every picture goes with the person", async () => {
+        const port = await makePort();
+        await port.batch([
+          person("pic-p4"),
+          person("pic-p4o"),
+          group("pic-g4", "pic-p4o"),
+          member("pic-g4", "pic-p4"),
+          picture("pic-4a", "pic-p4", null),
+          picture("pic-4b", "pic-p4", "pic-g4"),
+        ]);
+        await port.batch([stmt("DELETE FROM person WHERE id = ?", "pic-p4")]);
+        expect(await ids(port, "pic-p4")).toEqual([]);
+      });
+
+      it("only the three accepted types are stored", async () => {
+        const port = await makePort();
+        await port.batch([person("pic-p5")]);
+        await expect(
+          port.batch([
+            stmt(
+              "INSERT INTO picture (id, person_id, group_id, type, bytes, created_at) VALUES (?, ?, NULL, 'image/svg+xml', ?, ?)",
+              "pic-5",
+              "pic-p5",
+              BYTES,
+              NOW,
+            ),
+          ]),
+        ).rejects.toThrow();
+      });
     });
 
     it("empty batch is a no-op", async () => {

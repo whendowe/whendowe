@@ -2,6 +2,7 @@
 import { sql } from "drizzle-orm";
 import {
   type AnySQLiteColumn,
+  blob,
   check,
   foreignKey,
   index,
@@ -319,6 +320,9 @@ export const groupMember = sqliteTable(
     showEmail: integer("show_email").notNull().default(0),
     // rc42: the default for "only my own email answers for me" on what is made from the group.
     defaultOwnAnswersOnly: integer("default_own_answers_only").notNull().default(0),
+    // rc68 (DESIGN §10 *An account's picture*): "No picture here", the initial in this group
+    // even when the account has a picture. A flag, not a row in `picture`.
+    noPicture: integer("no_picture").notNull().default(0),
   },
   (t) => [
     unique("group_member_uq").on(t.groupId, t.personId),
@@ -1233,3 +1237,32 @@ export const instanceOperator = sqliteTable("instance_operator", {
   // Null: the setup link made them.
   addedBy: text("added_by").references(() => person.id, { onDelete: "set null" }),
 });
+
+// rc68 (DESIGN §10 *An account's picture*): a photo, its metadata already removed
+// (src/people/picture-file.ts). One row for the account (group_id NULL) and one per group
+// that has its own. The id is random and new on every upload: it is the address the
+// picture is served at, and the only permission to see it.
+export const picture = sqliteTable(
+  "picture",
+  {
+    id: text("id").primaryKey(),
+    personId: text("person_id")
+      .notNull()
+      .references(() => person.id, { onDelete: "cascade" }),
+    groupId: text("group_id"),
+    type: text("type").notNull(),
+    bytes: blob("bytes", { mode: "buffer" }).notNull(),
+    createdAt: text("created_at").notNull(),
+  },
+  (t) => [
+    // A group's picture goes with the membership: leaving, removal and deleting the group.
+    foreignKey({
+      name: "picture_member_fk",
+      columns: [t.groupId, t.personId],
+      foreignColumns: [groupMember.groupId, groupMember.personId],
+    }).onDelete("cascade"),
+    uniqueIndex("picture_account_uq").on(t.personId).where(sql`${t.groupId} IS NULL`),
+    uniqueIndex("picture_group_uq").on(t.personId, t.groupId).where(sql`${t.groupId} IS NOT NULL`),
+    check("picture_type_chk", sql`${t.type} IN ('image/jpeg', 'image/png', 'image/webp')`),
+  ],
+);
