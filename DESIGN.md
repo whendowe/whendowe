@@ -3526,10 +3526,20 @@ ring, so two accounts with similar photos still differ at a glance.
   unpack into an enormous image in every viewer's browser. The request is refused before its
   body is read past the limit (Hono's own `bodyLimit`, no new dependency).
 - **Metadata is taken out before it is stored.** A phone photo can carry where it was taken.
-  The server walks the file's structure and keeps only what draws the image: JPEG segments other
-  than `APPn` (but the `APP0` JFIF header) and `COM`; PNG's critical chunks and the colour
-  chunks; WebP's image chunks, never `EXIF` or `XMP`. A file it can't walk to the end is refused,
-  not stored as it came. This is a small pure module with property tests, not a library.
+  The server walks the file's structure and keeps only what draws the image, and how: JPEG
+  segments other than `APPn` and `COM`, except the `APP0` JFIF header, an `APP2` colour profile
+  and `APP14` Adobe's colour flag; PNG's critical chunks and the colour chunks (`tRNS`, `gAMA`,
+  `cHRM`, `sRGB`, `iCCP`, `sBIT`, `cICP`); WebP's image chunks and its colour profile, never
+  `EXIF` or `XMP`. A file it can't walk to the end is refused, not stored as it came. This is a
+  small pure module with property tests, not a library. *(Amended 2026-12-09, before R1:)*
+  - *Which way up.* A phone stores a portrait photo sideways and says so in its EXIF block, the
+    same block that holds where it was taken. Dropping the block would show the photo on its
+    side, so a JPEG whose EXIF says it is turned gets a new EXIF block of its own, holding that
+    one value and nothing else. The browser-made copy (below) is drawn upright and needs none.
+  - *Colour profiles stay,* in all three: a phone's wide-colour photo looks dull without its own.
+    A profile describes the screen's colours, not the person.
+  - *What follows the image's end is dropped,* not refused: some phones put a short video, or a
+    second picture, after the photo (a "motion photo"), and it is not the picture.
 - Refusals say why and what to do: "That photo is larger than 512 KB. With scripts on, this page
   makes it smaller for you; without them, choose a smaller copy."
 
