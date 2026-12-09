@@ -176,6 +176,8 @@ whendowe/
       capability.ts            # what an account may use where the instance limits it (rc43): grants, the instance default, the operator list
       setup.ts                 # (rc60) the setup link and claiming an instance with no operator; sign-in links made from a shell or another device
       known.ts                 # (rc48) who you already know: people you share a group, event or thread with now, as they are shown there
+      picture-file.ts          # (rc68) pure: an uploaded file's bytes -> a JPEG, PNG or WebP with its metadata removed, or why not; never decodes the image
+      picture.ts               # (rc68) pictures: the account's and a group's, upload and remove, the per-account bound, which one shows where, by random id
     events/                    # MVP-2 (§15): events, who takes part, polls and responses
       event.ts                 # canonical events: create/edit with optimistic revision + change_log; lifecycle
       participation.ts         # who takes part, per event: added by email or copied from a group (rc15)
@@ -243,6 +245,7 @@ whendowe/
       whats-on-busy.ts         # (rc58) the What's on page's script: asks GET /busy and takes out, or marks, what overlaps Google's busy times; no state of its own
       bookmarklet.ts           # (rc61) Add to WhenDoWe: reads the page it is pressed on (schema.org Event, Facebook's page data, Open Graph) and opens GET /save; never fetches
       people-picker.ts         # (rc48) the people picker: chips as plain form fields, read and drawn; one component for Ask, events and groups
+      picture-shrink.ts        # (rc68) the account and group pages' script: the chosen photo's middle square drawn at 256 px and sent as JPEG; no state of its own
       fonts/                   # (rc64) Space Grotesk's Latin and Latin Extended woff2 files and their OFL.txt, pinned to an upstream release
       offline.ts               # (rc66) the service worker's source and its registration script: copies of pages that opt in, the answer queue
       icons/                   # (rc66) the app icon: its two SVGs and the PNGs drawn from them
@@ -268,6 +271,7 @@ whendowe/
         feeds.ts               # GET /feed/<token>.ics (ETag, 304); POST make / replace a feed link (rc34); (rc36) GET /c/<token> and /c/<token>.ics, a group calendar link's page and feed; (rc41) GET /busy, the picker's busy times
         fonts.ts               # (rc64) GET /fonts/<name>-<hash>.woff2: the self-hosted font, immutable
         app-shell.ts           # (rc66) GET /app.webmanifest, /sw.js, the icons and the offline page
+        picture.ts             # (rc68) GET /picture/<id>: a stored picture, immutable, never logged; the upload and remove POSTs live on the account and group pages
     changelog.ts               # append + diff
     held.ts                    # (rc46) a minute to take it back: hold an action, Undo it, the pass that runs what is due; (rc54) also the reconcile tick's emails, held due at once
     mail/
