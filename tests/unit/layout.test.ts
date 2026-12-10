@@ -42,8 +42,11 @@ const viewer = {
   email: "ann@example.org",
   name: null,
   colour: 1,
+  pictureId: null,
   csrfToken: "csrf-ann",
-  others: [{ sessionId: "s-bob", email: "bob@example.org", name: "Bob", colour: 4 }],
+  others: [
+    { sessionId: "s-bob", email: "bob@example.org", name: "Bob", colour: 4, pictureId: null },
+  ],
   canAddAccount: true,
   here: "/groups",
   deletesAt: null,

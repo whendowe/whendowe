@@ -153,6 +153,7 @@ async function build(env: Env): Promise<Built> {
     capabilities: capabilityConfigOf(config),
     // rc60: an instance with no mail provider sends no email; its links are copied instead.
     noMail: config.MAIL_PROVIDER === "disabled",
+    picturesPerAccount: config.PICTURES_PER_ACCOUNT,
   };
   // rc53: a push notification asks the connection's Durable Object to read, which coalesces
   // pokes (connection-do.ts); the request is answered without waiting for the read.

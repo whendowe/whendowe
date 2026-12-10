@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { mkdirSync, writeFileSync } from "node:fs";
+import { crc32, deflateSync } from "node:zlib";
 import { createClient } from "@libsql/client";
 import { createTokenCipher } from "../../src/crypto/tokens.js";
 import { sqliteStoragePort } from "../../src/db/sqlite.js";
@@ -122,12 +123,71 @@ async function signIn(email: string, cookie?: string): Promise<string> {
   return signedIn;
 }
 
+/**
+ * rc68: an example picture, drawn here, not a photo of anyone: a head and shoulders in two
+ * tones on a ground, 128 px square, as a PNG.
+ */
+function examplePicture(): Uint8Array {
+  const size = 128;
+  const rows: number[] = [];
+  for (let y = 0; y < size; y += 1) {
+    rows.push(0);
+    for (let x = 0; x < size; x += 1) {
+      const head = (x - 64) ** 2 + (y - 52) ** 2 < 24 ** 2;
+      const shoulders = (x - 64) ** 2 / 46 ** 2 + (y - 128) ** 2 / 44 ** 2 < 1;
+      rows.push(...(head ? [242, 196, 160] : shoulders ? [47, 107, 74] : [242, 179, 61]));
+    }
+  }
+  const chunk = (type: string, data: Uint8Array) => {
+    const body = Buffer.concat([Buffer.from(type, "ascii"), data]);
+    const out = Buffer.alloc(body.length + 8);
+    out.writeUInt32BE(data.length, 0);
+    body.copy(out, 4);
+    out.writeUInt32BE(crc32(body), body.length + 4);
+    return out;
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(size, 0);
+  ihdr.writeUInt32BE(size, 4);
+  ihdr.set([8, 2, 0, 0, 0], 8);
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", ihdr),
+    chunk("IDAT", deflateSync(Uint8Array.from(rows))),
+    chunk("IEND", new Uint8Array(0)),
+  ]);
+}
+
+/**
+ * rc68: the account in use uploads the example picture on its account page, as anyone
+ * would. The pages link it at /picture/<id>, which a page opened as a file asks for at
+ * file:///picture/<id>; the bytes as served are written beside the pages, under that id,
+ * for the fixture to answer with (fixtures.ts).
+ */
+async function uploadPicture(cookie: string): Promise<void> {
+  const page = await (await app.request("/", { headers: { cookie } })).text();
+  const form = new FormData();
+  form.set("csrf", must(/name="csrf" value="([^"]+)"/.exec(page)?.[1], "CSRF token"));
+  form.set("picture", new File([examplePicture()], "lea.png", { type: "image/png" }));
+  const res = await app.request(`${ACCOUNT_PATH}/picture`, {
+    method: "POST",
+    headers: { cookie },
+    body: form,
+  });
+  if (res.status !== 303) throw new Error(`the picture upload answered ${res.status}`);
+  const after = await (await app.request("/", { headers: { cookie } })).text();
+  const id = must(/<img src="\/picture\/([A-Za-z0-9_-]{22})"/.exec(after)?.[1], "picture id");
+  const served = await app.request(`/picture/${id}`);
+  mkdirSync(new URL("picture/", OUT), { recursive: true });
+  writeFileSync(new URL(`picture/${id}`, OUT), Buffer.from(await served.arrayBuffer()));
+}
+
 // Three accounts on this browser, so the header's menu has someone to switch to; the
-// DM, signed in last, is the one in use.
-const cookie = await signIn(
-  "dm@example.org",
-  await signIn("lea@example.org", await signIn("dm.work@example.org")),
-);
+// DM, signed in last, is the one in use. Lea has a picture (rc68); the DM has none, so
+// most pages' header is the initial and the menu shows both.
+const withLea = await signIn("lea@example.org", await signIn("dm.work@example.org"));
+await uploadPicture(withLea);
+const cookie = await signIn("dm@example.org", withLea);
 const home = await (await app.request("/", { headers: { cookie } })).text();
 const csrf = must(/name="csrf" value="([^"]+)"/.exec(home)?.[1], "CSRF token");
 

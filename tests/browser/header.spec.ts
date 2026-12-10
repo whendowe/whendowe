@@ -48,6 +48,31 @@ test("the header, and its menu open", async ({ page }) => {
   await expect(page).toHaveScreenshot("header-menu.png", await top(page));
 });
 
+/**
+ * The avatar's picture was drawn: loaded, allowed by the page's policy, and decoded at the
+ * example picture's own size (pages.ts draws it 128 px square).
+ */
+async function expectDrawn(page: Page, selector: string): Promise<void> {
+  const img = page.locator(selector);
+  await expect(img).toHaveCount(1);
+  await expect(img).toHaveJSProperty("complete", true);
+  await expect(img).toHaveJSProperty("naturalWidth", 128);
+}
+
+test("an account's picture fills its avatar, in the header and the menu (rc68)", async ({
+  page,
+}) => {
+  // Lea has a picture: beside her Switch in the DM's menu, and in the header where she is in use.
+  await open(page, "home");
+  await page.locator(".wd-who summary").click();
+  await expectDrawn(page, '.wd-acct:has-text("lea@example.org") .wd-av img');
+  // The DM has none: the initial alone.
+  await expect(page.locator(".wd-who summary .wd-av img")).toHaveCount(0);
+
+  await open(page, "visible-elsewhere");
+  await expectDrawn(page, ".wd-who summary .wd-av img");
+});
+
 test.describe("without JavaScript", () => {
   test.use({ javaScriptEnabled: false });
 

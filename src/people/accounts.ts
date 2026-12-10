@@ -25,6 +25,8 @@ export interface Account {
   readonly deletesAt: string | null;
   /** Google stopped accepting this account's calendar connection (rc40): every page says so. */
   readonly googleLost: boolean;
+  /** The account's own picture's id (rc68), or null when it has none. */
+  readonly pictureId: string | null;
 }
 
 /**

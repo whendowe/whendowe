@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { Context, Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { ZodError, z } from "zod";
 import type { StoragePort } from "../../db/port.js";
 import { signOutActive } from "../../people/accounts.js";
@@ -11,6 +12,12 @@ import {
   setAccountHandle,
   setAppearance,
 } from "../../people/person.js";
+import {
+  DEFAULT_PICTURES_PER_ACCOUNT,
+  keepAccountPicture,
+  removeAccountPicture,
+} from "../../people/picture.js";
+import { checkPicture, PICTURE_MAX_BYTES, PICTURE_REFUSALS } from "../../people/picture-file.js";
 import { listSessions, type SessionSummary, type SessionVia } from "../../people/session.js";
 import { deviceSignInLink } from "../../people/setup.js";
 import {
@@ -41,6 +48,8 @@ import {
 import {
   ACCOUNT_PATH,
   appearanceForm,
+  avatar,
+  avatarColour,
   deletionDay,
   type Html,
   html,
@@ -87,6 +96,12 @@ export const EXPORT_PATH = `${ACCOUNT_PATH}/export`;
 export const DELETE_ACCOUNT_PATH = `${ACCOUNT_PATH}/delete`;
 export const DELETION_LINK_PATH = `${ACCOUNT_PATH}/deletion`;
 export const EMAIL_AGAIN_PATH = `${ACCOUNT_PATH}/email-again`;
+/** rc68: the account's picture, uploaded and removed on the account page. */
+export const PICTURE_UPLOAD_PATH = `${ACCOUNT_PATH}/picture`;
+export const PICTURE_REMOVE_PATH = `${ACCOUNT_PATH}/picture/remove`;
+/** A multipart body carries the file and the form's other fields: room for those, no more. */
+const UPLOAD_BODY_LIMIT = PICTURE_MAX_BYTES + 16 * 1024;
+
 export { KEEP_ACCOUNT_PATH };
 
 export interface AccountOptions {
@@ -201,10 +216,42 @@ function deviceSection(csrf: string): Html {
 </form>`;
 }
 
+/**
+ * rc68 (DESIGN §10 *An account's picture*): the account's picture, under the name. A plain
+ * form posting the file, so it works without scripts (rc15).
+ */
+function pictureSection(
+  csrf: string,
+  me: { readonly email: string; readonly name: string | null; readonly pictureId: string | null },
+  error: string | null,
+): Html {
+  const csrfField = html`<input type="hidden" name="csrf" value="${csrf}" />`;
+  return html`<h2>Picture</h2>
+<p class="muted">Everyone who sees your name sees your picture beside it. Without one, they see your initial.</p>
+${error === null ? "" : html`<p class="error">${error}</p>`}
+${
+  me.pictureId === null
+    ? ""
+    : html`<p class="wd-picture-now">${avatar({ ...me, colour: avatarColour(me.email) }, true)}</p>`
+}
+<form method="post" action="${PICTURE_UPLOAD_PATH}" enctype="multipart/form-data">
+  ${csrfField}
+  <p><label>Picture<br /><input type="file" name="picture" accept="image/jpeg,image/png,image/webp" required /></label></p>
+  <p class="muted">A JPEG, PNG or WebP photo, at most 512 KB. Where it was taken, and anything else the file says about it, is removed before it is kept.</p>
+  <p><button type="submit">Upload</button></p>
+</form>
+${
+  me.pictureId === null
+    ? ""
+    : html`<form method="post" action="${PICTURE_REMOVE_PATH}">${csrfField}<button type="submit">Remove picture</button></form>`
+}`;
+}
+
 function accountForm(
   csrf: string,
   handle: string,
   error: string | null,
+  picture: Html,
   optOuts: readonly OptOutView[],
   feed: Html | string,
   google: Html | string,
@@ -219,6 +266,7 @@ ${error === null ? "" : html`<p class="error">${error}</p>`}
   <p><label>Your name<br /><input name="handle" maxlength="40" required value="${handle}" /></label></p>
   <p><button type="submit">Save</button></p>
 </form>
+${picture}
 ${feed}
 ${google}
 ${signedIn}
@@ -647,25 +695,100 @@ ${button("delete", "Delete everything about this address")}`
     html`${deviceSection(me.csrfToken)}
 ${sessionsSection(await listSessions(deps.storage, me.personId, deps.now()), me.sessionId)}`;
 
+  /** The account page, with what went wrong in the name or the picture, if anything. */
+  const accountPage = async (
+    c: Context<AppEnv>,
+    me: SignedIn,
+    handle: string,
+    errors: { readonly name?: string; readonly picture?: string },
+  ) => {
+    const self = c.get("accounts").find((a) => a.personId === me.personId);
+    return page(
+      c,
+      "Your name",
+      accountForm(
+        me.csrfToken,
+        handle,
+        errors.name ?? null,
+        pictureSection(
+          me.csrfToken,
+          { email: me.email, name: self?.name ?? null, pictureId: self?.pictureId ?? null },
+          errors.picture ?? null,
+        ),
+        await optOutsOf(deps.storage, me.email),
+        await feedSection(deps, { personId: me.personId, groupId: null }, me.csrfToken),
+        options.google === undefined ? "" : await options.google(me),
+        await signedInSections(me),
+      ),
+    );
+  };
+
+  /** A picture refused: the account page again, saying why, with the name as it is. */
+  const pictureRefused = async (
+    c: Context<AppEnv>,
+    me: SignedIn,
+    why: string,
+    status: 400 | 413,
+  ) => {
+    const person = await findPersonById(deps.storage, me.personId);
+    return c.html(await accountPage(c, me, person?.displayName ?? "", { picture: why }), status);
+  };
+
+  // rc68: upload the account's picture. The body is refused past the limit before it is
+  // read further (Hono's bodyLimit); the file is checked and its metadata removed before
+  // it is kept (picture-file.ts), and it replaces the one the account had, under a new id.
+  app.post(
+    PICTURE_UPLOAD_PATH,
+    bodyLimit({
+      maxSize: UPLOAD_BODY_LIMIT,
+      onError: async (c) => {
+        const me = requireSignedIn(c);
+        if (me instanceof Response) return me;
+        return pictureRefused(c, me, PICTURE_REFUSALS["too-large"], 413);
+      },
+    }),
+    async (c) => {
+      const me = requireSignedIn(c);
+      if (me instanceof Response) return me;
+      const form = await c.req.parseBody();
+      if (!(await verifyFormCsrf(me, form))) return rejectedPage(c, form);
+      const file = form.picture;
+      if (!(file instanceof File) || file.size === 0) {
+        return pictureRefused(c, me, "Choose a photo to upload first.", 400);
+      }
+      const checked = checkPicture(new Uint8Array(await file.arrayBuffer()));
+      if (!checked.ok) return pictureRefused(c, me, PICTURE_REFUSALS[checked.reason], 400);
+      const kept = await keepAccountPicture(deps.storage, me.personId, checked, {
+        now: deps.now(),
+        limit: deps.picturesPerAccount ?? DEFAULT_PICTURES_PER_ACCOUNT,
+      });
+      if (kept.kind === "full") {
+        return pictureRefused(
+          c,
+          me,
+          "Your account already keeps as many pictures as this instance allows, counting your groups'. Remove one of them to add this one.",
+          400,
+        );
+      }
+      return c.redirect(ACCOUNT_PATH, 303);
+    },
+  );
+
+  // rc68: remove it. The row goes at once, so its address answers 404 from now on.
+  app.post(PICTURE_REMOVE_PATH, async (c) => {
+    const me = requireSignedIn(c);
+    if (me instanceof Response) return me;
+    const form = await c.req.parseBody();
+    if (!(await verifyFormCsrf(me, form))) return rejectedPage(c, form);
+    await removeAccountPicture(deps.storage, me.personId);
+    return c.redirect(ACCOUNT_PATH, 303);
+  });
+
   app.get(ACCOUNT_PATH, async (c) => {
     const me = requireSignedIn(c);
     if (me instanceof Response) return me;
     const person = await findPersonById(deps.storage, me.personId);
-    return c.html(
-      page(
-        c,
-        "Your name",
-        accountForm(
-          me.csrfToken,
-          person?.displayName ?? "",
-          null,
-          await optOutsOf(deps.storage, me.email),
-          await feedSection(deps, { personId: me.personId, groupId: null }, me.csrfToken),
-          options.google === undefined ? "" : await options.google(me),
-          await signedInSections(me),
-        ),
-      ),
-    );
+    return c.html(await accountPage(c, me, person?.displayName ?? "", {}));
   });
 
   // rc60: Sign in on another device. The link is on the page this returns, and nowhere else.
@@ -701,19 +824,7 @@ ${shareBox("Your sign-in link", link.toString(), 2)}${SHARE_BUTTONS}
     const parsed = handleSchema.safeParse(raw);
     if (!parsed.success) {
       return c.html(
-        page(
-          c,
-          "Your name",
-          accountForm(
-            me.csrfToken,
-            raw.slice(0, 40),
-            reason(parsed.error),
-            await optOutsOf(deps.storage, me.email),
-            await feedSection(deps, { personId: me.personId, groupId: null }, me.csrfToken),
-            options.google === undefined ? "" : await options.google(me),
-            await signedInSections(me),
-          ),
-        ),
+        await accountPage(c, me, raw.slice(0, 40), { name: reason(parsed.error) }),
         400,
       );
     }
