@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { test as base, type Page } from "@playwright/test";
 import { z } from "zod";
 import { createApp } from "../../src/web/app.js";
@@ -63,11 +63,35 @@ async function serveFonts(page: Page): Promise<void> {
   });
 }
 
+/**
+ * rc68: a picture the pages link (`/picture/<id>`) is asked for at `file:///picture/<id>`, and
+ * answered with the bytes the app served for it when pages.ts made the pages (the one example
+ * picture, a PNG); any other id is a 404, as the route answers.
+ */
+const PICTURES = new URL("./.pages/picture/", import.meta.url);
+async function servePictures(page: Page): Promise<void> {
+  await page.route("file:///picture/**", async (route) => {
+    const id = new URL(route.request().url()).pathname.split("/").pop() ?? "";
+    let body: Buffer | null = null;
+    try {
+      body = /^[A-Za-z0-9_-]{22}$/.test(id) ? readFileSync(new URL(id, PICTURES)) : null;
+    } catch {
+      body = null;
+    }
+    await route.fulfill(
+      body === null
+        ? { status: 404 }
+        : { status: 200, headers: { "content-type": "image/png" }, body },
+    );
+  });
+}
+
 export const test = base.extend<{ pickerCoverage: { flush: () => Promise<void> } }>({
   // Every navigation by URL ends with the page drawn whole (REDRAW). Not without JavaScript:
   // no frame callback runs there, and with no script nothing is drawn over the first paint.
   page: async ({ page, javaScriptEnabled }, use) => {
     await serveFonts(page);
+    await servePictures(page);
     if (!javaScriptEnabled) {
       await use(page);
       return;

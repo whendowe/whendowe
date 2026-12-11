@@ -91,6 +91,10 @@ export const configSchema = z.object({
   CAPABILITIES_DEFAULT: z.enum(["all", "granted"]).default("all"),
   OPERATOR_EMAILS: z.string().default(""),
 
+  // rc68: how many pictures one account keeps, its own and its groups' together. Groups are
+  // free to make, so without a bound one account could keep a picture in each of thousands.
+  PICTURES_PER_ACCOUNT: z.coerce.number().int().min(1).default(20),
+
   // rc60, Node only. Without TOKEN_ENCRYPTION_KEY, the key is generated into this file on first
   // start and read from it after (deploy/node/key-file.ts): keep it in a volume of its own.
   KEY_FILE: z.string().min(1).default("/keys/token-key"),

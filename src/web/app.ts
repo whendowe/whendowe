@@ -29,6 +29,7 @@ import {
   registerOAuthRoutes,
 } from "./routes/oauth.js";
 import { registerOperatorRoutes } from "./routes/operator.js";
+import { registerPictureRoutes } from "./routes/picture.js";
 import { chooseRunner, registerPlanRoutes, voteLinksRunner } from "./routes/plans.js";
 import { registerRespondRoutes, VOTE_PATH, waitingMarkup } from "./routes/respond.js";
 import { ownerNotice, registerSetupRoutes } from "./routes/setup.js";
@@ -129,6 +130,9 @@ export function createApp(options: AppOptions = {}): Hono<AppEnv> {
   registerFontRoutes(app);
   // rc66: the manifest, the icons, the service worker and its offline page; no cookie either.
   registerAppShellRoutes(app, { paths: [VOTE_PATH, SHARE_PATH], markup: waitingMarkup() });
+
+  // rc68: pictures by their random id, ahead of the session too: one read, no cookie.
+  if (auth !== undefined) registerPictureRoutes(app, auth.storage);
 
   if (auth === undefined) {
     app.use(async (c, next) => {

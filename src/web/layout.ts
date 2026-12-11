@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { type MailCapReachedError, SenderShareReachedError } from "../mail/capped.js";
 import { UNAVAILABLE } from "../people/capability.js";
+import { pictureUrl } from "../people/picture.js";
 import { RETAIN_CHOICES, retainLabel } from "../privacy/retention.js";
 import { META_CONTENT_SECURITY_POLICY } from "./csp.js";
 import { escapeHtml } from "./escape.js";
@@ -171,6 +172,8 @@ export interface Avatar {
   readonly name: string | null;
   /** 1…6: which people colour, from avatarColour. */
   readonly colour: number;
+  /** rc68: the account's picture's id, drawn over the initial; null when it has none. */
+  readonly pictureId: string | null;
 }
 
 /** The people colours an avatar is drawn in (layout.ts :root --f1…--f6). */
@@ -196,9 +199,14 @@ export function initialOf(a: Pick<Avatar, "name" | "email">): string {
   return first.done === true ? "?" : first.value.segment.toUpperCase();
 }
 
-/** The avatar itself: decoration, as the address or "Signed in as" beside it says who. */
-function avatar(a: Avatar, big = false): Html {
-  return html`<span class="wd-av wd-f${a.colour}${big ? " wd-big" : ""}" aria-hidden="true">${initialOf(a)}</span>`;
+/**
+ * The avatar itself: decoration, as the address or "Signed in as" beside it says who. A
+ * picture (rc68) covers the initial, which stays beneath it for a page read offline or a
+ * picture still on its way; the account's colour is kept as a thin ring.
+ */
+export function avatar(a: Avatar, big = false): Html {
+  const picture = a.pictureId === null ? "" : html`<img src="${pictureUrl(a.pictureId)}" alt="" />`;
+  return html`<span class="wd-av wd-f${a.colour}${big ? " wd-big" : ""}${a.pictureId === null ? "" : " wd-pic"}" aria-hidden="true">${initialOf(a)}${picture}</span>`;
 }
 
 /** Name over address, or the address alone. */
@@ -524,11 +532,15 @@ ${
     border-radius: 999px; background: transparent; color: var(--fg); }
   button.primary { background: var(--accent); color: var(--on); border: 2px solid var(--fill-edge); border-radius: 12px; font-weight: 700; box-shadow: 3px 3px 0 var(--shadow); }
   button.primary:active { transform: translate(3px, 3px); box-shadow: none; }
-  input:not([type=checkbox]):not([type=radio]):not([type=hidden]), select, textarea { font: inherit; min-height: 44px;
+  input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not([type=file]), select, textarea { font: inherit; min-height: 44px;
     box-sizing: border-box; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--fg); }
   textarea { padding: 10px 12px; }
   input[type=checkbox], input[type=radio] { accent-color: var(--fg); }
   input[type=email] { width: 100%; }
+  /* rc68: a file field is its button, drawn as every other, with the file's name beside it. */
+  input[type=file] { font: inherit; max-width: 100%; color: var(--muted); }
+  input[type=file]::file-selector-button { font: inherit; font-weight: 600; min-height: 44px; padding: 0 16px; margin-right: 12px;
+    cursor: pointer; border: 1.5px solid var(--edge); border-radius: 999px; background: transparent; color: var(--fg); }
   /* rc64 L7: a list is a list of lines (DESIGN §10 *One look*); a list inside a line is quieter. */
   ul:not([class]), ul.lines { list-style: none; padding: 0; margin: 0 0 1rem; }
   ul:not([class]) > li, ul.lines > li { padding: 10px 0; border-bottom: 1px solid var(--line); }
@@ -565,6 +577,9 @@ ${
   .wd-av { flex: none; display: inline-grid; place-items: center; width: 36px; height: 36px; border-radius: 50%;
     background: var(--fc); color: var(--on); font: 700 18px/1 var(--display); }
   .wd-av.wd-big { width: 48px; height: 48px; font-size: 24px; }
+  /* rc68: a picture fills the circle, cropped by the page; the colour stays as a ring. */
+  .wd-av.wd-pic { position: relative; box-shadow: 0 0 0 2px var(--fc); }
+  .wd-av img { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
   .wd-f1 { --fc: var(--f1); } .wd-f2 { --fc: var(--f2); } .wd-f3 { --fc: var(--f3); }
   .wd-f4 { --fc: var(--f4); } .wd-f5 { --fc: var(--f5); } .wd-f6 { --fc: var(--f6); }
   .wd-id { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; overflow-wrap: anywhere; }

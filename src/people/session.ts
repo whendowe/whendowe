@@ -93,6 +93,7 @@ const accountRowSchema = z.object({
   token_hash: z.string(),
   erase_after: z.string().nullable(),
   google_lost: z.number(),
+  picture_id: z.string().nullable(),
 });
 
 /**
@@ -112,12 +113,13 @@ export async function resolveAccounts(
   const slots = Array.from({ length: MAX_ACCOUNTS }, (_, i) => hashes[i] ?? "");
   const rows = await storage.query({
     sql: `SELECT session.id, session.person_id, person.email, person.display_name, session.token_hash,
-                 account_deletion.erase_after,
+                 account_deletion.erase_after, picture.id AS picture_id,
                  EXISTS (SELECT 1 FROM calendar_connection c
                           WHERE c.owner_id = session.person_id AND c.provider = 'google'
                             AND c.status = 'auth_error') AS google_lost
           FROM session JOIN person ON person.id = session.person_id
           LEFT JOIN account_deletion ON account_deletion.person_id = session.person_id
+          LEFT JOIN picture ON picture.person_id = session.person_id AND picture.group_id IS NULL
           WHERE session.token_hash IN (${SLOTS})
             AND session.revoked_at IS NULL AND session.expires_at > ?`,
     params: [...slots, options.now],
@@ -139,6 +141,7 @@ export async function resolveAccounts(
         name: row.display_name,
         deletesAt: row.erase_after,
         googleLost: row.google_lost === 1,
+        pictureId: row.picture_id,
       });
     }
   });

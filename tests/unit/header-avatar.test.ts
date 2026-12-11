@@ -17,6 +17,7 @@ const ann: Viewer = {
   email: "ann@example.org",
   name: null,
   colour: 2,
+  pictureId: null,
   csrfToken: "csrf-ann",
   others: [],
   canAddAccount: true,
@@ -66,8 +67,14 @@ it("with several accounts, the address shows beside the avatar, and each other a
     ...ann,
     name: "Ann",
     others: [
-      { sessionId: "s-bob", email: "bob@example.org", name: "<b>Bob</b>", colour: 5 },
-      { sessionId: "s-cy", email: "cy@example.org", name: null, colour: 2 },
+      {
+        sessionId: "s-bob",
+        email: "bob@example.org",
+        name: "<b>Bob</b>",
+        colour: 5,
+        pictureId: null,
+      },
+      { sessionId: "s-cy", email: "cy@example.org", name: null, colour: 2, pictureId: null },
     ],
   });
   expect(page).toContain('<details class="wd-who wd-many">');

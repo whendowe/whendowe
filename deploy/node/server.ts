@@ -116,6 +116,7 @@ const auth: AuthDeps = {
   capabilities: capabilityConfigOf(config),
   // rc60: an instance with no mail provider sends no email; its links are copied instead.
   noMail: config.MAIL_PROVIDER === "disabled",
+  picturesPerAccount: config.PICTURES_PER_ACCOUNT,
   // rc60: the setup link is used, so SETUP_LINK_FILE goes. Failing to remove it changes nothing:
   // a used link opens no door.
   onClaimed: async () => {

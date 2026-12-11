@@ -378,6 +378,9 @@ export async function eraseAccount(
     // foreign key would; said here, as the others are.
     { sql: "UPDATE event_participation SET added_by = NULL WHERE added_by = ?", params: [p] },
     { sql: "UPDATE plan_thread_member SET added_by = NULL WHERE added_by = ?", params: [p] },
+    // rc68: their pictures, the account's and every group's; their addresses answer 404 now.
+    // The cascade would; said here, as the others are.
+    { sql: "DELETE FROM picture WHERE person_id = ?", params: [p] },
     { sql: "DELETE FROM person WHERE id = ?", params: [p] },
     {
       sql: "INSERT INTO erasure_ledger (kind, id, erased_at) VALUES ('person', ?, ?) ON CONFLICT DO NOTHING",

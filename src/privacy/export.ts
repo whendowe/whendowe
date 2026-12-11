@@ -6,6 +6,7 @@ import { canSee } from "../events/participation.js";
 import { listFeeds, listKeptLinks } from "../feeds/feed.js";
 import { sentThisMonth } from "../mail/capped.js";
 import { visibilitySchema } from "../people/invite.js";
+import { accountPictureDataUrl } from "../people/picture.js";
 import { listAskDrafts } from "../plans/ask.js";
 
 // "Download your data" (DESIGN §10 rc21, GDPR Art. 15 and 20): one JSON document of the
@@ -164,7 +165,13 @@ export async function exportPerson(storage: StoragePort, personId: string, now: 
 
   return {
     exported_at: now,
-    account: { email: account.email, name: account.display_name, created_at: account.created_at },
+    account: {
+      email: account.email,
+      name: account.display_name,
+      created_at: account.created_at,
+      // rc68: the picture as it is kept (its metadata already removed), as a data: URL.
+      picture: await accountPictureDataUrl(storage, personId),
+    },
     groups: groups.map((g) => ({
       name: g.name,
       role: g.role,
