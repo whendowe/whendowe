@@ -8,6 +8,7 @@ import { askDragAssets } from "../../src/web/ask-drag.js";
 import { CONTENT_SECURITY_POLICY, SCRIPT_HASHES } from "../../src/web/csp.js";
 import { REGISTER_WORKER, SHARE_BUTTONS, ZONE_GUESS } from "../../src/web/layout.js";
 import { pickerAssets } from "../../src/web/picker.js";
+import { pictureShrinkAssets } from "../../src/web/picture-shrink.js";
 import { busyAssets, planAssets } from "../../src/web/plan-editor.js";
 import { answerViewAssets } from "../../src/web/routes/respond.js";
 import { whatsOnBusyAssets } from "../../src/web/whats-on-busy.js";
@@ -26,6 +27,7 @@ const SHIPPED = [
   whatsOnBusyAssets().value,
   answerViewAssets().value,
   REGISTER_WORKER.value,
+  pictureShrinkAssets().value,
 ];
 
 function bodyOf(assets: string): string {

@@ -57,6 +57,7 @@ import {
   SHARE_BUTTONS,
   shareBox,
 } from "../layout.js";
+import { pictureShrinkAssets } from "../picture-shrink.js";
 import {
   type AppEnv,
   page,
@@ -236,10 +237,11 @@ ${
 }
 <form method="post" action="${PICTURE_UPLOAD_PATH}" enctype="multipart/form-data">
   ${csrfField}
-  <p><label>Picture<br /><input type="file" name="picture" accept="image/jpeg,image/png,image/webp" required /></label></p>
-  <p class="muted">A JPEG, PNG or WebP photo, at most 512 KB. Where it was taken, and anything else the file says about it, is removed before it is kept.</p>
+  <p><label>Picture<br /><input type="file" name="picture" accept="image/jpeg,image/png,image/webp" required data-picture-shrink /></label></p>
+  <p class="muted">A JPEG, PNG or WebP photo; the circle shows its middle. With scripts on, this page makes a large photo smaller for you; without them, at most 512 KB. Where it was taken, and anything else the file says about it, is removed before it is kept.</p>
   <p><button type="submit">Upload</button></p>
 </form>
+${pictureShrinkAssets()}
 ${
   me.pictureId === null
     ? ""
