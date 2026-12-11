@@ -104,6 +104,11 @@ export async function findOrCreatePerson(
 export interface Shown {
   readonly name: string;
   readonly email: string | null;
+  /**
+   * rc68: their picture's id, drawn before the name where people are listed (§10 *An
+   * account's picture*); absent without one, and wherever the query doesn't read it.
+   */
+  readonly pictureId?: string;
 }
 
 /** The columns every "who" query reads alongside a person: theirs, and their row here. */
@@ -118,6 +123,8 @@ export const shownRowSchema = z.object({
    * NULL where it never was (a group, someone who joined by themselves, a row from before).
    */
   added_by: z.string().nullable(),
+  /** rc68: read only by the lists that draw pictures (ACCOUNT_PICTURE_ID); absent elsewhere. */
+  picture_id: z.string().nullable().default(null),
 });
 
 export type ShownRow = z.infer<typeof shownRowSchema>;
@@ -130,7 +137,7 @@ export type ShownRow = z.infer<typeof shownRowSchema>;
  */
 export function shownAs(
   personId: string,
-  row: ShownRow,
+  row: z.input<typeof shownRowSchema>,
   containerId: string,
   viewerId: string | null,
 ): Shown {
@@ -139,7 +146,9 @@ export function shownAs(
   const given = row.added_by === null ? null : row.handle;
   const name = own ?? row.display_name ?? given ?? guestName(containerId, personId);
   const typed = row.added_by !== null && row.added_by === viewerId && row.display_name === null;
-  return { name, email: row.show_email === 1 || typed ? row.email : null };
+  const email = row.show_email === 1 || typed ? row.email : null;
+  const pictureId = row.picture_id ?? null;
+  return pictureId === null ? { name, email } : { name, email, pictureId };
 }
 
 /**
