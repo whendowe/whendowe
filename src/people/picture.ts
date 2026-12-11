@@ -16,6 +16,14 @@ export const DEFAULT_PICTURES_PER_ACCOUNT = 20;
 export const PICTURE_PATH = "/picture";
 export const pictureUrl = (id: string): string => `${PICTURE_PATH}/${id}`;
 
+/**
+ * rc68 R4: the account's picture id for the person aliased `p`, read by the lists that draw a
+ * picture beside a name (§10 "Where others see it"): a group's members, an event's Taking
+ * part, a thread's members on the answer pages. A constant, never built from input (§13).
+ */
+export const ACCOUNT_PICTURE_ID =
+  "(SELECT pic.id FROM picture pic WHERE pic.person_id = p.id AND pic.group_id IS NULL)";
+
 /** A picture id: 128 random bits, base64url, 22 characters. New on every upload. */
 export function newPictureId(): string {
   return bytesToBase64Url(crypto.getRandomValues(new Uint8Array(16)));

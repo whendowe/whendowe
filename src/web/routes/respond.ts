@@ -70,6 +70,7 @@ import { isSuppressed, recordUnsentMail } from "../../privacy/suppression.js";
 import {
   type Html,
   html,
+  namePicture,
   ownAnswersForm,
   PLANS_PATH,
   type Preview,
@@ -377,13 +378,18 @@ const SAID_WORD: Record<Said, string> = {
 };
 
 /** Who answers on a page: you first, as "you", then the others in the thread (rc65). */
-function peopleOf(voter: Voter): { readonly personId: string; readonly name: string }[] {
+function peopleOf(voter: Voter): {
+  readonly personId: string;
+  readonly name: string;
+  readonly pictureId: string | null;
+}[] {
   return [
     ...voter.members.filter((m) => m.personId === voter.personId),
     ...voter.members.filter((m) => m.personId !== voter.personId),
   ].map((m) => ({
     personId: m.personId,
     name: m.personId === voter.personId ? "you" : memberName(m),
+    pictureId: m.shown.pictureId ?? null,
   }));
 }
 
@@ -429,6 +435,7 @@ export function leadingOf<T>(
 function othersSaid(voter: Voter, p: Plan, chosen: ReadonlyMap<string, VoteValue>): Html {
   const people = peopleOf(voter).map((m) => ({
     name: m.name,
+    pictureId: m.pictureId,
     said: saidBy(voter, p, chosen, m.personId),
   }));
   const can = people.filter((x) => comes(x.said)).length;
@@ -437,7 +444,8 @@ function othersSaid(voter: Voter, p: Plan, chosen: ReadonlyMap<string, VoteValue
       people
         .filter((x) => x.said === a)
         .map(
-          (x) => html`<li class="a-${a}">${x.name}<span class="vh">: ${SAID_WORD[a]}</span></li>`,
+          (x) =>
+            html`<li class="a-${a}">${namePicture(x.pictureId)}${x.name}<span class="vh">: ${SAID_WORD[a]}</span></li>`,
         ),
   )}</ul></div>`;
 }

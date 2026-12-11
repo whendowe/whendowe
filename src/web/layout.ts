@@ -259,10 +259,25 @@ function accountHeader(v: Viewer): Html {
  * A person as others see them in one group, event or thread (DESIGN §10 rc21): their
  * handle, and their address only where they chose to show it.
  */
-export function who(shown: { readonly name: string; readonly email: string | null }): Html {
+export function who(shown: {
+  readonly name: string;
+  readonly email: string | null;
+  readonly pictureId?: string | null;
+}): Html {
+  const pictured = html`${namePicture(shown.pictureId ?? null)}${shown.name}`;
   return shown.email === null
-    ? html`${shown.name}`
-    : html`${shown.name} <span class="muted">${shown.email}</span>`;
+    ? pictured
+    : html`${pictured} <span class="muted">${shown.email}</span>`;
+}
+
+/**
+ * rc68 R4 (§10 *An account's picture*, "Where others see it"): a small round picture before a
+ * listed name, or nothing without one. The circle is drawn by the page, not the server.
+ */
+export function namePicture(pictureId: string | null): Html | string {
+  return pictureId === null
+    ? ""
+    : html`<img class="wd-namepic" src="${pictureUrl(pictureId)}" alt="" />`;
 }
 
 /** How the viewer appears in one group, event or thread: its form (DESIGN §10 rc21). */
@@ -580,6 +595,7 @@ ${
   /* rc68: a picture fills the circle, cropped by the page; the colour stays as a ring. */
   .wd-av.wd-pic { position: relative; box-shadow: 0 0 0 2px var(--fc); }
   .wd-av img { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
+  .wd-namepic { width: 1.5em; height: 1.5em; margin: -0.25em 0.35em -0.25em 0; border-radius: 50%; object-fit: cover; vertical-align: middle; }
   .wd-f1 { --fc: var(--f1); } .wd-f2 { --fc: var(--f2); } .wd-f3 { --fc: var(--f3); }
   .wd-f4 { --fc: var(--f4); } .wd-f5 { --fc: var(--f5); } .wd-f6 { --fc: var(--f6); }
   .wd-id { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; overflow-wrap: anywhere; }
