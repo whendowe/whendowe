@@ -185,6 +185,21 @@ export async function removeAccountPicture(storage: StoragePort, personId: strin
   ]);
 }
 
+/**
+ * rc68 R6: every picture the person has, the account's and each group's, removed at once — how
+ * an operator answers a report of an offensive picture. Their addresses answer 404 from now on,
+ * and where the person's name is shown, their initial comes back. A group's "no picture here"
+ * stays as they chose it. How many there were, for the operator's notice.
+ */
+export async function removeEveryPicture(storage: StoragePort, personId: string): Promise<number> {
+  const rows = await storage.query({
+    sql: "SELECT count(*) AS n FROM picture WHERE person_id = ?",
+    params: [personId],
+  });
+  await storage.batch([{ sql: "DELETE FROM picture WHERE person_id = ?", params: [personId] }]);
+  return z.number().parse(rows[0]?.n);
+}
+
 /** The account's picture id, or null when it has none. */
 export async function accountPictureId(
   storage: StoragePort,

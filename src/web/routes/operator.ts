@@ -12,7 +12,8 @@ import {
   listGrants,
   revokeCapability,
 } from "../../people/capability.js";
-import { normalizeEmail } from "../../people/person.js";
+import { findPersonByEmail, normalizeEmail } from "../../people/person.js";
+import { removeEveryPicture } from "../../people/picture.js";
 import { isKeptOperator, listKeptOperators } from "../../people/setup.js";
 import { type Html, html } from "../layout.js";
 import {
@@ -28,6 +29,8 @@ import type { AuthDeps } from "./auth.js";
 // The operator page (DESIGN §10 rc43): who holds which capability, granted and revoked by
 // address. Only the instance's operators see it; for everyone else, and on an instance with
 // none, it doesn't exist (404). It shows addresses and capabilities, never anything else.
+// rc68 R6: it also removes anyone's pictures by address, to answer a report of an offensive
+// one (DESIGN §10 *An account's picture*), without showing them.
 
 export const OPERATOR_PATH = "/operator";
 
@@ -79,6 +82,12 @@ ${
           )}</li>`,
       )}</ul>`
 }
+<h2>Pictures</h2>
+<p class="muted">To answer a report of an offensive picture: this removes every picture the account has, its own and any it chose for a group, and wherever its name is shown its initial comes back. This page never shows the pictures.</p>
+<form method="post" action="${OPERATOR_PATH}/pictures">${csrf}
+  <p><label>Email address<br /><input name="email" type="email" required /></label></p>
+  <p><button type="submit">Remove their pictures</button></p>
+</form>
 <h2>Log</h2>
 ${
   changes.length === 0
@@ -176,5 +185,31 @@ export function registerOperatorRoutes(
       now: deps.now(),
     });
     return c.redirect(OPERATOR_PATH, 303);
+  });
+
+  app.post(`${OPERATOR_PATH}/pictures`, async (c) => {
+    const me = await operator(c);
+    if (me instanceof Response) return me;
+    const form = await c.req.parseBody();
+    if (!(await verifyFormCsrf(me, form))) return rejectedPage(c, form);
+    let email: string;
+    try {
+      email = normalizeEmail(typeof form.email === "string" ? form.email : "");
+    } catch {
+      return render(c, me, html`<p class="error">That isn't an email address.</p>`, 400);
+    }
+    const person = await findPersonByEmail(deps.storage, email);
+    if (person === null)
+      return render(c, me, html`<p class="notice">No account has the address ${email}.</p>`);
+    const removed = await removeEveryPicture(deps.storage, person.id);
+    return render(
+      c,
+      me,
+      html`<p class="notice">${
+        removed === 0
+          ? html`${email} has no picture.`
+          : html`Removed ${email}'s ${removed === 1 ? "picture" : `${removed} pictures`}. Their addresses no longer answer, though a browser that showed one may keep a copy for up to a week.`
+      }</p>`,
+    );
   });
 }
