@@ -36,8 +36,10 @@ test("your calendar feed: the link to copy, the ways in, and how slowly Google r
     `https://calendar.google.com/calendar/r?cid=${encodeURIComponent(webcal)}`,
   );
   await expect(page.getByText("Google Calendar checks a feed every few hours")).toBeVisible();
-  // The link is new on every render; mask it, not the section.
-  await page.locator("#feed").scrollIntoViewIfNeeded();
+  // In place before the screenshot, on a whole pixel (fixtures.ts, scrollIntoPlace): once the
+  // page grew taller than a phone, scrolled into view by itself it came out a shade different
+  // in CI from one paint to the next. The link is new on every render; mask it, not the section.
+  expect(await scrollIntoPlace(page, ".pl:has(#feed)")).toBe(true);
   await expect(page).toHaveScreenshot("account-feed.png", { mask: [box] });
   const copy = page.locator("[data-copy]");
   await copy.click();
