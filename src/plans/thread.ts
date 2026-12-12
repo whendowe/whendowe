@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { SqlStatement, StoragePort } from "../db/port.js";
 import { uuidv7 } from "../ids.js";
 import { type Shown, shownAs, shownRowSchema, type Typed } from "../people/person.js";
-import { ACCOUNT_PICTURE_ID } from "../people/picture.js";
+import { THREAD_MEMBER_PICTURE_ID } from "../people/picture.js";
 import { hashToken, issueToken } from "../people/tokens.js";
 import { collect } from "../privacy/purge.js";
 
@@ -306,7 +306,7 @@ export async function threadMembers(
       sql: `SELECT m.person_id, p.email, p.display_name, m.handle,
               CASE WHEN (SELECT t.verified_at FROM plan_thread t WHERE t.id = m.thread_id) IS NULL
                 THEN m.show_email ELSE 1 END AS show_email,
-              m.added_by, p.guest_at, m.own_answers_only, ${ACCOUNT_PICTURE_ID} AS picture_id
+              m.added_by, p.guest_at, m.own_answers_only, ${THREAD_MEMBER_PICTURE_ID} AS picture_id
             FROM plan_thread_member m JOIN person p ON p.id = m.person_id
             WHERE m.thread_id = ? ORDER BY m.created_at, m.person_id`,
       params: [threadId],

@@ -2,6 +2,12 @@
 import type { Hono } from "hono";
 import type { StoragePort } from "../../db/port.js";
 import { PICTURE_PATH, pictureById } from "../../people/picture.js";
+import {
+  checkPicture,
+  PICTURE_MAX_BYTES,
+  PICTURE_REFUSALS,
+  type PictureType,
+} from "../../people/picture-file.js";
 import type { AppEnv } from "../session.js";
 
 // rc68 (DESIGN §10 *An account's picture*): a stored picture, served by the instance. The
@@ -32,4 +38,32 @@ export function registerPictureRoutes(app: Hono<AppEnv>, storage: StoragePort): 
       "Cache-Control": "private, max-age=604800, immutable",
     });
   });
+}
+
+/** A multipart body carries the file and the form's other fields: room for those, no more. */
+export const UPLOAD_BODY_LIMIT = PICTURE_MAX_BYTES + 16 * 1024;
+
+/** Said when the account holds as many pictures as the instance allows (§10 *A bound*). */
+export const PICTURES_FULL =
+  "Your account already keeps as many pictures as this instance allows, counting your groups'. Remove one of them to add this one.";
+
+/**
+ * The picture a form's `picture` field holds, checked and with its metadata removed
+ * (picture-file.ts); or why it is refused, as the page should say it. The account page and a
+ * group's take it the same way.
+ */
+export async function receivedPicture(
+  form: Readonly<Record<string, unknown>>,
+): Promise<
+  | { readonly ok: true; readonly type: PictureType; readonly bytes: Uint8Array }
+  | { readonly ok: false; readonly why: string }
+> {
+  const file = form.picture;
+  if (!(file instanceof File) || file.size === 0) {
+    return { ok: false, why: "Choose a photo to upload first." };
+  }
+  const checked = checkPicture(new Uint8Array(await file.arrayBuffer()));
+  return checked.ok
+    ? { ok: true, type: checked.type, bytes: checked.bytes }
+    : { ok: false, why: PICTURE_REFUSALS[checked.reason] };
 }

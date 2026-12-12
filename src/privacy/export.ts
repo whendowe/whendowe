@@ -6,7 +6,7 @@ import { canSee } from "../events/participation.js";
 import { listFeeds, listKeptLinks } from "../feeds/feed.js";
 import { sentThisMonth } from "../mail/capped.js";
 import { visibilitySchema } from "../people/invite.js";
-import { accountPictureDataUrl } from "../people/picture.js";
+import { accountPictureDataUrl, groupPictureForExport } from "../people/picture.js";
 import { listAskDrafts } from "../plans/ask.js";
 
 // "Download your data" (DESIGN §10 rc21, GDPR Art. 15 and 20): one JSON document of the
@@ -40,13 +40,14 @@ export async function exportPerson(storage: StoragePort, personId: string, now: 
   const groups = await all(
     storage,
     {
+      group_id: z.string(),
       name: z.string(),
       role: z.string(),
       handle: nullable,
       show_email: z.number(),
       joined_at: z.string(),
     },
-    `SELECT g.name, m.role, m.handle, m.show_email, m.joined_at
+    `SELECT m.group_id, g.name, m.role, m.handle, m.show_email, m.joined_at
      FROM group_member m JOIN person_group g ON g.id = m.group_id
      WHERE m.person_id = ? ORDER BY m.joined_at`,
     [personId],
@@ -172,13 +173,17 @@ export async function exportPerson(storage: StoragePort, personId: string, now: 
       // rc68: the picture as it is kept (its metadata already removed), as a data: URL.
       picture: await accountPictureDataUrl(storage, personId),
     },
-    groups: groups.map((g) => ({
-      name: g.name,
-      role: g.role,
-      your_name_here: g.handle,
-      email_shown_here: g.show_email === 1,
-      joined_at: g.joined_at,
-    })),
+    groups: await Promise.all(
+      groups.map(async (g) => ({
+        name: g.name,
+        role: g.role,
+        your_name_here: g.handle,
+        email_shown_here: g.show_email === 1,
+        // rc68 R5: "account", "none", or the picture there as a data: URL.
+        your_picture_here: await groupPictureForExport(storage, personId, g.group_id),
+        joined_at: g.joined_at,
+      })),
+    ),
     events: events.map((e) => {
       const see = (part: Parameters<typeof canSee>[1]) => canSee(e.visibility, part);
       return {

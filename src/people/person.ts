@@ -123,7 +123,7 @@ export const shownRowSchema = z.object({
    * NULL where it never was (a group, someone who joined by themselves, a row from before).
    */
   added_by: z.string().nullable(),
-  /** rc68: read only by the lists that draw pictures (ACCOUNT_PICTURE_ID); absent elsewhere. */
+  /** rc68: read only by the lists that draw pictures (picture.ts: MEMBER_PICTURE_ID and the like); absent elsewhere. */
   picture_id: z.string().nullable().default(null),
 });
 
