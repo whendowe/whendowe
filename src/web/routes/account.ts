@@ -17,7 +17,7 @@ import {
   keepAccountPicture,
   removeAccountPicture,
 } from "../../people/picture.js";
-import { checkPicture, PICTURE_MAX_BYTES, PICTURE_REFUSALS } from "../../people/picture-file.js";
+import { PICTURE_REFUSALS } from "../../people/picture-file.js";
 import { listSessions, type SessionSummary, type SessionVia } from "../../people/session.js";
 import { deviceSignInLink } from "../../people/setup.js";
 import {
@@ -69,6 +69,7 @@ import {
 } from "../session.js";
 import { type AuthDeps, CONFIRM_PATH } from "./auth.js";
 import { feedSection } from "./feeds.js";
+import { PICTURES_FULL, receivedPicture, UPLOAD_BODY_LIMIT } from "./picture.js";
 
 // Your account (DESIGN §10 rc21 *Privacy basics*): the handle others see by default,
 // your data, and deleting the account.
@@ -100,8 +101,6 @@ export const EMAIL_AGAIN_PATH = `${ACCOUNT_PATH}/email-again`;
 /** rc68: the account's picture, uploaded and removed on the account page. */
 export const PICTURE_UPLOAD_PATH = `${ACCOUNT_PATH}/picture`;
 export const PICTURE_REMOVE_PATH = `${ACCOUNT_PATH}/picture/remove`;
-/** A multipart body carries the file and the form's other fields: room for those, no more. */
-const UPLOAD_BODY_LIMIT = PICTURE_MAX_BYTES + 16 * 1024;
 
 export { KEEP_ACCOUNT_PATH };
 
@@ -228,7 +227,7 @@ function pictureSection(
 ): Html {
   const csrfField = html`<input type="hidden" name="csrf" value="${csrf}" />`;
   return html`<h2>Picture</h2>
-<p class="muted">Everyone who sees your name sees your picture beside it. Without one, they see your initial.</p>
+<p class="muted">Everyone who sees your name sees your picture beside it, except in a group where you chose another or none. Without one, they see your initial.</p>
 ${error === null ? "" : html`<p class="error">${error}</p>`}
 ${
   me.pictureId === null
@@ -754,24 +753,13 @@ ${sessionsSection(await listSessions(deps.storage, me.personId, deps.now()), me.
       if (me instanceof Response) return me;
       const form = await c.req.parseBody();
       if (!(await verifyFormCsrf(me, form))) return rejectedPage(c, form);
-      const file = form.picture;
-      if (!(file instanceof File) || file.size === 0) {
-        return pictureRefused(c, me, "Choose a photo to upload first.", 400);
-      }
-      const checked = checkPicture(new Uint8Array(await file.arrayBuffer()));
-      if (!checked.ok) return pictureRefused(c, me, PICTURE_REFUSALS[checked.reason], 400);
-      const kept = await keepAccountPicture(deps.storage, me.personId, checked, {
+      const received = await receivedPicture(form);
+      if (!received.ok) return pictureRefused(c, me, received.why, 400);
+      const kept = await keepAccountPicture(deps.storage, me.personId, received, {
         now: deps.now(),
         limit: deps.picturesPerAccount ?? DEFAULT_PICTURES_PER_ACCOUNT,
       });
-      if (kept.kind === "full") {
-        return pictureRefused(
-          c,
-          me,
-          "Your account already keeps as many pictures as this instance allows, counting your groups'. Remove one of them to add this one.",
-          400,
-        );
-      }
+      if (kept.kind === "full") return pictureRefused(c, me, PICTURES_FULL, 400);
       return c.redirect(ACCOUNT_PATH, 303);
     },
   );

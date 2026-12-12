@@ -4,7 +4,7 @@ import type { SqlStatement, StoragePort } from "../db/port.js";
 import { uuidv7 } from "../ids.js";
 import { collect } from "../privacy/purge.js";
 import { type Shown, shownAs, shownRowSchema } from "./person.js";
-import { ACCOUNT_PICTURE_ID } from "./picture.js";
+import { MEMBER_PICTURE_ID } from "./picture.js";
 
 /**
  * What a person may change, and what they see (DESIGN §10 rc7). Here, with a group member's
@@ -153,7 +153,7 @@ export async function listMembers(
 ): Promise<GroupMemberView[]> {
   const rows = await storage.query({
     sql: `SELECT p.id AS person_id, p.email, p.display_name, m.handle, m.show_email,
-                 NULL AS added_by, m.role, ${ACCOUNT_PICTURE_ID} AS picture_id
+                 NULL AS added_by, m.role, ${MEMBER_PICTURE_ID} AS picture_id
           FROM group_member m JOIN person p ON p.id = m.person_id
           WHERE m.group_id = ?
           ORDER BY m.role = 'organizer' DESC, m.joined_at, p.id`,

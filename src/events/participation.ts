@@ -17,7 +17,7 @@ import {
   shownRowSchema,
   type Typed,
 } from "../people/person.js";
-import { ACCOUNT_PICTURE_ID } from "../people/picture.js";
+import { PARTICIPANT_PICTURE_ID } from "../people/picture.js";
 import { collect } from "../privacy/purge.js";
 import { isSuppressed } from "../privacy/suppression.js";
 import type { EventAccess } from "./event.js";
@@ -178,7 +178,7 @@ export async function listParticipants(
   const rows = await storage.query({
     sql: `SELECT ${PARTICIPATION_COLUMNS},
                  p.email, p.display_name, ep.handle, ${shownEmailSql("ep")} AS show_email, ep.added_by,
-                 ${ACCOUNT_PICTURE_ID} AS picture_id
+                 ${PARTICIPANT_PICTURE_ID} AS picture_id
           FROM event_participation ep JOIN person p ON p.id = ep.person_id
           WHERE ep.canonical_event_id = ?
           ORDER BY ep.edit_tier = 'edit' DESC, ep.created_at, ep.person_id`,
