@@ -2,6 +2,7 @@
 import { type ServerType, serve } from "@hono/node-server";
 import { z } from "zod";
 import { findOrCreatePerson } from "../../src/people/person.js";
+import { keepAccountPicture, removeAccountPicture } from "../../src/people/picture.js";
 import { createPollThread } from "../../src/plans/plan.js";
 import { findThreadForMember } from "../../src/plans/thread.js";
 import { issueVoteLinks } from "../../src/plans/vote-link.js";
@@ -162,5 +163,76 @@ test("a link that no longer works is dropped, and so is a copy unopened for 14 d
     await page.goto(`${origin}${path}`);
     await expect(page.getByRole("heading", { name: "You're offline" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Home" })).toHaveCount(0);
+  }
+});
+
+/** The pictures this phone keeps for reading offline: their paths, from the worker's cache. */
+async function keptPictures(page: Page): Promise<string[]> {
+  return z.array(z.string()).parse(
+    await page.evaluate(`caches.keys()
+      .then((names) => caches.open(names.find((n) => n.startsWith("whendowe-") && n !== "whendowe-queue")))
+      .then((cache) => cache.keys())
+      .then((requests) => requests.map((r) => new URL(r.url).pathname).filter((p) => p.startsWith("/picture/")).sort())`),
+  );
+}
+
+test("the pictures a kept page shows are kept with it, and go when no kept page shows them (rc68)", async ({
+  page,
+  context,
+}) => {
+  await installed(page);
+  // A small photo each for Mara, signed in here, and Lea, whose link this is.
+  const png = Uint8Array.from(
+    Buffer.from(
+      z.string().parse(
+        await page.evaluate(`(() => {
+          const c = document.createElement("canvas");
+          c.width = 64; c.height = 64;
+          const g = c.getContext("2d");
+          g.fillStyle = "#2f6b4a"; g.fillRect(0, 0, 64, 64);
+          return c.toDataURL("image/png").split(",")[1];
+        })()`),
+      ),
+      "base64",
+    ),
+  );
+  const now = new Date().toISOString();
+  const mara = await findOrCreatePerson(b.storage, "mara@example.org", { now });
+  const lea = await findOrCreatePerson(b.storage, "lea@example.org", { now });
+  const ids: string[] = [];
+  for (const person of [mara, lea]) {
+    const kept = await keepAccountPicture(
+      b.storage,
+      person.id,
+      { type: "image/png", bytes: png },
+      { now, limit: 20 },
+    );
+    if (kept.kind !== "kept") throw new Error(kept.kind);
+    ids.push(`/picture/${kept.id}`);
+  }
+  const [maras, leas] = ids;
+  try {
+    // Lea's answer page: Mara's picture in the header, and both beside the names under each option.
+    await page.goto(`${origin}${f.vote}`);
+    await expect.poll(() => keptPictures(page)).toEqual([...ids].sort());
+
+    await context.setOffline(true);
+    await page.goto(`${origin}${f.vote}`);
+    await expect(page.getByRole("status")).toHaveText(COPY_LINE);
+    for (const path of ids) {
+      const drawn = page.locator(`img[src="${path}"]`).first();
+      await expect(drawn).toHaveJSProperty("complete", true);
+      await expect(drawn).toHaveJSProperty("naturalWidth", 64);
+    }
+
+    // Lea removes hers. Opened online again, her page no longer shows it, and the phone drops it.
+    await context.setOffline(false);
+    await removeAccountPicture(b.storage, lea.id);
+    await page.goto(`${origin}${f.vote}`);
+    await expect(page.locator(`img[src="${leas}"]`)).toHaveCount(0);
+    await expect.poll(() => keptPictures(page)).toEqual([maras]);
+  } finally {
+    await removeAccountPicture(b.storage, mara.id);
+    await removeAccountPicture(b.storage, lea.id);
   }
 });

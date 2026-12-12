@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+
+import { PICTURE_PATH } from "../people/picture.js";
 import {
   APPLE_TOUCH_ICON,
   ICON_192,
@@ -99,8 +101,10 @@ export interface AnswerPages {
  * go to the network first; a page that opts in is kept as it came, and served from the copy only
  * when the network fails. The offline page, the font and the icons are kept on install. An answer
  * posted where `answers.paths` say goes to the network too, after anything waiting; offline, it
- * waits (DESIGN §10 *Answers wait for a connection*). Anything else, and every other POST, goes
- * to the network as if the worker weren't here.
+ * waits (DESIGN §10 *Answers wait for a connection*). rc68: the pictures a kept page shows are
+ * kept with it, and dropped when no kept page shows them; a picture is asked of the network
+ * first, so one removed is gone as soon as the instance says so. Anything else, and every other
+ * POST, goes to the network as if the worker weren't here.
  */
 export function serviceWorkerSource(cache: string, answers: AnswerPages): string {
   return `"use strict";
@@ -113,6 +117,9 @@ var PASSING = ${JSON.stringify(PASSING_FIELDS)};
 var COPY_MARK = ${JSON.stringify(COPY_MARK)};
 var HOME_MARK = ${JSON.stringify(HOME_MARK)};
 var KEEP_MS = ${KEEP_DAYS} * 24 * 60 * 60 * 1000;
+var PICTURES = ${JSON.stringify(`${PICTURE_PATH}/`)};
+// A picture's address as the pages write it (layout.ts): the path and its 22-character id.
+var PICTURE_SRC = new RegExp('src="(' + PICTURES + '[A-Za-z0-9_-]{22})"', "g");
 var KEPT_AT = "whendowe-kept-at";
 var OPENED_AT = "whendowe-opened-at";
 var QUEUE = ${JSON.stringify(QUEUE)};
@@ -167,6 +174,14 @@ self.addEventListener("fetch", function (event) {
     event.respondWith(page(request, event));
     return;
   }
+  if (url.pathname.indexOf(PICTURES) === 0 && url.search === "") {
+    event.respondWith(fetch(request).catch(function () {
+      return caches.match(url.pathname, { cacheName: CACHE }).then(function (kept) {
+        return kept || Response.error();
+      });
+    }));
+    return;
+  }
   if (ASSETS.indexOf(url.pathname) === -1 || url.search !== "") return;
   event.respondWith(caches.match(url.pathname, { cacheName: CACHE }).then(function (kept) {
     return kept || fetch(request);
@@ -212,9 +227,39 @@ function remember(key, response) {
       var now = String(Date.now());
       headers.set(KEPT_AT, now);
       headers.set(OPENED_AT, now);
-      return cache.put(key, new Response(body, { status: 200, headers: headers }));
+      return cache.put(key, new Response(body, { status: 200, headers: headers })).then(function () {
+        return keepPictures(cache, body);
+      });
     });
   });
+}
+
+/** The picture addresses a page shows: its header's, its menu's and those beside names. */
+function picturesIn(body) {
+  var found = [];
+  var match;
+  PICTURE_SRC.lastIndex = 0;
+  while ((match = PICTURE_SRC.exec(body)) !== null) {
+    if (found.indexOf(match[1]) === -1) found.push(match[1]);
+  }
+  return found;
+}
+
+/**
+ * Keeps each picture a kept page shows and isn't kept yet. Its id never changes what it draws,
+ * so one kept is kept as it is. One the instance doesn't give (removed since) is not kept.
+ */
+function keepPictures(cache, body) {
+  return Promise.all(picturesIn(body).map(function (path) {
+    return cache.match(path).then(function (kept) {
+      if (kept) return null;
+      return fetch(path, { credentials: "omit" }).then(function (response) {
+        var type = response.headers.get("content-type") || "";
+        if (!response.ok || type.indexOf("image/") !== 0) return null;
+        return cache.put(path, response);
+      }, function () { return null; });
+    });
+  }));
 }
 
 /** Offline: the page's copy, saying when it is from; the offline page if there is none. */
@@ -259,7 +304,7 @@ function offline(cache) {
     });
 }
 
-/** Drops every copy not opened for KEEP_DAYS. */
+/** Drops every copy not opened for KEEP_DAYS, then every picture no copy left shows. */
 function prune() {
   return caches.open(CACHE).then(function (cache) {
     return cache.keys().then(function (requests) {
@@ -268,6 +313,29 @@ function prune() {
           if (kept && kept.headers.has(KEPT_AT) && stale(kept)) return cache.delete(request);
           return null;
         });
+      }));
+    }).then(function () { return prunePictures(cache); });
+  });
+}
+
+function prunePictures(cache) {
+  return cache.keys().then(function (requests) {
+    var copies = [];
+    var pictures = [];
+    return Promise.all(requests.map(function (request) {
+      if (new URL(request.url).pathname.indexOf(PICTURES) === 0) {
+        pictures.push(request);
+        return null;
+      }
+      return cache.match(request).then(function (kept) {
+        if (kept && kept.headers.has(KEPT_AT)) return kept.text().then(function (body) { copies.push(body); });
+        return null;
+      });
+    })).then(function () {
+      var shown = [];
+      copies.forEach(function (body) { shown = shown.concat(picturesIn(body)); });
+      return Promise.all(pictures.map(function (request) {
+        return shown.indexOf(new URL(request.url).pathname) === -1 ? cache.delete(request) : null;
       }));
     });
   });
