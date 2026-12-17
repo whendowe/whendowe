@@ -17,6 +17,10 @@ export const visibilitySchema = z.enum(["FULL", "DETAILS", "BUSY", "HIDDEN"]);
 export type EditTier = z.infer<typeof editTierSchema>;
 export type Visibility = z.infer<typeof visibilitySchema>;
 
+/** rc69: who sees who's coming — everyone on the event, those who answered, or only editors. */
+export const peopleShownSchema = z.enum(["everyone", "answered", "editors"]);
+export type PeopleShown = z.infer<typeof peopleShownSchema>;
+
 /** rc69: how an event goes into your own calendar — as your tier shows it, as a line, or Busy. */
 export const calendarAsSchema = z.enum(["as_is", "line", "busy"]);
 export type CalendarAs = z.infer<typeof calendarAsSchema>;

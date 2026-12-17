@@ -4,7 +4,7 @@ import { z } from "zod";
 import { type Diff, diff } from "../changelog.js";
 import type { SqlStatement, StoragePort } from "../db/port.js";
 import { uuidv7 } from "../ids.js";
-import type { GroupMembership } from "../people/group.js";
+import { type GroupMembership, type PeopleShown, peopleShownSchema } from "../people/group.js";
 import { visibilitySchema } from "../people/invite.js";
 import { type Shown, shownAs, shownRowSchema } from "../people/person.js";
 import { hashToken, issueToken } from "../people/tokens.js";
@@ -126,6 +126,8 @@ export interface CanonicalEvent extends EventFields {
   readonly verifiedAt: string | null;
   /** rc69: the line shown instead of "Busy" to those who see only busy time; null: "Busy". */
   readonly busyLine: string | null;
+  /** rc69: who sees who's coming — everyone on it, those who answered, or only its editors. */
+  readonly peopleShown: PeopleShown;
 }
 
 /** Proof that a person participates in an event, with their terms. */
@@ -152,6 +154,7 @@ const eventRowSchema = z.object({
   updated_at: z.string(),
   verified_at: z.string().nullable(),
   busy_line: z.string().nullable(),
+  people_shown: peopleShownSchema,
 });
 
 /**
@@ -165,7 +168,7 @@ export const PARTY_RULE = `(e.status NOT IN ('proposed', 'declined', 'withdrawn'
   OR e.owner_id = ep.person_id OR ep.response_kind IN ('accept', 'slot_vote'))`;
 
 const EVENT_COLUMNS = `e.id, e.revision, e.status, e.owner_id, e.group_id, e.title, e.description,
-  e.location, e.all_day, e.start_local, e.end_local, e.tzid, e.rrule, e.created_at, e.updated_at, e.verified_at, e.busy_line`;
+  e.location, e.all_day, e.start_local, e.end_local, e.tzid, e.rrule, e.created_at, e.updated_at, e.verified_at, e.busy_line, e.people_shown`;
 
 function toEvent(row: unknown): CanonicalEvent {
   const r = eventRowSchema.parse(row);
@@ -187,6 +190,7 @@ function toEvent(row: unknown): CanonicalEvent {
     updatedAt: r.updated_at,
     verifiedAt: r.verified_at,
     busyLine: r.busy_line,
+    peopleShown: r.people_shown,
   };
 }
 
@@ -290,6 +294,8 @@ export async function createEvent(
     readonly newId?: () => string;
     /** rc42: made verified; a group whose organizers set its default makes it so anyway. */
     readonly verified?: boolean;
+    /** rc69: who sees who's coming, chosen on the new-event form; everyone by default. */
+    readonly peopleShown?: PeopleShown;
     /**
      * Who must agree ("accept") or should acknowledge ("ack") — DESIGN §10 rc13. Anyone
      * asked to agree makes the event a `proposed` one until the last of them accepts.
@@ -327,10 +333,10 @@ export async function createEvent(
       sql: `INSERT INTO canonical_event
               (id, revision, origin, owner_id, group_id, title, description, location, all_day,
                start_local, end_local, tzid, rrule, status, created_at, updated_at, retain_days,
-               verified_at, followed_from, followed_until)
+               verified_at, followed_from, followed_until, people_shown)
             VALUES (?, 1, 'user_edit', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
                     -- Kept as long as its group keeps events (§10 rc21 *Retention*).
-                    coalesce((SELECT retain_days FROM person_group WHERE id = ?), 365), ?, ?, ?)`,
+                    coalesce((SELECT retain_days FROM person_group WHERE id = ?), 365), ?, ?, ?, ?)`,
       params: [
         id,
         input.creatorId,
@@ -350,6 +356,7 @@ export async function createEvent(
         verified ? input.now : null,
         input.followedFrom ?? null,
         input.followedFrom === undefined ? null : "1",
+        input.peopleShown ?? "everyone",
       ],
     },
     {
@@ -399,6 +406,7 @@ export async function createEvent(
     updatedAt: input.now,
     verifiedAt: verified ? input.now : null,
     busyLine: null,
+    peopleShown: input.peopleShown ?? "everyone",
   };
 }
 
@@ -440,6 +448,44 @@ export async function setVerified(
     },
   ]);
   return access.event.verifiedAt === null ? "verified" : "already";
+}
+
+/**
+ * Who sees who's coming (DESIGN §10 rc69): everyone on the event, those who answered Going or
+ * Maybe, or only its editors. Its editors set it; everyone on it sees the result, and the
+ * history says so to every tier (`partOfField`: "guestList" is a status), as `setVerified`.
+ * Saving the same choice writes nothing.
+ */
+export async function setPeopleShown(
+  storage: StoragePort,
+  access: EventAccess,
+  shown: PeopleShown,
+  now: string,
+): Promise<"saved" | "same" | "forbidden"> {
+  if (access.participation.editTier !== "edit") return "forbidden";
+  const before = access.event.peopleShown;
+  if (before === shown) return "same";
+  const eventId = access.event.id;
+  await storage.batch([
+    {
+      sql: `UPDATE canonical_event SET people_shown = ?, revision = revision + 1, updated_at = ?
+            WHERE id = ? AND people_shown = ?`,
+      params: [shown, now, eventId, before],
+    },
+    {
+      sql: `INSERT INTO change_log (canonical_event_id, revision, actor, source, diff, created_at)
+            SELECT ?, (SELECT revision FROM canonical_event WHERE id = ?), ?, 'ui', ?, ?
+            WHERE changes() = 1`,
+      params: [
+        eventId,
+        eventId,
+        access.participation.personId,
+        JSON.stringify(diff({ guestList: before }, { guestList: shown })),
+        now,
+      ],
+    },
+  ]);
+  return "saved";
 }
 
 /** rc69: a line instead of Busy is at most as long as a title. */
@@ -734,6 +780,8 @@ export interface HistoryEntry {
   readonly actor: Shown | null;
   /** When this revision was an accepted change proposal: who proposed it (proposal.ts). */
   readonly proposedBy: Shown | null;
+  /** rc69: their id, so a page that may not name them can say "someone" instead. */
+  readonly proposedById: string | null;
   readonly change: Diff;
   readonly at: string;
 }
@@ -811,6 +859,7 @@ export async function listHistory(
               access.event.id,
               access.participation.personId,
             ),
+      proposedById: r.proposer_id,
       proposedBy:
         r.proposer_id === null || r.proposer_email === null
           ? null

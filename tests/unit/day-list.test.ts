@@ -54,6 +54,7 @@ function access(
       tzid: times.tzid === undefined ? "UTC" : times.tzid,
       rrule: times.rrule ?? null,
       busyLine: null,
+      peopleShown: "everyone",
     },
     participation: {
       eventId: id,

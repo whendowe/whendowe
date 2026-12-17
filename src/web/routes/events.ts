@@ -28,6 +28,7 @@ import {
   setBusyLine,
   setCancelled,
   setEventRetention,
+  setPeopleShown,
   setVerified,
   type TransitionResult,
   type VerifiedRequest,
@@ -41,10 +42,12 @@ import {
   leaveEvent,
   listParticipantChanges,
   listParticipants,
+  namesFor,
   othersAfterLeaving,
   type ParticipantView,
   removeParticipant,
   resolveInvitees,
+  SOMEONE,
   setCalendarAs,
   setInCalendar,
   setShowsLine,
@@ -102,9 +105,11 @@ import {
   type GroupMembership,
   groupCalendarAs,
   listMembers,
+  type PeopleShown,
+  peopleShownSchema,
 } from "../../people/group.js";
 import { knownAddresses, listKnownPeople } from "../../people/known.js";
-import { appearanceIn, findPersonById, normalizeEmail } from "../../people/person.js";
+import { appearanceIn, findPersonById, normalizeEmail, type Shown } from "../../people/person.js";
 import { createPollThread } from "../../plans/plan.js";
 import { findThreadForMember, ThreadInputError } from "../../plans/thread.js";
 import { whenText } from "../../plans/weeks.js";
@@ -801,6 +806,8 @@ async function responsesSection(
   csrf: string,
   /** rc51: the other of two stopped this mail, so it isn't offered; Copy link is instead. */
   stopped: StoppedInPair | null,
+  /** rc69: whom this viewer may see named; the counts are everyone's. */
+  named: (personId: string) => boolean,
 ): Promise<Html> {
   const { event, participation } = access;
   const names = canSee(participation.visibility, "participants");
@@ -810,8 +817,9 @@ async function responsesSection(
     arrivalNote(arrival, subjectId, participation.personId, arrivalNames);
   const count = (a: Attendance) => responses.attendance.filter((r) => r.attendance === a).length;
   const notes = names
-    ? responses.feedback
+    ? responses.feedback.filter((f) => named(f.personId))
     : responses.feedback.filter((f) => f.personId === participation.personId);
+  const answered = responses.attendance.filter((r) => named(r.personId));
   const scheduled = event.status === "scheduled";
   const open = scheduled || event.status === "proposed";
 
@@ -826,8 +834,8 @@ async function responsesSection(
     : "";
   const tally = scheduled
     ? html`<p class="muted">${count("going")} going · ${count("maybe")} maybe · ${count("not_going")} can't make it</p>${
-        names && responses.attendance.length > 0
-          ? html`<ul>${responses.attendance.map((r) => html`<li>${who(r.shown)}: ${ATTENDANCE_LABEL[r.attendance]}${via(r.arrival, r.personId)}</li>`)}</ul>`
+        names && answered.length > 0
+          ? html`<ul>${answered.map((r) => html`<li>${who(r.shown)}: ${ATTENDANCE_LABEL[r.attendance]}${via(r.arrival, r.personId)}</li>`)}</ul>`
           : ""
       }`
     : "";
@@ -888,12 +896,14 @@ async function requestsSection(
   deps: EventRouteDeps,
   access: EventAccess,
   csrf: string,
+  /** rc69: whom this viewer may see named. */
+  named: (personId: string) => boolean,
 ): Promise<Html | string> {
   const { event, participation } = access;
   const me = participation.personId;
   const names = canSee(participation.visibility, "participants");
   const requests = (await listRequests(deps.storage, access)).filter(
-    (r) => names || r.personId === me,
+    (r) => (names && named(r.personId)) || r.personId === me,
   );
   const namesById = await namesOn(deps, event.id);
 
@@ -1032,6 +1042,10 @@ function editHeading(proposing: boolean): Html {
 
 function renderHistoryValue(field: string, v: string | number | null): string {
   if (field === "verified") return v === 1 ? "verified" : "not verified";
+  if (field === "guestList") {
+    const shown = peopleShownSchema.safeParse(v);
+    return shown.success ? PEOPLE_SHOWN_WORDS[shown.data].toLowerCase() : "—";
+  }
   if (field === "rrule") return v === null ? "doesn't repeat" : describeRRule(String(v));
   return v === null ? "—" : String(v);
 }
@@ -1272,6 +1286,8 @@ function peopleSection(
   noMail: boolean,
   /** rc62: links this very request made, each shown once in its row, and what it says of them. */
   copied: CopiedLinks,
+  /** rc69: how many more are on it than this viewer may see named. */
+  unnamed: number,
 ): Html {
   const { event } = access;
   const editing = access.participation.editTier === "edit";
@@ -1321,7 +1337,15 @@ function peopleSection(
 ${plainLinkBox(p.shown.name, stopped.url)}`
           : ""
       }</li>`,
-  )}</ul>${copied.note === null ? "" : html`<p class="notice">${copied.note}</p>`}${linkable.length > 1 ? html`<p>${linkForm("links", null, "Make links for everyone without one")} <span class="muted small">A link already made keeps working.</span></p>` : ""}${copied.urls.size > 0 || stoppedShown ? SHARE_BUTTONS : ""}
+  )}</ul>${
+    unnamed === 0
+      ? ""
+      : html`<p class="muted">And ${unnamed} more on it. ${
+          event.peopleShown === "answered"
+            ? "You'll see who once you say Going or Maybe."
+            : "Only its organizers see who."
+        }</p>`
+  }${copied.note === null ? "" : html`<p class="notice">${copied.note}</p>`}${linkable.length > 1 ? html`<p>${linkForm("links", null, "Make links for everyone without one")} <span class="muted small">A link already made keeps working.</span></p>` : ""}${copied.urls.size > 0 || stoppedShown ? SHARE_BUTTONS : ""}
 ${
   editing && TAKES_PEOPLE.has(event.status)
     ? html`<form method="post" action="${EVENTS_PATH}/${event.id}/people">
@@ -1331,6 +1355,37 @@ ${
 </form>`
     : ""
 }`;
+}
+
+const PEOPLE_SHOWN_WORDS: Record<PeopleShown, string> = {
+  everyone: "Everyone on it",
+  answered: "Those who answered Going or Maybe",
+  editors: "Only its organizers",
+};
+
+/** The three choices of who sees who's coming (rc69), as radios named `people_shown`. */
+function peopleShownChoices(current: PeopleShown): Html {
+  return html`${peopleShownSchema.options.map(
+    (v) =>
+      html`<p><label><input type="radio" name="people_shown" value="${v}"${current === v ? html` checked` : ""} /> ${PEOPLE_SHOWN_WORDS[v]}</label></p>`,
+  )}<p class="muted">Its organizers always see everyone. Everyone sees its organizers, and how many are coming.</p>`;
+}
+
+/** On the new-event form, folded: it is rarely changed (rc69, as rc63 folds the Ask page's). */
+function peopleShownFolded(current: PeopleShown): Html {
+  return html`<details${current === "everyone" ? "" : html` open`}><summary>Who sees who's coming: ${PEOPLE_SHOWN_WORDS[current].toLowerCase()}</summary>
+${peopleShownChoices(current)}
+</details>`;
+}
+
+/** Who sees who's coming (DESIGN §10 rc69), for the event's editors. */
+function peopleShownSection(event: EventAccess["event"], csrf: string): Html {
+  return html`<h2 id="whos-coming">Who sees who's coming</h2>
+<form method="post" action="${EVENTS_PATH}/${event.id}/people-shown#whos-coming">
+  <input type="hidden" name="csrf" value="${csrf}" />
+  ${peopleShownChoices(event.peopleShown)}
+  <p><button type="submit">Save</button></p>
+</form>`;
 }
 
 /**
@@ -1362,10 +1417,26 @@ async function eventPage(
   const { event, participation } = access;
   const vis = participation.visibility;
   const see = (part: Parameters<typeof canSee>[1]) => canSee(vis, part);
-  const people = see("participants")
+  const everyoneOn = see("participants")
     ? await listParticipants(deps.storage, event.id, participation.personId)
     : [];
+  // rc69: who sees who's coming. A tier that sees people sees everyone, or — on an event that
+  // shows its guest list only to those who answered, or only to its editors — its editors and
+  // themselves; anyone else is "someone", and only counted. A tier that sees no people keeps
+  // rc13's rule: the history names its authors to everyone.
+  const named = see("participants") ? namesFor(access, everyoneOn) : () => true;
+  const people = everyoneOn.filter((p) => named(p.personId));
+  const unnamed = everyoneOn.length - people.length;
+  const shownIf = (personId: string, shown: Shown): Shown => (named(personId) ? shown : SOMEONE);
   const edits = (await listHistory(deps.storage, access))
+    .map((entry) => ({
+      ...entry,
+      actor: entry.actor === null ? null : shownIf(entry.actorId, entry.actor),
+      proposedBy:
+        entry.proposedBy === null || entry.proposedById === null
+          ? entry.proposedBy
+          : shownIf(entry.proposedById, entry.proposedBy),
+    }))
     .map((entry) => ({
       ...entry,
       // The integrity rule applied to history: drop every field this tier can't see.
@@ -1374,19 +1445,36 @@ async function eventPage(
     .filter((entry) => entry.fields.length > 0);
   // Who was added and removed names people: only for a tier that sees them.
   const peopleChanges = see("participants")
-    ? await listParticipantChanges(deps.storage, access)
+    ? (await listParticipantChanges(deps.storage, access)).map((h) => ({
+        ...h,
+        person: shownIf(h.personId, h.person),
+        actor: shownIf(h.actorId, h.actor),
+      }))
     : [];
-  const unsent = see("participants") ? await listUnsentReceipts(deps.storage, access) : [];
+  const unsent = see("participants")
+    ? (await listUnsentReceipts(deps.storage, access)).map((u) => ({
+        ...u,
+        shown: shownIf(u.personId, u.shown),
+      }))
+    : [];
   // rc51: in a verified event of two, mail that stopped and started again, to everyone on it.
   const trail = see("participants")
-    ? await mailTrailOf(deps.storage, { kind: "event", id: event.id })
+    ? (await mailTrailOf(deps.storage, { kind: "event", id: event.id })).filter((t) =>
+        named(t.personId),
+      )
     : [];
   const nameOf = new Map(people.map((p) => [p.personId, p.shown.name]));
   // rc51: in a verified event of two, whether the other stopped this viewer's email.
   const stopped = see("participants")
     ? await stoppedInPair(deps.storage, { kind: "event", id: event.id }, participation.personId)
     : null;
-  const requests = await listVerifiedRequests(deps.storage, access, deps.now());
+  const requests = (await listVerifiedRequests(deps.storage, access, deps.now())).map((r) => ({
+    ...r,
+    askedBy:
+      r.askedBy === null || r.askedById === null ? r.askedBy : shownIf(r.askedById, r.askedBy),
+    answers: r.answers.map((a) => ({ ...a, shown: shownIf(a.personId, a.shown) })),
+    waitingFor: r.waitingFor.map((w) => ({ ...w, shown: shownIf(w.personId, w.shown) })),
+  }));
   // rc59: an event gone to from a followed calendar — the calendar's changes in its history, by
   // the name this viewer follows it under, and whether it cancelled the event.
   const calendars = new Map<string, string | null>();
@@ -1455,15 +1543,15 @@ ${
       ? html`<p><a href="${EVENTS_PATH}/${event.id}/edit">Propose a change</a></p>`
       : ""
 }
-${await requestsSection(deps, access, csrf)}
+${await requestsSection(deps, access, csrf, named)}
 ${await proposalsSection(deps, access, csrf)}
-${people.length === 0 ? "" : peopleSection(access, people, csrf, participation.editTier === "edit" && TAKES_PEOPLE.has(event.status) ? peoplePicker({ chips: adding.chips, known: await listKnownPeople(deps.storage, participation.personId), levers: { terms: true, asking: false }, filter: adding.filter, lead: deps.noMail === true ? "Each can answer by a link you copy for them, no account needed." : "Each gets an email with a link to answer, no account needed.", group: null, exclude: new Set(people.map((p) => p.personId)) }) : html``, stopped === null ? null : { who: stopped, url: new URL(`${EVENTS_PATH}/${event.id}`, deps.publicBaseUrl).toString() }, deps.noMail === true, copied)}
-${participation.editTier === "edit" && TAKES_PEOPLE.has(event.status) ? busyLineSection(event, csrf) : ""}
+${people.length === 0 ? "" : peopleSection(access, people, csrf, participation.editTier === "edit" && TAKES_PEOPLE.has(event.status) ? peoplePicker({ chips: adding.chips, known: await listKnownPeople(deps.storage, participation.personId), levers: { terms: true, asking: false }, filter: adding.filter, lead: deps.noMail === true ? "Each can answer by a link you copy for them, no account needed." : "Each gets an email with a link to answer, no account needed.", group: null, exclude: new Set(people.map((p) => p.personId)) }) : html``, stopped === null ? null : { who: stopped, url: new URL(`${EVENTS_PATH}/${event.id}`, deps.publicBaseUrl).toString() }, deps.noMail === true, copied, unnamed)}
+${participation.editTier === "edit" && TAKES_PEOPLE.has(event.status) ? html`${peopleShownSection(event, csrf)}${busyLineSection(event, csrf)}` : ""}
 ${see("participants") ? await appearanceSection(deps.storage, { kind: "event", id: event.id }, { personId: participation.personId, csrfToken: csrf }, `${EVENTS_PATH}/${event.id}/me`, "event") : ""}
 ${event.verifiedAt === null ? ownAnswersForm({ action: `${EVENTS_PATH}/${event.id}/own-answers`, hidden: { csrf }, on: participation.ownAnswersOnly, where: "here" }) : ""}
 ${event.verifiedAt === null && participation.editTier === "edit" ? verifyForm(event.id, csrf, await verifyRefusal(deps, participation.personId)) : ""}
 ${requestSection(access, requests, await eventRetention(deps.storage, access), csrf)}
-${await responsesSection(deps, access, csrf, stopped)}
+${await responsesSection(deps, access, csrf, stopped, named)}
 ${retentionSection({
   days: await eventRetention(deps.storage, access),
   subject: "This event is",
@@ -1569,6 +1657,7 @@ export function registerEventRoutes(app: Hono<AppEnv>, deps: EventRouteDeps): vo
       people: PickerState;
       asks: ReadonlyMap<string, Request>;
       verified: boolean;
+      peopleShown: PeopleShown;
     },
     error: string | null,
   ) =>
@@ -1578,10 +1667,10 @@ export function registerEventRoutes(app: Hono<AppEnv>, deps: EventRouteDeps): vo
       membership === null
         ? html`<p><a href="/">← Your events</a></p>
 <h1>New event</h1>
-${eventForm(EVENTS_PATH, csrf, form.values, "", error, "Create event", "FULL", html`${await pickerFor(deps, meId, null, form.people, { terms: true, asking: true }, LEAD_ALONE)}${verifiedField(form.verified, false, "event", await verifyRefusal(deps, meId))}`)}`
+${eventForm(EVENTS_PATH, csrf, form.values, "", error, "Create event", "FULL", html`${await pickerFor(deps, meId, null, form.people, { terms: true, asking: true }, LEAD_ALONE)}${verifiedField(form.verified, false, "event", await verifyRefusal(deps, meId))}${peopleShownFolded(form.peopleShown)}`)}`
         : html`<p><a href="/groups/${membership.group.id}">← ${membership.group.name}</a></p>
 <h1>New event for ${membership.group.name}</h1>
-${eventForm(`/groups/${membership.group.id}/events`, csrf, form.values, "", error, "Create event", "FULL", html`${await requestsFieldset(deps, membership, meId, form.asks)}${await pickerFor(deps, meId, membership, form.people, { terms: true, asking: true }, leadFor(membership))}${verifiedField(form.verified, await groupDefaultVerified(deps.storage, membership.group.id), "event", await verifyRefusal(deps, meId))}`)}`,
+${eventForm(`/groups/${membership.group.id}/events`, csrf, form.values, "", error, "Create event", "FULL", html`${await requestsFieldset(deps, membership, meId, form.asks)}${await pickerFor(deps, meId, membership, form.people, { terms: true, asking: true }, leadFor(membership))}${verifiedField(form.verified, await groupDefaultVerified(deps.storage, membership.group.id), "event", await verifyRefusal(deps, meId))}${peopleShownFolded(form.peopleShown)}`)}`,
     );
 
   const createEventFrom = async (c: Context<AppEnv>, groupId: string | null) => {
@@ -1596,6 +1685,8 @@ ${eventForm(`/groups/${membership.group.id}/events`, csrf, form.values, "", erro
     const asks = readRequests(form);
     const chips = readChips(form, PEOPLE_ROWS);
     const verified = form.verified === "on";
+    const shown = peopleShownSchema.safeParse(form.people_shown ?? "everyone");
+    const peopleShown = shown.success ? shown.data : "everyone";
     const again = async (
       error: string | null,
       status: 200 | 400 | 403 = 400,
@@ -1607,7 +1698,7 @@ ${eventForm(`/groups/${membership.group.id}/events`, csrf, form.values, "", erro
           me.csrfToken,
           me.personId,
           membership,
-          { values, people, asks, verified },
+          { values, people, asks, verified, peopleShown },
           error,
         ),
         status,
@@ -1617,6 +1708,7 @@ ${eventForm(`/groups/${membership.group.id}/events`, csrf, form.values, "", erro
     const pick = await picked(deps, form, me.personId, chips, others);
     if (pick !== null) return again(null, 200, pick);
     if (!leversValid(form, false)) return again("Choose what each person can change and see.");
+    if (!shown.success) return again("Choose who sees who's coming.");
     const refusal = await peopleRefusal(deps, me.personId, chips);
     if (refusal !== null) return again(refusal);
     // rc43: a group's default verifies it whatever the creator holds; asking to needs `verify`.
@@ -1638,6 +1730,7 @@ ${eventForm(`/groups/${membership.group.id}/events`, csrf, form.values, "", erro
         requests: new Map([...asks, ...asked]),
         people,
         verified,
+        peopleShown,
       });
       return c.redirect(`${EVENTS_PATH}/${event.id}`, 303);
     } catch (error) {
@@ -1650,6 +1743,7 @@ ${eventForm(`/groups/${membership.group.id}/events`, csrf, form.values, "", erro
     people: NO_PEOPLE,
     asks: new Map<string, Request>(),
     verified: false,
+    peopleShown: "everyone" as const,
   };
 
   app.get(`${EVENTS_PATH}/new`, async (c) => {
@@ -2049,6 +2143,32 @@ ${pollForm(`/groups/${membership.group.id}/polls`, csrf, values, error, html`${a
         403,
       );
     return c.redirect(`${EVENTS_PATH}/${access.event.id}#line`, 303);
+  });
+
+  // rc69: who sees who's coming. Editors only; an edit, with a revision.
+  app.post(`${EVENTS_PATH}/:id/people-shown`, async (c) => {
+    const me = requireSignedIn(c);
+    if (me instanceof Response) return me;
+    const form = await c.req.parseBody();
+    if (!(await verifyFormCsrf(me, form))) return rejectedPage(c, form);
+    const access = await findEventForParticipant(deps.storage, c.req.param("id"), me.personId);
+    if (access === null || access.participation.visibility === "HIDDEN")
+      return eventNotVisible(c, deps, c.req.param("id"));
+    const shown = peopleShownSchema.safeParse(form.people_shown);
+    if (!shown.success)
+      return c.html(
+        await eventPage(c, deps, access, me.csrfToken, "Choose who sees who's coming."),
+        400,
+      );
+    if (!TAKES_PEOPLE.has(access.event.status))
+      return c.html(page(c, "Not allowed", html`<h1>This event can't be changed now</h1>`), 409);
+    const saved = await setPeopleShown(deps.storage, access, shown.data, deps.now());
+    if (saved === "forbidden")
+      return c.html(
+        page(c, "Not allowed", html`<h1>Only the event's editors can change this</h1>`),
+        403,
+      );
+    return c.redirect(`${EVENTS_PATH}/${access.event.id}#whos-coming`, 303);
   });
 
   // rc69: someone at BUSY is shown the line, or "Busy". Editors only; not an edit.

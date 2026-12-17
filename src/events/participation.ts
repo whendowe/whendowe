@@ -8,6 +8,7 @@ import {
   type EditTier,
   editTierSchema,
   type GroupMembership,
+  type PeopleShown,
   type Visibility,
   visibilitySchema,
 } from "../people/group.js";
@@ -244,6 +245,45 @@ export function canSee(visibility: Visibility, part: EventPart): boolean {
   return VISIBLE[visibility].has(part);
 }
 
+/**
+ * Whether this person sees everyone on the event (DESIGN §10 rc69 *Who sees who's coming*): a
+ * tier that sees people at all, and then its editors always; everyone else as the event's
+ * setting says — always, once they answered Going or Maybe, or never. Someone who doesn't is
+ * still shown its editors and themselves (`namesFor`), and how many are coming.
+ */
+export function seesEveryone(
+  event: { readonly peopleShown: PeopleShown },
+  participation: Pick<Participation, "visibility" | "editTier" | "attendance">,
+): boolean {
+  if (!canSee(participation.visibility, "participants")) return false;
+  if (participation.editTier === "edit" || event.peopleShown === "everyone") return true;
+  return (
+    event.peopleShown === "answered" &&
+    (participation.attendance === "going" || participation.attendance === "maybe")
+  );
+}
+
+/**
+ * Who this viewer may see named on the event (rc69), given everyone on it: everyone when
+ * `seesEveryone`, else its editors and the viewer. The one predicate every section of the
+ * event page names people through — Taking part, answers, notes, requests and the history.
+ */
+export function namesFor(
+  access: {
+    readonly event: { readonly peopleShown: PeopleShown };
+    readonly participation: Participation;
+  },
+  people: readonly { readonly personId: string; readonly editTier: EditTier }[],
+): (personId: string) => boolean {
+  if (seesEveryone(access.event, access.participation)) return () => true;
+  const shown = new Set(people.filter((p) => p.editTier === "edit").map((p) => p.personId));
+  shown.add(access.participation.personId);
+  return (personId) => shown.has(personId);
+}
+
+/** How someone the viewer may not see is named (rc69): never by name or picture. */
+export const SOMEONE: Shown = { name: "someone", email: null };
+
 /** What someone who may not see an event's title sees in its place, without a line. */
 export const BUSY_LABEL = "Busy";
 
@@ -305,6 +345,7 @@ export function partOfField(field: string): EventPart | "status" | null {
       return "title";
     case "status":
     case "verified": // rc42: whether answers here are verified is for everyone on it
+    case "guestList": // rc69: who sees who's coming is for everyone on it too
       return "status";
     default:
       // An unknown field is hidden from everyone below FULL: failing closed means a
