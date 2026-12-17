@@ -291,8 +291,26 @@ export function mayBring(
   event: { readonly bringing: Bringing; readonly status: string },
   participation: Pick<Participation, "visibility" | "attendance">,
 ): boolean {
+  return event.bringing === "anyone" && coming(event, participation);
+}
+
+/**
+ * rc69 V6: whether this person may suggest someone for its editors to invite — on an event
+ * whose guests suggest, on the same terms as `mayBring`.
+ */
+export function maySuggest(
+  event: { readonly bringing: Bringing; readonly status: string },
+  participation: Pick<Participation, "visibility" | "attendance">,
+): boolean {
+  return event.bringing === "suggest" && coming(event, participation);
+}
+
+/** Answered Going or Maybe, on an event that still takes people, at a tier that sees it. */
+function coming(
+  event: { readonly status: string },
+  participation: Pick<Participation, "visibility" | "attendance">,
+): boolean {
   return (
-    event.bringing === "anyone" &&
     TAKES_PEOPLE.has(event.status) &&
     participation.visibility !== "HIDDEN" &&
     (participation.attendance === "going" || participation.attendance === "maybe")

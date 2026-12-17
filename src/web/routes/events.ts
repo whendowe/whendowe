@@ -44,6 +44,7 @@ import {
   listParticipantChanges,
   listParticipants,
   mayBring,
+  maySuggest,
   namesFor,
   othersAfterLeaving,
   type ParticipantView,
@@ -86,6 +87,7 @@ import {
   setAttendance,
   setOwnAnswersOnly,
 } from "../../events/response.js";
+import { decideSuggestion, listSuggestions, suggestGuest } from "../../events/suggestion.js";
 import type { Busy } from "../../feeds/busy.js";
 import { calendarNameFor, cancelledBy } from "../../following/going.js";
 import { clashes, type OnEvent } from "../../following/whats-on.js";
@@ -1386,22 +1388,45 @@ ${peopleShownChoices(current)}
 </details>`;
 }
 
+/**
+ * Guests' suggestions (rc69 V6), for the event's editors only: who suggested whom, and Invite or
+ * No thanks. Nothing here is mailed or put in Needs you: an editor looks when they want to.
+ */
+async function suggestionsSection(
+  deps: EventRouteDeps,
+  access: EventAccess,
+  everyoneOn: readonly ParticipantView[],
+  csrf: string,
+): Promise<Html | string> {
+  const waiting = await listSuggestions(deps.storage, access);
+  if (waiting.length === 0) return "";
+  const nameOf = new Map(everyoneOn.map((p) => [p.personId, p.shown.name]));
+  const decide = (id: string, path: "invite" | "decline", label: string) =>
+    html`<form method="post" action="${EVENTS_PATH}/${access.event.id}/suggestions/${path}#suggestions" style="display:inline"><input type="hidden" name="csrf" value="${csrf}" /><input type="hidden" name="suggestion" value="${id}" /><button type="submit">${label}</button></form>`;
+  return html`<h2 id="suggestions">Suggested</h2>
+<ul>${waiting.map(
+    (s) =>
+      html`<li>${nameOf.get(s.suggestedBy) ?? "Someone"} suggests <strong>${s.name ?? s.email}</strong>${s.name === null ? "" : html` <span class="muted">· ${s.email}</span>`} ${decide(s.id, "invite", "Invite")} ${decide(s.id, "decline", "No thanks")}</li>`,
+  )}</ul>
+<p class="muted">They hear nothing until you invite them, and nothing at all if you don't.</p>`;
+}
+
 const BRINGING_WORDS: Record<Bringing, string> = {
   anyone: "Anyone coming may bring someone",
   suggest: "Guests suggest, the organizers invite",
   off: "Only its organizers add people",
 };
 
-/** Bringing someone (DESIGN §10 rc69), for the event's editors. V6 adds "suggest". */
+/** Bringing someone (DESIGN §10 rc69), for the event's editors. */
 function bringingSection(event: EventAccess["event"], csrf: string): Html {
-  const offered: readonly Bringing[] = ["anyone", "off"];
+  const offered: readonly Bringing[] = ["anyone", "suggest", "off"];
   return html`<h2 id="bringing">Bringing someone</h2>
 <form method="post" action="${EVENTS_PATH}/${event.id}/bringing#bringing">
   <input type="hidden" name="csrf" value="${csrf}" />
   ${offered.map(
     (v) =>
       html`<p><label><input type="radio" name="bringing" value="${v}"${event.bringing === v ? html` checked` : ""} /> ${BRINGING_WORDS[v]}</label></p>`,
-  )}<p class="muted">Anyone who said Going or Maybe adds a person as you do. Someone brought can change nothing and sees no more than whoever brought them. Removing people stays with the organizers.</p>
+  )}<p class="muted">Whoever said Going or Maybe adds a person as you do, or suggests one for you to invite: nobody suggested hears of it unless you invite them. Someone brought can change nothing and sees no more than whoever brought them. Removing people stays with the organizers.</p>
   <p><button type="submit">Save</button></p>
 </form>`;
 }
@@ -1576,6 +1601,17 @@ ${
 ${await requestsSection(deps, access, csrf, named)}
 ${await proposalsSection(deps, access, csrf)}
 ${people.length === 0 ? "" : peopleSection(access, people, csrf, participation.editTier === "edit" && TAKES_PEOPLE.has(event.status) ? peoplePicker({ chips: adding.chips, known: await listKnownPeople(deps.storage, participation.personId), levers: { terms: true, asking: false }, filter: adding.filter, lead: deps.noMail === true ? "Each can answer by a link you copy for them, no account needed." : "Each gets an email with a link to answer, no account needed.", group: null, exclude: new Set(people.map((p) => p.personId)) }) : html``, stopped === null ? null : { who: stopped, url: new URL(`${EVENTS_PATH}/${event.id}`, deps.publicBaseUrl).toString() }, deps.noMail === true, copied, unnamed)}
+${await suggestionsSection(deps, access, everyoneOn, csrf)}
+${
+  participation.editTier !== "edit" && maySuggest(event, participation)
+    ? html`<h2 id="suggest">Suggest someone</h2>
+<form method="post" action="${EVENTS_PATH}/${event.id}/suggestions#suggest">
+  <input type="hidden" name="csrf" value="${csrf}" />
+  ${peoplePicker({ chips: adding.chips, known: await listKnownPeople(deps.storage, participation.personId), levers: { terms: false, asking: false }, filter: adding.filter, lead: "The organizers decide whether to invite them.", group: null, exclude: new Set(everyoneOn.map((p) => p.personId)) })}
+  <p><button type="submit">Suggest them</button> <span class="muted">Nobody you suggest hears of it unless the organizers invite them.</span></p>
+</form>`
+    : ""
+}
 ${
   participation.editTier !== "edit" && mayBring(event, participation)
     ? html`<h2 id="bring">Bring someone</h2>
@@ -2185,6 +2221,179 @@ ${pollForm(`/groups/${membership.group.id}/polls`, csrf, values, error, html`${a
     return c.redirect(`${EVENTS_PATH}/${access.event.id}#line`, 303);
   });
 
+  // rc69 V6: a guest suggests people for the editors to invite. Nobody suggested is told.
+  app.post(`${EVENTS_PATH}/:id/suggestions`, async (c) => {
+    const me = requireSignedIn(c);
+    if (me instanceof Response) return me;
+    const form = await c.req.parseBody();
+    if (!(await verifyFormCsrf(me, form))) return rejectedPage(c, form);
+    const access = await findEventForParticipant(deps.storage, c.req.param("id"), me.personId);
+    if (access === null || access.participation.visibility === "HIDDEN")
+      return c.html(notFound(c), 404);
+    const known = await listKnownPeople(deps.storage, me.personId);
+    const chips = readChips(form, PEOPLE_ROWS);
+    const pick = pickerAction(form);
+    if (pick !== null) {
+      const taking = await listParticipants(deps.storage, access.event.id, me.personId);
+      const next = applyPick({
+        chips,
+        action: pick,
+        known,
+        max: PEOPLE_ROWS,
+        filter: carriedFilter(form),
+        exclude: new Set(taking.map((p) => p.personId)),
+      });
+      return c.html(await eventPage(c, deps, access, me.csrfToken, null, next));
+    }
+    const kept = { chips, filter: carriedFilter(form) };
+    const refusal =
+      chips.length === 0 ? "That isn't an email address." : chipsRefusal(chips, known);
+    if (refusal !== null)
+      return c.html(await eventPage(c, deps, access, me.csrfToken, refusal, kept), 400);
+    const addresses = await knownAddresses(
+      deps.storage,
+      me.personId,
+      chips.filter((t) => t.kind === "person").map((t) => t.value),
+    );
+    const notices: string[] = [];
+    let status: 200 | 409 | 422 | 429 = 200;
+    for (const chip of chips) {
+      const knownAs = known.find((k) => k.personId === chip.value)?.shown.name ?? "Someone";
+      const label = chip.kind === "email" ? normalizeEmail(chip.value) : knownAs;
+      const email = chip.kind === "email" ? label : addresses.get(chip.value);
+      if (email === undefined) {
+        notices.push(`Couldn't suggest ${label}.`);
+        status = 422;
+        continue;
+      }
+      const name = chip.kind === "email" ? (chip.name === "" ? null : chip.name) : knownAs;
+      const result = await suggestGuest(deps.storage, access, { email, name, now: deps.now() });
+      if (result === "forbidden")
+        return c.html(
+          page(
+            c,
+            "Not allowed",
+            html`<h1>Only those coming suggest people, once they've said Going or Maybe</h1>`,
+          ),
+          403,
+        );
+      if (result === "rate_limited") {
+        notices.push("Too many people added or suggested today. Please try again tomorrow.");
+        status = 429;
+        break;
+      }
+      if (result === "already") {
+        notices.push(`${label} is already on it, or suggested.`);
+        status = 409;
+        continue;
+      }
+      notices.push(
+        `Suggested ${label}. The organizers decide; nobody hears of it unless they invite them.`,
+      );
+    }
+    return c.html(await eventPage(c, deps, access, me.csrfToken, notices.join(" ")), status);
+  });
+
+  // rc69 V6: an editor invites someone suggested — added as an editor adds anyone, at view and
+  // the suggester's visibility — or says no thanks. Either way the suggestion is gone.
+  app.post(`${EVENTS_PATH}/:id/suggestions/:decision`, async (c) => {
+    const me = requireSignedIn(c);
+    if (me instanceof Response) return me;
+    const form = await c.req.parseBody();
+    if (!(await verifyFormCsrf(me, form))) return rejectedPage(c, form);
+    const access = await findEventForParticipant(deps.storage, c.req.param("id"), me.personId);
+    if (access === null || access.participation.visibility === "HIDDEN")
+      return c.html(notFound(c), 404);
+    const decision = c.req.param("decision");
+    if (decision !== "invite" && decision !== "decline") return c.html(notFound(c), 404);
+    if (access.participation.editTier !== "edit")
+      return c.html(
+        page(c, "Not allowed", html`<h1>Only the event's organizers decide suggestions</h1>`),
+        403,
+      );
+    const decided = await decideSuggestion(
+      deps.storage,
+      access,
+      typeof form.suggestion === "string" ? form.suggestion : "",
+    );
+    if (decided === null || decision === "decline")
+      return c.redirect(`${EVENTS_PATH}/${access.event.id}#suggestions`, 303);
+    const suggester = (await listParticipants(deps.storage, access.event.id, null)).find(
+      (p) => p.personId === decided.suggestedBy,
+    );
+    const label = decided.name ?? decided.email;
+    const added = await addParticipant(deps.storage, access, {
+      email: decided.email,
+      editTier: "view",
+      visibility: suggester?.visibility ?? "FULL",
+      typed: { name: decided.name },
+      now: deps.now(),
+    });
+    if (added.kind !== "added")
+      return c.html(
+        await eventPage(
+          c,
+          deps,
+          access,
+          me.csrfToken,
+          added.kind === "already"
+            ? `${label} is already taking part.`
+            : added.kind === "rate_limited"
+              ? "Too many people added to this event today. Please try again tomorrow."
+              : `Couldn't invite ${label}.`,
+        ),
+        409,
+      );
+    if (deps.noMail === true)
+      return c.html(
+        await eventPage(
+          c,
+          deps,
+          access,
+          me.csrfToken,
+          `Invited ${label}. To ask them, copy their link in Taking part and send it to them.`,
+        ),
+      );
+    const issued = await issueResponseLinks(deps.storage, access, {
+      now: deps.now(),
+      only: added.personId,
+    });
+    const link = issued.kind === "issued" ? issued.links[0] : undefined;
+    if (link === undefined)
+      return c.html(
+        await eventPage(
+          c,
+          deps,
+          access,
+          me.csrfToken,
+          `Invited ${label}. There's nothing to ask them yet.`,
+        ),
+      );
+    try {
+      await sendResponseLink(deps.mail, {
+        link,
+        access,
+        from: await nameIn(deps.storage, access, me.personId),
+        publicBaseUrl: deps.publicBaseUrl,
+      });
+    } catch (error) {
+      await revokeUndeliveredLink(deps.storage, link);
+      return c.html(
+        await eventPage(
+          c,
+          deps,
+          access,
+          me.csrfToken,
+          error instanceof MailCapReachedError
+            ? `Invited ${label}, but couldn't email them. ${cappedText(error, deps.now(), true)}`
+            : `Invited ${label}, but couldn't email them. Use "Email everyone a link" to try again later.`,
+        ),
+        503,
+      );
+    }
+    return c.redirect(`${EVENTS_PATH}/${access.event.id}#people`, 303);
+  });
+
   // rc69: bringing someone. Editors only; an edit, with a revision.
   app.post(`${EVENTS_PATH}/:id/bringing`, async (c) => {
     const me = requireSignedIn(c);
@@ -2194,8 +2403,7 @@ ${pollForm(`/groups/${membership.group.id}/polls`, csrf, values, error, html`${a
     const access = await findEventForParticipant(deps.storage, c.req.param("id"), me.personId);
     if (access === null || access.participation.visibility === "HIDDEN")
       return eventNotVisible(c, deps, c.req.param("id"));
-    // "suggest" waits for V6, where guests' suggestions have somewhere to go.
-    const bringing = bringingSchema.exclude(["suggest"]).safeParse(form.bringing);
+    const bringing = bringingSchema.safeParse(form.bringing);
     if (!bringing.success)
       return c.html(
         await eventPage(c, deps, access, me.csrfToken, "Choose who may bring someone."),

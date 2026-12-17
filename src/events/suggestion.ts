@@ -1,0 +1,140 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { z } from "zod";
+import type { StoragePort } from "../db/port.js";
+import { uuidv7 } from "../ids.js";
+import { normalizeEmail } from "../people/person.js";
+import type { EventAccess } from "./event.js";
+import { ADDS_PER_EVENT_PER_DAY, maySuggest } from "./participation.js";
+
+// Guests suggest, the organizers invite (DESIGN §10 rc69 *Bringing someone*, slice V6). On an
+// event whose guests suggest, whoever answered Going or Maybe names someone; the suggestion
+// waits on the event's page for its editors only. The person suggested hears nothing until an
+// editor invites them, and nothing at all if not: a declined suggestion leaves no trace for them.
+// It holds an address someone else typed, for someone who agreed to nothing, so it lives only
+// until an editor decides, and goes with the event and with whoever suggested it (the foreign
+// keys). It is in nobody's export.
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export interface Suggestion {
+  readonly id: string;
+  readonly email: string;
+  /** The name the guest gave, as the people picker asks; null when none. */
+  readonly name: string | null;
+  readonly suggestedBy: string;
+  readonly createdAt: string;
+}
+
+export type SuggestResult = "suggested" | "forbidden" | "already" | "rate_limited";
+
+const rowSchema = z.object({
+  id: z.string(),
+  email: z.string(),
+  name: z.string().nullable(),
+  suggested_by: z.string(),
+  created_at: z.string(),
+});
+
+/**
+ * Suggest someone (rc69 V6). Refused unless this guest may (`maySuggest`); "already" when the
+ * address is taking part or already suggested. Each suggestion counts toward the event's adds
+ * per day, with the adds themselves, so a guest can't flood its editors. One statement, so two
+ * at once can't both take the last place.
+ */
+export async function suggestGuest(
+  storage: StoragePort,
+  access: EventAccess,
+  input: {
+    readonly email: string;
+    readonly name: string | null;
+    readonly now: string;
+    readonly newId?: () => string;
+  },
+): Promise<SuggestResult> {
+  if (!maySuggest(access.event, access.participation)) return "forbidden";
+  const email = normalizeEmail(input.email);
+  const eventId = access.event.id;
+  const taking = await storage.query({
+    sql: `SELECT 1 FROM event_participation ep JOIN person p ON p.id = ep.person_id
+          WHERE ep.canonical_event_id = ? AND p.email = ?
+          UNION ALL SELECT 1 FROM guest_suggestion WHERE canonical_event_id = ? AND email = ?`,
+    params: [eventId, email, eventId, email],
+  });
+  if (taking.length > 0) return "already";
+  const id = (input.newId ?? (() => uuidv7()))();
+  const since = new Date(Date.parse(input.now) - DAY_MS).toISOString();
+  await storage.batch([
+    {
+      sql: `INSERT INTO guest_suggestion (id, canonical_event_id, email, name, suggested_by, created_at)
+            SELECT ?, ?, ?, ?, ?, ?
+            WHERE (SELECT count(*) FROM event_participant_change
+                   WHERE canonical_event_id = ? AND action = 'added' AND created_at > ?)
+                + (SELECT count(*) FROM guest_suggestion
+                   WHERE canonical_event_id = ? AND created_at > ?) < ?
+            ON CONFLICT (canonical_event_id, email) DO NOTHING`,
+      params: [
+        id,
+        eventId,
+        email,
+        input.name,
+        access.participation.personId,
+        input.now,
+        eventId,
+        since,
+        eventId,
+        since,
+        ADDS_PER_EVENT_PER_DAY,
+      ],
+    },
+  ]);
+  const made = await storage.query({
+    sql: "SELECT 1 FROM guest_suggestion WHERE id = ?",
+    params: [id],
+  });
+  return made.length === 1 ? "suggested" : "rate_limited";
+}
+
+/** The suggestions waiting on an event, oldest first — for its editors only; [] for anyone else. */
+export async function listSuggestions(
+  storage: StoragePort,
+  access: EventAccess,
+): Promise<Suggestion[]> {
+  if (access.participation.editTier !== "edit") return [];
+  const rows = await storage.query({
+    sql: `SELECT id, email, name, suggested_by, created_at FROM guest_suggestion
+          WHERE canonical_event_id = ? ORDER BY created_at, id`,
+    params: [access.event.id],
+  });
+  return rows.map((raw) => {
+    const r = rowSchema.parse(raw);
+    return {
+      id: r.id,
+      email: r.email,
+      name: r.name,
+      suggestedBy: r.suggested_by,
+      createdAt: r.created_at,
+    };
+  });
+}
+
+/**
+ * An editor decides a suggestion: it is deleted either way, and returned so that Invite can add
+ * the person (as an editor adds anyone). Null when it is gone already, or isn't this event's,
+ * or the viewer isn't an editor.
+ */
+export async function decideSuggestion(
+  storage: StoragePort,
+  access: EventAccess,
+  id: string,
+): Promise<Suggestion | null> {
+  if (access.participation.editTier !== "edit") return null;
+  const found = (await listSuggestions(storage, access)).find((s) => s.id === id) ?? null;
+  if (found === null) return null;
+  await storage.batch([
+    {
+      sql: "DELETE FROM guest_suggestion WHERE id = ? AND canonical_event_id = ?",
+      params: [id, access.event.id],
+    },
+  ]);
+  return found;
+}
