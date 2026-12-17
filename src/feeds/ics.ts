@@ -31,6 +31,11 @@ export interface FeedEntry {
   readonly rrule: string | null;
   /** The event's page, for a tier that sees its title; null for BUSY. */
   readonly url: string | null;
+  /**
+   * rc69: what a BUSY reader sees instead of "Busy" — the event's line where it has one and
+   * this reader is shown it; null for "Busy".
+   */
+  readonly busyLine: string | null;
 }
 
 export interface Feed {
@@ -199,7 +204,7 @@ function vevent(e: FeedEntry, host: string): string[] {
     ...times(e),
   ];
   if (e.rrule !== null) lines.push(`RRULE:${checked("rrule", e.rrule)}`);
-  lines.push(`SUMMARY:${escapeText(see("title") ? e.title : BUSY_SUMMARY)}`);
+  lines.push(`SUMMARY:${escapeText(see("title") ? e.title : (e.busyLine ?? BUSY_SUMMARY))}`);
   if (see("location") && e.location !== null) lines.push(`LOCATION:${escapeText(e.location)}`);
   if (see("description") && e.description !== null)
     lines.push(`DESCRIPTION:${escapeText(e.description)}`);

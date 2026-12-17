@@ -126,6 +126,7 @@ describe("projectEntry() — a copy in a calendar shows what the feed shows (§1
     tzid: "Europe/Prague",
     rrule: "FREQ=WEEKLY;BYDAY=TU",
     url: LINK,
+    busyLine: null,
     ...overrides,
   });
   const times = {
@@ -194,6 +195,7 @@ describe("fieldsHash() — the push hash is over the fields sent (§11)", () => 
     tzid: "Europe/Prague",
     rrule: null,
     url: "https://when.example/events/evt-1",
+    busyLine: null,
   });
 
   it("is the same for the same fields", async () => {

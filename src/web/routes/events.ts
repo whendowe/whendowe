@@ -8,6 +8,7 @@ import { busyOf, type Dated } from "../../events/day-list.js";
 import {
   answerRequest,
   askEveryone,
+  busyLineSchema,
   type CanonicalEvent,
   canDelete,
   createEvent,
@@ -24,6 +25,7 @@ import {
   listVerifiedRequests,
   type RequestKind,
   requestKindSchema,
+  setBusyLine,
   setCancelled,
   setEventRetention,
   setVerified,
@@ -33,6 +35,7 @@ import {
 } from "../../events/event.js";
 import {
   addParticipant,
+  BUSY_LABEL,
   canSee,
   canSeeField,
   leaveEvent,
@@ -43,7 +46,9 @@ import {
   removeParticipant,
   resolveInvitees,
   setInCalendar,
+  setShowsLine,
   TAKES_PEOPLE,
+  titleFor,
   typedOf,
   UnreachableAddressError,
 } from "../../events/participation.js";
@@ -220,11 +225,9 @@ export async function verifyRefusal(
     : UNAVAILABLE.verify;
 }
 
-export const BUSY_LABEL = "Busy";
-
-/** An event's title at your tier (`canSee`), else "Busy". */
+/** An event's title at your tier (`canSee`), else its line or "Busy" (rc69, `titleFor`). */
 export function titleAt(access: EventAccess): string {
-  return canSee(access.participation.visibility, "title") ? access.event.title : BUSY_LABEL;
+  return titleFor(access.event, access.participation);
 }
 
 /** One of your scheduled events in the days, by name, as a busy time (rc62). */
@@ -401,7 +404,7 @@ function nextDates(event: CanonicalEvent, now: string, count: number): string[] 
 /** One line for a list, at the viewer's tier. */
 export function eventSummary(access: EventAccess): Html {
   const { event, participation } = access;
-  const title = canSee(participation.visibility, "title") ? event.title : BUSY_LABEL;
+  const title = titleFor(event, participation);
   // In a list, the day as every other list shows it ("Fri 4 Dec, 19:00–21:00"); the event's
   // page keeps its time zone.
   const when = whenText(event);
@@ -1291,6 +1294,10 @@ function peopleSection(
   return html`<h2 id="people">Taking part</h2><ul>${people.map(
     (p) =>
       html`<li>${who(p.shown)}${p.editTier === "edit" ? html` <span class="muted">· can edit</span>` : ""}${
+        editing && p.visibility === "BUSY" && event.busyLine !== null
+          ? html` <span class="muted">· sees “${p.showsLine ? event.busyLine : BUSY_LABEL}”</span> <form method="post" action="${EVENTS_PATH}/${event.id}/people/line#people" style="display:inline"><input type="hidden" name="csrf" value="${csrf}" /><input type="hidden" name="person" value="${p.personId}" /><input type="hidden" name="shows" value="${p.showsLine ? "0" : "1"}" /><button type="submit">${p.showsLine ? "Show Busy" : "Show the line"}</button></form>`
+          : ""
+      }${
         removable(p)
           ? html` <form method="post" action="${EVENTS_PATH}/${event.id}/people/remove" style="display:inline"><input type="hidden" name="csrf" value="${csrf}" /><input type="hidden" name="person" value="${p.personId}" /><button type="submit">Remove</button></form>`
           : ""
@@ -1316,6 +1323,21 @@ ${
 </form>`
     : ""
 }`;
+}
+
+/**
+ * The event's line instead of Busy (DESIGN §10 rc69), for its editors: what those who see it
+ * only as busy time are shown — people on it at `BUSY`, unless an editor shows them "Busy",
+ * and group calendar links that show a line. Never the title, place or notes.
+ */
+function busyLineSection(event: EventAccess["event"], csrf: string): Html {
+  return html`<h2 id="line">Instead of Busy</h2>
+<p class="muted">People who see this only as busy time, and group calendar links that show a line, see this instead of “Busy”. Never the title, place or notes. Empty: “Busy”.</p>
+<form method="post" action="${EVENTS_PATH}/${event.id}/line#line">
+  <input type="hidden" name="csrf" value="${csrf}" />
+  <p><label>Line<br /><input name="line" maxlength="200" value="${event.busyLine ?? ""}" placeholder="Dancing out of town" /></label></p>
+  <p><button type="submit">Save the line</button></p>
+</form>`;
 }
 
 async function eventPage(
@@ -1403,9 +1425,9 @@ async function eventPage(
 
   return page(
     c,
-    see("title") ? event.title : BUSY_LABEL,
+    titleFor(event, participation),
     html`<p>${event.groupId === null ? html`<a href="/">← Your events</a>` : html`<a href="/groups/${event.groupId}">← Back to the group</a>`}</p>
-<h1>${see("title") ? event.title : BUSY_LABEL}${statusBadge(access)}</h1>
+<h1>${titleFor(event, participation)}${statusBadge(access)}</h1>
 ${verifiedLine(event)}
 ${notice === null ? "" : html`<p class="error">${notice}</p>`}
 ${
@@ -1428,6 +1450,7 @@ ${
 ${await requestsSection(deps, access, csrf)}
 ${await proposalsSection(deps, access, csrf)}
 ${people.length === 0 ? "" : peopleSection(access, people, csrf, participation.editTier === "edit" && TAKES_PEOPLE.has(event.status) ? peoplePicker({ chips: adding.chips, known: await listKnownPeople(deps.storage, participation.personId), levers: { terms: true, asking: false }, filter: adding.filter, lead: deps.noMail === true ? "Each can answer by a link you copy for them, no account needed." : "Each gets an email with a link to answer, no account needed.", group: null, exclude: new Set(people.map((p) => p.personId)) }) : html``, stopped === null ? null : { who: stopped, url: new URL(`${EVENTS_PATH}/${event.id}`, deps.publicBaseUrl).toString() }, deps.noMail === true, copied)}
+${participation.editTier === "edit" && TAKES_PEOPLE.has(event.status) ? busyLineSection(event, csrf) : ""}
 ${see("participants") ? await appearanceSection(deps.storage, { kind: "event", id: event.id }, { personId: participation.personId, csrfToken: csrf }, `${EVENTS_PATH}/${event.id}/me`, "event") : ""}
 ${event.verifiedAt === null ? ownAnswersForm({ action: `${EVENTS_PATH}/${event.id}/own-answers`, hidden: { csrf }, on: participation.ownAnswersOnly, where: "here" }) : ""}
 ${event.verifiedAt === null && participation.editTier === "edit" ? verifyForm(event.id, csrf, await verifyRefusal(deps, participation.personId)) : ""}
@@ -1634,7 +1657,7 @@ ${eventForm(`/groups/${membership.group.id}/events`, csrf, form.values, "", erro
       page(
         c,
         canSee(vis, "title") ? `Edit ${event.title}` : "Edit",
-        html`<p><a href="${EVENTS_PATH}/${event.id}">← ${canSee(vis, "title") ? event.title : BUSY_LABEL}</a></p>
+        html`<p><a href="${EVENTS_PATH}/${event.id}">← ${titleFor(event, access.participation)}</a></p>
 ${editHeading(proposing)}
 ${eventForm(`${EVENTS_PATH}/${event.id}`, me.csrfToken, valuesFrom(event), html`<input type="hidden" name="revision" value="${event.revision}" />`, null, proposing ? "Send proposal" : "Save", vis, "", event.id)}`,
       ),
@@ -1819,8 +1842,7 @@ ${pollForm(`/groups/${membership.group.id}/polls`, csrf, values, error, html`${a
     const access = await findEventForParticipant(deps.storage, c.req.param("id") ?? "", personId);
     return access === null || access.participation.visibility === "HIDDEN" ? null : access;
   };
-  const titleOf = (access: EventAccess) =>
-    canSee(access.participation.visibility, "title") ? access.event.title : BUSY_LABEL;
+  const titleOf = (access: EventAccess) => titleFor(access.event, access.participation);
   const confirmPage = (
     c: Context<AppEnv>,
     title: string,
@@ -1947,6 +1969,52 @@ ${pollForm(`/groups/${membership.group.id}/polls`, csrf, values, error, html`${a
   });
 
   // "You appear here as…" (§10 rc21): participation is the access check.
+  // rc69: the event's line instead of Busy. Editors only; an edit, with a revision.
+  app.post(`${EVENTS_PATH}/:id/line`, async (c) => {
+    const me = requireSignedIn(c);
+    if (me instanceof Response) return me;
+    const form = await c.req.parseBody();
+    if (!(await verifyFormCsrf(me, form))) return rejectedPage(c, form);
+    const access = await findEventForParticipant(deps.storage, c.req.param("id"), me.personId);
+    if (access === null || access.participation.visibility === "HIDDEN")
+      return eventNotVisible(c, deps, c.req.param("id"));
+    const line = busyLineSchema.safeParse(typeof form.line === "string" ? form.line : "");
+    if (!line.success)
+      return c.html(
+        await eventPage(c, deps, access, me.csrfToken, "Keep the line to 200 characters."),
+        400,
+      );
+    if (!TAKES_PEOPLE.has(access.event.status))
+      return c.html(page(c, "Not allowed", html`<h1>This event can't be changed now</h1>`), 409);
+    const saved = await setBusyLine(deps.storage, access, line.data, deps.now());
+    if (saved === "forbidden")
+      return c.html(
+        page(c, "Not allowed", html`<h1>Only the event's editors can change this</h1>`),
+        403,
+      );
+    return c.redirect(`${EVENTS_PATH}/${access.event.id}#line`, 303);
+  });
+
+  // rc69: someone at BUSY is shown the line, or "Busy". Editors only; not an edit.
+  app.post(`${EVENTS_PATH}/:id/people/line`, async (c) => {
+    const me = requireSignedIn(c);
+    if (me instanceof Response) return me;
+    const form = await c.req.parseBody();
+    if (!(await verifyFormCsrf(me, form))) return rejectedPage(c, form);
+    const access = await findEventForParticipant(deps.storage, c.req.param("id"), me.personId);
+    if (access === null || access.participation.visibility === "HIDDEN")
+      return eventNotVisible(c, deps, c.req.param("id"));
+    if (typeof form.person !== "string" || (form.shows !== "0" && form.shows !== "1"))
+      return c.html(page(c, "Not saved", html`<h1>Choose whom, and what they see</h1>`), 400);
+    const saved = await setShowsLine(deps.storage, access, form.person, form.shows === "1");
+    if (saved === "forbidden")
+      return c.html(
+        page(c, "Not allowed", html`<h1>Only the event's editors can change this</h1>`),
+        403,
+      );
+    return c.redirect(`${EVENTS_PATH}/${access.event.id}#people`, 303);
+  });
+
   // Retention (DESIGN §10 rc23): editors only. Not an edit — no revision, history or sync.
   app.post(`${EVENTS_PATH}/:id/retention`, async (c) => {
     const me = requireSignedIn(c);

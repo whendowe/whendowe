@@ -11,7 +11,7 @@ import {
   resolveRequestLink,
   type VerifiedRequest,
 } from "../../events/event.js";
-import { canSee, listParticipants } from "../../events/participation.js";
+import { BUSY_LABEL, canSee, listParticipants, titleFor } from "../../events/participation.js";
 import { type Answer, answerSchema } from "../../events/poll.js";
 import {
   type Arrival,
@@ -79,7 +79,7 @@ import {
 import { busyAssets, busyAttrs, busyClash, PLAN_STYLE, statusLine } from "../plan-editor.js";
 import type { AppEnv } from "../session.js";
 import { keepCopy } from "./app-shell.js";
-import { BUSY_LABEL, describeRRule, EVENTS_PATH, formatWhen, verifiedLine } from "./events.js";
+import { describeRRule, EVENTS_PATH, formatWhen, verifiedLine } from "./events.js";
 
 // Account-less responses (MVP-2 slice 2D; WORKFLOWS §2: responding never requires an
 // account). The emailed link IS the person, for one event and one question:
@@ -209,7 +209,7 @@ export function deadLink(): string {
 
 function header(access: EventAccess): Html {
   const { event, participation } = access;
-  const title = canSee(participation.visibility, "title") ? event.title : BUSY_LABEL;
+  const title = titleFor(event, participation);
   const when = html`<p>${formatWhen(event)}${event.status === "cancelled" ? " — cancelled" : ""}</p>${
     event.rrule === null ? "" : html`<p>↻ ${describeRRule(event.rrule)}</p>`
   }`;

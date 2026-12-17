@@ -20,6 +20,7 @@ import {
   shownFeedLink,
   shownSharedLinks,
   stopSharedLink,
+  TIER_WORDS,
 } from "../../feeds/feed.js";
 import { BUSY_SUMMARY, type FeedEntry, serializeFeed } from "../../feeds/ics.js";
 import { findGroupForMember, type GroupMembership, listMembers } from "../../people/group.js";
@@ -130,7 +131,7 @@ export async function sharedLinksSection(
       l.madeBy === l.keeperId
         ? `made by ${nameOf(l.madeBy)}`
         : `made by ${nameOf(l.madeBy)}, now kept by ${nameOf(l.keeperId)}`;
-    return html`<li><strong>${l.label}</strong> · ${l.tier === "BUSY" ? "busy only" : "details"} <span class="muted">· ${l.createdAt.slice(0, 10)}, ${by}</span>${
+    return html`<li><strong>${l.label}</strong> · ${TIER_WORDS[l.tier]} <span class="muted">· ${l.createdAt.slice(0, 10)}, ${by}</span>${
       token === undefined
         ? ""
         : html`${shareBox(`Link for ${l.label}`, new URL(sharedPath(token), deps.publicBaseUrl).toString(), 2)}
@@ -146,10 +147,10 @@ export async function sharedLinksSection(
     ? html`<form method="post" action="${action("")}" class="stack">
   <input type="hidden" name="csrf" value="${csrf}" />
   <p><label>Who is it for? <input name="label" maxlength="40" required placeholder="Grandparents" /></label></p>
-  <p><label>What it shows <select name="tier"><option value="DETAILS">Details: what, when and where</option><option value="BUSY">Busy only: just the times</option></select></label></p>
+  <p><label>What it shows <select name="tier"><option value="DETAILS">Details: what, when and where</option><option value="LINE">A line: times, each with its line</option><option value="BUSY">Busy only: just the times</option></select></label></p>
   <p><button type="submit">Make a link</button></p>
 </form>
-<p class="muted">Anyone with a link sees what it shows. If one gets out, make it a new link: the old one stops working at once.</p>`
+<p class="muted">Anyone with a link sees what it shows. An event's line is what its organizers wrote to show instead of Busy; without one, it says Busy. If one gets out, make it a new link: the old one stops working at once.</p>`
     : "";
   return html`${PLAN_STYLE}<div class="pl">${heading}${list}${make}</div>`;
 }
@@ -397,14 +398,14 @@ function sharedPage(
   const google = `https://calendar.google.com/calendar/r?cid=${encodeURIComponent(webcal)}`;
   const line = (e: FeedEntry) => {
     const busy = e.visibility === "BUSY";
-    return html`<li><strong>${busy ? BUSY_SUMMARY : e.title}</strong>${
+    return html`<li><strong>${busy ? (e.busyLine ?? BUSY_SUMMARY) : e.title}</strong>${
       e.status === "cancelled" ? html` <span class="muted">(cancelled)</span>` : ""
     }<br /><span class="muted">${whenText(e)}${e.tzid === null ? "" : ` · ${e.tzid}`}${
       e.rrule === null ? "" : " · repeats"
     }${!busy && e.location !== null ? html` · 📍 ${e.location}` : ""}</span></li>`;
   };
   return html`<h1>${link.groupName}</h1>
-<p class="muted">What's coming, shared by its organizers${link.tier === "BUSY" ? ": when they're busy, not what with" : ""}.</p>
+<p class="muted">What's coming, shared by its organizers${link.tier === "DETAILS" ? "" : ": when they're busy, not what with"}.</p>
 ${coming.length === 0 ? html`<p>Nothing coming up.</p>` : html`<ul class="shared-cal lines">${coming.map(line)}</ul>`}
 <p><a href="${webcal}">Open in your calendar app</a> · <a href="${google}" rel="noreferrer">Add to Google Calendar</a></p>
 <p class="muted">Google Calendar checks a calendar like this every few hours. Apple Calendar and others check more often.</p>`;
