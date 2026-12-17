@@ -94,6 +94,14 @@ export const canonicalEvent = sqliteTable(
     // revision its source last wrote (a number as text); it follows while that is its revision.
     followedFrom: text("followed_from"),
     followedUntil: text("followed_until"),
+    // rc69 (DESIGN §10 *Who sees what of an event*), the editors' two settings, checked by zod
+    // where they are read (no CHECK, so a later value needs no table rebuild).
+    // Who sees who's coming: everyone | answered (Going or Maybe) | editors.
+    peopleShown: text("people_shown").notNull().default("everyone"),
+    // Bringing someone: anyone (who answered Going or Maybe) | suggest | off.
+    bringing: text("bringing").notNull().default("anyone"),
+    // The event's line, shown instead of "Busy" where an audience chose it. Null: "Busy".
+    busyLine: text("busy_line"),
   },
   (t) => [
     index("canonical_event_group_idx").on(t.groupId),
@@ -323,6 +331,10 @@ export const groupMember = sqliteTable(
     // rc68 (DESIGN §10 *An account's picture*): "No picture here", the initial in this group
     // even when the account has a picture. A flag, not a row in `picture`.
     noPicture: integer("no_picture").notNull().default(0),
+    // rc69: how this group's events go into your own feed and Google calendar —
+    // as_is | line | busy; null is as_is — and your line for them ("Rehearsal").
+    calendarAs: text("calendar_as"),
+    ownLine: text("own_line"),
   },
   (t) => [
     unique("group_member_uq").on(t.groupId, t.personId),
@@ -415,6 +427,12 @@ export const eventParticipation = sqliteTable(
     // rc40 (MVP-4 G3): 0 = "Don't put this in my calendar" — out of this person's feeds and
     // synced calendar; changes nothing for anyone else. A person sets it, never an organizer.
     inCalendar: integer("in_calendar").notNull().default(1),
+    // rc69: at BUSY, 1 shows the event's line where it has one, 0 always "Busy". An editor sets it.
+    showsLine: integer("shows_line").notNull().default(1),
+    // rc69: how this event goes into this person's own feed and Google calendar — as_is | line |
+    // busy; null takes the group's default — and their own line for it. A person sets these.
+    calendarAs: text("calendar_as"),
+    ownLine: text("own_line"),
   },
   (t) => [
     unique("event_participation_uq").on(t.canonicalEventId, t.personId),
@@ -895,7 +913,8 @@ export const feedToken = sqliteTable(
     createdAt: text("created_at").notNull(),
     // feed | shared — checked by zod where it is read (SQLite can't add a CHECK by ALTER).
     kind: text("kind").notNull().default("feed"),
-    // shared only: who it is for ("Grandparents") and what it shows (DETAILS | BUSY).
+    // shared only: who it is for ("Grandparents") and what it shows (DETAILS | LINE | BUSY;
+    // rc69 added LINE: the event's line where it has one, "Busy" where not).
     label: text("label"),
     tier: text("tier"),
     madeBy: text("made_by").references(() => person.id, { onDelete: "set null" }),
@@ -1265,4 +1284,26 @@ export const picture = sqliteTable(
     uniqueIndex("picture_group_uq").on(t.personId, t.groupId).where(sql`${t.groupId} IS NOT NULL`),
     check("picture_type_chk", sql`${t.type} IN ('image/jpeg', 'image/png', 'image/webp')`),
   ],
+);
+
+// rc69 (DESIGN §10 *Who sees what of an event*): someone a guest suggests bringing, waiting for
+// an editor. The person suggested hears nothing until an editor invites them; the row is
+// deleted when an editor decides, and goes with the event and with the suggester.
+export const guestSuggestion = sqliteTable(
+  "guest_suggestion",
+  {
+    id: text("id").primaryKey(),
+    canonicalEventId: text("canonical_event_id")
+      .notNull()
+      .references(() => canonicalEvent.id, { onDelete: "cascade" }),
+    // Never mailed, and shown to the event's editors only.
+    email: text("email").notNull(),
+    // The name the guest gave, as the people picker asks.
+    name: text("name"),
+    suggestedBy: text("suggested_by")
+      .notNull()
+      .references(() => person.id, { onDelete: "cascade" }),
+    createdAt: text("created_at").notNull(),
+  },
+  (t) => [unique("guest_suggestion_uq").on(t.canonicalEventId, t.email)],
 );
