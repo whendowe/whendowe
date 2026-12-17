@@ -25,6 +25,7 @@ import {
   listVerifiedRequests,
   type RequestKind,
   requestKindSchema,
+  setBringing,
   setBusyLine,
   setCancelled,
   setEventRetention,
@@ -42,6 +43,7 @@ import {
   leaveEvent,
   listParticipantChanges,
   listParticipants,
+  mayBring,
   namesFor,
   othersAfterLeaving,
   type ParticipantView,
@@ -99,6 +101,8 @@ import {
   VERIFY_NEEDS_MAIL,
 } from "../../people/capability.js";
 import {
+  type Bringing,
+  bringingSchema,
   type CalendarAs,
   calendarAsSchema,
   findGroupForMember,
@@ -1042,6 +1046,10 @@ function editHeading(proposing: boolean): Html {
 
 function renderHistoryValue(field: string, v: string | number | null): string {
   if (field === "verified") return v === 1 ? "verified" : "not verified";
+  if (field === "bringing") {
+    const bringing = bringingSchema.safeParse(v);
+    return bringing.success ? BRINGING_WORDS[bringing.data].toLowerCase() : "—";
+  }
   if (field === "guestList") {
     const shown = peopleShownSchema.safeParse(v);
     return shown.success ? PEOPLE_SHOWN_WORDS[shown.data].toLowerCase() : "—";
@@ -1378,6 +1386,26 @@ ${peopleShownChoices(current)}
 </details>`;
 }
 
+const BRINGING_WORDS: Record<Bringing, string> = {
+  anyone: "Anyone coming may bring someone",
+  suggest: "Guests suggest, the organizers invite",
+  off: "Only its organizers add people",
+};
+
+/** Bringing someone (DESIGN §10 rc69), for the event's editors. V6 adds "suggest". */
+function bringingSection(event: EventAccess["event"], csrf: string): Html {
+  const offered: readonly Bringing[] = ["anyone", "off"];
+  return html`<h2 id="bringing">Bringing someone</h2>
+<form method="post" action="${EVENTS_PATH}/${event.id}/bringing#bringing">
+  <input type="hidden" name="csrf" value="${csrf}" />
+  ${offered.map(
+    (v) =>
+      html`<p><label><input type="radio" name="bringing" value="${v}"${event.bringing === v ? html` checked` : ""} /> ${BRINGING_WORDS[v]}</label></p>`,
+  )}<p class="muted">Anyone who said Going or Maybe adds a person as you do. Someone brought can change nothing and sees no more than whoever brought them. Removing people stays with the organizers.</p>
+  <p><button type="submit">Save</button></p>
+</form>`;
+}
+
 /** Who sees who's coming (DESIGN §10 rc69), for the event's editors. */
 function peopleShownSection(event: EventAccess["event"], csrf: string): Html {
   return html`<h2 id="whos-coming">Who sees who's coming</h2>
@@ -1413,6 +1441,8 @@ async function eventPage(
   adding: PickerState = NO_PEOPLE,
   /** rc62: answer links just made, shown once in their rows. */
   copied: CopiedLinks = NO_COPIES,
+  /** rc69: links for the people a guest just brought, with no mail to send them: shown once. */
+  brought: Html | string = "",
 ): Promise<string> {
   const { event, participation } = access;
   const vis = participation.visibility;
@@ -1546,7 +1576,17 @@ ${
 ${await requestsSection(deps, access, csrf, named)}
 ${await proposalsSection(deps, access, csrf)}
 ${people.length === 0 ? "" : peopleSection(access, people, csrf, participation.editTier === "edit" && TAKES_PEOPLE.has(event.status) ? peoplePicker({ chips: adding.chips, known: await listKnownPeople(deps.storage, participation.personId), levers: { terms: true, asking: false }, filter: adding.filter, lead: deps.noMail === true ? "Each can answer by a link you copy for them, no account needed." : "Each gets an email with a link to answer, no account needed.", group: null, exclude: new Set(people.map((p) => p.personId)) }) : html``, stopped === null ? null : { who: stopped, url: new URL(`${EVENTS_PATH}/${event.id}`, deps.publicBaseUrl).toString() }, deps.noMail === true, copied, unnamed)}
-${participation.editTier === "edit" && TAKES_PEOPLE.has(event.status) ? html`${peopleShownSection(event, csrf)}${busyLineSection(event, csrf)}` : ""}
+${
+  participation.editTier !== "edit" && mayBring(event, participation)
+    ? html`<h2 id="bring">Bring someone</h2>
+<form method="post" action="${EVENTS_PATH}/${event.id}/people#bring">
+  <input type="hidden" name="csrf" value="${csrf}" />
+  ${peoplePicker({ chips: adding.chips, known: await listKnownPeople(deps.storage, participation.personId), levers: { terms: false, asking: false }, filter: adding.filter, lead: deps.noMail === true ? "You'll get a link to send them; they answer with it, no account needed." : "Each gets an email with a link to answer, no account needed.", group: null, exclude: new Set(everyoneOn.map((p) => p.personId)) })}
+  <p><button type="submit">${deps.noMail === true ? "Bring them" : "Bring them and email them a link"}</button> <span class="muted">They see what you see of it, and can't change it.</span></p>
+</form>${brought}`
+    : ""
+}
+${participation.editTier === "edit" && TAKES_PEOPLE.has(event.status) ? html`${peopleShownSection(event, csrf)}${bringingSection(event, csrf)}${busyLineSection(event, csrf)}` : ""}
 ${see("participants") ? await appearanceSection(deps.storage, { kind: "event", id: event.id }, { personId: participation.personId, csrfToken: csrf }, `${EVENTS_PATH}/${event.id}/me`, "event") : ""}
 ${event.verifiedAt === null ? ownAnswersForm({ action: `${EVENTS_PATH}/${event.id}/own-answers`, hidden: { csrf }, on: participation.ownAnswersOnly, where: "here" }) : ""}
 ${event.verifiedAt === null && participation.editTier === "edit" ? verifyForm(event.id, csrf, await verifyRefusal(deps, participation.personId)) : ""}
@@ -2145,6 +2185,33 @@ ${pollForm(`/groups/${membership.group.id}/polls`, csrf, values, error, html`${a
     return c.redirect(`${EVENTS_PATH}/${access.event.id}#line`, 303);
   });
 
+  // rc69: bringing someone. Editors only; an edit, with a revision.
+  app.post(`${EVENTS_PATH}/:id/bringing`, async (c) => {
+    const me = requireSignedIn(c);
+    if (me instanceof Response) return me;
+    const form = await c.req.parseBody();
+    if (!(await verifyFormCsrf(me, form))) return rejectedPage(c, form);
+    const access = await findEventForParticipant(deps.storage, c.req.param("id"), me.personId);
+    if (access === null || access.participation.visibility === "HIDDEN")
+      return eventNotVisible(c, deps, c.req.param("id"));
+    // "suggest" waits for V6, where guests' suggestions have somewhere to go.
+    const bringing = bringingSchema.exclude(["suggest"]).safeParse(form.bringing);
+    if (!bringing.success)
+      return c.html(
+        await eventPage(c, deps, access, me.csrfToken, "Choose who may bring someone."),
+        400,
+      );
+    if (!TAKES_PEOPLE.has(access.event.status))
+      return c.html(page(c, "Not allowed", html`<h1>This event can't be changed now</h1>`), 409);
+    const saved = await setBringing(deps.storage, access, bringing.data, deps.now());
+    if (saved === "forbidden")
+      return c.html(
+        page(c, "Not allowed", html`<h1>Only the event's editors can change this</h1>`),
+        403,
+      );
+    return c.redirect(`${EVENTS_PATH}/${access.event.id}#bringing`, 303);
+  });
+
   // rc69: who sees who's coming. Editors only; an edit, with a revision.
   app.post(`${EVENTS_PATH}/:id/people-shown`, async (c) => {
     const me = requireSignedIn(c);
@@ -2497,6 +2564,7 @@ ${pollForm(`/groups/${membership.group.id}/polls`, csrf, values, error, html`${a
 
     type Status = 200 | 409 | 422 | 429 | 503;
     const outcomes: { status: Status; notice: string | null }[] = [];
+    const broughtLinks: Html[] = [];
     for (const chip of chips) {
       // Someone chosen from the suggestions is named as they are shown, never by address.
       const label =
@@ -2517,7 +2585,11 @@ ${pollForm(`/groups/${membership.group.id}/polls`, csrf, values, error, html`${a
       });
       if (added.kind === "forbidden")
         return c.html(
-          page(c, "Not allowed", html`<h1>Only people who can edit it add people</h1>`),
+          page(
+            c,
+            "Not allowed",
+            html`<h1>Only its organizers add people${access.event.bringing === "anyone" ? ", and those coming once they've said Going or Maybe" : ""}</h1>`,
+          ),
           403,
         );
       if (added.kind === "closed")
@@ -2545,6 +2617,32 @@ ${pollForm(`/groups/${membership.group.id}/polls`, csrf, values, error, html`${a
       if (added.kind !== "added") {
         // Unreachable (an opt-out, rc24).
         outcomes.push({ status: 422, notice: `Couldn't add ${label}.` });
+        continue;
+      }
+      // rc69: a guest who brought someone, with no mail to send: their link, once, right here —
+      // they may not be in the list this guest sees, so not in its rows.
+      if (deps.noMail === true && access.participation.editTier !== "edit") {
+        const issued = await issueResponseLinks(deps.storage, access, {
+          now: deps.now(),
+          only: added.personId,
+          copy: true,
+        });
+        const link = issued.kind === "issued" ? issued.links[0] : undefined;
+        if (link !== undefined)
+          broughtLinks.push(
+            copiedLink(
+              label,
+              respondUrl(deps.publicBaseUrl, link.token).toString(),
+              RESPONSE_TOKEN_TTL_MS / (24 * 60 * 60 * 1000),
+            ),
+          );
+        outcomes.push({
+          status: 200,
+          notice:
+            link === undefined
+              ? `Brought ${label}. There's nothing to ask them yet.`
+              : `Brought ${label}. Send them the link below.`,
+        });
         continue;
       }
       // rc60: nothing is emailed; their own link is copied from Taking part when wanted.
@@ -2590,7 +2688,19 @@ ${pollForm(`/groups/${membership.group.id}/polls`, csrf, values, error, html`${a
     const notices = outcomes.flatMap((o) => (o.notice === null ? [] : [o.notice]));
     if (notices.length === 0) return c.redirect(`${EVENTS_PATH}/${access.event.id}`, 303);
     const status = outcomes.find((o) => o.status !== 200)?.status ?? 200;
-    return c.html(await eventPage(c, deps, access, me.csrfToken, notices.join(" ")), status);
+    return c.html(
+      await eventPage(
+        c,
+        deps,
+        access,
+        me.csrfToken,
+        notices.join(" "),
+        NO_PEOPLE,
+        NO_COPIES,
+        html`${broughtLinks}${broughtLinks.length > 0 ? SHARE_BUTTONS : ""}`,
+      ),
+      status,
+    );
   });
 
   app.post(`${EVENTS_PATH}/:id/people/remove`, async (c) => {

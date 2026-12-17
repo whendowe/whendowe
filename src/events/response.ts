@@ -13,6 +13,7 @@ import {
   transitionStatements,
 } from "./event.js";
 import {
+  mayBring,
   type ResponseKind,
   type ResponseState,
   responseKindSchema,
@@ -313,7 +314,9 @@ export async function issueResponseLinks(
     readonly missing?: boolean;
   },
 ): Promise<IssueLinksResult> {
-  if (access.participation.editTier !== "edit") return { kind: "forbidden" };
+  // rc69: a guest who brought someone sends that one person their link, as an editor would.
+  const bringing = input.only !== undefined && mayBring(access.event, access.participation);
+  if (access.participation.editTier !== "edit" && !bringing) return { kind: "forbidden" };
   const action = actionFor(access);
   if (action === null) return { kind: "closed" };
 

@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { StoragePort } from "../db/port.js";
 import { uuidv7 } from "../ids.js";
 import {
+  type Bringing,
   type CalendarAs,
   calendarAsSchema,
   type EditTier,
@@ -281,6 +282,23 @@ export function namesFor(
   return (personId) => shown.has(personId);
 }
 
+/**
+ * Whether this person may bring someone as a guest (DESIGN §10 rc69 *Bringing someone*): on an
+ * event that lets anyone coming bring someone, once they answered Going or Maybe, while it still
+ * takes people. Editors add people as editors do; this is for everyone else.
+ */
+export function mayBring(
+  event: { readonly bringing: Bringing; readonly status: string },
+  participation: Pick<Participation, "visibility" | "attendance">,
+): boolean {
+  return (
+    event.bringing === "anyone" &&
+    TAKES_PEOPLE.has(event.status) &&
+    participation.visibility !== "HIDDEN" &&
+    (participation.attendance === "going" || participation.attendance === "maybe")
+  );
+}
+
 /** How someone the viewer may not see is named (rc69): never by name or picture. */
 export const SOMEONE: Shown = { name: "someone", email: null };
 
@@ -346,6 +364,7 @@ export function partOfField(field: string): EventPart | "status" | null {
     case "status":
     case "verified": // rc42: whether answers here are verified is for everyone on it
     case "guestList": // rc69: who sees who's coming is for everyone on it too
+    case "bringing": // rc69: and whether those coming may bring someone
       return "status";
     default:
       // An unknown field is hidden from everyone below FULL: failing closed means a
@@ -396,7 +415,8 @@ export class UnreachableAddressError extends Error {
  * Add a person by email to an event, at the given tiers. An address with no person yet
  * gets one (§2: a person exists with zero connections) — the event's people list is
  * its truth, whether or not they ever sign in. A poll's new person may vote, like
- * everyone else on it; on any other event they are asked nothing.
+ * everyone else on it; on any other event they are asked nothing. rc69: an editor, or a guest
+ * who may bring someone (`mayBring`) — then at `view`, at the guest's own visibility.
  */
 export async function addParticipant(
   storage: StoragePort,
@@ -414,8 +434,13 @@ export async function addParticipant(
     readonly newId?: () => string;
   },
 ): Promise<AddResult> {
-  if (access.participation.editTier !== "edit") return { kind: "forbidden" };
+  const editor = access.participation.editTier === "edit";
+  if (!editor && !mayBring(access.event, access.participation)) return { kind: "forbidden" };
   if (!TAKES_PEOPLE.has(access.event.status)) return { kind: "closed" };
+  // rc69: someone a guest brings can change nothing, and sees no more than the guest does.
+  const terms = editor
+    ? { editTier: input.editTier, visibility: input.visibility }
+    : { editTier: "view" as const, visibility: access.participation.visibility };
   const from = { senderId: access.participation.personId, groupId: access.event.groupId };
   if (await isSuppressed(storage, normalizeEmail(input.email), from))
     return { kind: "unreachable" };
@@ -458,8 +483,8 @@ export async function addParticipant(
       params: [
         eventId,
         person.id,
-        input.editTier,
-        input.visibility,
+        terms.editTier,
+        terms.visibility,
         input.now,
         access.event.groupId,
         person.id,

@@ -55,6 +55,7 @@ function access(
       rrule: times.rrule ?? null,
       busyLine: null,
       peopleShown: "everyone",
+      bringing: "anyone",
     },
     participation: {
       eventId: id,

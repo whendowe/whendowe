@@ -4,7 +4,13 @@ import { z } from "zod";
 import { type Diff, diff } from "../changelog.js";
 import type { SqlStatement, StoragePort } from "../db/port.js";
 import { uuidv7 } from "../ids.js";
-import { type GroupMembership, type PeopleShown, peopleShownSchema } from "../people/group.js";
+import {
+  type Bringing,
+  bringingSchema,
+  type GroupMembership,
+  type PeopleShown,
+  peopleShownSchema,
+} from "../people/group.js";
 import { visibilitySchema } from "../people/invite.js";
 import { type Shown, shownAs, shownRowSchema } from "../people/person.js";
 import { hashToken, issueToken } from "../people/tokens.js";
@@ -128,6 +134,8 @@ export interface CanonicalEvent extends EventFields {
   readonly busyLine: string | null;
   /** rc69: who sees who's coming — everyone on it, those who answered, or only its editors. */
   readonly peopleShown: PeopleShown;
+  /** rc69: whether those coming may bring someone — anyone, by suggesting, or not at all. */
+  readonly bringing: Bringing;
 }
 
 /** Proof that a person participates in an event, with their terms. */
@@ -155,6 +163,7 @@ const eventRowSchema = z.object({
   verified_at: z.string().nullable(),
   busy_line: z.string().nullable(),
   people_shown: peopleShownSchema,
+  bringing: bringingSchema,
 });
 
 /**
@@ -168,7 +177,7 @@ export const PARTY_RULE = `(e.status NOT IN ('proposed', 'declined', 'withdrawn'
   OR e.owner_id = ep.person_id OR ep.response_kind IN ('accept', 'slot_vote'))`;
 
 const EVENT_COLUMNS = `e.id, e.revision, e.status, e.owner_id, e.group_id, e.title, e.description,
-  e.location, e.all_day, e.start_local, e.end_local, e.tzid, e.rrule, e.created_at, e.updated_at, e.verified_at, e.busy_line, e.people_shown`;
+  e.location, e.all_day, e.start_local, e.end_local, e.tzid, e.rrule, e.created_at, e.updated_at, e.verified_at, e.busy_line, e.people_shown, e.bringing`;
 
 function toEvent(row: unknown): CanonicalEvent {
   const r = eventRowSchema.parse(row);
@@ -191,6 +200,7 @@ function toEvent(row: unknown): CanonicalEvent {
     verifiedAt: r.verified_at,
     busyLine: r.busy_line,
     peopleShown: r.people_shown,
+    bringing: r.bringing,
   };
 }
 
@@ -407,6 +417,7 @@ export async function createEvent(
     verifiedAt: verified ? input.now : null,
     busyLine: null,
     peopleShown: input.peopleShown ?? "everyone",
+    bringing: "anyone",
   };
 }
 
@@ -481,6 +492,43 @@ export async function setPeopleShown(
         eventId,
         access.participation.personId,
         JSON.stringify(diff({ guestList: before }, { guestList: shown })),
+        now,
+      ],
+    },
+  ]);
+  return "saved";
+}
+
+/**
+ * Bringing someone (DESIGN §10 rc69): whether those coming may add people themselves, suggest
+ * them for an editor to invite, or neither. Its editors set it; an edit everyone on it sees in
+ * the history ("bringing" is a status), as `setPeopleShown`.
+ */
+export async function setBringing(
+  storage: StoragePort,
+  access: EventAccess,
+  bringing: Bringing,
+  now: string,
+): Promise<"saved" | "same" | "forbidden"> {
+  if (access.participation.editTier !== "edit") return "forbidden";
+  const before = access.event.bringing;
+  if (before === bringing) return "same";
+  const eventId = access.event.id;
+  await storage.batch([
+    {
+      sql: `UPDATE canonical_event SET bringing = ?, revision = revision + 1, updated_at = ?
+            WHERE id = ? AND bringing = ?`,
+      params: [bringing, now, eventId, before],
+    },
+    {
+      sql: `INSERT INTO change_log (canonical_event_id, revision, actor, source, diff, created_at)
+            SELECT ?, (SELECT revision FROM canonical_event WHERE id = ?), ?, 'ui', ?, ?
+            WHERE changes() = 1`,
+      params: [
+        eventId,
+        eventId,
+        access.participation.personId,
+        JSON.stringify(diff({ bringing: before }, { bringing })),
         now,
       ],
     },
