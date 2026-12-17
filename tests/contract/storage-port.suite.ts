@@ -339,6 +339,119 @@ export function runStoragePortContract(makePort: () => Promise<StoragePort>): vo
       });
     });
 
+    // rc69 (DESIGN §10 *Who sees what of an event*): the editors' two settings, the line, and
+    // the suggestions that wait for an editor. Distinct ids per test, as above.
+    describe("who sees what of an event", () => {
+      const person = (id: string) =>
+        stmt(
+          "INSERT INTO person (id, email, created_at) VALUES (?, ?, ?)",
+          id,
+          `${id}@example.org`,
+          NOW,
+        );
+      const takes = (eventId: string, personId: string) =>
+        stmt(
+          "INSERT INTO event_participation (canonical_event_id, person_id, edit_tier, visibility, created_at) VALUES (?, ?, 'view', 'BUSY', ?)",
+          eventId,
+          personId,
+          NOW,
+        );
+      const suggest = (id: string, eventId: string, email: string, by: string) =>
+        stmt(
+          "INSERT INTO guest_suggestion (id, canonical_event_id, email, name, suggested_by, created_at) VALUES (?, ?, ?, 'Tom', ?, ?)",
+          id,
+          eventId,
+          email,
+          by,
+          NOW,
+        );
+      const suggestions = async (port: StoragePort, eventId: string) =>
+        (
+          await port.query(
+            stmt(
+              "SELECT id FROM guest_suggestion WHERE canonical_event_id = ? ORDER BY id",
+              eventId,
+            ),
+          )
+        ).map((r) => r.id);
+
+      it("an event, its people and a membership start as before rc69: everyone shown, anyone may bring someone, no line", async () => {
+        const port = await makePort();
+        await port.batch([
+          person("rc69-p1"),
+          insertEvent("rc69-e1"),
+          takes("rc69-e1", "rc69-p1"),
+          stmt(
+            "INSERT INTO person_group (id, name, created_by, created_at) VALUES (?, 'Band', ?, ?)",
+            "rc69-g1",
+            "rc69-p1",
+            NOW,
+          ),
+          stmt(
+            "INSERT INTO group_member (group_id, person_id, role, joined_at) VALUES (?, ?, 'member', ?)",
+            "rc69-g1",
+            "rc69-p1",
+            NOW,
+          ),
+        ]);
+        const [event] = await port.query(
+          stmt(
+            "SELECT people_shown, bringing, busy_line FROM canonical_event WHERE id = ?",
+            "rc69-e1",
+          ),
+        );
+        expect(event).toEqual({ people_shown: "everyone", bringing: "anyone", busy_line: null });
+        const [taking] = await port.query(
+          stmt(
+            "SELECT shows_line, calendar_as, own_line FROM event_participation WHERE canonical_event_id = ?",
+            "rc69-e1",
+          ),
+        );
+        expect(taking).toEqual({ shows_line: 1, calendar_as: null, own_line: null });
+        const [membership] = await port.query(
+          stmt("SELECT calendar_as, own_line FROM group_member WHERE group_id = ?", "rc69-g1"),
+        );
+        expect(membership).toEqual({ calendar_as: null, own_line: null });
+      });
+
+      it("one suggestion per address per event, and only for an event and a person that exist", async () => {
+        const port = await makePort();
+        await port.batch([person("rc69-p2"), insertEvent("rc69-e2"), insertEvent("rc69-e2b")]);
+        await port.batch([
+          suggest("rc69-s2a", "rc69-e2", "tom@example.org", "rc69-p2"),
+          suggest("rc69-s2b", "rc69-e2b", "tom@example.org", "rc69-p2"),
+        ]);
+        await expect(
+          port.batch([suggest("rc69-s2c", "rc69-e2", "tom@example.org", "rc69-p2")]),
+        ).rejects.toThrow();
+        await expect(
+          port.batch([suggest("rc69-s2d", "rc69-no-event", "ann@example.org", "rc69-p2")]),
+        ).rejects.toThrow();
+        await expect(
+          port.batch([suggest("rc69-s2e", "rc69-e2", "ann@example.org", "rc69-no-person")]),
+        ).rejects.toThrow();
+        expect(await suggestions(port, "rc69-e2")).toEqual(["rc69-s2a"]);
+      });
+
+      it("a suggestion goes with its event, and with the person who made it", async () => {
+        const port = await makePort();
+        await port.batch([
+          person("rc69-p3"),
+          person("rc69-p3b"),
+          insertEvent("rc69-e3"),
+          insertEvent("rc69-e3b"),
+          suggest("rc69-s3a", "rc69-e3", "tom@example.org", "rc69-p3"),
+          suggest("rc69-s3b", "rc69-e3", "ann@example.org", "rc69-p3b"),
+          suggest("rc69-s3c", "rc69-e3b", "tom@example.org", "rc69-p3"),
+        ]);
+        await port.batch([stmt("DELETE FROM person WHERE id = ?", "rc69-p3")]);
+        expect(await suggestions(port, "rc69-e3")).toEqual(["rc69-s3b"]);
+        expect(await suggestions(port, "rc69-e3b")).toEqual([]);
+        await port.batch([stmt("DELETE FROM canonical_event WHERE id = ?", "rc69-e3")]);
+        expect(await suggestions(port, "rc69-e3")).toEqual([]);
+      });
+    });
+
     it("empty batch is a no-op", async () => {
       const port = await makePort();
       await expect(port.batch([])).resolves.toBeUndefined();
