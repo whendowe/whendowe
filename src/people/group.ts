@@ -17,6 +17,47 @@ export const visibilitySchema = z.enum(["FULL", "DETAILS", "BUSY", "HIDDEN"]);
 export type EditTier = z.infer<typeof editTierSchema>;
 export type Visibility = z.infer<typeof visibilitySchema>;
 
+/** rc69: how an event goes into your own calendar — as your tier shows it, as a line, or Busy. */
+export const calendarAsSchema = z.enum(["as_is", "line", "busy"]);
+export type CalendarAs = z.infer<typeof calendarAsSchema>;
+
+/**
+ * rc69 (DESIGN §10 *In my calendar as*): your default for how this group's events go into your
+ * own feed and Google calendar, and your line for them ("Rehearsal"). Null `as` is as your tier
+ * shows them. Yours only: nobody else's view changes, and it is no edit of any event.
+ */
+export async function setGroupCalendarAs(
+  storage: StoragePort,
+  groupId: string,
+  personId: string,
+  as: CalendarAs | null,
+  line: string | null,
+): Promise<void> {
+  await storage.batch([
+    {
+      sql: "UPDATE group_member SET calendar_as = ?, own_line = ? WHERE group_id = ? AND person_id = ?",
+      params: [as, line, groupId, personId],
+    },
+  ]);
+}
+
+/** Your default for a group's events in your own calendar (rc69); nulls when you set none. */
+export async function groupCalendarAs(
+  storage: StoragePort,
+  groupId: string,
+  personId: string,
+): Promise<{ readonly as: CalendarAs | null; readonly line: string | null }> {
+  const rows = await storage.query({
+    sql: "SELECT calendar_as, own_line FROM group_member WHERE group_id = ? AND person_id = ?",
+    params: [groupId, personId],
+  });
+  const r = z
+    .object({ calendar_as: calendarAsSchema.nullable(), own_line: z.string().nullable() })
+    .optional()
+    .parse(rows[0]);
+  return { as: r?.calendar_as ?? null, line: r?.own_line ?? null };
+}
+
 // Groups (MVP-1 slice D): a reusable set of people — a household, a D&D table.
 //
 // AUTHORIZATION LIVES HERE, not in the routes: the only way to read a group is

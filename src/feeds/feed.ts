@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { TokenCipher } from "../crypto/tokens.js";
 import type { StoragePort } from "../db/port.js";
 import type { RandomBytes } from "../ids.js";
-import { visibilitySchema } from "../people/group.js";
+import { type CalendarAs, calendarAsSchema, visibilitySchema } from "../people/group.js";
 import { hashToken, issueToken } from "../people/tokens.js";
 import type { FeedEntry } from "./ics.js";
 
@@ -158,9 +158,12 @@ export async function feedEntries(
   const rows = await storage.query({
     sql: `SELECT e.id, e.revision, e.updated_at, e.status, ep.visibility, e.title, e.description,
                  e.location, e.all_day, e.start_local, e.end_local, e.tzid, e.rrule,
-                 ${LINE_SHOWN} AS busy_line
+                 ${LINE_SHOWN} AS busy_line,
+                 ep.calendar_as, ep.own_line,
+                 gm.calendar_as AS group_calendar_as, gm.own_line AS group_own_line
           FROM canonical_event e
             JOIN event_participation ep ON ep.canonical_event_id = e.id AND ep.person_id = ?
+            LEFT JOIN group_member gm ON gm.group_id = e.group_id AND gm.person_id = ep.person_id
           WHERE ep.visibility <> 'HIDDEN'
             AND (e.status = 'scheduled' OR (e.status = 'cancelled' AND e.updated_at >= ?))
             AND (? IS NULL OR e.group_id = ?)
@@ -174,7 +177,48 @@ export async function feedEntries(
       scope.ownCalendar === true ? 1 : 0,
     ],
   });
-  return rows.map((raw) => toEntry(raw, input.eventUrl));
+  return rows.map((raw) => {
+    const entry = toEntry(raw, input.eventUrl);
+    if (scope.ownCalendar !== true) return entry;
+    const own = ownRowSchema.parse(raw);
+    return asInOwnCalendar(entry, {
+      eventAs: own.calendar_as,
+      eventLine: own.own_line,
+      groupAs: own.group_calendar_as,
+      groupLine: own.group_own_line,
+    });
+  });
+}
+
+const ownRowSchema = z.object({
+  calendar_as: calendarAsSchema.nullable(),
+  own_line: z.string().nullable(),
+  group_calendar_as: calendarAsSchema.nullable(),
+  group_own_line: z.string().nullable(),
+});
+
+/**
+ * An entry as it goes into its reader's OWN feed and Google calendar (DESIGN §10 rc69, *In my
+ * calendar as*): the event's own choice, else the group's default (the event's group, if they
+ * are in it), else as their tier shows it. A line is theirs for the event, else theirs for the
+ * group, else the event's line as they are shown it, else Busy. It only ever shows less: a line
+ * or Busy is a BUSY entry, with no place, notes or link. Never applied to someone else's view.
+ */
+export function asInOwnCalendar(
+  entry: FeedEntry,
+  own: {
+    readonly eventAs: CalendarAs | null;
+    readonly eventLine: string | null;
+    readonly groupAs: CalendarAs | null;
+    readonly groupLine: string | null;
+  },
+): FeedEntry {
+  const as = own.eventAs ?? own.groupAs ?? "as_is";
+  if (as === "as_is") return entry;
+  const busy = { ...entry, visibility: "BUSY" as const, url: null };
+  return as === "busy"
+    ? { ...busy, busyLine: null }
+    : { ...busy, busyLine: own.eventLine ?? own.groupLine ?? entry.busyLine };
 }
 
 function toEntry(raw: unknown, eventUrl: ((id: string) => string) | null): FeedEntry {

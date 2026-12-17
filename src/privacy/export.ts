@@ -46,8 +46,10 @@ export async function exportPerson(storage: StoragePort, personId: string, now: 
       handle: nullable,
       show_email: z.number(),
       joined_at: z.string(),
+      calendar_as: nullable,
+      own_line: nullable,
     },
-    `SELECT m.group_id, g.name, m.role, m.handle, m.show_email, m.joined_at
+    `SELECT m.group_id, g.name, m.role, m.handle, m.show_email, m.joined_at, m.calendar_as, m.own_line
      FROM group_member m JOIN person_group g ON g.id = m.group_id
      WHERE m.person_id = ? ORDER BY m.joined_at`,
     [personId],
@@ -74,10 +76,13 @@ export async function exportPerson(storage: StoragePort, personId: string, now: 
       handle: nullable,
       show_email: z.number(),
       in_calendar: z.number(),
+      calendar_as: nullable,
+      own_line: nullable,
     },
     `SELECT e.id, e.title, e.description, e.location, e.all_day, e.start_local, e.end_local,
             e.tzid, e.rrule, e.status, ep.edit_tier, ep.visibility, ep.attendance,
-            ep.response_kind, ep.response_state, ep.handle, ep.show_email, ep.in_calendar
+            ep.response_kind, ep.response_state, ep.handle, ep.show_email, ep.in_calendar,
+            ep.calendar_as, ep.own_line
      FROM event_participation ep JOIN canonical_event e ON e.id = ep.canonical_event_id
      WHERE ep.person_id = ? ORDER BY e.start_local`,
     [personId],
@@ -181,6 +186,9 @@ export async function exportPerson(storage: StoragePort, personId: string, now: 
         email_shown_here: g.show_email === 1,
         // rc68 R5: "account", "none", or the picture there as a data: URL.
         your_picture_here: await groupPictureForExport(storage, personId, g.group_id),
+        // rc69: how its events go into your own calendar, and your line for them.
+        its_events_in_your_calendar_as: g.calendar_as ?? "as_is",
+        your_line_here: g.own_line,
         joined_at: g.joined_at,
       })),
     ),
@@ -205,6 +213,9 @@ export async function exportPerson(storage: StoragePort, personId: string, now: 
           your_name_here: e.handle,
           email_shown_here: e.show_email === 1,
           in_your_calendar: e.in_calendar === 1,
+          // rc69: null follows the group's default.
+          in_your_calendar_as: e.calendar_as,
+          your_line_here: e.own_line,
         },
         your_notes: notes
           .filter((n) => n.canonical_event_id === e.id)

@@ -45,6 +45,7 @@ import {
   type ParticipantView,
   removeParticipant,
   resolveInvitees,
+  setCalendarAs,
   setInCalendar,
   setShowsLine,
   TAKES_PEOPLE,
@@ -94,7 +95,14 @@ import {
   UNAVAILABLE,
   VERIFY_NEEDS_MAIL,
 } from "../../people/capability.js";
-import { findGroupForMember, type GroupMembership, listMembers } from "../../people/group.js";
+import {
+  type CalendarAs,
+  calendarAsSchema,
+  findGroupForMember,
+  type GroupMembership,
+  groupCalendarAs,
+  listMembers,
+} from "../../people/group.js";
 import { knownAddresses, listKnownPeople } from "../../people/known.js";
 import { appearanceIn, findPersonById, normalizeEmail } from "../../people/person.js";
 import { createPollThread } from "../../plans/plan.js";
@@ -1473,6 +1481,7 @@ ${retentionSection({
       : null,
 })}
 ${inCalendarForm(event.id, participation.inCalendar, csrf)}
+${participation.inCalendar ? calendarAsForm(access, event.groupId === null ? null : await groupDefaultFor(deps.storage, event.groupId, participation.personId), csrf) : ""}
 <h2>History</h2>
 <ul>${recent.shown.map((h) => html`<li>${h.entry}</li>`)}</ul>${recent.note}
 <p class="muted"><a href="${EVENTS_PATH}/${event.id}/leave">Leave this event</a>${
@@ -1493,6 +1502,53 @@ function inCalendarForm(eventId: string, inCalendar: boolean, csrf: string): Htm
       ? html`<button type="submit">Don't put this in my calendar</button> <span class="muted">Only for you: it leaves your calendar feeds and your Google Calendar. Nobody else's changes.</span>`
       : html`<strong>Not in your calendar.</strong> <button type="submit">Put it back in my calendar</button>`
   }</p></form>`;
+}
+
+/**
+ * rc69 (DESIGN §10 *In my calendar as*): how events go into your own feed and Google calendar —
+ * as they are, as a line, or Busy — for one event or as a group's default. Shared by the event
+ * page and the group page. `group` is the event's group's default, offered as the first choice;
+ * null where there is none to follow (a group page, or an event of no group of yours).
+ */
+export function calendarAsChoices(input: {
+  readonly current: CalendarAs | null;
+  readonly line: string | null;
+  /** The line's placeholder: on an event, what it shows without one of yours (its line, or Busy). */
+  readonly fallback: string;
+  readonly group: { readonly as: CalendarAs | null; readonly line: string | null } | null;
+}): Html {
+  const checked = input.current ?? (input.group === null ? "as_is" : "");
+  const choice = (value: CalendarAs | "", label: Html | string) =>
+    html`<p><label><input type="radio" name="as" value="${value}"${checked === value ? html` checked` : ""} /> ${label}</label></p>`;
+  const groupWords = (g: { readonly as: CalendarAs | null; readonly line: string | null }) =>
+    g.as === "busy" ? "Busy" : g.as === "line" ? `“${g.line ?? input.fallback}”` : "as it is";
+  return html`${input.group === null ? "" : choice("", `As for the group: ${groupWords(input.group)}`)}
+  ${choice("as_is", "As it is")}
+  ${choice("line", html`A line: <input name="line" maxlength="200" value="${input.line ?? ""}" placeholder="${input.fallback}" aria-label="Your line" />`)}
+  ${choice("busy", "Busy")}`;
+}
+
+/** Your default for this event's group (rc69), or null when you aren't in that group. */
+async function groupDefaultFor(storage: StoragePort, groupId: string, personId: string) {
+  return (await findGroupForMember(storage, groupId, personId)) === null
+    ? null
+    : groupCalendarAs(storage, groupId, personId);
+}
+
+/** The event page's "In my calendar as" (rc69), for someone whose calendar it goes into. */
+function calendarAsForm(
+  access: EventAccess,
+  group: { readonly as: CalendarAs | null; readonly line: string | null } | null,
+  csrf: string,
+): Html {
+  const { event, participation } = access;
+  return html`<form method="post" action="${EVENTS_PATH}/${event.id}/calendar-as#in-my-calendar" id="in-my-calendar">
+  <input type="hidden" name="csrf" value="${csrf}" />
+  <fieldset><legend>In my calendar as</legend>
+  ${calendarAsChoices({ current: participation.calendarAs, line: participation.ownLine, fallback: event.busyLine ?? BUSY_LABEL, group })}
+  <p><button type="submit">Save</button> <span class="muted">Only in your own calendar feeds and Google Calendar: never the place or notes for a line or Busy. Nobody else's changes.</span></p>
+  </fieldset>
+</form>`;
 }
 
 /** How the event's people see this person: mail names them this way, never by address. */
@@ -2176,6 +2232,29 @@ ${pollForm(`/groups/${membership.group.id}/polls`, csrf, values, error, html`${a
       return c.html(notFound(c), 404);
     await setOwnAnswersOnly(deps.storage, access, { on: form.on === "1", arrival: SIGNED_IN });
     return c.redirect(`${EVENTS_PATH}/${access.event.id}`, 303);
+  });
+
+  // rc69: "In my calendar as" — as it is, a line, or Busy; a fact about you only.
+  app.post(`${EVENTS_PATH}/:id/calendar-as`, async (c) => {
+    const me = requireSignedIn(c);
+    if (me instanceof Response) return me;
+    const form = await c.req.parseBody();
+    if (!(await verifyFormCsrf(me, form))) return rejectedPage(c, form);
+    const access = await findEventForParticipant(deps.storage, c.req.param("id"), me.personId);
+    if (access === null || access.participation.visibility === "HIDDEN")
+      return c.html(notFound(c), 404);
+    const as =
+      form.as === "" ? { success: true as const, data: null } : calendarAsSchema.safeParse(form.as);
+    const line = busyLineSchema.safeParse(typeof form.line === "string" ? form.line : "");
+    if (!as.success)
+      return c.html(await eventPage(c, deps, access, me.csrfToken, "Choose one."), 400);
+    if (!line.success)
+      return c.html(
+        await eventPage(c, deps, access, me.csrfToken, "Keep your line to 200 characters."),
+        400,
+      );
+    await setCalendarAs(deps.storage, access, as.data, line.data);
+    return c.redirect(`${EVENTS_PATH}/${access.event.id}#in-my-calendar`, 303);
   });
 
   // rc40 (G3): "Don't put this in my calendar", or put it back — a fact about you only.
