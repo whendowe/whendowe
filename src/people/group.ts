@@ -21,6 +21,10 @@ export type Visibility = z.infer<typeof visibilitySchema>;
 export const peopleShownSchema = z.enum(["everyone", "answered", "editors"]);
 export type PeopleShown = z.infer<typeof peopleShownSchema>;
 
+/** rc69: bringing someone — anyone coming may, guests suggest and editors approve, or off. */
+export const bringingSchema = z.enum(["anyone", "suggest", "off"]);
+export type Bringing = z.infer<typeof bringingSchema>;
+
 /** rc69: how an event goes into your own calendar — as your tier shows it, as a line, or Busy. */
 export const calendarAsSchema = z.enum(["as_is", "line", "busy"]);
 export type CalendarAs = z.infer<typeof calendarAsSchema>;
