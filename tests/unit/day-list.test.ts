@@ -66,6 +66,8 @@ function access(
       ownAnswersOnly: false,
       inCalendar: true,
       showsLine: true,
+      calendarAs: null,
+      ownLine: null,
     },
   };
 }

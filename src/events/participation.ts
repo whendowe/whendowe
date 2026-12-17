@@ -3,6 +3,8 @@ import { z } from "zod";
 import type { StoragePort } from "../db/port.js";
 import { uuidv7 } from "../ids.js";
 import {
+  type CalendarAs,
+  calendarAsSchema,
   type EditTier,
   editTierSchema,
   type GroupMembership,
@@ -55,6 +57,10 @@ export interface Participation {
   readonly inCalendar: boolean;
   /** rc69: at `BUSY`, true shows the event's line where it has one; false always "Busy". */
   readonly showsLine: boolean;
+  /** rc69: how it goes into their own calendar; null takes the group's default, else as is. */
+  readonly calendarAs: CalendarAs | null;
+  /** rc69: their own line for it there. */
+  readonly ownLine: string | null;
 }
 
 /**
@@ -69,7 +75,7 @@ export function shownEmailSql(alias: string): string {
 
 /** The SQL column list toParticipation reads, aliased `ep`. */
 export const PARTICIPATION_COLUMNS =
-  "ep.canonical_event_id, ep.person_id, ep.edit_tier, ep.visibility, ep.attendance, ep.response_kind, ep.response_state, ep.own_answers_only, ep.in_calendar, ep.shows_line";
+  "ep.canonical_event_id, ep.person_id, ep.edit_tier, ep.visibility, ep.attendance, ep.response_kind, ep.response_state, ep.own_answers_only, ep.in_calendar, ep.shows_line, ep.calendar_as, ep.own_line";
 
 export interface ParticipantView extends Participation {
   /** As the event's people see them (DESIGN §10 rc21): a handle, an address only if shown. */
@@ -130,6 +136,8 @@ export const participationRowSchema = z.object({
   own_answers_only: z.number(),
   in_calendar: z.number(),
   shows_line: z.number(),
+  calendar_as: calendarAsSchema.nullable(),
+  own_line: z.string().nullable(),
 });
 
 export function toParticipation(row: unknown): Participation {
@@ -145,7 +153,29 @@ export function toParticipation(row: unknown): Participation {
     ownAnswersOnly: r.own_answers_only === 1,
     inCalendar: r.in_calendar === 1,
     showsLine: r.shows_line === 1,
+    calendarAs: r.calendar_as,
+    ownLine: r.own_line,
   };
+}
+
+/**
+ * rc69 (DESIGN §10 *In my calendar as*): how this event goes into this person's own feed and
+ * Google calendar — as it is, as a line, or Busy; null takes their group's default — and their
+ * own line for it. Like "Don't put this in my calendar", a fact about them only: no revision,
+ * no history, nobody else's view. The push tick moves the Google copy within the minute.
+ */
+export async function setCalendarAs(
+  storage: StoragePort,
+  access: { readonly event: { readonly id: string }; readonly participation: Participation },
+  as: CalendarAs | null,
+  line: string | null,
+): Promise<void> {
+  await storage.batch([
+    {
+      sql: "UPDATE event_participation SET calendar_as = ?, own_line = ? WHERE canonical_event_id = ? AND person_id = ?",
+      params: [as, line, access.event.id, access.participation.personId],
+    },
+  ]);
 }
 
 /**

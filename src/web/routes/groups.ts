@@ -3,20 +3,23 @@
 import type { Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import type { StoragePort } from "../../db/port.js";
-import { groupDefaultVerified, listGroupEvents } from "../../events/event.js";
+import { busyLineSchema, groupDefaultVerified, listGroupEvents } from "../../events/event.js";
 import { MailCapReachedError } from "../../mail/capped.js";
 import type { MailPort } from "../../mail/port.js";
 import type { CapabilityConfig } from "../../people/capability.js";
 import {
+  calendarAsSchema,
   createGroup,
   defaultOwnAnswersOnly,
   findGroupForMember,
   type GroupMembership,
+  groupCalendarAs,
   groupRetention,
   leaveGroup,
   listGroupsFor,
   listMembers,
   setDefaultOwnAnswersOnly,
+  setGroupCalendarAs,
   setGroupDefaultVerified,
   setGroupRetention,
 } from "../../people/group.js";
@@ -69,7 +72,7 @@ import {
 import { appearanceSection, saveAppearance } from "./account.js";
 import { ASK_PATH } from "./ask.js";
 import { SIGN_IN_PATH } from "./auth.js";
-import { eventSummary, verifyRefusal } from "./events.js";
+import { calendarAsChoices, eventSummary, verifyRefusal } from "./events.js";
 import { feedSection, sharedLinksSection } from "./feeds.js";
 import { PICTURES_FULL, receivedPicture, UPLOAD_BODY_LIMIT } from "./picture.js";
 
@@ -231,6 +234,7 @@ ${events.length === 0 ? html`<p class="muted">Nothing planned yet.</p>` : html`<
       )}</ul>
 ${await pictureSection(membership, me, pictureError)}
 ${await feedSection(deps, { personId: me.personId, groupId: membership.group.id }, me.csrfToken)}
+${await calendarAsSection(membership, me)}
 ${await sharedLinksSection(deps, membership, me.csrfToken)}
 ${await appearanceSection(deps.storage, { kind: "group", id: membership.group.id }, me, `${GROUPS_PATH}/${membership.group.id}/me`, "group")}
 ${ownAnswersForm({ action: `${GROUPS_PATH}/${membership.group.id}/own-answers`, hidden: { csrf: me.csrfToken }, on: await defaultOwnAnswersOnly(deps.storage, membership.group.id, me.personId), where: "on new events from this group" })}
@@ -251,6 +255,22 @@ ${retentionSection({
 ${await verifiedDefault(deps.storage, membership, me.csrfToken, await verifyRefusal(deps, me.personId))}
 <p class="muted"><a href="${GROUPS_PATH}/${membership.group.id}/leave">Leave this group</a></p>`,
     );
+  };
+
+  /**
+   * rc69 (DESIGN §10 *In my calendar as*): your default for how this group's events go into your
+   * own feed and Google calendar — as they are, a line of yours ("Rehearsal"), or Busy. An event
+   * can say otherwise on its own page.
+   */
+  const calendarAsSection = async (membership: GroupMembership, me: SignedIn): Promise<Html> => {
+    const now = await groupCalendarAs(deps.storage, membership.group.id, me.personId);
+    return html`<h2 id="in-my-calendar">This group's events in your calendar</h2>
+<p class="muted">How they go into your own calendar feeds and Google Calendar. A line, or Busy, never shows the place or notes; without a line of yours, each event's own line or Busy. Each event's page can say otherwise. Nobody else's changes.</p>
+<form method="post" action="${GROUPS_PATH}/${membership.group.id}/calendar-as#in-my-calendar">
+  <input type="hidden" name="csrf" value="${me.csrfToken}" />
+  ${calendarAsChoices({ current: now.as, line: now.line, fallback: "Rehearsal", group: null })}
+  <p><button type="submit">Save</button></p>
+</form>`;
   };
 
   /**
@@ -399,6 +419,30 @@ ${createForm(me.csrfToken, "", null)}`,
       return c.html(await groupPage(c, me, membership, "Choose one of the three."), 400);
     }
     return c.redirect(`${GROUPS_PATH}/${membership.group.id}#picture`, 303);
+  });
+
+  // rc69: your default for this group's events in your own calendar. Membership is the check.
+  app.post(`${GROUPS_PATH}/:id/calendar-as`, async (c) => {
+    const me = requireSignedIn(c);
+    if (me instanceof Response) return me;
+    const form = await c.req.parseBody();
+    if (!(await verifyFormCsrf(me, form))) return rejectedPage(c, form);
+    const membership = await findGroupForMember(deps.storage, c.req.param("id"), me.personId);
+    if (membership === null) return c.notFound();
+    const as = calendarAsSchema.safeParse(form.as);
+    const line = busyLineSchema.safeParse(typeof form.line === "string" ? form.line : "");
+    if (!as.success || !line.success)
+      return c.html(
+        page(
+          c,
+          "Not saved",
+          html`<h1>${as.success ? "Keep your line to 200 characters" : "Choose one"}</h1>
+<p><a href="${GROUPS_PATH}/${membership.group.id}#in-my-calendar">Back</a></p>`,
+        ),
+        400,
+      );
+    await setGroupCalendarAs(deps.storage, membership.group.id, me.personId, as.data, line.data);
+    return c.redirect(`${GROUPS_PATH}/${membership.group.id}#in-my-calendar`, 303);
   });
 
   // "You appear here as…" (§10 rc21). Membership is the access check; saveAppearance
