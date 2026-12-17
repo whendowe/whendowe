@@ -98,7 +98,8 @@ function drawEntry(tc: hegel.TestCase, i: number): FeedEntry {
     tzid: allDay ? null : tc.draw(gs.sampledFrom(["Europe/Prague", "America/New_York", "UTC"])),
     rrule: repeats ? "FREQ=WEEKLY;COUNT=4" : null,
     url: `https://whendowe.example/events/${i}`,
-    busyLine: null,
+    // rc69: the line a BUSY reader may be shown instead of "Busy" — hostile like every field.
+    busyLine: optional(tc),
   };
 }
 
@@ -173,7 +174,9 @@ test("each event shows exactly what its tier may see, and its text reads back", 
           .filter((l) => l.startsWith(`${name}:`))
           .map((l) => unescapeText(l.slice(name.length + 1)));
       const busy = e.visibility === "BUSY";
-      expect(value("SUMMARY")).toEqual([busy ? BUSY_SUMMARY : normalised(e.title)]);
+      expect(value("SUMMARY")).toEqual([
+        busy ? (e.busyLine === null ? BUSY_SUMMARY : normalised(e.busyLine)) : normalised(e.title),
+      ]);
       expect(value("LOCATION")).toEqual(
         !busy && e.location !== null ? [normalised(e.location)] : [],
       );
@@ -208,7 +211,9 @@ test("an independent parser reads every event back: text, tier and the instant i
       if (ev === undefined) throw new Error("missing event");
       const busy = e.visibility === "BUSY";
       expect(ev.uid).toBe(`${e.id}@whendowe.example`);
-      expect(ev.summary).toBe(busy ? BUSY_SUMMARY : normalised(e.title));
+      expect(ev.summary).toBe(
+        busy ? (e.busyLine === null ? BUSY_SUMMARY : normalised(e.busyLine)) : normalised(e.title),
+      );
       expect(ev.location ?? null).toBe(
         !busy && e.location !== null ? normalised(e.location) : null,
       );
