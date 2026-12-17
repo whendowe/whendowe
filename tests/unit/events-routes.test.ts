@@ -224,8 +224,12 @@ it("BUSY sees only that the time is taken — on the page and in the group list"
   // The event's page keeps its zone; a list shows the day as every list does.
   expect(page).toContain("2101-10-20 19:00");
   expect(list).toContain("Thu 20 Oct, 19:00");
+  // The event itself is named Busy: its page's heading, and its row in the list (rc69: every
+  // group page now also offers "Busy" as a choice for your own calendar, so the word alone
+  // says nothing).
+  expect(page).toContain("<h1>Busy");
+  expect(list).toContain(`<a href="${event}">Busy</a>`);
   for (const body of [page, list]) {
-    expect(body).toContain("Busy");
     expect(body).not.toContain("Sunken Keep");
     expect(body).not.toContain("Ann&#39;s place");
     expect(body).not.toContain("SECRET-NOTE");
@@ -241,7 +245,7 @@ it("HIDDEN sees nothing at all: no page, not in the list", async () => {
   expect((await get(h, event, ex)).status).toBe(404);
   const list = await text(h, group, ex);
   expect(list).not.toContain(event);
-  expect(list).not.toContain("Busy");
+  expect(list).not.toContain(">Busy</a>");
   expect(list).toContain("Nothing planned yet.");
 });
 
