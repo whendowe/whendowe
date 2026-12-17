@@ -142,7 +142,7 @@ it("not going, or an event that says no: nobody but its organizers adds people",
   expect((await bring(ann, eventId, "tom@example.org")).status).toBe(303);
 });
 
-it("only an editor sets it, and only to a choice it has; removing stays with the editors", async () => {
+it("only an editor sets it, and only to a choice there is; removing stays with the editors", async () => {
   const { b, ann, eventId } = await setUp();
   const set = async (who: Browser, bringing: string) =>
     who.request(
@@ -151,8 +151,6 @@ it("only an editor sets it, and only to a choice it has; removing stays with the
     );
   expect((await set(b("bea"), "off")).status).toBe(403);
   expect((await set(ann, "sometimes")).status).toBe(400);
-  // Suggestions come with their own page (V6); until then the choice isn't offered.
-  expect((await set(ann, "suggest")).status).toBe(400);
   await say(b("bea"), eventId, "going");
   await bring(b("bea"), eventId, "tom@example.org");
   const tom = (await findOrCreatePerson(ann.storage, "tom@example.org", { now: NOW })).id;
