@@ -52,8 +52,8 @@ export function fromWhenDoWeLine(url: string, repeating = false): string {
 
 /**
  * A feed entry as its copy in a calendar (§10 rc40): exactly what the feed shows, at the
- * reader's tier. `BUSY` is "Busy" with no place, notes or link, since a link would name the
- * event; any other tier carries the line and the link.
+ * reader's tier. `BUSY` is "Busy" — or the event's line (rc69) — with no place, notes or link,
+ * since a link would name the event; any other tier carries the line and the link.
  */
 export function projectEntry(entry: FeedEntry): EventFields {
   const times = {
@@ -64,7 +64,9 @@ export function projectEntry(entry: FeedEntry): EventFields {
     rrule: entry.rrule,
   };
   if (entry.visibility === "BUSY" || entry.url === null) {
-    return { title: BUSY_SUMMARY, description: null, location: null, ...times, sourceUrl: null };
+    // rc69: a BUSY copy is titled with the event's line where its reader is shown one.
+    const title = (entry.visibility === "BUSY" ? entry.busyLine : null) ?? BUSY_SUMMARY;
+    return { title, description: null, location: null, ...times, sourceUrl: null };
   }
   const line = fromWhenDoWeLine(entry.url, entry.rrule !== null);
   return {

@@ -199,6 +199,7 @@ it("a decided plan of several events lists each, its title only where the tier s
     tzid: null,
     rrule: null,
     url: null,
+    busyLine: null,
     ...over,
   });
   const part = decidedPart(

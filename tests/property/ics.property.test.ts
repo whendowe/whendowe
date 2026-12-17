@@ -98,6 +98,7 @@ function drawEntry(tc: hegel.TestCase, i: number): FeedEntry {
     tzid: allDay ? null : tc.draw(gs.sampledFrom(["Europe/Prague", "America/New_York", "UTC"])),
     rrule: repeats ? "FREQ=WEEKLY;COUNT=4" : null,
     url: `https://whendowe.example/events/${i}`,
+    busyLine: null,
   };
 }
 

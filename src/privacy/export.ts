@@ -3,7 +3,7 @@
 import { z } from "zod";
 import type { StoragePort } from "../db/port.js";
 import { canSee } from "../events/participation.js";
-import { listFeeds, listKeptLinks } from "../feeds/feed.js";
+import { listFeeds, listKeptLinks, TIER_WORDS } from "../feeds/feed.js";
 import { sentThisMonth } from "../mail/capped.js";
 import { visibilitySchema } from "../people/invite.js";
 import { accountPictureDataUrl, groupPictureForExport } from "../people/picture.js";
@@ -258,7 +258,7 @@ export async function exportPerson(storage: StoragePort, personId: string, now: 
     calendar_links_you_keep: (await listKeptLinks(storage, personId)).map((k) => ({
       group: k.group,
       for: k.label,
-      shows: k.tier === "BUSY" ? "busy only" : "details",
+      shows: TIER_WORDS[k.tier],
     })),
     // The calendars you follow yourself (rc56): their links and what you call them. What they
     // hold is a cache of someone else's calendar, never in an export as yours.

@@ -53,6 +53,8 @@ export interface Participation {
   readonly ownAnswersOnly: boolean;
   /** rc40 (G3): false after "Don't put this in my calendar" — out of their feeds and Google. */
   readonly inCalendar: boolean;
+  /** rc69: at `BUSY`, true shows the event's line where it has one; false always "Busy". */
+  readonly showsLine: boolean;
 }
 
 /**
@@ -67,7 +69,7 @@ export function shownEmailSql(alias: string): string {
 
 /** The SQL column list toParticipation reads, aliased `ep`. */
 export const PARTICIPATION_COLUMNS =
-  "ep.canonical_event_id, ep.person_id, ep.edit_tier, ep.visibility, ep.attendance, ep.response_kind, ep.response_state, ep.own_answers_only, ep.in_calendar";
+  "ep.canonical_event_id, ep.person_id, ep.edit_tier, ep.visibility, ep.attendance, ep.response_kind, ep.response_state, ep.own_answers_only, ep.in_calendar, ep.shows_line";
 
 export interface ParticipantView extends Participation {
   /** As the event's people see them (DESIGN §10 rc21): a handle, an address only if shown. */
@@ -127,6 +129,7 @@ export const participationRowSchema = z.object({
   response_state: responseStateSchema.nullable(),
   own_answers_only: z.number(),
   in_calendar: z.number(),
+  shows_line: z.number(),
 });
 
 export function toParticipation(row: unknown): Participation {
@@ -141,6 +144,7 @@ export function toParticipation(row: unknown): Participation {
     responseState: r.response_state,
     ownAnswersOnly: r.own_answers_only === 1,
     inCalendar: r.in_calendar === 1,
+    showsLine: r.shows_line === 1,
   };
 }
 
@@ -210,6 +214,45 @@ export function canSee(visibility: Visibility, part: EventPart): boolean {
   return VISIBLE[visibility].has(part);
 }
 
+/** What someone who may not see an event's title sees in its place, without a line. */
+export const BUSY_LABEL = "Busy";
+
+/**
+ * An event's title as this person sees it (DESIGN §10 rc69 *A line instead of Busy*): the title
+ * where their tier shows it; at `BUSY`, the event's line where it has one and they are shown
+ * it; otherwise "Busy". The one rule for every page; feeds and the sync read the same columns.
+ */
+export function titleFor(
+  event: { readonly title: string; readonly busyLine: string | null },
+  participation: { readonly visibility: Visibility; readonly showsLine: boolean },
+): string {
+  if (canSee(participation.visibility, "title")) return event.title;
+  return participation.visibility === "BUSY" && participation.showsLine && event.busyLine !== null
+    ? event.busyLine
+    : BUSY_LABEL;
+}
+
+/**
+ * rc69: whether someone at `BUSY` is shown the event's line or "Busy" — a lever the event's
+ * editors set per person, as they set the tiers. A fact about presentation, not an edit of the
+ * event: no revision, no history. "forbidden", and nothing written, below the edit tier.
+ */
+export async function setShowsLine(
+  storage: StoragePort,
+  access: { readonly event: { readonly id: string }; readonly participation: Participation },
+  personId: string,
+  showsLine: boolean,
+): Promise<"saved" | "forbidden"> {
+  if (access.participation.editTier !== "edit") return "forbidden";
+  await storage.batch([
+    {
+      sql: "UPDATE event_participation SET shows_line = ? WHERE canonical_event_id = ? AND person_id = ?",
+      params: [showsLine ? 1 : 0, access.event.id, personId],
+    },
+  ]);
+  return "saved";
+}
+
 /** Which part a change_log field belongs to; `status` is visible to every tier that sees anything. */
 export function partOfField(field: string): EventPart | "status" | null {
   switch (field) {
@@ -225,6 +268,11 @@ export function partOfField(field: string): EventPart | "status" | null {
     case "allDay":
     case "rrule": // which dates a series falls on is its time
       return "time";
+    // rc69: the line shown instead of "Busy" is seen in the history by those who see the
+    // title. A BUSY reader sees the line itself as the title, not its changes, since someone
+    // at BUSY may be shown "Busy" instead (shows_line).
+    case "line":
+      return "title";
     case "status":
     case "verified": // rc42: whether answers here are verified is for everyone on it
       return "status";

@@ -124,6 +124,8 @@ export interface CanonicalEvent extends EventFields {
    * or signed in; null when it isn't (DESIGN §10 *Who really answered*).
    */
   readonly verifiedAt: string | null;
+  /** rc69: the line shown instead of "Busy" to those who see only busy time; null: "Busy". */
+  readonly busyLine: string | null;
 }
 
 /** Proof that a person participates in an event, with their terms. */
@@ -149,6 +151,7 @@ const eventRowSchema = z.object({
   created_at: z.string(),
   updated_at: z.string(),
   verified_at: z.string().nullable(),
+  busy_line: z.string().nullable(),
 });
 
 /**
@@ -162,7 +165,7 @@ export const PARTY_RULE = `(e.status NOT IN ('proposed', 'declined', 'withdrawn'
   OR e.owner_id = ep.person_id OR ep.response_kind IN ('accept', 'slot_vote'))`;
 
 const EVENT_COLUMNS = `e.id, e.revision, e.status, e.owner_id, e.group_id, e.title, e.description,
-  e.location, e.all_day, e.start_local, e.end_local, e.tzid, e.rrule, e.created_at, e.updated_at, e.verified_at`;
+  e.location, e.all_day, e.start_local, e.end_local, e.tzid, e.rrule, e.created_at, e.updated_at, e.verified_at, e.busy_line`;
 
 function toEvent(row: unknown): CanonicalEvent {
   const r = eventRowSchema.parse(row);
@@ -183,6 +186,7 @@ function toEvent(row: unknown): CanonicalEvent {
     createdAt: r.created_at,
     updatedAt: r.updated_at,
     verifiedAt: r.verified_at,
+    busyLine: r.busy_line,
   };
 }
 
@@ -394,6 +398,7 @@ export async function createEvent(
     createdAt: input.now,
     updatedAt: input.now,
     verifiedAt: verified ? input.now : null,
+    busyLine: null,
   };
 }
 
@@ -435,6 +440,53 @@ export async function setVerified(
     },
   ]);
   return access.event.verifiedAt === null ? "verified" : "already";
+}
+
+/** rc69: a line instead of Busy is at most as long as a title. */
+export const busyLineSchema = z
+  .string()
+  .trim()
+  .max(200, "Keep it to 200 characters.")
+  .transform((v) => (v === "" ? null : v));
+
+/**
+ * The event's line, shown instead of "Busy" to those who see only busy time (DESIGN §10 rc69
+ * *A line instead of Busy*). Its editors set it; null takes it away. An edit everyone may see
+ * the result of, so a revision and a history entry, as `setVerified` (the history shows it to
+ * those who see the title, `partOfField`). The revision also moves every copy in Google and
+ * every feed, whose summary it is. Saving the same line again writes nothing.
+ */
+export async function setBusyLine(
+  storage: StoragePort,
+  access: EventAccess,
+  line: string | null,
+  now: string,
+): Promise<"saved" | "same" | "forbidden"> {
+  if (access.participation.editTier !== "edit") return "forbidden";
+  const before = access.event.busyLine;
+  if (before === line) return "same";
+  const eventId = access.event.id;
+  await storage.batch([
+    {
+      // Only over the line this page was drawn with, so two editors can't silently overwrite.
+      sql: `UPDATE canonical_event SET busy_line = ?, revision = revision + 1, updated_at = ?
+            WHERE id = ? AND busy_line IS ?`,
+      params: [line, now, eventId, before],
+    },
+    {
+      sql: `INSERT INTO change_log (canonical_event_id, revision, actor, source, diff, created_at)
+            SELECT ?, (SELECT revision FROM canonical_event WHERE id = ?), ?, 'ui', ?, ?
+            WHERE changes() = 1`,
+      params: [
+        eventId,
+        eventId,
+        access.participation.personId,
+        JSON.stringify(diff({ line: before }, { line })),
+        now,
+      ],
+    },
+  ]);
+  return "saved";
 }
 
 /** The event IF the person takes part in it; null for "missing" and "not yours" alike. */

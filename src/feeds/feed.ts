@@ -120,6 +120,13 @@ export async function resolveFeed(
   };
 }
 
+/**
+ * rc69: the event's line as the reader of `ep` is shown it — a constant SQL fragment over the
+ * aliases `e` and `ep`; null without a reader (a shared question link, which is DETAILS). Everyone who sees the title may see the line; at
+ * `BUSY`, only someone shown it (`shows_line`, an editor's lever per person).
+ */
+const LINE_SHOWN = `CASE WHEN ep.visibility <> 'BUSY' OR ep.shows_line = 1 THEN e.busy_line END`;
+
 const entryRowSchema = z.object({
   id: z.string(),
   revision: z.number(),
@@ -134,6 +141,7 @@ const entryRowSchema = z.object({
   end_local: z.string(),
   tzid: z.string().nullable(),
   rrule: z.string().nullable(),
+  busy_line: z.string().nullable(),
 });
 
 /**
@@ -149,7 +157,8 @@ export async function feedEntries(
   const since = new Date(Date.parse(input.now) - FEED_CANCELLED_DAYS * DAY_MS).toISOString();
   const rows = await storage.query({
     sql: `SELECT e.id, e.revision, e.updated_at, e.status, ep.visibility, e.title, e.description,
-                 e.location, e.all_day, e.start_local, e.end_local, e.tzid, e.rrule
+                 e.location, e.all_day, e.start_local, e.end_local, e.tzid, e.rrule,
+                 ${LINE_SHOWN} AS busy_line
           FROM canonical_event e
             JOIN event_participation ep ON ep.canonical_event_id = e.id AND ep.person_id = ?
           WHERE ep.visibility <> 'HIDDEN'
@@ -185,6 +194,7 @@ function toEntry(raw: unknown, eventUrl: ((id: string) => string) | null): FeedE
     tzid: r.tzid,
     rrule: r.rrule,
     url: r.visibility === "BUSY" || eventUrl === null ? null : eventUrl(r.id),
+    busyLine: r.busy_line,
   };
 }
 
@@ -202,7 +212,8 @@ export async function decidedEntries(
     sql: `SELECT DISTINCT e.id, e.revision, e.updated_at, e.status,
                  CASE WHEN ? IS NULL THEN 'DETAILS' ELSE ep.visibility END AS visibility,
                  e.title, e.description, e.location, e.all_day, e.start_local, e.end_local,
-                 e.tzid, e.rrule
+                 e.tzid, e.rrule,
+                 ${LINE_SHOWN} AS busy_line
           FROM plan p
             JOIN plan_event pe ON pe.plan_id = p.id
             JOIN canonical_event e ON e.id = pe.canonical_event_id
@@ -235,13 +246,20 @@ export async function listFeeds(
 // --- Group calendar links (DESIGN §10 rc36) ---------------------------------------------
 //
 // A group's schedule for people outside it: grandparents, a babysitter, a band's website.
-// Each link is labelled, has a tier (details or busy only), and is kept by an organizer
+// Each link is labelled, has a tier (details, line — rc69 — or busy only), and is kept by an organizer
 // (person_id): it never shows more than its keeper sees. When the keeper stops being an
 // organizer — they leave or are erased — the link moves to the organizer who remains or
 // takes over. As many as wanted; only organizers make, replace and stop them.
 
-export const sharedTierSchema = z.enum(["DETAILS", "BUSY"]);
+export const sharedTierSchema = z.enum(["DETAILS", "LINE", "BUSY"]);
 export type SharedTier = z.infer<typeof sharedTierSchema>;
+
+/** How a group calendar link's tier is named on the page and in the export (rc36, rc69). */
+export const TIER_WORDS: Record<SharedTier, string> = {
+  DETAILS: "details",
+  LINE: "a line instead of busy",
+  BUSY: "busy only",
+};
 
 /** Who a link is for, as its organizers name it: "Grandparents". */
 export const sharedLabelSchema = z
@@ -464,8 +482,11 @@ export async function sharedEntries(
   );
   return entries.map((e) => ({
     ...e,
-    visibility: link.tier === "BUSY" || e.visibility === "BUSY" ? "BUSY" : "DETAILS",
+    // rc69: a LINE link shows what a BUSY one does, with the event's line in place of "Busy".
+    visibility: link.tier === "DETAILS" && e.visibility !== "BUSY" ? "DETAILS" : "BUSY",
     url: null,
+    // Never more than the keeper is shown: their entry's line is already theirs (LINE_SHOWN).
+    busyLine: link.tier === "BUSY" ? null : e.busyLine,
   }));
 }
 

@@ -53,6 +53,7 @@ function access(
       endLocal: times.end,
       tzid: times.tzid === undefined ? "UTC" : times.tzid,
       rrule: times.rrule ?? null,
+      busyLine: null,
     },
     participation: {
       eventId: id,
@@ -64,6 +65,7 @@ function access(
       responseState: ask.state ?? null,
       ownAnswersOnly: false,
       inCalendar: true,
+      showsLine: true,
     },
   };
 }
