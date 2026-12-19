@@ -6,6 +6,7 @@ import { canSee } from "../events/participation.js";
 import { listFeeds, listKeptLinks, TIER_WORDS } from "../feeds/feed.js";
 import { sentThisMonth } from "../mail/capped.js";
 import { visibilitySchema } from "../people/invite.js";
+import { listKnownPeople } from "../people/known.js";
 import { accountPictureDataUrl, groupPictureForExport } from "../people/picture.js";
 import { listAskDrafts } from "../plans/ask.js";
 
@@ -99,6 +100,37 @@ export async function exportPerson(storage: StoragePort, personId: string, now: 
     "SELECT canonical_event_id, slot_index, answer FROM slot_response WHERE person_id = ?",
     [personId],
   );
+
+  // rc70: whom you told you're coming, never who told you. A person as the event's page names
+  // them to you; a group by its name.
+  const tells = await all(
+    storage,
+    {
+      canonical_event_id: z.string(),
+      reader_kind: z.enum(["person", "group", "event"]),
+      reader_person_id: nullable,
+      group_name: nullable,
+    },
+    `SELECT t.canonical_event_id, t.reader_kind, t.reader_person_id, g.name AS group_name
+     FROM answer_reader t LEFT JOIN person_group g ON g.id = t.reader_group_id
+     WHERE t.person_id = ? ORDER BY t.created_at, t.id`,
+    [personId],
+  );
+  const known = new Map(
+    tells.length === 0
+      ? []
+      : (await listKnownPeople(storage, personId)).map((k) => [k.personId, k.shown.name]),
+  );
+  const toldOn = (eventId: string) =>
+    tells
+      .filter((t) => t.canonical_event_id === eventId)
+      .map((t) =>
+        t.reader_kind === "event"
+          ? { everyone_on_it: true }
+          : t.reader_kind === "group"
+            ? { group: t.group_name }
+            : { person: known.get(t.reader_person_id ?? "") ?? "someone" },
+      );
 
   const threads = await all(
     storage,
@@ -223,6 +255,8 @@ export async function exportPerson(storage: StoragePort, personId: string, now: 
         your_votes: votes
           .filter((v) => v.canonical_event_id === e.id)
           .map((v) => ({ option: v.slot_index + 1, answer: v.answer })),
+        // rc70: who reads your answer besides its defaults, as you told them.
+        you_told: toldOn(e.id),
       };
     }),
     plans: threads.map((t) => ({

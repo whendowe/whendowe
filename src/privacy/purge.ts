@@ -44,6 +44,9 @@ const EVENT_CHILDREN: readonly string[] = [
   "DELETE FROM event_change_proposal WHERE canonical_event_id = ?",
   "DELETE FROM event_participant_change WHERE canonical_event_id = ?",
   "DELETE FROM event_participation WHERE canonical_event_id = ?",
+  "DELETE FROM guest_suggestion WHERE canonical_event_id = ?",
+  "DELETE FROM answer_reader WHERE canonical_event_id = ?",
+  "DELETE FROM told_hidden WHERE canonical_event_id = ?",
   "DELETE FROM change_log WHERE canonical_event_id = ?",
 ];
 
@@ -456,11 +459,58 @@ async function expired(storage: StoragePort, now: string): Promise<number> {
   return due.length;
 }
 
+/**
+ * rc70: who reads your answer, and Not for me, last only until the event is over — not its
+ * retention. Its last day, with a day's margin for zones, as retention counts days; a series
+ * with no end, until it is cancelled or given one. The SQL only narrows: nothing ends before
+ * it starts. With nothing over, this only reads.
+ */
+async function tellsOver(storage: StoragePort, now: string): Promise<number> {
+  const rows = await storage.query({
+    sql: `SELECT id, start_local, end_local, all_day, tzid, rrule, status, updated_at, retain_days
+          FROM canonical_event
+          WHERE id IN (SELECT canonical_event_id FROM answer_reader
+                       UNION SELECT canonical_event_id FROM told_hidden)
+            AND substr(start_local, 1, 10) < date(?, '-1 days')
+          ORDER BY id LIMIT ?`,
+    params: [now, RETENTION_SCAN],
+  });
+  const over = rows
+    .map((r) => eventRowSchema.parse(r))
+    .filter((e) =>
+      isEventDue(
+        {
+          startLocal: e.start_local,
+          endLocal: e.end_local,
+          allDay: e.all_day === 1,
+          tzid: e.tzid,
+          rrule: e.rrule,
+          status: e.status,
+          updatedAt: e.updated_at,
+          retainDays: 0,
+        },
+        now,
+      ),
+    )
+    .slice(0, RETENTION_CHUNK)
+    .map((e) => e.id);
+  if (over.length === 0) return 0;
+  await storage.batch(
+    over.flatMap((id) => [
+      stmt("DELETE FROM answer_reader WHERE canonical_event_id = ?", id),
+      stmt("DELETE FROM told_hidden WHERE canonical_event_id = ?", id),
+    ]),
+  );
+  return over.length;
+}
+
 /** What one retention pass removed. */
 export interface Retained {
   readonly events: number;
   readonly plans: number;
   readonly sweeps: number;
+  /** rc70: events whose tells went, being over. */
+  readonly told: number;
 }
 
 export async function retentionPass(storage: StoragePort, now: string): Promise<Retained> {
@@ -470,5 +520,10 @@ export async function retentionPass(storage: StoragePort, now: string): Promise<
   }
   const plans = await pastPlans(storage, now);
   for (const id of plans) await storage.batch(purgePlanStatements(id));
-  return { events, plans: plans.length, sweeps: await expired(storage, now) };
+  return {
+    events,
+    plans: plans.length,
+    sweeps: await expired(storage, now),
+    told: await tellsOver(storage, now),
+  };
 }
