@@ -452,6 +452,126 @@ export function runStoragePortContract(makePort: () => Promise<StoragePort>): vo
       });
     });
 
+    // rc70 (DESIGN §10 *Who reads your answer*): tells, and a reader's "Not for me".
+    describe("who reads your answer", () => {
+      const person = (id: string) =>
+        stmt(
+          "INSERT INTO person (id, email, created_at) VALUES (?, ?, ?)",
+          id,
+          `${id}@example.org`,
+          NOW,
+        );
+      const tell = (
+        id: string,
+        eventId: string,
+        personId: string,
+        kind: string,
+        reader: { person?: string; group?: string },
+      ) =>
+        stmt(
+          "INSERT INTO answer_reader (id, canonical_event_id, person_id, reader_kind, reader_person_id, reader_group_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+          id,
+          eventId,
+          personId,
+          kind,
+          reader.person ?? null,
+          reader.group ?? null,
+          NOW,
+        );
+      const ids = async (port: StoragePort, eventId: string) =>
+        (
+          await port.query(
+            stmt("SELECT id FROM answer_reader WHERE canonical_event_id = ? ORDER BY id", eventId),
+          )
+        ).map((r) => r.id);
+
+      it("one tell per reader, of each kind, per answer", async () => {
+        const port = await makePort();
+        await port.batch([
+          person("rc70-p1"),
+          person("rc70-r1"),
+          insertEvent("rc70-e1"),
+          stmt(
+            "INSERT INTO person_group (id, name, created_by, created_at) VALUES (?, 'Band', ?, ?)",
+            "rc70-g1",
+            "rc70-p1",
+            NOW,
+          ),
+          tell("rc70-t1", "rc70-e1", "rc70-p1", "person", { person: "rc70-r1" }),
+          tell("rc70-t2", "rc70-e1", "rc70-p1", "group", { group: "rc70-g1" }),
+          tell("rc70-t3", "rc70-e1", "rc70-p1", "event", {}),
+        ]);
+        for (const again of [
+          tell("rc70-t4", "rc70-e1", "rc70-p1", "person", { person: "rc70-r1" }),
+          tell("rc70-t5", "rc70-e1", "rc70-p1", "group", { group: "rc70-g1" }),
+          tell("rc70-t6", "rc70-e1", "rc70-p1", "event", {}),
+        ])
+          await expect(port.batch([again])).rejects.toThrow();
+        expect(await ids(port, "rc70-e1")).toEqual(["rc70-t1", "rc70-t2", "rc70-t3"]);
+      });
+
+      it("a tell goes with its event, its teller, its reader and its group", async () => {
+        const port = await makePort();
+        await port.batch([
+          person("rc70-p2"),
+          person("rc70-r2"),
+          person("rc70-r2b"),
+          insertEvent("rc70-e2"),
+          insertEvent("rc70-e2b"),
+          stmt(
+            "INSERT INTO person_group (id, name, created_by, created_at) VALUES (?, 'Band', ?, ?)",
+            "rc70-g2",
+            "rc70-p2",
+            NOW,
+          ),
+          tell("rc70-t21", "rc70-e2", "rc70-p2", "person", { person: "rc70-r2" }),
+          tell("rc70-t22", "rc70-e2", "rc70-p2", "person", { person: "rc70-r2b" }),
+          tell("rc70-t23", "rc70-e2", "rc70-p2", "group", { group: "rc70-g2" }),
+          tell("rc70-t24", "rc70-e2b", "rc70-p2", "event", {}),
+        ]);
+        await port.batch([stmt("DELETE FROM person WHERE id = ?", "rc70-r2")]);
+        expect(await ids(port, "rc70-e2")).toEqual(["rc70-t22", "rc70-t23"]);
+        await port.batch([stmt("DELETE FROM person_group WHERE id = ?", "rc70-g2")]);
+        expect(await ids(port, "rc70-e2")).toEqual(["rc70-t22"]);
+        await port.batch([stmt("DELETE FROM canonical_event WHERE id = ?", "rc70-e2b")]);
+        expect(await ids(port, "rc70-e2b")).toEqual([]);
+        await port.batch([stmt("DELETE FROM person WHERE id = ?", "rc70-p2")]);
+        expect(await ids(port, "rc70-e2")).toEqual([]);
+      });
+
+      it("Not for me is one row per reader and event, and goes with either", async () => {
+        const port = await makePort();
+        const hide = (personId: string, eventId: string) =>
+          stmt(
+            "INSERT INTO told_hidden (person_id, canonical_event_id) VALUES (?, ?)",
+            personId,
+            eventId,
+          );
+        await port.batch([
+          person("rc70-p3"),
+          insertEvent("rc70-e3"),
+          insertEvent("rc70-e3b"),
+          hide("rc70-p3", "rc70-e3"),
+          hide("rc70-p3", "rc70-e3b"),
+        ]);
+        await expect(port.batch([hide("rc70-p3", "rc70-e3")])).rejects.toThrow();
+        await expect(port.batch([hide("rc70-p3", "rc70-no-event")])).rejects.toThrow();
+        const hidden = async () =>
+          (
+            await port.query(
+              stmt(
+                "SELECT canonical_event_id FROM told_hidden WHERE person_id = ? ORDER BY canonical_event_id",
+                "rc70-p3",
+              ),
+            )
+          ).map((r) => r.canonical_event_id);
+        await port.batch([stmt("DELETE FROM canonical_event WHERE id = ?", "rc70-e3b")]);
+        expect(await hidden()).toEqual(["rc70-e3"]);
+        await port.batch([stmt("DELETE FROM person WHERE id = ?", "rc70-p3")]);
+        expect(await hidden()).toEqual([]);
+      });
+    });
+
     it("empty batch is a no-op", async () => {
       const port = await makePort();
       await expect(port.batch([])).resolves.toBeUndefined();
