@@ -159,6 +159,7 @@ export function createApp(options: AppOptions = {}): Hono<AppEnv> {
     const view = {
       show: showOf(c.req.query("show")),
       clashes: c.req.query("clashes") === "1",
+      known: c.req.query("known") === "1",
       google: oauth !== undefined,
       went: c.req.query("went") ?? null,
     };

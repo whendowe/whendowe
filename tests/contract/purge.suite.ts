@@ -53,6 +53,9 @@ const EVENT_TABLES = [
   "event_candidate",
   "event_override",
   "projection",
+  "guest_suggestion",
+  "answer_reader",
+  "told_hidden",
 ] as const;
 
 async function rowsOf(port: StoragePort, eventId: string): Promise<Record<string, number>> {
@@ -104,6 +107,23 @@ async function busyDinner(port: StoragePort, tag: string) {
     fields: { ...DINNER, startLocal: "2101-11-20T19:00", endLocal: "2101-11-20T21:00" },
     now: T0,
   });
+  // rc69's suggestion, and rc70's tell and Not for me.
+  await port.batch([
+    {
+      sql: `INSERT INTO guest_suggestion (id, canonical_event_id, email, name, suggested_by, created_at)
+            VALUES (?, ?, 'pg-guest@example.org', NULL, ?, ?)`,
+      params: [`pg-sugg-${tag}`, event.id, ann, T0],
+    },
+    {
+      sql: `INSERT INTO answer_reader (id, canonical_event_id, person_id, reader_kind, reader_person_id, reader_group_id, created_at)
+            VALUES (?, ?, ?, 'person', ?, NULL, ?)`,
+      params: [`pg-tell-${tag}`, event.id, ann, mara.id, T0],
+    },
+    {
+      sql: "INSERT INTO told_hidden (person_id, canonical_event_id) VALUES (?, ?)",
+      params: [ann, event.id],
+    },
+  ]);
   return { mara: mara.id, ann, eventId: event.id };
 }
 
@@ -117,6 +137,8 @@ export function runPurgeContract(makePort: () => Promise<StoragePort>): void {
       expect(before.event_feedback).toBe(1);
       expect(before.event_change_proposal).toBe(1);
       expect(before.response_token).toBe(1);
+      expect(before.answer_reader).toBe(1);
+      expect(before.told_hidden).toBe(1);
 
       expect((await purge(port, "event", d.eventId, T1)).kind).toBe("purged");
       expect(Object.values(await rowsOf(port, d.eventId)).every((n) => n === 0)).toBe(true);

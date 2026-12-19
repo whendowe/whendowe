@@ -297,6 +297,42 @@ export function runRetentionContract(makePort: () => Promise<StoragePort>): void
       expect(await left()).toEqual({ login: 0, session: 0, invite: 0, answer: 0, mail: 0 });
     });
 
+    it("who reads your answer, and Not for me, go once the event is over; the event stays", async () => {
+      const port = await makePort();
+      const kim = await findOrCreatePerson(port, "ret-kim@example.org", { now: T0 });
+      const lou = await findOrCreatePerson(port, "ret-lou@example.org", { now: T0 });
+      const make = (fields: EventFieldsInput) =>
+        createEvent(port, { creatorId: kim.id, group: null, fields, now: T0 });
+      const once = await make(DINNER); // Nov 20
+      const endless = await make({ ...DINNER, rrule: "FREQ=WEEKLY" });
+      await port.batch(
+        [once.id, endless.id].flatMap((id) => [
+          {
+            sql: `INSERT INTO answer_reader (id, canonical_event_id, person_id, reader_kind, reader_person_id, reader_group_id, created_at)
+                  VALUES (?, ?, ?, 'person', ?, NULL, ?)`,
+            params: [`ret-tell-${id}`, id, kim.id, lou.id, T0],
+          },
+          {
+            sql: "INSERT INTO told_hidden (person_id, canonical_event_id) VALUES (?, ?)",
+            params: [lou.id, id],
+          },
+        ]),
+      );
+      const told = async (id: string) => ({
+        tell: await exists(port, "SELECT 1 FROM answer_reader WHERE canonical_event_id = ?", id),
+        hidden: await exists(port, "SELECT 1 FROM told_hidden WHERE canonical_event_id = ?", id),
+      });
+      const both = { tell: true, hidden: true };
+      // A day's margin for zones, as retention counts days.
+      await retentionPass(port, "2101-11-21T23:00:00.000Z");
+      expect(await told(once.id)).toEqual(both);
+      await retentionPass(port, "2101-11-22T00:00:00.000Z");
+      expect(await told(once.id)).toEqual({ tell: false, hidden: false });
+      expect(await eventExists(port, once.id)).toBe(true);
+      // A series with no end is never over.
+      expect(await told(endless.id)).toEqual(both);
+    });
+
     it("the erasure ledger is kept 35 days", async () => {
       const port = await makePort();
       await port.batch([

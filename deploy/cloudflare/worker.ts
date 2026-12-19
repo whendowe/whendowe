@@ -221,7 +221,7 @@ export default {
     if (erased > 0) console.log(JSON.stringify({ reason: "accounts_erased", count: erased }));
     if (isRetentionMinute(at)) {
       const r = await retentionPass(storage, at);
-      if (r.events + r.plans + r.sweeps > 0)
+      if (r.events + r.plans + r.sweeps + r.told > 0)
         console.log(JSON.stringify({ reason: "retention_purged", ...r }));
     }
     // rc40: one email to each account Google stopped answering for, after the tick that found it.

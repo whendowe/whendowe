@@ -284,29 +284,40 @@ async function whatsOnList(deps: HomeDeps, me: SignedIn, view: HomeView): Promis
     whatsOn(deps.storage, me.personId, now),
   ]);
   const yours = namedBusy(splitEvents(events, now).soon);
-  const shown = showClashes ? all : all.filter((e) => !e.clashes);
-  const hidden = all.length - shown.length;
+  // rc70: With people I know — rows where someone whose answer you may read is going. A lever,
+  // not a ranking: the list stays in order of time.
+  const base = view.known ? all.filter((e) => e.toldGoing.length > 0) : all;
+  const shown = showClashes ? base : base.filter((e) => !e.clashes);
+  const hidden = base.length - shown.length;
   const days = byDay(
     shown.map((e) => onRow(e, yours)),
     now,
   );
   // Without clashes shown, the toggle is there even with none, hidden: the script shows it
   // when Google's busy times take some out (F2b), adding to the count it holds.
+  const known = view.known ? "&known=1" : "";
   const toggle = showClashes
-    ? html`<p><a href="${WHATS_ON_VIEW}">Hide what clashes</a></p>`
-    : html`<p data-clash-toggle="${hidden}"${hidden === 0 ? " hidden" : ""}><a href="${WHATS_ON_VIEW}&amp;clashes=1">Show what clashes</a> <span class="muted" data-clash-count>(${
+    ? html`<p><a href="${WHATS_ON_VIEW}${known}">Hide what clashes</a></p>`
+    : html`<p data-clash-toggle="${hidden}"${hidden === 0 ? " hidden" : ""}><a href="${WHATS_ON_VIEW}&amp;clashes=1${known}">Show what clashes</a> <span class="muted" data-clash-count>(${
         hidden === 1 ? "1 event overlaps" : `${hidden} events overlap`
       } something of yours)</span></p>`;
   const intro = html`<p class="muted intro">The next ${WHATS_ON_DAYS} days from the calendars you and your groups follow, when you're free: what overlaps something of yours is left out. <a href="${FOLLOWING_PATH}">Calendars you follow</a></p>`;
   const noscript = google
     ? html`<noscript><p class="small muted">Without JavaScript, your Google busy times aren't counted.</p></noscript>`
     : "";
+  const clashes = showClashes ? "&clashes=1" : "";
+  const people = view.known
+    ? html`<p class="filters"><a href="${WHATS_ON_VIEW}${clashes}">Everything</a> · <strong>With people I know</strong></p>`
+    : html`<p class="filters"><strong>Everything</strong> · <a href="${WHATS_ON_VIEW}${clashes}&amp;known=1">With people I know</a></p>`;
   if (all.length === 0)
     return html`${head(me, "on")}${intro}${noscript}<p class="muted">Nothing on in the next ${WHATS_ON_DAYS} days from the calendars you follow.</p>`;
+  if (base.length === 0)
+    return html`${head(me, "on")}${intro}${people}<p class="muted">Nobody whose answer you may read is going to anything in the next ${WHATS_ON_DAYS} days.</p>`;
   const range = busyRange(now);
   return html`${FOLLOW_STYLE}${STYLE}${head(me, "on")}
 <div data-whats-on="${BUSY_PATH}" data-from="${range.from}" data-to="${range.to}" data-clashes="${showClashes ? "1" : "0"}">${intro}
 ${noscript}
+${people}
 ${toggle}
 <p class="muted" data-none${shown.length === 0 ? "" : " hidden"}>Nothing on when you're free in the next ${WHATS_ON_DAYS} days.</p>${days.map(
     (d) =>
@@ -318,6 +329,8 @@ ${toggle}
 export interface HomeView {
   readonly show: Show;
   readonly clashes: boolean;
+  /** rc70: only what someone whose answer you may read is going to. */
+  readonly known: boolean;
   /** This instance has a Google client, so Google's busy times may count (rc41). */
   readonly google: boolean;
   /** The event a row's Going just made, to say so on its row (rc62); from the query. */
