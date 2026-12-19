@@ -4,6 +4,7 @@ import { Temporal } from "temporal-polyfill";
 import type { StoragePort } from "../../db/port.js";
 import { splitEvents } from "../../events/day-list.js";
 import { listEventsFor } from "../../events/event.js";
+import { hideTold } from "../../events/tell.js";
 import { go, goingFields, undoGoing } from "../../following/going.js";
 import { followedEvent, type OnEvent } from "../../following/whats-on.js";
 import { holdAction } from "../../held.js";
@@ -37,7 +38,7 @@ import {
 } from "../session.js";
 import { ASK_PATH, askProblem, fromChips } from "./ask.js";
 import { clashNames, clashText, namedBusy } from "./events.js";
-import { FOLLOW_STYLE } from "./following.js";
+import { FOLLOW_STYLE, FOLLOWING_PATH } from "./following.js";
 import { PLANS_PATH } from "./plans.js";
 
 // A followed event's sheet (DESIGN §10 rc58): a page of its own, shown only to someone who
@@ -142,6 +143,22 @@ export function toldGoingText(names: readonly string[]): string {
   return `${list} ${names.length === 1 ? "is" : "are"} going`;
 }
 
+/**
+ * rc70 T3b: on an event you see only because someone told you, from a calendar you don't follow —
+ * Follow this calendar, so what it holds is in What's on from now on, and Not for me, which hides
+ * it for you only and tells nobody.
+ */
+function toldOnlyPart(e: OnEvent, me: SignedIn): Html {
+  return html`<form method="post" action="${FOLLOWING_PATH}">
+  <input type="hidden" name="csrf" value="${me.csrfToken}" /><input type="hidden" name="link" value="${e.calendarUrl}" />
+  <p><button type="submit">Follow this calendar</button> <span class="muted">Everything ${e.calendarName} holds, in What's on.</span></p>
+</form>
+<form method="post" action="${WHATS_ON_PATH}/${encodeURIComponent(e.calendarId)}/not-for-me">
+  <input type="hidden" name="csrf" value="${me.csrfToken}" /><input type="hidden" name="e" value="${e.uid}" />
+  <p><button type="submit">Not for me</button> <span class="muted">Hidden for you; nobody is told.</span></p>
+</form>`;
+}
+
 /** You're going to it (rc59), and haven't cancelled your event. */
 const goes = (e: OnEvent) => e.going !== null && !e.going.cancelled;
 
@@ -189,11 +206,12 @@ ${e.cancelled ? html`<p class="error">Cancelled.</p>` : ""}
 ${e.location === null ? "" : html`<p>${e.location}</p>`}
 ${e.description === null ? "" : html`<p class="description">${e.description}</p>`}
 ${feedLink(e.url)}
-<p class="muted"><span class="fc-dot" aria-hidden="true"></span>From ${e.calendarName}.${goes(e) ? "" : html` It isn't an event of yours: nobody is asked anything about it.`}</p>
+<p class="muted"><span class="fc-dot" aria-hidden="true"></span>From ${e.calendarName}${e.toldOnly ? ", a calendar you don't follow" : ""}.${goes(e) ? "" : html` It isn't an event of yours: nobody is asked anything about it.`}</p>
 ${e.toldGoing.length === 0 ? "" : html`<p class="told"><strong>${toldGoingText(e.toldGoing)}.</strong> <span class="muted">They told you.</span></p>`}
 ${e.clashes ? html`<p class="muted">${clashText(names)}.</p>` : ""}
 </div>
 ${goingPart(e, me)}
+${e.toldOnly && !goes(e) ? toldOnlyPart(e, me) : ""}
 ${
   e.cancelled
     ? ""
@@ -326,6 +344,17 @@ export function registerWhatsOnRoutes(app: Hono<AppEnv>, deps: WhatsOnDeps): voi
     const from = fromOf(form.from);
     if (from !== null) return c.redirect(listPath(from, went.eventId), 303);
     return c.redirect(`${EVENTS_PATH}/${went.eventId}`, 303);
+  });
+
+  // rc70 T3b: Not for me on a told event — hidden for you only, nobody told. A POST (§13).
+  app.post(`${WHATS_ON_PATH}/:calendar/not-for-me`, async (c) => {
+    const me = requireSignedIn(c);
+    if (me instanceof Response) return me;
+    const form = await c.req.parseBody();
+    if (!(await verifyFormCsrf(me, form))) return rejectedPage(c, form);
+    const uid = typeof form.e === "string" ? form.e : "";
+    await hideTold(deps.storage, me.personId, `${c.req.param("calendar")}/${uid}`);
+    return c.redirect(WHATS_ON_PATH, 303);
   });
 
   // Undo deletes the event Going made (rc62), so it is a POST (§13: GET never mutates).

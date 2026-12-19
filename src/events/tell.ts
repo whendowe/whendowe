@@ -219,6 +219,104 @@ const READS_OPEN = `(r.reader_kind = 'person' AND r.reader_person_id = ?)
       AND EXISTS (SELECT 1 FROM group_member gm WHERE gm.group_id = r.reader_group_id AND gm.person_id = ?)
       AND EXISTS (SELECT 1 FROM group_member gt WHERE gt.group_id = r.reader_group_id AND gt.person_id = r.person_id))`;
 
+/** Not hidden by this viewer's "Not for me" (rc70 T3b): over `e`, the teller's event. */
+const NOT_HIDDEN = `NOT EXISTS (SELECT 1 FROM told_hidden th
+  WHERE th.person_id = ? AND th.canonical_event_id = e.id)`;
+
+/** A followed event someone told you they're going to, as their own copy has it (rc70 T3b). */
+export interface ToldOpenEvent {
+  /** "<calendar_id>/<uid>" (rc59). */
+  readonly key: string;
+  readonly calendarId: string;
+  readonly calendarName: string | null;
+  readonly calendarUrl: string;
+  readonly title: string;
+  readonly location: string | null;
+  readonly description: string | null;
+  readonly startLocal: string;
+  readonly endLocal: string;
+  readonly tzid: string | null;
+  readonly allDay: boolean;
+}
+
+const toldOpenRowSchema = z.object({
+  followed_from: z.string(),
+  calendar_id: z.string(),
+  calendar_name: z.string().nullable(),
+  calendar_url: z.string(),
+  title: z.string(),
+  location: z.string().nullable(),
+  description: z.string().nullable(),
+  start_local: z.string(),
+  end_local: z.string(),
+  tzid: z.string().nullable(),
+  all_day: z.number(),
+});
+
+/**
+ * The followed events people told `viewerId` they're going to, each once, as the first teller's
+ * own copy has it (DESIGN §10 rc70: an open invitation says where anyway) — while its calendar is
+ * still followed by someone, which is where Follow this calendar and Going come from. Not the
+ * ones the viewer said Not for me to.
+ */
+export async function toldOpenEvents(
+  storage: StoragePort,
+  viewerId: string,
+): Promise<ToldOpenEvent[]> {
+  const rows = await storage.query({
+    sql: `SELECT e.followed_from, fc.id AS calendar_id, fc.name AS calendar_name,
+                 fc.url AS calendar_url, e.title, e.location, e.description,
+                 e.start_local, e.end_local, e.tzid, e.all_day
+          FROM answer_reader r
+            JOIN canonical_event e ON e.id = r.canonical_event_id
+            JOIN followed_calendar fc
+              ON fc.id = substr(e.followed_from, 1, instr(e.followed_from, '/') - 1)
+          WHERE e.followed_from IS NOT NULL AND e.status = 'scheduled'
+            AND e.owner_id = r.person_id AND r.person_id <> ?
+            AND (${READS_OPEN})
+            AND ${NOT_HIDDEN}
+          ORDER BY r.created_at, r.id`,
+    params: [viewerId, viewerId, viewerId, viewerId],
+  });
+  const seen = new Map<string, ToldOpenEvent>();
+  for (const raw of rows) {
+    const r = toldOpenRowSchema.parse(raw);
+    if (seen.has(r.followed_from)) continue;
+    seen.set(r.followed_from, {
+      key: r.followed_from,
+      calendarId: r.calendar_id,
+      calendarName: r.calendar_name,
+      calendarUrl: r.calendar_url,
+      title: r.title,
+      location: r.location,
+      description: r.description,
+      startLocal: r.start_local,
+      endLocal: r.end_local,
+      tzid: r.tzid,
+      allDay: r.all_day === 1,
+    });
+  }
+  return [...seen.values()];
+}
+
+/**
+ * "Not for me" on a told event (rc70 T3b): for this viewer only, every tell they read about it
+ * now is hidden — nobody is told, and nothing else changes.
+ */
+export async function hideTold(storage: StoragePort, viewerId: string, key: string): Promise<void> {
+  await storage.batch([
+    {
+      sql: `INSERT INTO told_hidden (person_id, canonical_event_id)
+            SELECT DISTINCT ?, e.id FROM answer_reader r
+              JOIN canonical_event e ON e.id = r.canonical_event_id
+            WHERE e.followed_from = ? AND e.owner_id = r.person_id AND r.person_id <> ?
+              AND (${READS_OPEN})
+            ON CONFLICT DO NOTHING`,
+      params: [viewerId, key, viewerId, viewerId, viewerId],
+    },
+  ]);
+}
+
 /**
  * Who told `viewerId` they're going to which followed event (rc70 T3): by its followed key
  * ("<calendar_id>/<uid>", rc59), the people whose open event from it is still scheduled and told
@@ -234,8 +332,9 @@ export async function toldGoingTo(
           WHERE e.followed_from IS NOT NULL AND e.status = 'scheduled'
             AND e.owner_id = r.person_id AND r.person_id <> ?
             AND (${READS_OPEN})
+            AND ${NOT_HIDDEN}
           ORDER BY r.created_at`,
-    params: [viewerId, viewerId, viewerId],
+    params: [viewerId, viewerId, viewerId, viewerId],
   });
   const told = new Map<string, string[]>();
   for (const raw of rows) {

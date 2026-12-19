@@ -3,7 +3,7 @@ import { Temporal } from "temporal-polyfill";
 import { z } from "zod";
 import type { StoragePort } from "../db/port.js";
 import { stmt } from "../db/port.js";
-import { toldGoingTo } from "../events/tell.js";
+import { type ToldOpenEvent, toldGoingTo, toldOpenEvents } from "../events/tell.js";
 import { type Busy, ownBusy } from "../feeds/busy.js";
 import { listKnownPeople } from "../people/known.js";
 import { type FollowColour, followsFor } from "./follow.js";
@@ -52,6 +52,11 @@ export interface OnEvent {
    * answer you may read (tell.ts `toldGoingTo`); never a count of anyone else.
    */
   readonly toldGoing: readonly string[];
+  /**
+   * rc70 T3b: from a calendar you don't follow — here only because someone told you they're
+   * going, shown as their copy has it, with Follow this calendar and Not for me.
+   */
+  readonly toldOnly: boolean;
 }
 
 const rowSchema = z.object({
@@ -158,7 +163,7 @@ function onEvent(
   };
   const goes = going !== null && !going.cancelled;
   // Nobody told, until the caller says who did (rc70).
-  return { ...e, clashes: !goes && clashes(e, busy), going, toldGoing: [] };
+  return { ...e, clashes: !goes && clashes(e, busy), going, toldGoing: [], toldOnly: false };
 }
 
 /**
@@ -206,11 +211,12 @@ export async function whatsOn(
   // Wall clocks differ by at most a day across zones, so a day's margin each way finds every
   // candidate by its stored text; each is then checked by its own instants.
   const utc = (i: Temporal.Instant) => i.toZonedDateTimeISO("UTC").toPlainDate();
-  const [calendars, busy, going, told, rows] = await Promise.all([
+  const [calendars, busy, going, told, toldOpen, followedRows] = await Promise.all([
     calendarsOf(storage, personId),
     busyAround(storage, personId, now),
     goingAll(storage, personId),
     toldNames(storage, personId),
+    toldOpenEvents(storage, personId),
     storage.query(
       stmt(
         `SELECT ${EVENT_COLUMNS} FROM followed_event e
@@ -225,17 +231,25 @@ export async function whatsOn(
       ),
     ),
   ]);
+  // rc70 T3b: what you were told about from calendars you don't follow, as the teller's copy has it.
+  const toldOnly = toldOpen.filter((t) => !calendars.has(t.calendarId));
+  const rows = [
+    ...followedRows.map((row) => ({ row, toldOnly: false })),
+    ...toldOnly.map((t) => ({ row: toldRow(t), toldOnly: true })),
+  ];
+  const toldCalendars = new Map(toldOnly.map((t) => [t.calendarId, toldCalendar(t)]));
   const today = from.toZonedDateTimeISO("UTC").toPlainDate();
   const lastDay = until.toZonedDateTimeISO("UTC").toPlainDate();
   const events: OnEvent[] = [];
-  for (const row of rows) {
+  for (const { row, toldOnly: onlyTold } of rows) {
     const r = rowSchema.parse(row);
-    const calendar = calendars.get(r.calendar_id);
+    const calendar = onlyTold ? toldCalendars.get(r.calendar_id) : calendars.get(r.calendar_id);
     if (calendar === undefined) continue;
     const key = followedKey({ calendarId: r.calendar_id, uid: r.uid });
     const e = {
       ...onEvent(r, calendar, busy, going.get(key) ?? null),
       toldGoing: told.get(key) ?? [],
+      toldOnly: onlyTold,
     };
     if (e.startUtc !== null && e.endUtc !== null) {
       const s = Temporal.Instant.from(e.startUtc);
@@ -254,6 +268,31 @@ export async function whatsOn(
     events.push(e);
   }
   return events.sort((a, b) => order(a).localeCompare(order(b)));
+}
+
+/** A told event (rc70 T3b) as a followed event's row: the teller's copy, under its key. */
+function toldRow(t: ToldOpenEvent): z.input<typeof rowSchema> {
+  return {
+    calendar_id: t.calendarId,
+    uid: t.key.slice(t.calendarId.length + 1),
+    title: t.title,
+    location: t.location,
+    description: t.description,
+    url: null,
+    start_local: t.startLocal,
+    end_local: t.endLocal,
+    tzid: t.tzid,
+    all_day: t.allDay ? 1 : 0,
+  };
+}
+
+/** The calendar a told event came from, as someone who doesn't follow it sees it. */
+function toldCalendar(t: ToldOpenEvent): Calendar {
+  return {
+    name: t.calendarName ?? new URL(t.calendarUrl).hostname,
+    url: t.calendarUrl,
+    colour: "f6",
+  };
 }
 
 /** rc70: who told this person they're going, by followed key, as the names they know them by. */
@@ -286,7 +325,23 @@ export async function followedEvent(
 ): Promise<(OnEvent & { readonly cancelled: boolean }) | null> {
   const calendars = await calendarsOf(storage, personId);
   const calendar = calendars.get(calendarId);
-  if (calendar === undefined) return null;
+  if (calendar === undefined) {
+    // rc70 T3b: a calendar you don't follow, when someone told you they're going to this one.
+    const key = followedKey({ calendarId, uid });
+    const t = (await toldOpenEvents(storage, personId)).find((x) => x.key === key);
+    if (t === undefined) return null;
+    const [busy, going, told] = await Promise.all([
+      busyAround(storage, personId, now),
+      goingTo(storage, personId, { calendarId, uid }),
+      toldNames(storage, personId),
+    ]);
+    return {
+      ...onEvent(rowSchema.parse(toldRow(t)), toldCalendar(t), busy, going),
+      toldGoing: told.get(key) ?? [],
+      toldOnly: true,
+      cancelled: false,
+    };
+  }
   const [row] = await storage.query(
     stmt(
       `SELECT ${EVENT_COLUMNS}, e.status FROM followed_event e

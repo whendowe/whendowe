@@ -1,0 +1,139 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { expect, it } from "vitest";
+import { stmt } from "../../src/db/port.js";
+import { go } from "../../src/following/going.js";
+import { followedEvent, whatsOn } from "../../src/following/whats-on.js";
+import { createGroup } from "../../src/people/group.js";
+import { findOrCreatePerson } from "../../src/people/person.js";
+import { EVENTS_PATH } from "../../src/web/routes/events.js";
+import { FOLLOWING_PATH } from "../../src/web/routes/following.js";
+import { sheetPath, WHATS_ON_PATH } from "../../src/web/routes/whats-on.js";
+import {
+  addAccount,
+  type Browser,
+  browser,
+  home,
+  nameActive,
+  post,
+} from "../property/one-browser.js";
+
+// rc70 T3b (DESIGN §10 *Who reads your answer*): someone tells you they're going to an event
+// from a calendar you don't follow. It is in your What's on anyway, as their copy has it, saying
+// who's going, with Going (which tells them back), Not for me (hidden for you, nobody told) and
+// Follow this calendar. Calendars travel through people who go to their events.
+
+const NOW = "2101-10-01T10:00:00.000Z";
+const CAL = "0190a000-0000-7000-8000-00000000ca02";
+const UID = "social-2@dance.example";
+const LINK = "https://dance.example/cal.ics";
+
+/** Ann follows the dance school and goes to its social; Bea dances with her but doesn't follow it. */
+async function setUp() {
+  const ann = await browser({ now: () => NOW });
+  const phones: Record<string, Browser> = {};
+  for (const name of ["ann", "bea", "cid"]) {
+    const b = name === "ann" ? ann : ann.another();
+    await addAccount(b, `${name}@example.org`);
+    await nameActive(b, `${name}@example.org`);
+    phones[name] = b;
+  }
+  const id = async (name: string) =>
+    (await findOrCreatePerson(ann.storage, `${name}@example.org`, { now: NOW })).id;
+  const ids = { ann: await id("ann"), bea: await id("bea"), cid: await id("cid") };
+  const group = await createGroup(ann.storage, { name: "Dancers", creatorId: ids.ann, now: NOW });
+  await ann.storage.batch([
+    stmt(
+      "INSERT INTO group_member (group_id, person_id, role, joined_at) VALUES (?, ?, 'member', ?)",
+      group.id,
+      ids.bea,
+      NOW,
+    ),
+    stmt(
+      "INSERT INTO followed_calendar (id, url, name, created_at) VALUES (?, ?, 'Dance school', ?)",
+      CAL,
+      LINK,
+      NOW,
+    ),
+    stmt(
+      "INSERT INTO calendar_follow (id, calendar_id, person_id, group_id, name, colour, created_at) VALUES ('follow-ann', ?, ?, NULL, NULL, 'f1', ?)",
+      CAL,
+      ids.ann,
+      NOW,
+    ),
+    stmt(
+      `INSERT INTO followed_event (calendar_id, uid, title, location, description, url, start_local, end_local, tzid, all_day, status)
+       VALUES (?, ?, 'Blues social', 'The hall', NULL, NULL, '2101-10-03T20:00:00', '2101-10-03T23:00:00', 'Europe/Prague', 0, 'confirmed')`,
+      CAL,
+      UID,
+    ),
+  ]);
+  const e = await followedEvent(ann.storage, ids.ann, CAL, UID, NOW);
+  if (e === null) throw new Error("followed");
+  const made = await go(ann.storage, { personId: ids.ann, event: e, now: NOW });
+  if (made.kind !== "made") throw new Error(made.kind);
+  const annB = phones.ann ?? ann;
+  await annB.request(
+    `${EVENTS_PATH}/${made.eventId}/tell`,
+    post({ csrf: (await home(annB)).csrf, person: ids.bea }),
+  );
+  return { b: (name: string) => phones[name] ?? ann, ann, ids };
+}
+
+const onFor = async (b: Browser, personId: string) =>
+  (await whatsOn(b.storage, personId, NOW)).find((x) => x.uid === UID);
+const sheet = (b: Browser) => b.request(sheetPath({ calendarId: CAL, uid: UID }));
+
+it("told about an event from a calendar she doesn't follow, Bea sees it in What's on, as Ann's copy has it", async () => {
+  const { b, ids } = await setUp();
+  const on = await onFor(b("bea"), ids.bea);
+  expect(on?.toldOnly).toBe(true);
+  expect(on?.toldGoing).toEqual(["ann"]);
+  expect(on?.title).toBe("Blues social");
+  expect(on?.location).toBe("The hall");
+  const page = await (await sheet(b("bea"))).text();
+  expect(page).toContain("From Dance school, a calendar you don&#39;t follow.");
+  expect(page).toContain("ann is going.");
+  expect(page).toContain(`action="${FOLLOWING_PATH}"`);
+  expect(page).toContain("Not for me");
+  // Nobody else: Cid wasn't told, so there's no such event for him.
+  expect(await onFor(b("cid"), ids.cid)).toBeUndefined();
+  expect((await sheet(b("cid"))).status).toBe(404);
+});
+
+it("Going makes it hers, and Ann reads hers back", async () => {
+  const { b, ids } = await setUp();
+  const went = await b("bea").request(
+    `${WHATS_ON_PATH}/${CAL}/going`,
+    post({ csrf: (await home(b("bea"))).csrf, e: UID }),
+  );
+  expect(went.status).toBe(303);
+  expect(went.headers.get("location")).toMatch(new RegExp(`^${EVENTS_PATH}/`));
+  expect((await onFor(b("ann"), ids.ann))?.toldGoing).toEqual(["bea"]);
+});
+
+it("Not for me hides it for her only, and tells nobody", async () => {
+  const { b, ids } = await setUp();
+  const sent = b("ann").sent.length;
+  const hidden = await b("bea").request(
+    `${WHATS_ON_PATH}/${CAL}/not-for-me`,
+    post({ csrf: (await home(b("bea"))).csrf, e: UID }),
+  );
+  expect(hidden.status).toBe(303);
+  expect(await onFor(b("bea"), ids.bea)).toBeUndefined();
+  expect((await sheet(b("bea"))).status).toBe(404);
+  expect(b("ann").sent.length).toBe(sent);
+  // Ann's own view is as it was.
+  expect((await onFor(b("ann"), ids.ann))?.going).not.toBeNull();
+});
+
+it("Follow this calendar makes it one she follows, still saying who's going", async () => {
+  const { b, ids } = await setUp();
+  const followed = await b("bea").request(
+    FOLLOWING_PATH,
+    post({ csrf: (await home(b("bea"))).csrf, link: LINK }),
+  );
+  expect(followed.status).toBe(303);
+  const on = await onFor(b("bea"), ids.bea);
+  expect(on?.toldOnly).toBe(false);
+  expect(on?.toldGoing).toEqual(["ann"]);
+});
