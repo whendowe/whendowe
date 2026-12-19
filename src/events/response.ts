@@ -20,6 +20,7 @@ import {
   responseStateSchema,
   shownEmailSql,
 } from "./participation.js";
+import { tellBack } from "./tell.js";
 
 // Responses (MVP-2 slice 2D): attendance and feedback from every tier, and the
 // account-less links that let someone vote or say whether they're coming without
@@ -103,7 +104,10 @@ export async function setAttendance(
       access.event.id,
     ],
   });
-  return written.length === 1 ? { kind: "recorded" } : { kind: "closed" };
+  if (written.length !== 1) return { kind: "closed" };
+  // rc70: whoever told this person about it reads their answer back.
+  await tellBack(storage, access, input.attendance, { now: input.now });
+  return { kind: "recorded" };
 }
 
 /** Leave a short note on the event — any tier that can see it, on a poll or a scheduled event. */

@@ -275,9 +275,14 @@ export function namesFor(
     readonly participation: Participation;
   },
   people: readonly { readonly personId: string; readonly editTier: EditTier }[],
+  /** rc70: whose answers the viewer reads because they told them (tell.ts `toldBy`). */
+  told: ReadonlySet<string> = new Set(),
 ): (personId: string) => boolean {
   if (seesEveryone(access.event, access.participation)) return () => true;
-  const shown = new Set(people.filter((p) => p.editTier === "edit").map((p) => p.personId));
+  const shown = new Set([
+    ...people.filter((p) => p.editTier === "edit").map((p) => p.personId),
+    ...told,
+  ]);
   shown.add(access.participation.personId);
   return (personId) => shown.has(personId);
 }
