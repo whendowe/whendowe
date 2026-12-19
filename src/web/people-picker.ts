@@ -390,7 +390,7 @@ ${
 <p class="muted">${v.lead}</p>
 ${v.chips.length === 0 && v.group === null ? "" : html`<ul class="chips">${groupChip}${chips}</ul>`}
 <p><label>Add by email <span class="muted">(several at once: spaces, commas or new lines between them)</span><br /><textarea name="email" rows="2" style="width:100%"></textarea></label></p>
-${v.foldName === true ? html`<details class="more"><summary>+ Their name, for one address</summary>${NEW_NAME}</details>` : NEW_NAME}
+${v.foldName === true ? html`<details class="more"><summary><span class="dots">+ Their name, for one address</span></summary>${NEW_NAME}</details>` : NEW_NAME}
 <p class="row wrap">${
     v.levers.terms
       ? html`${select("editTier", "Can change it (new)", TIERS, "view")} ${select("visibility", "Sees (new)", SEES, "FULL")} ${

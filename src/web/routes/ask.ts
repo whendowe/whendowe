@@ -754,7 +754,7 @@ function eventRow(
   open: boolean,
 ): Html {
   const k = `o${i}e${j}`;
-  return html`<div class="ev">${j > 0 ? html`<p class="and">and</p>` : ""}<details class="evline" name="ev" id="${k}"${open ? html` open` : ""}><summary>${eventLine(r)}</summary><div class="row wrap">
+  return html`<div class="ev">${j > 0 ? html`<p class="and">and</p>` : ""}<details class="evline" name="ev" id="${k}"${open ? html` open` : ""}><summary><span class="dots">${eventLine(r)}</span></summary><div class="row wrap">
 <label>Name <span class="muted small">(optional)</span><br /><input name="${k}name" maxlength="200" value="${r.name}" placeholder="${title.trim() === "" ? "As the question" : title.trim()}" /></label>
 <label>Day<br /><input type="date" name="${k}day" value="${r.day}" /></label>
 <label>From <span class="muted small">(empty: all day)</span><br /><input type="time" name="${k}from" value="${r.from}" /></label>
@@ -785,14 +785,14 @@ function zoneField(tzid: string): Html {
   const field = html`<p><label>Time zone<br /><input id="tzid" name="tzid" list="zones" value="${tzid}" placeholder="Europe/Prague" /></label></p>`;
   return tzid === ""
     ? field
-    : html`<details class="more"><summary>Times are in ${tzid} · Change</summary>${field}</details>`;
+    : html`<details class="more"><summary><span class="dots">Times are in ${tzid} · Change</span></summary>${field}</details>`;
 }
 
 /** The note, folded to "+ Add a note" until one is written (rc63 K3); a written one is shown. */
 function noteField(note: string): Html {
   const field = html`<p><label>Note <span class="muted">(optional — everyone asked sees it)</span><br /><textarea name="note" rows="2" maxlength="2000" class="wide">${note}</textarea></label></p>`;
   return note === ""
-    ? html`<details class="more"><summary>+ Add a note for everyone asked</summary>${field}</details>`
+    ? html`<details class="more"><summary><span class="dots">+ Add a note for everyone asked</span></summary>${field}</details>`
     : field;
 }
 

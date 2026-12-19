@@ -1015,7 +1015,7 @@ function header(
       ? ""
       : html`<div class="l3">${
           all.length > 0
-            ? html`<details><summary>${model.changes} change${model.changes > 1 ? "s" : ""} from ${base.letter}${settled}</summary>${lineList(all)}</details>`
+            ? html`<details><summary><span class="dots">${model.changes} change${model.changes > 1 ? "s" : ""} from ${base.letter}${settled}</span></summary>${lineList(all)}</details>`
             : html`<span>Same as ${base.letter}${settled}</span>`
         }<a class="btn small" href="${opts.here}${opts.here.includes("?") ? "&" : "?"}see=base">See ${base.letter}</a></div>`;
   // rc50: the week rows' header carries the attention mark while this option waits for you.

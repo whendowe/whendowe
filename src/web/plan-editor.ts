@@ -57,7 +57,17 @@ export const PLAN_STYLE = html`<style>
   .pl .head .l2 { font-size: .85rem; color: var(--muted); display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-width: 0; }
   .pl .head .l3 { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: start; gap: 8px; font-size: .85rem; font-weight: 700; }
   .pl .head .l3 details { min-width: 0; }
-  .pl .head .l3 summary { cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
+  .pl .head .l3 summary { cursor: pointer; }
+  /*
+   * A dotted underline, drawn as a pattern: 2 px dots 4 px apart just under the text, a little
+   * lighter than it, on each line it wraps to. Chromium's own "underline dotted" came out a shade
+   * different from one paint to the next under load, so a page with it never held still for a
+   * screenshot.
+   */
+  .pl .dots { background: linear-gradient(to right, color-mix(in srgb, currentColor 80%, transparent) 50%, transparent 50%)
+    0 calc(100% - 3px) / 4px 2px repeat-x; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+  /* Smaller text, smaller dots, as the browser drew them: 1 px, 2 px apart. */
+  .pl .head .l3 .dots { background-size: 2px 1px; background-position: 0 100%; }
   .pl .head .l3 ul { font-weight: 400; }
   /* rc64 L3: a status is a sticker, tilted a little; it's on is forest, as yes is. */
   .pl .status { display: inline-block; font-size: .75rem; font-weight: 700; line-height: 1.3; padding: 0 8px; border-radius: 999px;
@@ -322,8 +332,8 @@ export const PLAN_STYLE = html`<style>
   .pl.ask .undo button { background: transparent; color: var(--paper); border-color: currentColor; font-weight: 700; }
   .pl.ask .readback { border-radius: 10px; padding: 10px 12px; background: var(--tile); }
   .pl.ask .hint { margin: .4em 0; }
-  .pl.ask details.more > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
-  .pl.ask details.evline > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
+  .pl.ask details.more > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; }
+  .pl.ask details.evline > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; }
   .pl.ask details.evline[open] > summary { margin-bottom: 8px; }
   /*
    * rc63 K4: on a phone every control on the Ask page is at least 44 px tall. An action is a
