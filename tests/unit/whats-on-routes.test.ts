@@ -290,7 +290,7 @@ it("draws each kind of time, and only what each event has", async () => {
   expect(page).toContain("<title>What&#39;s on · WhenDoWe</title>");
   // Nothing clashes: between the list's line and its first day, only what the script may show.
   expect(page).toContain(
-    '<div data-whats-on="/busy" data-from="2026-11-20" data-to="2026-12-06" data-clashes="0"><p class="muted intro">The next 14 days from the calendars you and your groups follow, when you\'re free: what overlaps something of yours is left out. <a href="/following">Calendars you follow</a></p> <p data-clash-toggle="0" hidden><a href="/?show=on&amp;clashes=1">Show what clashes</a> <span class="muted" data-clash-count>(0 events overlap something of yours)</span></p> <p class="muted" data-none hidden>Nothing on when you\'re free in the next 14 days.</p><h2 class="day">Today',
+    '<div data-whats-on="/busy" data-from="2026-11-20" data-to="2026-12-06" data-clashes="0"><p class="muted intro">The next 14 days from the calendars you and your groups follow, when you\'re free: what overlaps something of yours is left out. <a href="/following">Calendars you follow</a></p> <p class="filters"><strong>Everything</strong> · <a href="/?show=on&amp;known=1">With people I know</a></p> <p data-clash-toggle="0" hidden><a href="/?show=on&amp;clashes=1">Show what clashes</a> <span class="muted" data-clash-count>(0 events overlap something of yours)</span></p> <p class="muted" data-none hidden>Nothing on when you\'re free in the next 14 days.</p><h2 class="day">Today',
   );
   // No clash: nothing after its calendar but Going (rc62).
   expect(page).toContain(
