@@ -66,7 +66,7 @@ it("a time zone folds to its line, Change opening the field; blank, the field is
   expect(blank).not.toContain("Times are in");
   const set = await q.send({ ...PIZZA, act: "save" });
   expect(set).toContain(
-    '<details class="more"><summary>Times are in Europe/Prague · Change</summary><p><label>Time zone<br /><input id="tzid" name="tzid" list="zones" value="Europe/Prague"',
+    '<details class="more"><summary><span class="dots">Times are in Europe/Prague · Change</span></summary><p><label>Time zone<br /><input id="tzid" name="tzid" list="zones" value="Europe/Prague"',
   );
 });
 
@@ -74,7 +74,7 @@ it("the note folds to + Add a note until one is written; a written one stays ope
   const q = await question();
   const none = await q.send({ ...PIZZA, act: "save" });
   expect(none).toContain(
-    '<details class="more"><summary>+ Add a note for everyone asked</summary><p><label>Note',
+    '<details class="more"><summary><span class="dots">+ Add a note for everyone asked</span></summary><p><label>Note',
   );
   const written = await q.send({ ...PIZZA, note: "Bring a <dip>", act: "save" });
   expect(written).not.toContain("+ Add a note");
@@ -85,7 +85,7 @@ it("Their name folds to its line on the Ask page", async () => {
   const q = await question();
   const page = await q.get();
   expect(page).toContain(
-    '<details class="more"><summary>+ Their name, for one address</summary><p><label>Their name',
+    '<details class="more"><summary><span class="dots">+ Their name, for one address</span></summary><p><label>Their name',
   );
   expect(page).toContain('name="newName"');
 });
