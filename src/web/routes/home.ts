@@ -212,7 +212,7 @@ function row(r: Row, ctx: RowContext): Html {
     const e = r.on;
     // data-start and data-end are for the page's script, which marks what Google says is busy.
     // One you're going to is left alone by it: your Google copy is one of Google's busy times.
-    return html`<li class="on fc-${e.colour}${e.clashes ? " clash" : ""}"${goes(e) ? " data-going" : ""} data-start="${e.startUtc ?? ""}" data-end="${e.endUtc ?? ""}">${when}<a href="${sheetPath(e)}">${e.title}</a> <span class="muted">· ${e.calendarName}${
+    return html`<li class="on fc-${e.colour}${e.clashes ? " clash" : ""}"${goes(e) ? " data-going" : ""} data-start="${e.startUtc ?? ""}" data-end="${e.endUtc ?? ""}">${when}<a href="${sheetPath(e)}">${e.title}</a> <span class="muted">· ${e.calendarName}${e.toldOnly ? " (not followed)" : ""}${
       e.clashes ? ` · ${clashText(r.with)}` : ""
     }</span>${e.toldGoing.length === 0 ? "" : html` · <strong class="told">${toldGoingText(e.toldGoing)}</strong>`}${
       goes(e) && e.going !== null
