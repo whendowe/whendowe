@@ -10,6 +10,7 @@ import {
   findEventForParticipant,
   flatten,
 } from "../events/event.js";
+import { tellBackOpen } from "../events/tell.js";
 import { purge } from "../privacy/purge.js";
 import { followsFor } from "./follow.js";
 import type { OnEvent } from "./whats-on.js";
@@ -124,6 +125,13 @@ export async function go(
       fields,
       now: input.now,
       followedFrom: followedKey(input.event),
+    });
+    // rc70: whoever told you they're going to it reads yours back.
+    await tellBackOpen(storage, {
+      personId: input.personId,
+      eventId: made.id,
+      followedFrom: followedKey(input.event),
+      now: input.now,
     });
     return { kind: "made", eventId: made.id };
   } catch (error) {

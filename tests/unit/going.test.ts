@@ -24,6 +24,7 @@ const social: OnEvent = {
   colour: "f1",
   clashes: false,
   going: null,
+  toldGoing: [],
 };
 
 it("takes the title, place, description and time; not the link", () => {

@@ -3,7 +3,9 @@ import { Temporal } from "temporal-polyfill";
 import { z } from "zod";
 import type { StoragePort } from "../db/port.js";
 import { stmt } from "../db/port.js";
+import { toldGoingTo } from "../events/tell.js";
 import { type Busy, ownBusy } from "../feeds/busy.js";
+import { listKnownPeople } from "../people/known.js";
 import { type FollowColour, followsFor } from "./follow.js";
 import { followedKey, type Going, goingAll, goingTo } from "./going.js";
 
@@ -45,6 +47,11 @@ export interface OnEvent {
   readonly clashes: boolean;
   /** Your event from it, if you went (rc59). */
   readonly going: Going | null;
+  /**
+   * rc70: who told you they're going to it, by the name you know them by — only people whose
+   * answer you may read (tell.ts `toldGoingTo`); never a count of anyone else.
+   */
+  readonly toldGoing: readonly string[];
 }
 
 const rowSchema = z.object({
@@ -150,7 +157,8 @@ function onEvent(
     colour: c.colour,
   };
   const goes = going !== null && !going.cancelled;
-  return { ...e, clashes: !goes && clashes(e, busy), going };
+  // Nobody told, until the caller says who did (rc70).
+  return { ...e, clashes: !goes && clashes(e, busy), going, toldGoing: [] };
 }
 
 /**
@@ -198,10 +206,11 @@ export async function whatsOn(
   // Wall clocks differ by at most a day across zones, so a day's margin each way finds every
   // candidate by its stored text; each is then checked by its own instants.
   const utc = (i: Temporal.Instant) => i.toZonedDateTimeISO("UTC").toPlainDate();
-  const [calendars, busy, going, rows] = await Promise.all([
+  const [calendars, busy, going, told, rows] = await Promise.all([
     calendarsOf(storage, personId),
     busyAround(storage, personId, now),
     goingAll(storage, personId),
+    toldNames(storage, personId),
     storage.query(
       stmt(
         `SELECT ${EVENT_COLUMNS} FROM followed_event e
@@ -223,12 +232,11 @@ export async function whatsOn(
     const r = rowSchema.parse(row);
     const calendar = calendars.get(r.calendar_id);
     if (calendar === undefined) continue;
-    const e = onEvent(
-      r,
-      calendar,
-      busy,
-      going.get(followedKey({ calendarId: r.calendar_id, uid: r.uid })) ?? null,
-    );
+    const key = followedKey({ calendarId: r.calendar_id, uid: r.uid });
+    const e = {
+      ...onEvent(r, calendar, busy, going.get(key) ?? null),
+      toldGoing: told.get(key) ?? [],
+    };
     if (e.startUtc !== null && e.endUtc !== null) {
       const s = Temporal.Instant.from(e.startUtc);
       const end = Temporal.Instant.from(e.endUtc);
@@ -246,6 +254,19 @@ export async function whatsOn(
     events.push(e);
   }
   return events.sort((a, b) => order(a).localeCompare(order(b)));
+}
+
+/** rc70: who told this person they're going, by followed key, as the names they know them by. */
+async function toldNames(
+  storage: StoragePort,
+  personId: string,
+): Promise<ReadonlyMap<string, readonly string[]>> {
+  const told = await toldGoingTo(storage, personId);
+  if (told.size === 0) return told;
+  const known = new Map(
+    (await listKnownPeople(storage, personId)).map((k) => [k.personId, k.shown.name]),
+  );
+  return new Map([...told].map(([key, ids]) => [key, ids.map((id) => known.get(id) ?? "Someone")]));
 }
 
 /** By its own day; within a day, all-day first, then by the moment it starts. */
@@ -276,9 +297,14 @@ export async function followedEvent(
   );
   if (row === undefined) return null;
   const r = rowSchema.extend({ status: z.enum(["confirmed", "cancelled"]) }).parse(row);
-  const [busy, going] = await Promise.all([
+  const [busy, going, told] = await Promise.all([
     busyAround(storage, personId, now),
     goingTo(storage, personId, { calendarId, uid }),
+    toldNames(storage, personId),
   ]);
-  return { ...onEvent(r, calendar, busy, going), cancelled: r.status === "cancelled" };
+  return {
+    ...onEvent(r, calendar, busy, going),
+    toldGoing: told.get(followedKey({ calendarId, uid })) ?? [],
+    cancelled: r.status === "cancelled",
+  };
 }
