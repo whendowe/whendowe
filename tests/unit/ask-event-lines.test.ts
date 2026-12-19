@@ -38,7 +38,7 @@ async function question() {
 function lines(page: string) {
   return [
     ...page.matchAll(
-      /<details class="evline" name="ev" id="(o\d+e\d+)"( open)?><summary>(.*?)<\/summary>/g,
+      /<details class="evline" name="ev" id="(o\d+e\d+)"( open)?><summary><span class="dots">(.*?)<\/span><\/summary>/g,
     ),
   ].map((m) => ({ id: m[1], open: m[2] !== undefined, line: m[3] }));
 }
