@@ -56,6 +56,7 @@ function access(
       busyLine: null,
       peopleShown: "everyone",
       bringing: "anyone",
+      followedFrom: null,
     },
     participation: {
       eventId: id,

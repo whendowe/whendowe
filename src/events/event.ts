@@ -136,6 +136,11 @@ export interface CanonicalEvent extends EventFields {
   readonly peopleShown: PeopleShown;
   /** rc69: whether those coming may bring someone — anyone, by suggesting, or not at all. */
   readonly bringing: Bringing;
+  /**
+   * rc59/rc70: where it was gone to from — a followed calendar's event, "<calendar_id>/<uid>" —
+   * which makes it an open event: yours alone, public at its source. Null for any other.
+   */
+  readonly followedFrom: string | null;
 }
 
 /** Proof that a person participates in an event, with their terms. */
@@ -164,6 +169,7 @@ const eventRowSchema = z.object({
   busy_line: z.string().nullable(),
   people_shown: peopleShownSchema,
   bringing: bringingSchema,
+  followed_from: z.string().nullable(),
 });
 
 /**
@@ -177,7 +183,7 @@ export const PARTY_RULE = `(e.status NOT IN ('proposed', 'declined', 'withdrawn'
   OR e.owner_id = ep.person_id OR ep.response_kind IN ('accept', 'slot_vote'))`;
 
 const EVENT_COLUMNS = `e.id, e.revision, e.status, e.owner_id, e.group_id, e.title, e.description,
-  e.location, e.all_day, e.start_local, e.end_local, e.tzid, e.rrule, e.created_at, e.updated_at, e.verified_at, e.busy_line, e.people_shown, e.bringing`;
+  e.location, e.all_day, e.start_local, e.end_local, e.tzid, e.rrule, e.created_at, e.updated_at, e.verified_at, e.busy_line, e.people_shown, e.bringing, e.followed_from`;
 
 function toEvent(row: unknown): CanonicalEvent {
   const r = eventRowSchema.parse(row);
@@ -201,6 +207,7 @@ function toEvent(row: unknown): CanonicalEvent {
     busyLine: r.busy_line,
     peopleShown: r.people_shown,
     bringing: r.bringing,
+    followedFrom: r.followed_from,
   };
 }
 
@@ -418,6 +425,7 @@ export async function createEvent(
     busyLine: null,
     peopleShown: input.peopleShown ?? "everyone",
     bringing: "anyone",
+    followedFrom: input.followedFrom ?? null,
   };
 }
 

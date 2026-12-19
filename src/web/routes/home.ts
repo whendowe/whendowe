@@ -40,6 +40,7 @@ import {
   type From,
   invitePath,
   sheetPath,
+  toldGoingText,
   WHATS_ON_PATH,
   WHATS_ON_VIEW,
 } from "./whats-on.js";
@@ -213,7 +214,7 @@ function row(r: Row, ctx: RowContext): Html {
     // One you're going to is left alone by it: your Google copy is one of Google's busy times.
     return html`<li class="on fc-${e.colour}${e.clashes ? " clash" : ""}"${goes(e) ? " data-going" : ""} data-start="${e.startUtc ?? ""}" data-end="${e.endUtc ?? ""}">${when}<a href="${sheetPath(e)}">${e.title}</a> <span class="muted">· ${e.calendarName}${
       e.clashes ? ` · ${clashText(r.with)}` : ""
-    }</span>${
+    }</span>${e.toldGoing.length === 0 ? "" : html` · <strong class="told">${toldGoingText(e.toldGoing)}</strong>`}${
       goes(e) && e.going !== null
         ? html` · <a href="${EVENTS_PATH}/${e.going.eventId}">You're going</a>${inviteForm(e, ctx)}${wentLine(e.going.eventId, e.title, ctx)}`
         : html`${goingForm(e, ctx)}${inviteForm(e, ctx)}`

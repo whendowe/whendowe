@@ -88,7 +88,7 @@ import {
   setOwnAnswersOnly,
 } from "../../events/response.js";
 import { decideSuggestion, listSuggestions, suggestGuest } from "../../events/suggestion.js";
-import { listTells, mayTell, takeBack, tellOn, toldBy } from "../../events/tell.js";
+import { isOpen, listTells, mayTell, takeBack, tellOn, toldBy } from "../../events/tell.js";
 import type { Busy } from "../../feeds/busy.js";
 import { calendarNameFor, cancelledBy } from "../../following/going.js";
 import { clashes, type OnEvent } from "../../following/whats-on.js";
@@ -111,6 +111,7 @@ import {
   findGroupForMember,
   type GroupMembership,
   groupCalendarAs,
+  listGroupsFor,
   listMembers,
   type PeopleShown,
   peopleShownSchema,
@@ -1429,27 +1430,42 @@ async function tellSection(
   const may = mayTell(access) && TAKES_PEOPLE.has(access.event.status);
   if (!may && tells.length === 0) return "";
   const me = access.participation.personId;
-  const nameOf = new Map(visible.map((p) => [p.personId, p.shown.name]));
+  // rc70: an open event is told to people you know and your groups; any other to people on it.
+  const open = isOpen(access.event);
+  const candidates = open
+    ? (await listKnownPeople(deps.storage, me)).map((k) => ({
+        personId: k.personId,
+        name: k.shown.name,
+      }))
+    : visible.map((p) => ({ personId: p.personId, name: p.shown.name }));
+  const groups = open ? await listGroupsFor(deps.storage, me) : [];
+  const nameOf = new Map([
+    ...candidates.map((p): [string, string] => [p.personId, p.name]),
+    ...groups.map((g): [string, string] => [g.id, g.name]),
+  ]);
   const toldPeople = new Set(tells.flatMap((t) => (t.readerId === null ? [] : [t.readerId])));
-  const toldEveryone = tells.some((t) => t.kind === "event");
-  const others = visible.filter((p) => p.personId !== me && !toldPeople.has(p.personId));
+  const toldGroups = new Set(tells.flatMap((t) => (t.groupId === null ? [] : [t.groupId])));
+  const toldEveryone = open || tells.some((t) => t.kind === "event");
+  const others = candidates.filter((p) => p.personId !== me && !toldPeople.has(p.personId));
+  const otherGroups = groups.filter((g) => !toldGroups.has(g.id));
   const back = (id: string) =>
     html`<form method="post" action="${EVENTS_PATH}/${access.event.id}/tell/back#tell" style="display:inline"><input type="hidden" name="csrf" value="${csrf}" /><input type="hidden" name="tell" value="${id}" /><button type="submit">Take back</button></form>`;
   return html`<h2 id="tell">Who reads your answer</h2>
-<p class="muted">Besides its organizers, and its guests as it shows them. Nothing else of yours, only that you're coming; and only for as long as you are.</p>
+<p class="muted">${open ? "Only you are on it: whoever you tell sees it in What's on, with you going." : "Besides its organizers, and its guests as it shows them."} Nothing else of yours, only that you're coming; and only for as long as you are.</p>
 ${
   tells.length === 0
     ? ""
     : html`<ul>${tells.map(
         (t) =>
-          html`<li>${t.kind === "event" ? "Everyone on it" : (nameOf.get(t.readerId ?? "") ?? "Someone")} ${back(t.id)}</li>`,
+          html`<li>${t.kind === "event" ? "Everyone on it" : (nameOf.get(t.readerId ?? t.groupId ?? "") ?? "Someone")} ${back(t.id)}</li>`,
       )}</ul>`
 }${
-  may && (!toldEveryone || others.length > 0)
+  may && (!toldEveryone || others.length > 0 || otherGroups.length > 0)
     ? html`<form method="post" action="${EVENTS_PATH}/${access.event.id}/tell#tell">
   <input type="hidden" name="csrf" value="${csrf}" />
   ${toldEveryone ? "" : html`<p><label><input type="checkbox" name="everyone" value="1" /> Everyone on it</label></p>`}
-  ${others.map((p) => html`<p><label><input type="checkbox" name="person" value="${p.personId}" /> ${p.shown.name}</label></p>`)}
+  ${otherGroups.map((g) => html`<p><label><input type="checkbox" name="group" value="${g.id}" /> ${g.name} <span class="muted">· the group</span></label></p>`)}
+  ${others.map((p) => html`<p><label><input type="checkbox" name="person" value="${p.personId}" /> ${p.name}</label></p>`)}
   <p><button type="submit">Tell…</button></p>
 </form>`
     : ""
@@ -2293,9 +2309,14 @@ ${pollForm(`/groups/${membership.group.id}/polls`, csrf, values, error, html`${a
     const people = (Array.isArray(picked) ? picked : picked === undefined ? [] : [picked]).filter(
       (v): v is string => typeof v === "string",
     );
+    const chosenGroups = form.group;
+    const groups = (
+      Array.isArray(chosenGroups) ? chosenGroups : chosenGroups === undefined ? [] : [chosenGroups]
+    ).filter((v): v is string => typeof v === "string");
     const readers = [
       ...(form.everyone === "1" ? [{ kind: "event" as const }] : []),
       ...people.map((personId) => ({ kind: "person" as const, personId })),
+      ...groups.map((groupId) => ({ kind: "group" as const, groupId })),
     ];
     if (readers.length === 0)
       return c.html(await eventPage(c, deps, access, me.csrfToken, "Choose whom to tell."), 400);
@@ -2306,7 +2327,7 @@ ${pollForm(`/groups/${membership.group.id}/polls`, csrf, values, error, html`${a
       everyoneOn,
       await toldBy(deps.storage, access.event.id, me.personId),
     );
-    if (people.some((id) => !named(id)))
+    if (!isOpen(access.event) && people.some((id) => !named(id)))
       return c.html(
         await eventPage(c, deps, access, me.csrfToken, "You can tell only people on it."),
         403,

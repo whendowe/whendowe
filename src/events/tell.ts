@@ -2,6 +2,7 @@
 import { z } from "zod";
 import type { StoragePort } from "../db/port.js";
 import { uuidv7 } from "../ids.js";
+import { listKnownPeople } from "../people/known.js";
 import type { EventAccess } from "./event.js";
 
 // Who reads your answer (DESIGN §10 rc70, *Tell, one event at a time*). A tell is a permission
@@ -23,17 +24,34 @@ export interface Tell {
   readonly kind: ReaderKind;
   /** The reader, for a tell to one person. */
   readonly readerId: string | null;
+  /** The group, for a tell to a group. */
+  readonly groupId: string | null;
 }
 
 const tellRowSchema = z.object({
   id: z.string(),
   reader_kind: readerKindSchema,
   reader_person_id: z.string().nullable(),
+  reader_group_id: z.string().nullable(),
 });
 
-/** Whether you may tell anyone yet: once you've answered Going or Maybe, at a tier that sees it. */
+/**
+ * An open event (rc70): your own, gone to from a followed calendar's event (rc59). Its answer is
+ * the event itself — going while it is scheduled — and it is told to people you know and your
+ * groups. Every other event is one you were invited to, told only to people on it.
+ */
+export function isOpen(event: EventAccess["event"]): boolean {
+  return event.followedFrom !== null;
+}
+
+/**
+ * Whether you may tell anyone yet: on an event you were invited to, once you've answered Going
+ * or Maybe, at a tier that sees it; on an open event of yours, while it is scheduled.
+ */
 export function mayTell(access: EventAccess): boolean {
-  const { participation } = access;
+  const { event, participation } = access;
+  if (isOpen(event))
+    return event.ownerId === participation.personId && event.status === "scheduled";
   return (
     participation.visibility !== "HIDDEN" &&
     (participation.attendance === "going" || participation.attendance === "maybe")
@@ -49,13 +67,32 @@ export type TellResult = "told" | "already" | "forbidden";
 export async function tellOn(
   storage: StoragePort,
   access: EventAccess,
-  reader: { readonly kind: "event" } | { readonly kind: "person"; readonly personId: string },
+  reader:
+    | { readonly kind: "event" }
+    | { readonly kind: "person"; readonly personId: string }
+    | { readonly kind: "group"; readonly groupId: string },
   input: { readonly now: string; readonly newId?: () => string },
 ): Promise<TellResult> {
   if (!mayTell(access)) return "forbidden";
   const me = access.participation.personId;
   const eventId = access.event.id;
-  if (reader.kind === "person") {
+  if (isOpen(access.event)) {
+    // An open event: people you know, and groups you're in — never "everyone on it" (just you).
+    if (reader.kind === "event") return "forbidden";
+    if (reader.kind === "person") {
+      if (reader.personId === me) return "forbidden";
+      const known = await listKnownPeople(storage, me);
+      if (!known.some((k) => k.personId === reader.personId)) return "forbidden";
+    } else {
+      const member = await storage.query({
+        sql: "SELECT 1 FROM group_member WHERE group_id = ? AND person_id = ?",
+        params: [reader.groupId, me],
+      });
+      if (member.length === 0) return "forbidden";
+    }
+  } else if (reader.kind === "group") {
+    return "forbidden";
+  } else if (reader.kind === "person") {
     if (reader.personId === me) return "forbidden";
     const on = await storage.query({
       sql: `SELECT 1 FROM event_participation
@@ -69,7 +106,7 @@ export async function tellOn(
     {
       sql: `INSERT INTO answer_reader
               (id, canonical_event_id, person_id, reader_kind, reader_person_id, reader_group_id, created_at)
-            VALUES (?, ?, ?, ?, ?, NULL, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT DO NOTHING`,
       params: [
         id,
@@ -77,6 +114,7 @@ export async function tellOn(
         me,
         reader.kind,
         reader.kind === "person" ? reader.personId : null,
+        reader.kind === "group" ? reader.groupId : null,
         input.now,
       ],
     },
@@ -91,13 +129,18 @@ export async function tellOn(
 /** Your tells on this event, newest last; only ever your own. */
 export async function listTells(storage: StoragePort, access: EventAccess): Promise<Tell[]> {
   const rows = await storage.query({
-    sql: `SELECT id, reader_kind, reader_person_id FROM answer_reader
+    sql: `SELECT id, reader_kind, reader_person_id, reader_group_id FROM answer_reader
           WHERE canonical_event_id = ? AND person_id = ? ORDER BY created_at, id`,
     params: [access.event.id, access.participation.personId],
   });
   return rows.map((raw) => {
     const r = tellRowSchema.parse(raw);
-    return { id: r.id, kind: r.reader_kind, readerId: r.reader_person_id };
+    return {
+      id: r.id,
+      kind: r.reader_kind,
+      readerId: r.reader_person_id,
+      groupId: r.reader_group_id,
+    };
   });
 }
 
@@ -166,6 +209,65 @@ export async function tellBack(
             VALUES (?, ?, ?, 'person', ?, NULL, ?)
             ON CONFLICT DO NOTHING`,
       params: [newId(), access.event.id, me, teller, input.now],
+    })),
+  );
+}
+
+/** A tell on an open event reaches `viewer`: to them, or to a group they and the teller are in. */
+const READS_OPEN = `(r.reader_kind = 'person' AND r.reader_person_id = ?)
+  OR (r.reader_kind = 'group'
+      AND EXISTS (SELECT 1 FROM group_member gm WHERE gm.group_id = r.reader_group_id AND gm.person_id = ?)
+      AND EXISTS (SELECT 1 FROM group_member gt WHERE gt.group_id = r.reader_group_id AND gt.person_id = r.person_id))`;
+
+/**
+ * Who told `viewerId` they're going to which followed event (rc70 T3): by its followed key
+ * ("<calendar_id>/<uid>", rc59), the people whose open event from it is still scheduled and told
+ * to them. What's on names them on the event's row.
+ */
+export async function toldGoingTo(
+  storage: StoragePort,
+  viewerId: string,
+): Promise<ReadonlyMap<string, readonly string[]>> {
+  const rows = await storage.query({
+    sql: `SELECT DISTINCT e.followed_from, r.person_id FROM answer_reader r
+            JOIN canonical_event e ON e.id = r.canonical_event_id
+          WHERE e.followed_from IS NOT NULL AND e.status = 'scheduled'
+            AND e.owner_id = r.person_id AND r.person_id <> ?
+            AND (${READS_OPEN})
+          ORDER BY r.created_at`,
+    params: [viewerId, viewerId, viewerId],
+  });
+  const told = new Map<string, string[]>();
+  for (const raw of rows) {
+    const r = z.object({ followed_from: z.string(), person_id: z.string() }).parse(raw);
+    told.set(r.followed_from, [...(told.get(r.followed_from) ?? []), r.person_id]);
+  }
+  return told;
+}
+
+/**
+ * The reply on an open event (rc70): when someone goes to a followed event that people told them
+ * about, each of them reads theirs back — a tell to that person, on the event just made.
+ */
+export async function tellBackOpen(
+  storage: StoragePort,
+  input: {
+    readonly personId: string;
+    readonly eventId: string;
+    readonly followedFrom: string;
+    readonly now: string;
+    readonly newId?: () => string;
+  },
+): Promise<void> {
+  const tellers = (await toldGoingTo(storage, input.personId)).get(input.followedFrom) ?? [];
+  const newId = input.newId ?? (() => uuidv7());
+  await storage.batch(
+    tellers.map((teller) => ({
+      sql: `INSERT INTO answer_reader
+              (id, canonical_event_id, person_id, reader_kind, reader_person_id, reader_group_id, created_at)
+            VALUES (?, ?, ?, 'person', ?, NULL, ?)
+            ON CONFLICT DO NOTHING`,
+      params: [newId(), input.eventId, input.personId, teller, input.now],
     })),
   );
 }

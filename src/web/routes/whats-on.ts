@@ -131,6 +131,17 @@ const STYLE = html`<style>
   .sheet .description { white-space: pre-line; }
 </style>`;
 
+/**
+ * rc70: who told you they're going — "Lea is going", "Lea and Tom are going", "Lea, Tom and Ana
+ * are going". Names only: whoever's answer you may read, never a count of anyone else's.
+ */
+export function toldGoingText(names: readonly string[]): string {
+  if (names.length === 0) return "";
+  const last = names[names.length - 1] ?? "";
+  const list = names.length === 1 ? last : `${names.slice(0, -1).join(", ")} and ${last}`;
+  return `${list} ${names.length === 1 ? "is" : "are"} going`;
+}
+
 /** You're going to it (rc59), and haven't cancelled your event. */
 const goes = (e: OnEvent) => e.going !== null && !e.going.cancelled;
 
@@ -179,6 +190,7 @@ ${e.location === null ? "" : html`<p>${e.location}</p>`}
 ${e.description === null ? "" : html`<p class="description">${e.description}</p>`}
 ${feedLink(e.url)}
 <p class="muted"><span class="fc-dot" aria-hidden="true"></span>From ${e.calendarName}.${goes(e) ? "" : html` It isn't an event of yours: nobody is asked anything about it.`}</p>
+${e.toldGoing.length === 0 ? "" : html`<p class="told"><strong>${toldGoingText(e.toldGoing)}.</strong> <span class="muted">They told you.</span></p>`}
 ${e.clashes ? html`<p class="muted">${clashText(names)}.</p>` : ""}
 </div>
 ${goingPart(e, me)}
