@@ -88,6 +88,7 @@ import {
   setOwnAnswersOnly,
 } from "../../events/response.js";
 import { decideSuggestion, listSuggestions, suggestGuest } from "../../events/suggestion.js";
+import { listTells, mayTell, takeBack, tellOn, toldBy } from "../../events/tell.js";
 import type { Busy } from "../../feeds/busy.js";
 import { calendarNameFor, cancelledBy } from "../../following/going.js";
 import { clashes, type OnEvent } from "../../following/whats-on.js";
@@ -1298,6 +1299,8 @@ function peopleSection(
   copied: CopiedLinks,
   /** rc69: how many more are on it than this viewer may see named. */
   unnamed: number,
+  /** rc70: who told this viewer they're coming. */
+  told: ReadonlySet<string> = new Set(),
 ): Html {
   const { event } = access;
   const editing = access.participation.editTier === "edit";
@@ -1327,7 +1330,7 @@ function peopleSection(
   const stoppedShown = stopped !== null && people.some((p) => p.personId === stopped.who.personId);
   return html`<h2 id="people">Taking part</h2><ul>${people.map(
     (p) =>
-      html`<li>${who(p.shown)}${p.editTier === "edit" ? html` <span class="muted">· can edit</span>` : ""}${
+      html`<li>${who(p.shown)}${p.editTier === "edit" ? html` <span class="muted">· can edit</span>` : ""}${told.has(p.personId) ? html` <span class="muted">· told you</span>` : ""}${
         editing && p.visibility === "BUSY" && event.busyLine !== null
           ? html` <span class="muted">· sees “${p.showsLine ? event.busyLine : BUSY_LABEL}”</span> <form method="post" action="${EVENTS_PATH}/${event.id}/people/line#people" style="display:inline"><input type="hidden" name="csrf" value="${csrf}" /><input type="hidden" name="person" value="${p.personId}" /><input type="hidden" name="shows" value="${p.showsLine ? "0" : "1"}" /><button type="submit">${p.showsLine ? "Show Busy" : "Show the line"}</button></form>`
           : ""
@@ -1411,6 +1414,48 @@ async function suggestionsSection(
 <p class="muted">They hear nothing until you invite them, and nothing at all if you don't.</p>`;
 }
 
+/**
+ * Who reads your answer (DESIGN §10 rc70): your tells on this event, each with Take back, and
+ * telling more — everyone on it, or people on it you can see. Shown once you've answered Going
+ * or Maybe, and while you have tells to take back.
+ */
+async function tellSection(
+  deps: EventRouteDeps,
+  access: EventAccess,
+  visible: readonly ParticipantView[],
+  csrf: string,
+): Promise<Html | string> {
+  const tells = await listTells(deps.storage, access);
+  const may = mayTell(access) && TAKES_PEOPLE.has(access.event.status);
+  if (!may && tells.length === 0) return "";
+  const me = access.participation.personId;
+  const nameOf = new Map(visible.map((p) => [p.personId, p.shown.name]));
+  const toldPeople = new Set(tells.flatMap((t) => (t.readerId === null ? [] : [t.readerId])));
+  const toldEveryone = tells.some((t) => t.kind === "event");
+  const others = visible.filter((p) => p.personId !== me && !toldPeople.has(p.personId));
+  const back = (id: string) =>
+    html`<form method="post" action="${EVENTS_PATH}/${access.event.id}/tell/back#tell" style="display:inline"><input type="hidden" name="csrf" value="${csrf}" /><input type="hidden" name="tell" value="${id}" /><button type="submit">Take back</button></form>`;
+  return html`<h2 id="tell">Who reads your answer</h2>
+<p class="muted">Besides its organizers, and its guests as it shows them. Nothing else of yours, only that you're coming; and only for as long as you are.</p>
+${
+  tells.length === 0
+    ? ""
+    : html`<ul>${tells.map(
+        (t) =>
+          html`<li>${t.kind === "event" ? "Everyone on it" : (nameOf.get(t.readerId ?? "") ?? "Someone")} ${back(t.id)}</li>`,
+      )}</ul>`
+}${
+  may && (!toldEveryone || others.length > 0)
+    ? html`<form method="post" action="${EVENTS_PATH}/${access.event.id}/tell#tell">
+  <input type="hidden" name="csrf" value="${csrf}" />
+  ${toldEveryone ? "" : html`<p><label><input type="checkbox" name="everyone" value="1" /> Everyone on it</label></p>`}
+  ${others.map((p) => html`<p><label><input type="checkbox" name="person" value="${p.personId}" /> ${p.shown.name}</label></p>`)}
+  <p><button type="submit">Tell…</button></p>
+</form>`
+    : ""
+}`;
+}
+
 const BRINGING_WORDS: Record<Bringing, string> = {
   anyone: "Anyone coming may bring someone",
   suggest: "Guests suggest, the organizers invite",
@@ -1479,7 +1524,11 @@ async function eventPage(
   // shows its guest list only to those who answered, or only to its editors — its editors and
   // themselves; anyone else is "someone", and only counted. A tier that sees no people keeps
   // rc13's rule: the history names its authors to everyone.
-  const named = see("participants") ? namesFor(access, everyoneOn) : () => true;
+  // rc70: whose answers this viewer reads because they told them, whatever the guest list.
+  const told = see("participants")
+    ? await toldBy(deps.storage, event.id, participation.personId)
+    : new Set<string>();
+  const named = see("participants") ? namesFor(access, everyoneOn, told) : () => true;
   const people = everyoneOn.filter((p) => named(p.personId));
   const unnamed = everyoneOn.length - people.length;
   const shownIf = (personId: string, shown: Shown): Shown => (named(personId) ? shown : SOMEONE);
@@ -1600,7 +1649,8 @@ ${
 }
 ${await requestsSection(deps, access, csrf, named)}
 ${await proposalsSection(deps, access, csrf)}
-${people.length === 0 ? "" : peopleSection(access, people, csrf, participation.editTier === "edit" && TAKES_PEOPLE.has(event.status) ? peoplePicker({ chips: adding.chips, known: await listKnownPeople(deps.storage, participation.personId), levers: { terms: true, asking: false }, filter: adding.filter, lead: deps.noMail === true ? "Each can answer by a link you copy for them, no account needed." : "Each gets an email with a link to answer, no account needed.", group: null, exclude: new Set(people.map((p) => p.personId)) }) : html``, stopped === null ? null : { who: stopped, url: new URL(`${EVENTS_PATH}/${event.id}`, deps.publicBaseUrl).toString() }, deps.noMail === true, copied, unnamed)}
+${people.length === 0 ? "" : peopleSection(access, people, csrf, participation.editTier === "edit" && TAKES_PEOPLE.has(event.status) ? peoplePicker({ chips: adding.chips, known: await listKnownPeople(deps.storage, participation.personId), levers: { terms: true, asking: false }, filter: adding.filter, lead: deps.noMail === true ? "Each can answer by a link you copy for them, no account needed." : "Each gets an email with a link to answer, no account needed.", group: null, exclude: new Set(people.map((p) => p.personId)) }) : html``, stopped === null ? null : { who: stopped, url: new URL(`${EVENTS_PATH}/${event.id}`, deps.publicBaseUrl).toString() }, deps.noMail === true, copied, unnamed, told)}
+${await tellSection(deps, access, people, csrf)}
 ${await suggestionsSection(deps, access, everyoneOn, csrf)}
 ${
   participation.editTier !== "edit" && maySuggest(event, participation)
@@ -2219,6 +2269,68 @@ ${pollForm(`/groups/${membership.group.id}/polls`, csrf, values, error, html`${a
         403,
       );
     return c.redirect(`${EVENTS_PATH}/${access.event.id}#line`, 303);
+  });
+
+  // rc70: tell everyone on it, or people on it, that you're coming. Not an edit: no history.
+  app.post(`${EVENTS_PATH}/:id/tell`, async (c) => {
+    const me = requireSignedIn(c);
+    if (me instanceof Response) return me;
+    const form = await c.req.parseBody({ all: true });
+    if (!(await verifyFormCsrf(me, form))) return rejectedPage(c, form);
+    const access = await findEventForParticipant(deps.storage, c.req.param("id"), me.personId);
+    if (access === null || access.participation.visibility === "HIDDEN")
+      return c.html(notFound(c), 404);
+    if (!mayTell(access) || !TAKES_PEOPLE.has(access.event.status))
+      return c.html(
+        page(
+          c,
+          "Not yet",
+          html`<h1>Say Going or Maybe first</h1><p>A tell lets people read that you're coming.</p>`,
+        ),
+        403,
+      );
+    const picked = form.person;
+    const people = (Array.isArray(picked) ? picked : picked === undefined ? [] : [picked]).filter(
+      (v): v is string => typeof v === "string",
+    );
+    const readers = [
+      ...(form.everyone === "1" ? [{ kind: "event" as const }] : []),
+      ...people.map((personId) => ({ kind: "person" as const, personId })),
+    ];
+    if (readers.length === 0)
+      return c.html(await eventPage(c, deps, access, me.csrfToken, "Choose whom to tell."), 400);
+    // Only people this guest may see on it (rc69 V4), so a tell can't probe who else is there.
+    const everyoneOn = await listParticipants(deps.storage, access.event.id, me.personId);
+    const named = namesFor(
+      access,
+      everyoneOn,
+      await toldBy(deps.storage, access.event.id, me.personId),
+    );
+    if (people.some((id) => !named(id)))
+      return c.html(
+        await eventPage(c, deps, access, me.csrfToken, "You can tell only people on it."),
+        403,
+      );
+    for (const reader of readers)
+      if ((await tellOn(deps.storage, access, reader, { now: deps.now() })) === "forbidden")
+        return c.html(
+          await eventPage(c, deps, access, me.csrfToken, "You can tell only people on it."),
+          403,
+        );
+    return c.redirect(`${EVENTS_PATH}/${access.event.id}#tell`, 303);
+  });
+
+  // rc70: take a tell back — only your own.
+  app.post(`${EVENTS_PATH}/:id/tell/back`, async (c) => {
+    const me = requireSignedIn(c);
+    if (me instanceof Response) return me;
+    const form = await c.req.parseBody();
+    if (!(await verifyFormCsrf(me, form))) return rejectedPage(c, form);
+    const access = await findEventForParticipant(deps.storage, c.req.param("id"), me.personId);
+    if (access === null || access.participation.visibility === "HIDDEN")
+      return c.html(notFound(c), 404);
+    if (typeof form.tell === "string") await takeBack(deps.storage, access, form.tell);
+    return c.redirect(`${EVENTS_PATH}/${access.event.id}#tell`, 303);
   });
 
   // rc69 V6: a guest suggests people for the editors to invite. Nobody suggested is told.
