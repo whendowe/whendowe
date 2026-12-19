@@ -1307,3 +1307,54 @@ export const guestSuggestion = sqliteTable(
   },
   (t) => [unique("guest_suggestion_uq").on(t.canonicalEventId, t.email)],
 );
+
+// rc70 (DESIGN §10 *Who reads your answer*): who else may read someone's answer to an event,
+// besides its defaults — a tell. A person, a group (its members as they are when they look), or
+// everyone on the event. Read checks are made when read, never copied (src/events/tell.ts).
+// `reader_kind` is checked by zod where it is read, as rc69's settings are.
+export const answerReader = sqliteTable(
+  "answer_reader",
+  {
+    id: text("id").primaryKey(),
+    canonicalEventId: text("canonical_event_id")
+      .notNull()
+      .references(() => canonicalEvent.id, { onDelete: "cascade" }),
+    // Whose answer.
+    personId: text("person_id")
+      .notNull()
+      .references(() => person.id, { onDelete: "cascade" }),
+    readerKind: text("reader_kind").notNull(),
+    readerPersonId: text("reader_person_id").references(() => person.id, { onDelete: "cascade" }),
+    readerGroupId: text("reader_group_id").references(() => personGroup.id, {
+      onDelete: "cascade",
+    }),
+    createdAt: text("created_at").notNull(),
+  },
+  (t) => [
+    uniqueIndex("answer_reader_person_uq")
+      .on(t.canonicalEventId, t.personId, t.readerPersonId)
+      .where(sql`${t.readerKind} = 'person'`),
+    uniqueIndex("answer_reader_group_uq")
+      .on(t.canonicalEventId, t.personId, t.readerGroupId)
+      .where(sql`${t.readerKind} = 'group'`),
+    uniqueIndex("answer_reader_event_uq")
+      .on(t.canonicalEventId, t.personId)
+      .where(sql`${t.readerKind} = 'event'`),
+    // What's on asks what a person may read: by reader.
+    index("answer_reader_reader_idx").on(t.readerPersonId),
+  ],
+);
+
+// rc70: "Not for me" on a told event, for this reader only. Nobody else is told.
+export const toldHidden = sqliteTable(
+  "told_hidden",
+  {
+    personId: text("person_id")
+      .notNull()
+      .references(() => person.id, { onDelete: "cascade" }),
+    canonicalEventId: text("canonical_event_id")
+      .notNull()
+      .references(() => canonicalEvent.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.personId, t.canonicalEventId] })],
+);
