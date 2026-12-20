@@ -105,9 +105,16 @@ export async function listGrants(storage: StoragePort): Promise<Grant[]> {
   return out;
 }
 
+/**
+ * What the grant log records: a capability, or (rc71) being named a curator of the directory,
+ * which is logged as a grant is but is no capability — `all` doesn't make everyone a curator.
+ */
+export const loggedGrantSchema = z.enum([...CAPABILITIES, "curate"]);
+export type LoggedGrant = z.infer<typeof loggedGrantSchema>;
+
 export interface CapabilityChange {
   readonly email: string | null;
-  readonly capability: Capability;
+  readonly capability: LoggedGrant;
   readonly action: "granted" | "revoked";
   readonly actorEmail: string | null;
   readonly at: string;
@@ -131,7 +138,7 @@ export async function listCapabilityChanges(
     const x = z
       .object({
         email: z.string().nullable(),
-        capability: capabilitySchema,
+        capability: loggedGrantSchema,
         action: z.enum(["granted", "revoked"]),
         actor_email: z.string().nullable(),
         created_at: z.string(),

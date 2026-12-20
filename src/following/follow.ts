@@ -3,7 +3,7 @@ import { z } from "zod";
 import { type SqlStatement, type StoragePort, stmt } from "../db/port.js";
 import { uuidv7 } from "../ids.js";
 import { findGroupForMember } from "../people/group.js";
-import { unfollowedSweep } from "../privacy/purge.js";
+import { unfollowedSweep, WANTED_CALENDARS } from "../privacy/purge.js";
 import { PULL_EVERY_MINUTES, pullTurn } from "../reconcile/tick.js";
 import { type FetchOutcome, fetchFeed, type PublicGet } from "./fetch.js";
 import { followSource } from "./going.js";
@@ -12,7 +12,7 @@ import { type FollowedEventRow, readFeed } from "./read.js";
 // Following a calendar (DESIGN §10 rc56/rc57): for yourself, or — by its organizers — for a
 // group, which every member then sees. One followed_calendar per link however many follow it;
 // it is fetched in its own minute of every six hours, worked out from its id as the Google
-// backstop is (rc53), and only while someone follows it. What a fetch brings is compared with
+// backstop is (rc53), and only while someone follows it (rc71: or the directory wants it). What a fetch brings is compared with
 // what is kept and only a difference is written (§6): an unchanged calendar writes nothing.
 
 /** Who follows: a person for themselves, or a group, followed by one of its organizers. */
@@ -286,16 +286,15 @@ export async function followsFor(storage: StoragePort, personId: string): Promis
 /** How often each followed calendar is fetched (rc56): the backstop's six hours. */
 export const FETCH_EVERY_MINUTES = PULL_EVERY_MINUTES;
 
-/** The followed calendars whose turn it is in the minute `at`: someone follows them. Reads only. */
+/**
+ * The followed calendars whose turn it is in the minute `at`: someone follows them, or (rc71) the
+ * directory lists them or a suggestion or code waits for them. Reads only.
+ */
 export async function calendarsDue(storage: StoragePort, at: string): Promise<string[]> {
   const minute = Math.floor(Date.parse(at) / 60_000) % FETCH_EVERY_MINUTES;
   return (
     await storage.query(
-      stmt(
-        `SELECT c.id FROM followed_calendar c
-         WHERE EXISTS (SELECT 1 FROM calendar_follow f WHERE f.calendar_id = c.id)
-         ORDER BY c.id`,
-      ),
+      stmt(`SELECT id FROM followed_calendar WHERE id IN (${WANTED_CALENDARS}) ORDER BY id`),
     )
   )
     .map((r) => z.object({ id: z.string() }).parse(r).id)
