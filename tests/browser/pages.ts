@@ -4,7 +4,7 @@ import { crc32, deflateSync } from "node:zlib";
 import { createClient } from "@libsql/client";
 import { createTokenCipher } from "../../src/crypto/tokens.js";
 import { sqliteStoragePort } from "../../src/db/sqlite.js";
-import { approve } from "../../src/following/directory.js";
+import { approve, nameCurator } from "../../src/following/directory.js";
 import type { PublicResponse } from "../../src/following/fetch.js";
 import type { MailMessage } from "../../src/mail/port.js";
 import { findOrCreatePerson } from "../../src/people/person.js";
@@ -13,7 +13,7 @@ import { findThreadForMember } from "../../src/plans/thread.js";
 import { createApp } from "../../src/web/app.js";
 import { ACCOUNT_PATH } from "../../src/web/layout.js";
 import { CONFIRM_PATH, SIGN_IN_PATH, SWITCH_PATH } from "../../src/web/routes/auth.js";
-import { DIRECTORY_PATH } from "../../src/web/routes/directory.js";
+import { CURATE_PATH, DIRECTORY_PATH } from "../../src/web/routes/directory.js";
 import { FOLLOWING_PATH } from "../../src/web/routes/following.js";
 import { GROUPS_PATH } from "../../src/web/routes/groups.js";
 import { PLANS_PATH } from "../../src/web/routes/plans.js";
@@ -550,6 +550,18 @@ for (const [name, path] of [
   if (res.status !== 200) throw new Error(`${path} answered ${res.status}`);
   writeFileSync(new URL(`${name}.html`, OUT), await res.text());
 }
+
+// The curators' page (rc71 D2c), after the directory is drawn as a member sees it: the DM is
+// named a curator, and sees the waiting suggestion, both listings and the log.
+const _dm = await findOrCreatePerson(sqliteStoragePort(client), "dm@example.org", { now: NOW });
+await nameCurator(sqliteStoragePort(client), {
+  email: "dm@example.org",
+  actorId: curator.id,
+  now: NOW,
+});
+const curate = await app.request(CURATE_PATH, { headers: { cookie } });
+if (curate.status !== 200) throw new Error(`${CURATE_PATH} answered ${curate.status}`);
+writeFileSync(new URL("directory-curate.html", OUT), await curate.text());
 
 // What the grandparents see: the details link opened with no account at all.
 const groupPage = await (await app.request(group, { headers: { cookie } })).text();

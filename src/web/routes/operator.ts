@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { Context, Hono } from "hono";
+import { listCurators, nameCurator, removeCurator } from "../../following/directory.js";
 import {
   CAPABILITIES,
   type Capability,
@@ -31,7 +32,8 @@ import type { AuthDeps } from "./auth.js";
 // address. Only the instance's operators see it; for everyone else, and on an instance with
 // none, it doesn't exist (404). It shows addresses and capabilities, never anything else.
 // rc68 R6: it also removes anyone's pictures by address, to answer a report of an offensive
-// one (DESIGN §10 *An account's picture*), without showing them.
+// one (DESIGN §10 *An account's picture*), without showing them. rc71: it names the directory's
+// curators, beside the operators, who curate anyway (DESIGN §10 *Around here*).
 
 export const OPERATOR_PATH = "/operator";
 
@@ -50,6 +52,7 @@ function operatorPage(
   grants: Awaited<ReturnType<typeof listGrants>>,
   changes: Awaited<ReturnType<typeof listCapabilityChanges>>,
   kept: readonly string[],
+  curators: Awaited<ReturnType<typeof listCurators>>,
   notice: Html | string,
   google: boolean,
 ): string {
@@ -85,6 +88,20 @@ ${
           )}</li>`,
       )}</ul>`
 }
+<h2>Curators</h2>
+<p class="muted">Who approves calendars for the instance's directory, and removes them: the operators, and whom they name here. A curator has no capability by it, and sees nothing else of anyone's.</p>
+${
+  curators.length === 0
+    ? html`<p class="muted">Nobody named yet.</p>`
+    : html`<ul>${curators.map(
+        (x) =>
+          html`<li>${x.email} <form method="post" action="${OPERATOR_PATH}/curators/remove" style="display:inline">${csrf}<input type="hidden" name="person" value="${x.personId}" /><button type="submit">Remove</button></form></li>`,
+      )}</ul>`
+}
+<form method="post" action="${OPERATOR_PATH}/curators">${csrf}
+  <p><label>Email address<br /><input name="email" type="email" required /></label></p>
+  <p><button type="submit">Name a curator</button></p>
+</form>
 <h2>Pictures</h2>
 <p class="muted">To answer a report of an offensive picture: this removes every picture the account has, its own and any it chose for a group, and wherever its name is shown its initial comes back. This page never shows the pictures.</p>
 <form method="post" action="${OPERATOR_PATH}/pictures">${csrf}
@@ -137,6 +154,7 @@ export function registerOperatorRoutes(
         await listGrants(deps.storage),
         await listCapabilityChanges(deps.storage),
         await listKeptOperators(deps.storage),
+        await listCurators(deps.storage),
         notice,
         options.google,
       ),
@@ -184,6 +202,37 @@ export function registerOperatorRoutes(
     await revokeCapability(deps.storage, {
       personId: form.person,
       capability: capability.data,
+      actorId: me.personId,
+      now: deps.now(),
+    });
+    return c.redirect(OPERATOR_PATH, 303);
+  });
+
+  // rc71: curators of the directory, named and removed by address, logged as a grant is.
+  app.post(`${OPERATOR_PATH}/curators`, async (c) => {
+    const me = await operator(c);
+    if (me instanceof Response) return me;
+    const form = await c.req.parseBody();
+    if (!(await verifyFormCsrf(me, form))) return rejectedPage(c, form);
+    let email: string;
+    try {
+      email = normalizeEmail(typeof form.email === "string" ? form.email : "");
+    } catch {
+      return render(c, me, html`<p class="error">That isn't an email address.</p>`, 400);
+    }
+    await nameCurator(deps.storage, { email, actorId: me.personId, now: deps.now() });
+    return c.redirect(OPERATOR_PATH, 303);
+  });
+
+  app.post(`${OPERATOR_PATH}/curators/remove`, async (c) => {
+    const me = await operator(c);
+    if (me instanceof Response) return me;
+    const form = await c.req.parseBody();
+    if (!(await verifyFormCsrf(me, form))) return rejectedPage(c, form);
+    if (typeof form.person !== "string")
+      return render(c, me, html`<p class="error">Choose whom to remove.</p>`, 400);
+    await removeCurator(deps.storage, {
+      personId: form.person,
       actorId: me.personId,
       now: deps.now(),
     });
