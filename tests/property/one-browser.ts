@@ -53,6 +53,8 @@ export async function browser(
     publicGet?: PublicGet;
     /** rc60: an instance that sends no email; it sends by default. */
     noMail?: boolean;
+    /** rc71: INSTANCE_CONTACT; none by default. */
+    contact?: string;
   } = {},
 ): Promise<Browser> {
   const client = createClient({ url: ":memory:" });
@@ -87,6 +89,7 @@ export async function browser(
     ...(options.feedCipher === undefined ? {} : { feedCipher: options.feedCipher }),
     ...(options.capabilities === undefined ? {} : { capabilities: options.capabilities }),
     ...(options.noMail === undefined ? {} : { noMail: options.noMail }),
+    ...(options.contact === undefined ? {} : { contact: options.contact }),
   };
   const app = createApp({
     auth,

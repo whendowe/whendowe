@@ -93,6 +93,8 @@ export interface AuthDeps {
   readonly capabilities?: CapabilityConfig;
   /** rc68: how many pictures an account keeps, its own and its groups'; absent: the default. */
   readonly picturesPerAccount?: number;
+  /** rc71: INSTANCE_CONTACT, an email address or an https link; absent, none is named. */
+  readonly contact?: string;
   /**
    * rc60: this instance sends no email (MAIL_PROVIDER=disabled), so no page offers to email
    * anything and every link that would have been emailed is copied instead. Absent: it does.

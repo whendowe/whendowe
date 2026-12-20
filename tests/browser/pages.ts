@@ -4,6 +4,7 @@ import { crc32, deflateSync } from "node:zlib";
 import { createClient } from "@libsql/client";
 import { createTokenCipher } from "../../src/crypto/tokens.js";
 import { sqliteStoragePort } from "../../src/db/sqlite.js";
+import { approve } from "../../src/following/directory.js";
 import type { PublicResponse } from "../../src/following/fetch.js";
 import type { MailMessage } from "../../src/mail/port.js";
 import { findOrCreatePerson } from "../../src/people/person.js";
@@ -12,6 +13,7 @@ import { findThreadForMember } from "../../src/plans/thread.js";
 import { createApp } from "../../src/web/app.js";
 import { ACCOUNT_PATH } from "../../src/web/layout.js";
 import { CONFIRM_PATH, SIGN_IN_PATH, SWITCH_PATH } from "../../src/web/routes/auth.js";
+import { DIRECTORY_PATH } from "../../src/web/routes/directory.js";
 import { FOLLOWING_PATH } from "../../src/web/routes/following.js";
 import { GROUPS_PATH } from "../../src/web/routes/groups.js";
 import { PLANS_PATH } from "../../src/web/routes/plans.js";
@@ -72,11 +74,15 @@ function followedAnswer(url: string): PublicResponse {
         event("social", "20261030T200000", "20261030T235900", "Friday social", "Old Mill"),
         event("class", "20261103T190000", "20261103T203000", "Beginners' class", "Studio 2"),
       ])
-    : url.includes("games")
-      ? calendar("Board game café", [
-          event("night", "20261029T180000", "20261029T230000", "Game night", "The Meeple"),
+    : url.includes("climb")
+      ? calendar("Boulder hall", [
+          event("meet", "20261031T100000", "20261031T130000", "Saturday meet", "Boulder hall"),
         ])
-      : "<!doctype html><title>Not a calendar</title>";
+      : url.includes("games")
+        ? calendar("Board game café", [
+            event("night", "20261029T180000", "20261029T230000", "Game night", "The Meeple"),
+          ])
+        : "<!doctype html><title>Not a calendar</title>";
   return {
     status: 200,
     header: () => null,
@@ -498,6 +504,28 @@ await app.request(`${group}/shared`, post({ csrf, label: "Babysitter", tier: "BU
 // The account page with a calendar feed link made (rc34): the link is random, the
 // screenshot masks it.
 await app.request(`${ACCOUNT_PATH}/feed`, post({ csrf }, cookie));
+// The instance's directory (rc71): two calendars listed — one the DM follows already, one
+// they don't — and a suggestion of theirs still waiting for a curator.
+for (const [link, name, area, topics] of [
+  ["https://climb.example/hall.ics", "Boulder hall", "Brno", "climbing"],
+  ["webcal://lindy.example/club.ics", "Lindy Hop Club", "Brno, Old Mill", "dance, swing"],
+  ["https://salsa.example/nights.ics", "Salsa nights", "", "dance"],
+] as const)
+  await app.request(`${DIRECTORY_PATH}/suggest`, post({ csrf, link, name, area, topics }, cookie));
+const curator = await findOrCreatePerson(sqliteStoragePort(client), "operator@example.org", {
+  now: NOW,
+});
+for (const row of (
+  await client.execute(
+    "SELECT r.id FROM directory_request r JOIN followed_calendar c ON c.id = r.calendar_id WHERE c.url NOT LIKE '%salsa%'",
+  )
+).rows)
+  await approve(sqliteStoragePort(client), {
+    requestId: String(row.id),
+    curatorId: curator.id,
+    now: NOW,
+  });
+pages.directory = DIRECTORY_PATH;
 mkdirSync(OUT, { recursive: true });
 for (const [name, path] of Object.entries(pages)) {
   const res = await app.request(path, { headers: { cookie } });

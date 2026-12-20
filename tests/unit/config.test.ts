@@ -95,3 +95,15 @@ it("never puts a secret value into a config error message (§13)", () => {
   expect(message).not.toContain(secret);
   expect(message).not.toContain(key);
 });
+
+it("takes an email address or an http(s) link as the instance's contact (rc71), and nothing else", () => {
+  expect(loadConfig({ INSTANCE_CONTACT: "dsa@example.org" }).INSTANCE_CONTACT).toBe(
+    "dsa@example.org",
+  );
+  expect(loadConfig({ INSTANCE_CONTACT: "https://example.org/contact" }).INSTANCE_CONTACT).toBe(
+    "https://example.org/contact",
+  );
+  expect(loadConfig({}).INSTANCE_CONTACT).toBeUndefined();
+  for (const bad of ["javascript:alert(1)", "someone", "example.org/contact"])
+    expect(() => loadConfig({ INSTANCE_CONTACT: bad }), bad).toThrow();
+});
