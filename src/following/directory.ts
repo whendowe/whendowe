@@ -9,7 +9,7 @@ import { unfollowedSweep } from "../privacy/purge.js";
 
 // The instance's directory of public calendars (DESIGN §10 rc71 *Around here*). It lists
 // calendars, never people and never anyone's answers. A calendar is listed by its organizer
-// (with a code, D3) or suggested by a member and approved by a curator; nothing is crawled.
+// (with a code: organizer.ts) or suggested by a member and approved by a curator; nothing is crawled.
 // Curators are the operators and the people they name. The log, for curators only, says what
 // was listed, declined or removed, by whom and when — never who asked for a removal, and never
 // who suggested what: a suggestion's maker is kept only while it waits.
@@ -67,7 +67,7 @@ export function listingFields(input: {
 }
 
 /** A stored topics column; anything that isn't a short list of strings reads as none. */
-function readTopics(raw: string): readonly string[] {
+export function readTopics(raw: string): readonly string[] {
   let value: unknown;
   try {
     value = JSON.parse(raw);
@@ -289,7 +289,7 @@ export async function yourSuggestions(
   });
 }
 
-/** Withdraw a suggestion of yours. False when there was no such suggestion of yours. */
+/** Withdraw a suggestion or a code of yours (rc71 D3). False when there was no such one of yours. */
 export async function withdraw(
   storage: StoragePort,
   personId: string,
@@ -297,7 +297,7 @@ export async function withdraw(
 ): Promise<boolean> {
   const done = await storage.query(
     stmt(
-      "DELETE FROM directory_request WHERE id = ? AND person_id = ? AND kind = 'suggest' RETURNING id",
+      "DELETE FROM directory_request WHERE id = ? AND person_id = ? RETURNING id",
       requestId,
       personId,
     ),
@@ -375,7 +375,7 @@ export async function waitingSuggestions(storage: StoragePort): Promise<Waiting[
   });
 }
 
-function logRow(
+export function logRow(
   id: string,
   input: {
     readonly action: z.infer<typeof actionSchema>;
@@ -488,16 +488,57 @@ export async function removeListing(
     stmt("SELECT 1 AS one FROM directory_listing WHERE calendar_id = ?", input.calendarId),
   );
   if (found.length === 0) return "missing";
-  const at = {
+  return removing(storage, input.calendarId, {
     action: "removed",
     actor: "curator",
     actorId: input.curatorId,
     now: input.now,
-  } as const;
+    id: (input.newId ?? uuidv7)(),
+  });
+}
+
+/** rc71 D3: an organizer removes their own listing, at any time; as a curator's removal does. */
+export async function removeOwnListing(
+  storage: StoragePort,
+  input: {
+    readonly calendarId: string;
+    readonly organizerId: string;
+    readonly now: string;
+    readonly newId?: () => string;
+  },
+): Promise<"removed" | "missing"> {
+  const found = await storage.query(
+    stmt(
+      "SELECT 1 AS one FROM directory_listing WHERE calendar_id = ? AND organizer_id = ?",
+      input.calendarId,
+      input.organizerId,
+    ),
+  );
+  if (found.length === 0) return "missing";
+  return removing(storage, input.calendarId, {
+    action: "removed",
+    actor: "organizer",
+    actorId: input.organizerId,
+    now: input.now,
+    id: (input.newId ?? uuidv7)(),
+  });
+}
+
+async function removing(
+  storage: StoragePort,
+  calendarId: string,
+  at: {
+    readonly action: "removed";
+    readonly actor: z.infer<typeof actorSchema>;
+    readonly actorId: string;
+    readonly now: string;
+    readonly id: string;
+  },
+): Promise<"removed"> {
   await storage.batch([
-    logRow((input.newId ?? uuidv7)(), at, "listing", input.calendarId),
-    stmt("DELETE FROM directory_listing WHERE calendar_id = ?", input.calendarId),
-    stmt("DELETE FROM directory_hidden WHERE calendar_id = ?", input.calendarId),
+    logRow(at.id, at, "listing", calendarId),
+    stmt("DELETE FROM directory_listing WHERE calendar_id = ?", calendarId),
+    stmt("DELETE FROM directory_hidden WHERE calendar_id = ?", calendarId),
     unfollowedSweep(),
   ]);
   return "removed";

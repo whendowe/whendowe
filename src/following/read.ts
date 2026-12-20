@@ -507,6 +507,38 @@ function hasDate(master: Read, at: Temporal.PlainDateTime): boolean {
   return found?.startLocal === at.toString();
 }
 
+// ---------------------------------------------------------------------------
+// An organizer's code (rc71)
+// ---------------------------------------------------------------------------
+
+/**
+ * The alphabet of an organizer's code: digits and capitals without the ones read alike (0/O,
+ * 1/I/L, U/V). Twenty-nine, so eight of them are 29^8, about 5 × 10^11.
+ */
+export const CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTWXYZ";
+/** A code as the directory gives it, `whendowe-7KQ2-M9XD`, found in any case. */
+const CODE = /\bwhendowe-([0-9a-z]{4})-([0-9a-z]{4})\b/gi;
+/** Codes kept from one feed, at most: a feed full of them proves nothing more. */
+export const MAX_CODES = 20;
+
+/**
+ * The organizer codes in a feed (DESIGN §10 rc71): in the calendar's description
+ * (X-WR-CALDESC) or in any event's DESCRIPTION, wherever its date is, uppercased and each
+ * once. Pure; a code is only a string here, and only the directory says whose it is.
+ */
+export function codesIn(text: string): string[] {
+  const found = new Set<string>();
+  for (const raw of unfold(text)) {
+    const line = parseLine(raw);
+    if (line === null || (line.name !== "X-WR-CALDESC" && line.name !== "DESCRIPTION")) continue;
+    for (const m of line.value.slice(0, MAX_DESCRIPTION * 4).matchAll(CODE)) {
+      found.add(`whendowe-${(m[1] ?? "").toUpperCase()}-${(m[2] ?? "").toUpperCase()}`);
+      if (found.size >= MAX_CODES) return [...found];
+    }
+  }
+  return [...found];
+}
+
 /** The feed's own zone, for its UTC times: X-WR-TIMEZONE when it is one we know, else UTC. */
 function feedZoneOf(value: string | undefined): string {
   const zone = value?.trim();
