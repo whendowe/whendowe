@@ -96,6 +96,8 @@ export const EVENTS_PATH = "/events";
 export const BUSY_PATH = "/busy";
 /** What's on, as a filter of home's list (rc62); here so the following page can link to it. */
 export const WHATS_ON_VIEW = "/?show=on";
+/** The instance's directory of calendars (rc71); here so the following page can link to it. */
+export const DIRECTORY_PATH = "/directory";
 /** Starting a Google connection (src/web/routes/oauth.ts); here for the reconnect banner. */
 export const GOOGLE_CONNECT_PATH = "/oauth/google/connect";
 

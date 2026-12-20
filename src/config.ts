@@ -95,6 +95,11 @@ export const configSchema = z.object({
   // free to make, so without a bound one account could keep a picture in each of thousands.
   PICTURES_PER_ACCOUNT: z.coerce.number().int().min(1).default(20),
 
+  // rc71: where to write about this instance (the DSA contact point, DESIGN §13), an email
+  // address or an https link. The directory names it for asking that a listing be removed;
+  // unset, it says to ask whoever runs the instance.
+  INSTANCE_CONTACT: z.union([z.email(), httpUrlSchema]).optional(),
+
   // rc60, Node only. Without TOKEN_ENCRYPTION_KEY, the key is generated into this file on first
   // start and read from it after (deploy/node/key-file.ts): keep it in a volume of its own.
   KEY_FILE: z.string().min(1).default("/keys/token-key"),

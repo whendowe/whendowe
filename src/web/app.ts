@@ -14,6 +14,7 @@ import { registerAccountRoutes } from "./routes/account.js";
 import { keepCopy, registerAppShellRoutes } from "./routes/app-shell.js";
 import { registerAskRoutes } from "./routes/ask.js";
 import { type AuthDeps, registerAuthRoutes, SIGN_IN_PATH } from "./routes/auth.js";
+import { registerDirectoryRoutes } from "./routes/directory.js";
 import { EVENTS_PATH, googleNoticeRunner, registerEventRoutes } from "./routes/events.js";
 import { registerFeedRoutes } from "./routes/feeds.js";
 import { FOLLOWING_PATH, registerFollowingRoutes } from "./routes/following.js";
@@ -208,6 +209,10 @@ ${account}`
     registerOperatorRoutes(app, auth, { google: oauth !== undefined });
     registerWhatsOnRoutes(app, auth);
     registerFollowingRoutes(app, {
+      ...auth,
+      ...(options.publicGet === undefined ? {} : { publicGet: options.publicGet }),
+    });
+    registerDirectoryRoutes(app, {
       ...auth,
       ...(options.publicGet === undefined ? {} : { publicGet: options.publicGet }),
     });

@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { expect, type Page, test } from "./fixtures.js";
+
+// The instance's directory (DESIGN §10 rc71 *Around here*), in a real browser: what is listed,
+// with Follow or that you follow it; suggesting; your waiting suggestion with Withdraw. Plain
+// forms, which work with JavaScript off as they do with it on (rc15).
+
+const FROZEN = new Date("2026-10-24T10:00:00+02:00");
+
+async function open(page: Page): Promise<string[]> {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(String(e)));
+  await page.clock.setFixedTime(FROZEN);
+  await page.goto(new URL("./.pages/directory.html", import.meta.url).href);
+  await page.mouse.move(0, 0);
+  return errors;
+}
+
+const listing = (page: Page, name: string) =>
+  page.locator(".listings > li").filter({ has: page.getByText(name, { exact: true }) });
+
+test("what is listed, each with Follow or that you follow it; your suggestion waiting", async ({
+  page,
+}) => {
+  const errors = await open(page);
+  await expect(page.getByRole("heading", { name: "Around here", level: 1 })).toBeVisible();
+  const hall = listing(page, "Boulder hall");
+  await expect(hall).toContainText("Brno · climbing");
+  await expect(hall).toContainText("Suggested by a member");
+  await expect(hall.getByRole("button", { name: "Follow" })).toBeVisible();
+  const lindy = listing(page, "Lindy Hop Club");
+  await expect(lindy).toContainText("You follow this.");
+  await expect(lindy.getByRole("button", { name: "Follow" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Your suggestions" })).toBeVisible();
+  await expect(
+    listing(page, "Salsa nights").getByRole("button", { name: "Withdraw" }),
+  ).toBeVisible();
+  await expect(page).toHaveScreenshot("directory.png", { fullPage: true });
+  expect(errors).toEqual([]);
+});
+
+test.describe("without JavaScript (DESIGN rc15: every form works without it)", () => {
+  test.use({ javaScriptEnabled: false });
+
+  test("following, suggesting and withdrawing are forms", async ({ page }) => {
+    await open(page);
+    await expect(
+      listing(page, "Boulder hall").getByRole("button", { name: "Follow" }),
+    ).toBeVisible();
+    for (const name of ["Calendar link", "Name", "Area", "Topics"])
+      await expect(page.getByRole("textbox", { name })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Suggest" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Withdraw" })).toBeVisible();
+  });
+});

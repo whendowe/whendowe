@@ -18,7 +18,7 @@ import {
 } from "../../following/follow.js";
 import { followableLink, type LinkRefusal, MAX_LINK_LENGTH } from "../../following/link.js";
 import { listGroupsFor } from "../../people/group.js";
-import { type Html, html, WHATS_ON_VIEW } from "../layout.js";
+import { DIRECTORY_PATH, type Html, html, WHATS_ON_VIEW } from "../layout.js";
 import {
   type AppEnv,
   page,
@@ -173,6 +173,7 @@ async function followingPage(
   return html`${FOLLOW_STYLE}<h1>Calendars you follow</h1>
 ${made === undefined ? "" : html`<p role="status"><strong>Following ${shownName(made)}</strong> · <a href="${WHATS_ON_VIEW}">See what's on</a></p>`}
 <p class="muted">What's on beside what you're in: a dance school's classes, a venue's programme. A followed event is never yours: it isn't in your calendar or your feed, and it doesn't make you busy.</p>
+<p><a href="${DIRECTORY_PATH}">Around here</a> <span class="muted">· public calendars this instance lists</span></p>
 <form method="post" action="${FOLLOWING_PATH}" class="follow-new">
   <input type="hidden" name="csrf" value="${me.csrfToken}" />
   ${problem === null ? "" : html`<p class="error" role="alert">${problem.message}</p>`}
