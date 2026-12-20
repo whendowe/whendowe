@@ -572,6 +572,190 @@ export function runStoragePortContract(makePort: () => Promise<StoragePort>): vo
       });
     });
 
+    // rc71 (DESIGN §10 *Around here*): the instance's directory of calendars.
+    describe("around here", () => {
+      const person = (id: string) =>
+        stmt(
+          "INSERT INTO person (id, email, created_at) VALUES (?, ?, ?)",
+          id,
+          `${id}@example.org`,
+          NOW,
+        );
+      const calendar = (id: string) =>
+        stmt(
+          "INSERT INTO followed_calendar (id, url, created_at) VALUES (?, ?, ?)",
+          id,
+          `https://${id}.example/cal.ics`,
+          NOW,
+        );
+      const listing = (calendarId: string, addedBy: string, organizerId: string | null) =>
+        stmt(
+          "INSERT INTO directory_listing (calendar_id, name, added_by, organizer_id, listed_at) VALUES (?, 'Blues night', ?, ?, ?)",
+          calendarId,
+          addedBy,
+          organizerId,
+          NOW,
+        );
+      const request = (id: string, kind: string, calendarId: string, personId: string) =>
+        stmt(
+          "INSERT INTO directory_request (id, kind, calendar_id, person_id, name, code, created_at) VALUES (?, ?, ?, ?, 'Gym', ?, ?)",
+          id,
+          kind,
+          calendarId,
+          personId,
+          kind === "claim" ? "whendowe-7KQ2-M9XD" : null,
+          NOW,
+        );
+      const column = async (port: StoragePort, sql: string, ...params: string[]) =>
+        (await port.query(stmt(sql, ...params))).map((r) => Object.values(r)[0]);
+
+      it("a listing is one per calendar, has no topics until given some, and goes with its calendar", async () => {
+        const port = await makePort();
+        await port.batch([
+          calendar("rc71-c1"),
+          calendar("rc71-c1b"),
+          listing("rc71-c1", "member", null),
+        ]);
+        await expect(port.batch([listing("rc71-c1", "member", null)])).rejects.toThrow();
+        await expect(port.batch([listing("rc71-no-calendar", "member", null)])).rejects.toThrow();
+        expect(
+          await column(
+            port,
+            "SELECT topics FROM directory_listing WHERE calendar_id = ?",
+            "rc71-c1",
+          ),
+        ).toEqual(["[]"]);
+        await port.batch([stmt("DELETE FROM followed_calendar WHERE id = ?", "rc71-c1")]);
+        expect(await column(port, "SELECT calendar_id FROM directory_listing")).not.toContain(
+          "rc71-c1",
+        );
+      });
+
+      it("a listing outlives its organizer's account, which it then no longer names", async () => {
+        const port = await makePort();
+        await port.batch([
+          person("rc71-o2"),
+          calendar("rc71-c2"),
+          listing("rc71-c2", "organizer", "rc71-o2"),
+        ]);
+        await port.batch([stmt("DELETE FROM person WHERE id = ?", "rc71-o2")]);
+        const rows = await port.query(
+          stmt(
+            "SELECT added_by, organizer_id FROM directory_listing WHERE calendar_id = ?",
+            "rc71-c2",
+          ),
+        );
+        expect(rows).toEqual([{ added_by: "organizer", organizer_id: null }]);
+      });
+
+      it("one suggestion per calendar; one code per calendar and person", async () => {
+        const port = await makePort();
+        await port.batch([
+          person("rc71-p3"),
+          person("rc71-q3"),
+          calendar("rc71-c3"),
+          request("rc71-r1", "suggest", "rc71-c3", "rc71-p3"),
+          request("rc71-r2", "claim", "rc71-c3", "rc71-p3"),
+          request("rc71-r3", "claim", "rc71-c3", "rc71-q3"),
+        ]);
+        await expect(
+          port.batch([request("rc71-r4", "suggest", "rc71-c3", "rc71-q3")]),
+        ).rejects.toThrow();
+        await expect(
+          port.batch([request("rc71-r5", "claim", "rc71-c3", "rc71-p3")]),
+        ).rejects.toThrow();
+        expect(
+          await column(
+            port,
+            "SELECT id FROM directory_request WHERE calendar_id = ? ORDER BY id",
+            "rc71-c3",
+          ),
+        ).toEqual(["rc71-r1", "rc71-r2", "rc71-r3"]);
+      });
+
+      it("a request goes with its calendar and with whoever made it", async () => {
+        const port = await makePort();
+        await port.batch([
+          person("rc71-p4"),
+          person("rc71-q4"),
+          calendar("rc71-c4"),
+          calendar("rc71-c4b"),
+          request("rc71-r41", "suggest", "rc71-c4", "rc71-p4"),
+          request("rc71-r42", "claim", "rc71-c4b", "rc71-q4"),
+          request("rc71-r43", "suggest", "rc71-c4b", "rc71-p4"),
+        ]);
+        const left = () =>
+          column(port, "SELECT id FROM directory_request WHERE id LIKE 'rc71-r4%' ORDER BY id");
+        await port.batch([stmt("DELETE FROM person WHERE id = ?", "rc71-p4")]);
+        expect(await left()).toEqual(["rc71-r42"]);
+        await port.batch([stmt("DELETE FROM followed_calendar WHERE id = ?", "rc71-c4b")]);
+        expect(await left()).toEqual([]);
+      });
+
+      it("a curator is one row per person, and goes with them", async () => {
+        const port = await makePort();
+        const curator = (id: string) =>
+          stmt("INSERT INTO directory_curator (person_id, created_at) VALUES (?, ?)", id, NOW);
+        await port.batch([person("rc71-k5"), curator("rc71-k5")]);
+        await expect(port.batch([curator("rc71-k5")])).rejects.toThrow();
+        await expect(port.batch([curator("rc71-nobody")])).rejects.toThrow();
+        await port.batch([stmt("DELETE FROM person WHERE id = ?", "rc71-k5")]);
+        expect(
+          await column(
+            port,
+            "SELECT person_id FROM directory_curator WHERE person_id = ?",
+            "rc71-k5",
+          ),
+        ).toEqual([]);
+      });
+
+      it("Not for this calendar is one row per person and calendar, and goes with either", async () => {
+        const port = await makePort();
+        const hide = (personId: string, calendarId: string) =>
+          stmt(
+            "INSERT INTO directory_hidden (person_id, calendar_id) VALUES (?, ?)",
+            personId,
+            calendarId,
+          );
+        await port.batch([
+          person("rc71-p6"),
+          calendar("rc71-c6"),
+          calendar("rc71-c6b"),
+          hide("rc71-p6", "rc71-c6"),
+          hide("rc71-p6", "rc71-c6b"),
+        ]);
+        await expect(port.batch([hide("rc71-p6", "rc71-c6")])).rejects.toThrow();
+        const hidden = () =>
+          column(
+            port,
+            "SELECT calendar_id FROM directory_hidden WHERE person_id = ? ORDER BY calendar_id",
+            "rc71-p6",
+          );
+        await port.batch([stmt("DELETE FROM followed_calendar WHERE id = ?", "rc71-c6b")]);
+        expect(await hidden()).toEqual(["rc71-c6"]);
+        await port.batch([stmt("DELETE FROM person WHERE id = ?", "rc71-p6")]);
+        expect(await hidden()).toEqual([]);
+      });
+
+      it("the log keeps what happened when its curator's account goes, without naming them", async () => {
+        const port = await makePort();
+        await port.batch([
+          person("rc71-k7"),
+          stmt(
+            "INSERT INTO directory_log (id, at, action, actor, actor_id, calendar_url, name) VALUES ('rc71-l1', ?, 'removed', 'curator', ?, 'https://gym.example/cal.ics', 'Gym')",
+            NOW,
+            "rc71-k7",
+          ),
+        ]);
+        await port.batch([stmt("DELETE FROM person WHERE id = ?", "rc71-k7")]);
+        expect(
+          await port.query(
+            stmt("SELECT action, actor, actor_id FROM directory_log WHERE id = 'rc71-l1'"),
+          ),
+        ).toEqual([{ action: "removed", actor: "curator", actor_id: null }]);
+      });
+    });
+
     it("empty batch is a no-op", async () => {
       const port = await makePort();
       await expect(port.batch([])).resolves.toBeUndefined();

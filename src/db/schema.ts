@@ -1358,3 +1358,88 @@ export const toldHidden = sqliteTable(
   },
   (t) => [primaryKey({ columns: [t.personId, t.canonicalEventId] })],
 );
+
+// rc71 (DESIGN §10 *Around here*): the instance's directory of public calendars. A listing is a
+// followed_calendar (rc56) the instance's accounts may find in Around here; it keeps the
+// calendar fetched while nobody follows it. `added_by` (organizer | member), `kind`, `action` and
+// `actor` are checked by zod where they are read, as rc69's settings are. Who an organizer or
+// curator was is kept only while their account lasts.
+export const directoryListing = sqliteTable("directory_listing", {
+  calendarId: text("calendar_id")
+    .primaryKey()
+    .references(() => followedCalendar.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  area: text("area"),
+  // A JSON array of at most 3 topics.
+  topics: text("topics").notNull().default("[]"),
+  addedBy: text("added_by").notNull(),
+  organizerId: text("organizer_id").references(() => person.id, { onDelete: "set null" }),
+  listedAt: text("listed_at").notNull(),
+});
+
+// rc71: a member's suggestion waiting for a curator, or an organizer's code waiting to be found
+// in the calendar's feed. One suggestion per calendar; one code per calendar and person.
+export const directoryRequest = sqliteTable(
+  "directory_request",
+  {
+    id: text("id").primaryKey(),
+    kind: text("kind").notNull(),
+    calendarId: text("calendar_id")
+      .notNull()
+      .references(() => followedCalendar.id, { onDelete: "cascade" }),
+    personId: text("person_id")
+      .notNull()
+      .references(() => person.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    area: text("area"),
+    topics: text("topics").notNull().default("[]"),
+    // A claim's code; a suggestion has none.
+    code: text("code"),
+    createdAt: text("created_at").notNull(),
+  },
+  (t) => [
+    uniqueIndex("directory_suggest_uq").on(t.calendarId).where(sql`${t.kind} = 'suggest'`),
+    uniqueIndex("directory_claim_uq").on(t.calendarId, t.personId).where(sql`${t.kind} = 'claim'`),
+    // A member's waiting suggestions are counted (at most 10).
+    index("directory_request_person_idx").on(t.personId),
+  ],
+);
+
+// rc71: curators named by an operator, beside the operators, who are curators anyway.
+export const directoryCurator = sqliteTable("directory_curator", {
+  personId: text("person_id")
+    .primaryKey()
+    .references(() => person.id, { onDelete: "cascade" }),
+  createdAt: text("created_at").notNull(),
+});
+
+// rc71: "Not for this calendar" in your Around here, for you only. Nobody else is told.
+export const directoryHidden = sqliteTable(
+  "directory_hidden",
+  {
+    personId: text("person_id")
+      .notNull()
+      .references(() => person.id, { onDelete: "cascade" }),
+    calendarId: text("calendar_id")
+      .notNull()
+      .references(() => followedCalendar.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.personId, t.calendarId] })],
+);
+
+// rc71: the curators' log, seen only by curators and kept a year. Never who asked for a removal,
+// and never who suggested what: the calendar, what happened, and who did it.
+export const directoryLog = sqliteTable(
+  "directory_log",
+  {
+    id: text("id").primaryKey(),
+    at: text("at").notNull(),
+    action: text("action").notNull(),
+    actor: text("actor").notNull(),
+    actorId: text("actor_id").references(() => person.id, { onDelete: "set null" }),
+    calendarUrl: text("calendar_url").notNull(),
+    name: text("name").notNull(),
+  },
+  // The retention pass deletes by age.
+  (t) => [index("directory_log_at_idx").on(t.at)],
+);
