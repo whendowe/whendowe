@@ -335,6 +335,9 @@ async function pastPlans(storage: StoragePort, now: string): Promise<string[]> {
     .map((p) => p.id);
 }
 
+/** rc71: how long an organizer's code waits to be found (following/organizer.ts). */
+export const CODE_DAYS = 7;
+
 /**
  * The calendars still wanted (rc56, rc71): followed by someone, listed in the instance's
  * directory, or waited for by a suggestion or an organizer's code. A constant fragment.
@@ -422,6 +425,15 @@ async function expired(storage: StoragePort, now: string): Promise<number> {
       flag: "ledger",
       stmt: { sql: "DELETE FROM erasure_ledger WHERE erased_at < ?", params: [ledgerBefore] },
     },
+    // rc71: an organizer's code goes after CODE_DAYS unfound; before the calendars' sweep, which
+    // then takes a calendar only the code wanted.
+    {
+      flag: "claim",
+      stmt: {
+        sql: "DELETE FROM directory_request WHERE kind = 'claim' AND created_at < ?",
+        params: [cutoff(now, CODE_DAYS)],
+      },
+    },
     // rc56: a followed calendar nobody follows any more — its last follower's account or group
     // went by cascade — goes, with its events (a cache).
     { flag: "followed", stmt: unfollowedSweep() },
@@ -440,6 +452,8 @@ async function expired(storage: StoragePort, now: string): Promise<number> {
             EXISTS (SELECT 1 FROM ask_draft WHERE updated_at < ?) AS ask,
             EXISTS (SELECT 1 FROM held_action WHERE taken_at < ?) AS held,
             EXISTS (SELECT 1 FROM erasure_ledger WHERE erased_at < ?) AS ledger,
+            EXISTS (SELECT 1 FROM directory_request WHERE kind = 'claim' AND created_at < ?)
+              AS claim,
             EXISTS (SELECT 1 FROM followed_calendar WHERE id NOT IN (${WANTED_CALENDARS}))
               AS followed`,
     params: [
@@ -457,9 +471,13 @@ async function expired(storage: StoragePort, now: string): Promise<number> {
       cutoff(now, ASK_DRAFT_KEEP_DAYS),
       dayAgo,
       ledgerBefore,
+      cutoff(now, CODE_DAYS),
     ],
   });
-  const due = sweeps.filter((s) => flags?.[s.flag] === 1).map((s) => s.stmt);
+  // A code going may leave its calendar unwanted: the calendars' sweep runs after it too.
+  const due = sweeps
+    .filter((s) => flags?.[s.flag] === 1 || (s.flag === "followed" && flags?.claim === 1))
+    .map((s) => s.stmt);
   if (due.length > 0) await storage.batch(due);
   return due.length;
 }

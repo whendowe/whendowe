@@ -7,7 +7,8 @@ import { unfollowedSweep, WANTED_CALENDARS } from "../privacy/purge.js";
 import { PULL_EVERY_MINUTES, pullTurn } from "../reconcile/tick.js";
 import { type FetchOutcome, fetchFeed, type PublicGet } from "./fetch.js";
 import { followSource } from "./going.js";
-import { type FollowedEventRow, readFeed } from "./read.js";
+import { claimFound } from "./organizer.js";
+import { codesIn, type FollowedEventRow, readFeed } from "./read.js";
 
 // Following a calendar (DESIGN §10 rc56/rc57): for yourself, or — by its organizers — for a
 // group, which every member then sees. One followed_calendar per link however many follow it;
@@ -504,6 +505,9 @@ export async function refreshCalendar(
     );
     await storage.batch(writes);
   }
+  // rc71 D3: an organizer's code in it lists it in the directory, as theirs. Only reads unless
+  // one of this calendar's waiting codes is there.
+  await claimFound(storage, { calendarId, codes: codesIn(fetched.text), now });
   // After the cache, so a failure here leaves it right; the next change tries again. Events you
   // went to follow their source until you change them (F3b, rc59).
   for (const e of moved) await followSource(storage, { calendarId, source: e, now });
