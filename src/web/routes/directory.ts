@@ -2,22 +2,31 @@
 import type { Context, Hono } from "hono";
 import type { StoragePort } from "../../db/port.js";
 import {
+  approve,
+  decline,
+  directoryLog,
   type FieldsProblem,
+  isCurator,
   type Listing,
+  type LogLine,
   listingFields,
   listings,
   MAX_AREA,
   MAX_LISTING_NAME,
   MAX_TOPICS,
   MAX_WAITING,
+  removeListing,
   type SuggestResult,
   suggest,
+  type Waiting,
+  waitingSuggestions,
   withdraw,
   yourSuggestions,
 } from "../../following/directory.js";
 import type { PublicGet } from "../../following/fetch.js";
 import { followsFor, refreshCalendar } from "../../following/follow.js";
 import { followableLink, type LinkRefusal, MAX_LINK_LENGTH } from "../../following/link.js";
+import { type CapabilityConfig, EVERYTHING } from "../../people/capability.js";
 import { DIRECTORY_PATH, type Html, html } from "../layout.js";
 import { type AppEnv, page, rejectedPage, type SignedIn, verifyFormCsrf } from "../session.js";
 import { FOLLOWING_PATH } from "./following.js";
@@ -27,8 +36,11 @@ import { FOLLOWING_PATH } from "./following.js";
 // curator; your own waiting suggestions, each with Withdraw; and where to ask that a listing be
 // removed, which is never asked in the app. Browsing it tells nobody, and nothing counts it.
 // Every action is a POST form, so it works without JavaScript; the GET writes nothing.
+// D2c: the curators' page — what waits, with Approve and Decline; every listing, with Remove;
+// and their log. Only curators see it (404 for everyone else), and nothing on it is voted on.
 
 export { DIRECTORY_PATH };
+export const CURATE_PATH = `${DIRECTORY_PATH}/curate`;
 
 export interface DirectoryDeps {
   readonly storage: StoragePort;
@@ -37,6 +49,8 @@ export interface DirectoryDeps {
   readonly contact?: string;
   /** The safe GET (rc57), so a suggestion is read at once for its curator; absent, in its turn. */
   readonly publicGet?: PublicGet;
+  /** The operators, who curate (rc43); absent means none but those the instance keeps (rc60). */
+  readonly capabilities?: CapabilityConfig;
 }
 
 const LINK_REFUSED: Readonly<Record<LinkRefusal, string>> = {
@@ -89,8 +103,12 @@ function contactLine(contact: string | undefined): Html {
   return html`<p class="muted">To ask that a calendar be taken out of the directory, write to <a href="${href}">${contact}</a>. Nobody is told who asked.</p>`;
 }
 
+/** A listing's area and topics, in a line: "Brno · dance, swing". */
+const aboutOf = (l: { readonly area: string | null; readonly topics: readonly string[] }) =>
+  [l.area, l.topics.join(", ")].filter((x) => x !== null && x !== "").join(" · ");
+
 function listingItem(l: Listing, followed: boolean, csrf: string): Html {
-  const about = [l.area, l.topics.join(", ")].filter((x) => x !== null && x !== "").join(" · ");
+  const about = aboutOf(l);
   const added = l.addedBy === "organizer" ? "Added by its organizer" : "Suggested by a member";
   const follow = followed
     ? html`<span class="muted">You follow this.</span>`
@@ -113,7 +131,9 @@ async function directoryPage(
   const waiting = await yourSuggestions(deps.storage, me.personId);
   const sent = problem?.sent ?? NOTHING_SENT;
   const csrf = html`<input type="hidden" name="csrf" value="${me.csrfToken}" />`;
+  const curates = await isCurator(deps.storage, deps.capabilities ?? EVERYTHING, me);
   return html`${STYLE}<h1>Around here</h1>
+${curates ? html`<p><a href="${CURATE_PATH}">Curate the directory</a> <span class="muted">· what waits for a curator, and the log</span></p>` : ""}
 <p class="muted">Public calendars this instance lists, for everyone signed in to it. Looking here or following one tells nobody, and nothing counts it. A followed calendar's events are never yours: they don't make you busy.</p>
 ${listed.length === 0 ? html`<p class="muted">Nothing is listed yet.</p>` : html`<ul class="listings">${listed.map((l) => listingItem(l, yours.has(l.calendarId), me.csrfToken))}</ul>`}
 ${contactLine(deps.contact)}
@@ -141,12 +161,131 @@ ${
 }`;
 }
 
+/** What a fetch made of a calendar, for a curator. */
+function readLine(c: {
+  readonly status: Listing["status"];
+  readonly fetchedAt?: string | null;
+  readonly events?: number;
+}): Html {
+  if (c.status === "refused")
+    return html`<span class="error">This address can't be read: it isn't a public one.</span>`;
+  if (c.status === "unreadable")
+    return html`<span class="error">Couldn't read this calendar. Around here leaves it out.</span>`;
+  if (c.fetchedAt === null) return html`<span class="muted">Not read yet.</span>`;
+  if (c.events === undefined) return html``;
+  return html`<span class="muted">${c.events === 1 ? "1 event" : `${c.events} events`} in the next 60 days</span>`;
+}
+
+const when = (at: string) => at.slice(0, 16).replace("T", " ");
+
+function waitingItem(w: Waiting, csrf: Html): Html {
+  const about = aboutOf(w);
+  const own =
+    w.calendarName !== null && w.calendarName !== w.name
+      ? html` <span class="muted">· it calls itself ${w.calendarName}</span>`
+      : "";
+  const act = (what: "approve" | "decline", label: string) =>
+    html`<form method="post" action="${CURATE_PATH}/${w.id}/${what}">${csrf}<button type="submit">${label}</button></form>`;
+  return html`<li><strong>${w.name}</strong>${about === "" ? "" : html` <span class="muted">· ${about}</span>`}${own}<br />
+${readLine(w)}<br />
+<a href="${w.url}" rel="noreferrer noopener" class="muted">${w.url}</a><br />
+<span class="muted">Suggested by ${w.suggestedBy}, ${when(w.createdAt)}</span><br />
+${act("approve", "Approve")} ${act("decline", "Decline")}</li>`;
+}
+
+const DONE: Readonly<Record<LogLine["action"], string>> = {
+  listed: "listed",
+  approved: "approved",
+  declined: "declined",
+  removed: "removed",
+  changed: "changed",
+};
+
+function logItem(x: LogLine): Html {
+  const who =
+    x.actor === "organizer"
+      ? "Its organizer"
+      : x.actorEmail === null
+        ? "A former curator"
+        : x.actorEmail;
+  return html`<li><span class="muted">${when(x.at)}</span> · ${who} ${DONE[x.action]} <strong>${x.name}</strong> <a href="${x.url}" rel="noreferrer noopener" class="muted">${x.url}</a></li>`;
+}
+
+async function curatePage(deps: DirectoryDeps, me: SignedIn): Promise<Html> {
+  const waiting = await waitingSuggestions(deps.storage);
+  const listed = await listings(deps.storage);
+  const log = await directoryLog(deps.storage);
+  const csrf = html`<input type="hidden" name="csrf" value="${me.csrfToken}" />`;
+  return html`${STYLE}<h1>Curating the directory</h1>
+<p class="muted">Only curators see this page: the instance's operators, and whom they name. Approving lists a calendar as suggested by a member; deciding either way forgets who suggested it. Removing is at once, and whoever follows a removed calendar keeps it.</p>
+<p><a href="${DIRECTORY_PATH}">Around here</a></p>
+<h2>Waiting</h2>
+${waiting.length === 0 ? html`<p class="muted">Nothing waits.</p>` : html`<ul class="listings">${waiting.map((w) => waitingItem(w, csrf))}</ul>`}
+<h2>Listed</h2>
+${
+  listed.length === 0
+    ? html`<p class="muted">Nothing is listed yet.</p>`
+    : html`<ul class="listings">${listed.map((l) => {
+        const about = aboutOf(l);
+        return html`<li><strong>${l.name}</strong>${about === "" ? "" : html` <span class="muted">· ${about}</span>`}<br />
+<span class="muted">${l.addedBy === "organizer" ? "Added by its organizer" : "Suggested by a member"}</span>${l.status === "ok" ? "" : html` · ${readLine(l)}`}<br />
+<a href="${l.url}" rel="noreferrer noopener" class="muted">${l.url}</a><br />
+<form method="post" action="${CURATE_PATH}/listings/${l.calendarId}/remove">${csrf}<button type="submit">Remove</button></form></li>`;
+      })}</ul>`
+}
+<h2>Log</h2>
+<p class="muted">What was listed, declined or removed, by whom, and when; kept a year. It never says who suggested a calendar or who asked for a removal.</p>
+${log.length === 0 ? html`<p class="muted">Nothing yet.</p>` : html`<ul>${log.map(logItem)}</ul>`}`;
+}
+
 /** The signed-in person; for anyone else the directory doesn't exist (rc71: 404, not sign-in). */
 async function member(c: Context<AppEnv>): Promise<SignedIn | Response> {
   return c.get("signedIn") ?? (await c.notFound());
 }
 
 export function registerDirectoryRoutes(app: Hono<AppEnv>, deps: DirectoryDeps): void {
+  /** A curator; for anyone else the curators' page doesn't exist (404). */
+  const curator = async (c: Context<AppEnv>): Promise<SignedIn | Response> => {
+    const me = await member(c);
+    if (me instanceof Response) return me;
+    return (await isCurator(deps.storage, deps.capabilities ?? EVERYTHING, me))
+      ? me
+      : await c.notFound();
+  };
+
+  app.get(CURATE_PATH, async (c) => {
+    const me = await curator(c);
+    if (me instanceof Response) return me;
+    c.header("Cache-Control", "private, no-store");
+    return c.html(page(c, "Curating the directory", await curatePage(deps, me)));
+  });
+
+  /** A curator's POST: verified, then `act`; back to the page either way, as another may have decided. */
+  const curating =
+    (act: (curatorId: string, key: string, now: string) => Promise<unknown>) =>
+    async (c: Context<AppEnv>) => {
+      const me = await curator(c);
+      if (me instanceof Response) return me;
+      const form = await c.req.parseBody();
+      if (!(await verifyFormCsrf(me, form))) return rejectedPage(c, form);
+      await act(me.personId, c.req.param("id") ?? "", deps.now());
+      return c.redirect(CURATE_PATH, 303);
+    };
+  app.post(
+    `${CURATE_PATH}/:id/approve`,
+    curating((curatorId, requestId, now) => approve(deps.storage, { requestId, curatorId, now })),
+  );
+  app.post(
+    `${CURATE_PATH}/:id/decline`,
+    curating((curatorId, requestId, now) => decline(deps.storage, { requestId, curatorId, now })),
+  );
+  app.post(
+    `${CURATE_PATH}/listings/:id/remove`,
+    curating((curatorId, calendarId, now) =>
+      removeListing(deps.storage, { calendarId, curatorId, now }),
+    ),
+  );
+
   app.get(DIRECTORY_PATH, async (c) => {
     const me = await member(c);
     if (me instanceof Response) return me;

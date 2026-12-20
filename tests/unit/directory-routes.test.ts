@@ -4,14 +4,16 @@ import { stmt } from "../../src/db/port.js";
 import { approve, MAX_WAITING } from "../../src/following/directory.js";
 import type { PublicGet, PublicResponse } from "../../src/following/fetch.js";
 import { findOrCreatePerson } from "../../src/people/person.js";
-import { DIRECTORY_PATH } from "../../src/web/routes/directory.js";
+import { CURATE_PATH, DIRECTORY_PATH } from "../../src/web/routes/directory.js";
 import { FOLLOWING_PATH } from "../../src/web/routes/following.js";
+import { OPERATOR_PATH } from "../../src/web/routes/operator.js";
 import { addAccount, type Browser, browser, home, post } from "../property/one-browser.js";
 
 // The directory page (DESIGN §10 rc71 *Around here*, D2b): for everyone signed in and nobody
 // else; what is listed, each with Follow; suggesting, which waits for a curator and is read at
 // once; your own suggestions with Withdraw; and where to ask for a removal. Every action a POST
-// form with its CSRF, the GET writing nothing.
+// form with its CSRF, the GET writing nothing. D2c: the curators' page, for curators only —
+// Approve, Decline, Remove and the log — and naming curators on the operator page.
 
 const NOW = "2026-12-20T12:00:00.000Z";
 const URL_ICS = "https://club.example/swing.ics";
@@ -223,4 +225,129 @@ it("a form without its CSRF token changes nothing", async () => {
   const res = await b.request(`${DIRECTORY_PATH}/suggest`, suggestion("wrong"));
   expect(res.status).toBe(403);
   expect(b.writes).toBe(before);
+});
+
+const OPERATORS = { default: "all", operators: ["op@example.org"] } as const;
+
+/** An operator and a member, each signed in; the member has suggested the swing school. */
+async function curating() {
+  const op = await browser({ now: () => NOW, publicGet: serving().get, capabilities: OPERATORS });
+  const opCsrf = await signedIn(op, "op@example.org");
+  const ann = op.another();
+  const annCsrf = await signedIn(ann, "ann@example.org");
+  await ann.request(`${DIRECTORY_PATH}/suggest`, suggestion(annCsrf));
+  const [row] = await op.storage.query(stmt("SELECT id, calendar_id FROM directory_request"));
+  return { op, opCsrf, ann, annCsrf, id: String(row?.id), calendarId: String(row?.calendar_id) };
+}
+
+it("the curators' page is for curators only: 404 for members and for anyone signed out", async () => {
+  const { op, ann, annCsrf, id } = await curating();
+  expect((await ann.request(CURATE_PATH)).status).toBe(404);
+  expect(await page(ann)).not.toContain(CURATE_PATH);
+  const before = ann.writes;
+  expect((await ann.request(`${CURATE_PATH}/${id}/approve`, post({ csrf: annCsrf }))).status).toBe(
+    404,
+  );
+  expect(ann.writes).toBe(before);
+  const out = op.another();
+  expect((await out.request(CURATE_PATH)).status).toBe(404);
+  // The operator is a curator; the directory leads them to it, and the GET writes nothing.
+  expect(await page(op)).toContain(`<a href="${CURATE_PATH}">Curate the directory</a>`);
+  const w = op.writes;
+  const res = await op.request(CURATE_PATH);
+  expect(res.status).toBe(200);
+  expect(res.headers.get("cache-control")).toBe("private, no-store");
+  const text = await res.text();
+  expect(text).toContain("<h1>Curating the directory</h1>");
+  // What waits, who suggested it, and what the calendar holds.
+  expect(text).toContain(
+    '<strong>Swing school</strong> <span class="muted">· Brno · dance, swing</span>',
+  );
+  expect(text).toContain("Suggested by ann@example.org");
+  expect(text).toContain("1 event in the next 60 days");
+  expect(text).toContain(`action="${CURATE_PATH}/${id}/approve"`);
+  expect(op.writes).toBe(w);
+});
+
+it("approving lists it; the log says who approved it, never who suggested it", async () => {
+  const { op, opCsrf, ann, id, calendarId } = await curating();
+  const res = await op.request(`${CURATE_PATH}/${id}/approve`, post({ csrf: opCsrf }));
+  expect(res.status).toBe(303);
+  expect(res.headers.get("location")).toBe(CURATE_PATH);
+  // Approved twice (another curator first): nothing more happens.
+  await op.request(`${CURATE_PATH}/${id}/approve`, post({ csrf: opCsrf }));
+  const text = await (await op.request(CURATE_PATH)).text();
+  expect(text).toContain("Nothing waits.");
+  expect(text).toContain(`action="${CURATE_PATH}/listings/${calendarId}/remove"`);
+  const log = /<h2>Log<\/h2>[\s\S]*$/.exec(text)?.[0] ?? "";
+  expect(log).toContain("op@example.org approved <strong>Swing school</strong>");
+  expect(log).not.toContain("ann@");
+  expect((log.match(/approved/g) ?? []).length).toBe(1);
+  expect(await page(ann)).toContain("Suggested by a member");
+});
+
+it("declining and removing are at once, and logged", async () => {
+  const { op, opCsrf, ann, annCsrf, id } = await curating();
+  await op.request(`${CURATE_PATH}/${id}/decline`, post({ csrf: opCsrf }));
+  await ann.request(`${DIRECTORY_PATH}/suggest`, suggestion(annCsrf, { name: "Swing again" }));
+  const [row] = await op.storage.query(stmt("SELECT id, calendar_id FROM directory_request"));
+  await op.request(`${CURATE_PATH}/${String(row?.id)}/approve`, post({ csrf: opCsrf }));
+  expect(await page(ann)).toContain("<strong>Swing again</strong>");
+  const removed = await op.request(
+    `${CURATE_PATH}/listings/${String(row?.calendar_id)}/remove`,
+    post({ csrf: opCsrf }),
+  );
+  expect(removed.status).toBe(303);
+  expect(await page(ann)).toContain("Nothing is listed yet.");
+  const text = await (await op.request(CURATE_PATH)).text();
+  for (const line of [
+    "op@example.org declined <strong>Swing school</strong>",
+    "op@example.org approved <strong>Swing again</strong>",
+    "op@example.org removed <strong>Swing again</strong>",
+  ])
+    expect(text).toContain(line);
+});
+
+it("a curator's form without its CSRF token changes nothing", async () => {
+  const { op, id } = await curating();
+  const before = op.writes;
+  expect((await op.request(`${CURATE_PATH}/${id}/approve`, post({ csrf: "wrong" }))).status).toBe(
+    403,
+  );
+  expect(op.writes).toBe(before);
+});
+
+it("an operator names a curator on the operator page, and removes them; both logged", async () => {
+  const { op, opCsrf, ann } = await curating();
+  const named = await op.request(
+    `${OPERATOR_PATH}/curators`,
+    post({ csrf: opCsrf, email: "Ann@Example.org" }),
+  );
+  expect(named.status).toBe(303);
+  let text = await (await op.request(OPERATOR_PATH)).text();
+  expect(text).toContain("<h2>Curators</h2>");
+  expect(text).toContain("Curate the directory to ann@example.org");
+  // Ann curates now.
+  expect((await ann.request(CURATE_PATH)).status).toBe(200);
+  const annId = /name="person" value="([^"]+)" \/><button type="submit">Remove<\/button>/.exec(
+    text,
+  )?.[1];
+  expect(annId).toBeDefined();
+  await op.request(`${OPERATOR_PATH}/curators/remove`, post({ csrf: opCsrf, person: annId ?? "" }));
+  text = await (await op.request(OPERATOR_PATH)).text();
+  expect(text).toContain("Curate the directory from ann@example.org");
+  expect((await ann.request(CURATE_PATH)).status).toBe(404);
+  // Not an address: refused, nothing named.
+  const bad = await op.request(`${OPERATOR_PATH}/curators`, post({ csrf: opCsrf, email: "nope" }));
+  expect(bad.status).toBe(400);
+  // A member can't name one.
+  const annCsrf = (await home(ann)).csrf;
+  expect(
+    (
+      await ann.request(
+        `${OPERATOR_PATH}/curators`,
+        post({ csrf: annCsrf, email: "x@example.org" }),
+      )
+    ).status,
+  ).toBe(404);
 });
