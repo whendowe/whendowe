@@ -8,6 +8,7 @@ import {
   EVERYTHING,
   grantCapability,
   isOperator,
+  type LoggedGrant,
   listCapabilityChanges,
   listGrants,
   revokeCapability,
@@ -39,6 +40,8 @@ const LABEL: Record<Capability, string> = {
   calendar_sync: "Connect Google Calendar",
   long_history: "History older than 90 days",
 };
+/** The log's lines name a capability, or (rc71) curating the directory. */
+const LOGGED: Record<LoggedGrant, string> = { ...LABEL, curate: "Curate the directory" };
 
 function operatorPage(
   c: Context<AppEnv>,
@@ -94,7 +97,7 @@ ${
     ? html`<p class="muted">Nothing yet.</p>`
     : html`<ul>${changes.map(
         (x) =>
-          html`<li><span class="muted">${x.at.slice(0, 16).replace("T", " ")}</span> · ${x.actorEmail ?? "a former operator"} ${x.action} ${LABEL[x.capability]} ${x.action === "granted" ? "to" : "from"} ${x.email ?? "a deleted account"}</li>`,
+          html`<li><span class="muted">${x.at.slice(0, 16).replace("T", " ")}</span> · ${x.actorEmail ?? "a former operator"} ${x.action} ${LOGGED[x.capability]} ${x.action === "granted" ? "to" : "from"} ${x.email ?? "a deleted account"}</li>`,
       )}</ul>`
 }`,
   );

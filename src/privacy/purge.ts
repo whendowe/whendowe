@@ -336,6 +336,14 @@ async function pastPlans(storage: StoragePort, now: string): Promise<string[]> {
 }
 
 /**
+ * The calendars still wanted (rc56, rc71): followed by someone, listed in the instance's
+ * directory, or waited for by a suggestion or an organizer's code. A constant fragment.
+ */
+export const WANTED_CALENDARS = `SELECT calendar_id FROM calendar_follow
+  UNION SELECT calendar_id FROM directory_listing
+  UNION SELECT calendar_id FROM directory_request`;
+
+/**
  * Rows whose time is up, within a day: sign-in links (every address ever typed into the
  * form), sessions, answer and vote links and invites a day after they expire or were revoked —
  * the day keeps the per-address and per-group rate windows whole — mail_send rows from
@@ -349,12 +357,10 @@ async function pastPlans(storage: StoragePort, now: string): Promise<string[]> {
 /**
  * Delete every followed calendar nobody follows any more (rc56), with its events: after a stop,
  * and in the retention pass, since a person's or group's deletion takes their follows by cascade.
+ * rc71: one the directory lists, or a suggestion or code waits for, is still wanted.
  */
 export function unfollowedSweep(): SqlStatement {
-  return stmt(
-    `DELETE FROM followed_calendar
-     WHERE NOT EXISTS (SELECT 1 FROM calendar_follow f WHERE f.calendar_id = followed_calendar.id)`,
-  );
+  return stmt(`DELETE FROM followed_calendar WHERE id NOT IN (${WANTED_CALENDARS})`);
 }
 
 async function expired(storage: StoragePort, now: string): Promise<number> {
@@ -434,8 +440,7 @@ async function expired(storage: StoragePort, now: string): Promise<number> {
             EXISTS (SELECT 1 FROM ask_draft WHERE updated_at < ?) AS ask,
             EXISTS (SELECT 1 FROM held_action WHERE taken_at < ?) AS held,
             EXISTS (SELECT 1 FROM erasure_ledger WHERE erased_at < ?) AS ledger,
-            EXISTS (SELECT 1 FROM followed_calendar c
-                    WHERE NOT EXISTS (SELECT 1 FROM calendar_follow f WHERE f.calendar_id = c.id))
+            EXISTS (SELECT 1 FROM followed_calendar WHERE id NOT IN (${WANTED_CALENDARS}))
               AS followed`,
     params: [
       dayAgo,
