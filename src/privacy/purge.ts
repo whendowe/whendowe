@@ -338,6 +338,9 @@ async function pastPlans(storage: StoragePort, now: string): Promise<string[]> {
 /** rc71: how long an organizer's code waits to be found (following/organizer.ts). */
 export const CODE_DAYS = 7;
 
+/** rc71: how long the curators' log keeps a line (DESIGN §10 *Around here*: a year). */
+export const DIRECTORY_LOG_DAYS = 365;
+
 /**
  * The calendars still wanted (rc56, rc71): followed by someone, listed in the instance's
  * directory, or waited for by a suggestion or an organizer's code. A constant fragment.
@@ -434,6 +437,14 @@ async function expired(storage: StoragePort, now: string): Promise<number> {
         params: [cutoff(now, CODE_DAYS)],
       },
     },
+    // rc71: the curators' log keeps a year.
+    {
+      flag: "dirlog",
+      stmt: {
+        sql: "DELETE FROM directory_log WHERE at < ?",
+        params: [cutoff(now, DIRECTORY_LOG_DAYS)],
+      },
+    },
     // rc56: a followed calendar nobody follows any more — its last follower's account or group
     // went by cascade — goes, with its events (a cache).
     { flag: "followed", stmt: unfollowedSweep() },
@@ -454,6 +465,7 @@ async function expired(storage: StoragePort, now: string): Promise<number> {
             EXISTS (SELECT 1 FROM erasure_ledger WHERE erased_at < ?) AS ledger,
             EXISTS (SELECT 1 FROM directory_request WHERE kind = 'claim' AND created_at < ?)
               AS claim,
+            EXISTS (SELECT 1 FROM directory_log WHERE at < ?) AS dirlog,
             EXISTS (SELECT 1 FROM followed_calendar WHERE id NOT IN (${WANTED_CALENDARS}))
               AS followed`,
     params: [
@@ -472,6 +484,7 @@ async function expired(storage: StoragePort, now: string): Promise<number> {
       dayAgo,
       ledgerBefore,
       cutoff(now, CODE_DAYS),
+      cutoff(now, DIRECTORY_LOG_DAYS),
     ],
   });
   // A code going may leave its calendar unwanted: the calendars' sweep runs after it too.

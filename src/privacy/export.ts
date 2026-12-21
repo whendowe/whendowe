@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { StoragePort } from "../db/port.js";
 import { canSee } from "../events/participation.js";
 import { listFeeds, listKeptLinks, TIER_WORDS } from "../feeds/feed.js";
+import { readTopics } from "../following/directory.js";
 import { sentThisMonth } from "../mail/capped.js";
 import { visibilitySchema } from "../people/invite.js";
 import { listKnownPeople } from "../people/known.js";
@@ -315,6 +316,72 @@ export async function exportPerson(storage: StoragePort, personId: string, now: 
        WHERE f.person_id = ? ORDER BY f.created_at, f.id`,
       [personId],
     ),
+    // rc71: the instance's directory — the calendars you added as their organizer, what you
+    // asked for that still waits (a suggestion for a curator, or a code to be found), whether
+    // you're named a curator, and the calendars you left out of your Around here. Never the
+    // curators' log: it is the curators', and a decided suggestion no longer says it was yours.
+    directory: {
+      listed_by_you: (
+        await all(
+          storage,
+          {
+            link: z.string(),
+            name: z.string(),
+            area: nullable,
+            topics: z.string(),
+            listed_at: z.string(),
+          },
+          `SELECT c.url AS link, l.name, l.area, l.topics, l.listed_at
+           FROM directory_listing l JOIN followed_calendar c ON c.id = l.calendar_id
+           WHERE l.organizer_id = ? ORDER BY l.listed_at, l.calendar_id`,
+          [personId],
+        )
+      ).map((l) => ({ ...l, topics: readTopics(l.topics) })),
+      waiting: (
+        await all(
+          storage,
+          {
+            kind: z.enum(["suggest", "claim"]),
+            link: z.string(),
+            name: z.string(),
+            area: nullable,
+            topics: z.string(),
+            code: nullable,
+            created_at: z.string(),
+          },
+          `SELECT r.kind, c.url AS link, r.name, r.area, r.topics, r.code, r.created_at
+           FROM directory_request r JOIN followed_calendar c ON c.id = r.calendar_id
+           WHERE r.person_id = ? ORDER BY r.created_at, r.id`,
+          [personId],
+        )
+      ).map((r) => ({
+        what: r.kind === "claim" ? "a code to be found in it" : "a suggestion for a curator",
+        link: r.link,
+        name: r.name,
+        area: r.area,
+        topics: readTopics(r.topics),
+        ...(r.code === null ? {} : { code: r.code }),
+        asked_at: r.created_at,
+      })),
+      named_curator:
+        (
+          await all(
+            storage,
+            { created_at: z.string() },
+            "SELECT created_at FROM directory_curator WHERE person_id = ?",
+            [personId],
+          )
+        ).map((x) => x.created_at)[0] ?? null,
+      left_out_of_around_here: (
+        await all(
+          storage,
+          { link: z.string() },
+          `SELECT c.url AS link FROM directory_hidden h JOIN followed_calendar c ON c.id = h.calendar_id
+           WHERE h.person_id = ? ORDER BY c.url`,
+          [personId],
+        )
+      ).map((h) => h.link),
+    },
     // How many emails you caused to other addresses this month (rc37): all the mail cap
     // keeps about you, and only until the month is over.
     emails_you_caused_this_month: await sentThisMonth(storage, personId, now),
