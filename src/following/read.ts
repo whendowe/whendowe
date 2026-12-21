@@ -10,8 +10,11 @@ import { MAX_OCCURRENCES, parseRRule, upcomingOccurrences } from "../recurrence.
 // (rc57). One event that can't be read is left out and counted; a feed with nothing readable,
 // or that isn't a calendar at all, is unreadable — never half-applied.
 
-/** How far ahead a followed calendar's events are kept (rc56). */
-export const KEEP_DAYS = 60;
+/**
+ * How far ahead a followed calendar's events are kept: What's on's longest reach (rc72, in place
+ * of rc56's 60), from the 1st of a 31-day month to the end of a next month of 31.
+ */
+export const KEEP_DAYS = 62;
 
 /** At most this many occurrences are kept per calendar; the rest count as left out. */
 export const MAX_KEPT = 2000;

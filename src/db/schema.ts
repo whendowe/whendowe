@@ -1210,7 +1210,7 @@ export const calendarFollow = sqliteTable(
   ],
 );
 
-// A followed calendar's events in the window kept (today to 60 days ahead), one row per
+// A followed calendar's events in the window kept (today to KEEP_DAYS ahead), one row per
 // occurrence: uid is the feed's UID, and for a date of a series its original start too.
 // Wall-clock times as everywhere (§10); a UTC time in the feed is kept in the feed's zone.
 export const followedEvent = sqliteTable(

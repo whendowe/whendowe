@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+
 import type { Context, Hono } from "hono";
 import { z } from "zod";
 import type { StoragePort } from "../../db/port.js";
@@ -17,6 +18,7 @@ import {
   stopFollowing,
 } from "../../following/follow.js";
 import { followableLink, type LinkRefusal, MAX_LINK_LENGTH } from "../../following/link.js";
+import { KEEP_DAYS } from "../../following/read.js";
 import { listGroupsFor } from "../../people/group.js";
 import { DIRECTORY_PATH, type Html, html, WHATS_ON_VIEW } from "../layout.js";
 import {
@@ -107,7 +109,7 @@ function statusLine(f: FollowShown): Html {
       : f.leftOut === 1
         ? " · 1 event we couldn't read is left out"
         : ` · ${f.leftOut} events we couldn't read are left out`;
-  return html`<span class="muted">${events} in the next 60 days${left}</span>`;
+  return html`<span class="muted">${events} in the next ${KEEP_DAYS} days${left}</span>`;
 }
 
 function changeForms(f: FollowShown, csrf: string): Html {

@@ -7,7 +7,7 @@ import { listEventsFor } from "../../events/event.js";
 import { hideTold } from "../../events/tell.js";
 import { hideFromAroundHere } from "../../following/directory.js";
 import { go, goingFields, undoGoing } from "../../following/going.js";
-import { followedEvent, type OnEvent } from "../../following/whats-on.js";
+import { followedEvent, type OnEvent, whatsOnUntil } from "../../following/whats-on.js";
 import { holdAction } from "../../held.js";
 import { uuidv7 } from "../../ids.js";
 import { type KnownPerson, listKnownPeople } from "../../people/known.js";
@@ -210,7 +210,9 @@ async function clashesWith(deps: WhatsOnDeps, me: SignedIn, e: OnEvent): Promise
   const now = deps.now();
   return clashNames(
     e,
-    namedBusy(splitEvents(await listEventsFor(deps.storage, me.personId), now).soon),
+    namedBusy(
+      splitEvents(await listEventsFor(deps.storage, me.personId), now, whatsOnUntil(now)).soon,
+    ),
   );
 }
 

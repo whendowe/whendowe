@@ -3,6 +3,7 @@ import { Temporal } from "temporal-polyfill";
 import { z } from "zod";
 import type { StoragePort } from "../db/port.js";
 import { stmt } from "../db/port.js";
+import { listUntil } from "../events/day-list.js";
 import { type ToldOpenEvent, toldGoingTo, toldOpenEvents } from "../events/tell.js";
 import { type Busy, ownBusy } from "../feeds/busy.js";
 import { listKnownPeople } from "../people/known.js";
@@ -10,16 +11,26 @@ import { type AroundHere, aroundHere, aroundHereCalendar } from "./directory.js"
 import { type FollowColour, followsFor } from "./follow.js";
 import { followedKey, type Going, goingAll, goingTo } from "./going.js";
 
-// What's on when you're free (DESIGN §10 rc58): the next two weeks of what the calendars you
-// and your groups follow hold, at whatever time it is, each event once. What overlaps anything
+// What's on when you're free (DESIGN §10 rc58): what the calendars you and your groups follow
+// hold, from now to the end of next month (rc72), at whatever time it is, each event once. What overlaps anything
 // of yours is marked, and the page leaves it out unless clashes are shown. An overlap is
 // between instants, so no zone is kept: a followed event's times are its calendar's wall clock
 // in its own zone, and yours are asked for in UTC. An all-day event is days: it clashes with a
 // whole day of yours and nothing shorter, and a timed one with a whole day of yours on its own
 // date. A time a feed gives with no zone is read as UTC.
 
-/** How far ahead the page looks (rc58: the next two weeks). */
-export const WHATS_ON_DAYS = 14;
+/**
+ * How far ahead the page looks (rc72): to the end of next month, in UTC days as the busy times
+ * are asked for. The instant the month after next begins; at most 62 days on.
+ */
+export function whatsOnUntil(now: string): string {
+  const today = Temporal.Instant.from(now).toZonedDateTimeISO("UTC").toPlainDate();
+  return today.with({ day: 1 }).add({ months: 2 }).toZonedDateTime("UTC").toInstant().toString();
+}
+
+/** The last day before `until`: the day it is in, or the one before if it is its midnight. */
+const lastDayBefore = (until: Temporal.Instant) =>
+  until.subtract({ nanoseconds: 1 }).toZonedDateTimeISO("UTC").toPlainDate();
 
 /** A followed event as someone who follows its calendar sees it. */
 export interface OnEvent {
@@ -180,11 +191,14 @@ function onEvent(
 }
 
 /**
- * The busy times the page is checked against, as a GET /busy query (rc58): UTC days, with a
- * day either side, as an event's own date may be a day off UTC's. The page's script asks for
- * the same range, for Google's part.
+ * The busy times the days from `now` to `until` are checked against, as a GET /busy query
+ * (rc58): UTC days, with a day either side, as an event's own date may be a day off UTC's. The
+ * page's script asks for the same range, for Google's part: at most MAX_BUSY_DAYS (rc72).
  */
-export function busyRange(now: string): {
+export function busyRange(
+  now: string,
+  until: string,
+): {
   readonly from: string;
   readonly to: string;
   readonly tz: "UTC";
@@ -192,14 +206,19 @@ export function busyRange(now: string): {
   const today = Temporal.Instant.from(now).toZonedDateTimeISO("UTC").toPlainDate();
   return {
     from: today.subtract({ days: 1 }).toString(),
-    to: today.add({ days: WHATS_ON_DAYS + 1 }).toString(),
+    to: lastDayBefore(Temporal.Instant.from(until)).add({ days: 1 }).toString(),
     tz: "UTC",
   };
 }
 
-/** Your busy times over the days around `now` that the page can reach, in UTC. */
-function busyAround(storage: StoragePort, personId: string, now: string): Promise<Busy[]> {
-  return ownBusy(storage, personId, busyRange(now), now);
+/** Your busy times over the days from `now` to `until`, and a day either side, in UTC. */
+function busyAround(
+  storage: StoragePort,
+  personId: string,
+  now: string,
+  until: string,
+): Promise<Busy[]> {
+  return ownBusy(storage, personId, busyRange(now, until), now);
 }
 
 const EVENT_COLUMNS = `e.calendar_id, e.uid, e.title, e.location, e.description, e.url,
@@ -214,18 +233,19 @@ const FOLLOWED = `SELECT f.calendar_id FROM calendar_follow f
 const aroundCalendar = (a: AroundHere): Calendar => ({ name: a.name, url: a.url, colour: "f6" });
 
 /**
- * What's on from `now` for WHATS_ON_DAYS, from what `personId` follows, by start; each event
- * once; cancelled ones left out. With `around` (rc71 D4), the listed calendars of their Around
- * here too, unranked, in the same order of time. Reads only.
+ * What's on from `now` to `until` — home's days by default (rc62), the page's whatsOnUntil
+ * (rc72) — from what `personId` follows, by start; each event once; cancelled ones left out.
+ * With `around` (rc71 D4), the listed calendars of their Around here too, unranked, in the same
+ * order of time. Reads only.
  */
 export async function whatsOn(
   storage: StoragePort,
   personId: string,
   now: string,
-  options: { readonly around?: boolean } = {},
+  options: { readonly around?: boolean; readonly until?: string } = {},
 ): Promise<OnEvent[]> {
   const from = Temporal.Instant.from(now);
-  const until = from.add({ hours: 24 * WHATS_ON_DAYS });
+  const until = Temporal.Instant.from(options.until ?? listUntil(now));
   // Wall clocks differ by at most a day across zones, so a day's margin each way finds every
   // candidate by its stored text; each is then checked by its own instants.
   const utc = (i: Temporal.Instant) => i.toZonedDateTimeISO("UTC").toPlainDate();
@@ -241,7 +261,7 @@ export async function whatsOn(
   );
   const [calendars, busy, going, told, toldOpen, followedRows, aroundRows] = await Promise.all([
     calendarsOf(storage, personId),
-    busyAround(storage, personId, now),
+    busyAround(storage, personId, now, until.toString()),
     goingAll(storage, personId),
     toldNames(storage, personId),
     toldOpenEvents(storage, personId),
@@ -282,7 +302,7 @@ export async function whatsOn(
   ];
   const toldCalendars = new Map(toldOnly.map((t) => [t.calendarId, toldCalendar(t)]));
   const today = from.toZonedDateTimeISO("UTC").toPlainDate();
-  const lastDay = until.toZonedDateTimeISO("UTC").toPlainDate();
+  const lastDay = lastDayBefore(until);
   const events: OnEvent[] = [];
   for (const { row, from: source } of rows) {
     const r = rowSchema.parse(row);
@@ -382,7 +402,7 @@ export async function followedEvent(
     const t = (await toldOpenEvents(storage, personId)).find((x) => x.key === key);
     if (t === undefined) return null;
     const [busy, going, told] = await Promise.all([
-      busyAround(storage, personId, now),
+      busyAround(storage, personId, now, whatsOnUntil(now)),
       goingTo(storage, personId, { calendarId, uid }),
       toldNames(storage, personId),
     ]);
@@ -405,7 +425,7 @@ export async function followedEvent(
   if (row === undefined) return null;
   const r = rowSchema.extend({ status: z.enum(["confirmed", "cancelled"]) }).parse(row);
   const [busy, going, told] = await Promise.all([
-    busyAround(storage, personId, now),
+    busyAround(storage, personId, now, whatsOnUntil(now)),
     goingTo(storage, personId, { calendarId, uid }),
     toldNames(storage, personId),
   ]);

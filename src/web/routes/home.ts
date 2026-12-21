@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+
 import type { Hono } from "hono";
+import { Temporal } from "temporal-polyfill";
 import type { StoragePort } from "../../db/port.js";
 import {
   byDay,
@@ -7,6 +9,7 @@ import {
   type EventNeed,
   eventNeed,
   LIST_DAYS,
+  listUntil,
   placeOf,
   splitEvents,
   threadNeed,
@@ -14,7 +17,7 @@ import {
 import { type EventAccess, listEventsFor } from "../../events/event.js";
 import type { Answer } from "../../events/poll.js";
 import { goingFields, undoable } from "../../following/going.js";
-import { busyRange, type OnEvent, WHATS_ON_DAYS, whatsOn } from "../../following/whats-on.js";
+import { busyRange, type OnEvent, whatsOn, whatsOnUntil } from "../../following/whats-on.js";
 import { type AskDraft, listAskDrafts } from "../../plans/ask.js";
 import { listPlans } from "../../plans/plan.js";
 import { decidesByConsensus, findThreadForMember, listThreadsFor } from "../../plans/thread.js";
@@ -291,12 +294,15 @@ async function whatsOnList(deps: HomeDeps, me: SignedIn, view: HomeView): Promis
   const showClashes = view.clashes;
   const google = view.google;
   const now = deps.now();
+  // rc72: from now to the end of next month, and what of yours clashes named that far.
+  const until = whatsOnUntil(now);
+  const reach = reachText(until);
   const ctx = await rowContext(deps, me, showClashes ? "clashes" : "on", view.went, view.around);
   const [events, all] = await Promise.all([
     listEventsFor(deps.storage, me.personId),
-    whatsOn(deps.storage, me.personId, now, { around: view.around }),
+    whatsOn(deps.storage, me.personId, now, { around: view.around, until }),
   ]);
-  const yours = namedBusy(splitEvents(events, now).soon);
+  const yours = namedBusy(splitEvents(events, now, until).soon);
   // rc70: With people I know — rows where someone whose answer you may read is going. A lever,
   // not a ranking: the list stays in order of time.
   const base = view.known ? all.filter((e) => e.toldGoing.length > 0) : all;
@@ -316,7 +322,7 @@ async function whatsOnList(deps: HomeDeps, me: SignedIn, view: HomeView): Promis
     : html`<p data-clash-toggle="${hidden}"${hidden === 0 ? " hidden" : ""}><a href="${WHATS_ON_VIEW}&amp;clashes=1${known}${aroundQ}">Show what clashes</a> <span class="muted" data-clash-count>(${
         hidden === 1 ? "1 event overlaps" : `${hidden} events overlap`
       } something of yours)</span></p>`;
-  const intro = html`<p class="muted intro">The next ${WHATS_ON_DAYS} days from the calendars you and your groups follow, when you're free: what overlaps something of yours is left out. <a href="${FOLLOWING_PATH}">Calendars you follow</a></p>`;
+  const intro = html`<p class="muted intro">From now to ${reach}, from the calendars you and your groups follow, when you're free: what overlaps something of yours is left out. <a href="${FOLLOWING_PATH}">Calendars you follow</a></p>`;
   const noscript = google
     ? html`<noscript><p class="small muted">Without JavaScript, your Google busy times aren't counted.</p></noscript>`
     : "";
@@ -329,20 +335,28 @@ async function whatsOnList(deps: HomeDeps, me: SignedIn, view: HomeView): Promis
     ? html`<p class="around"><a href="${WHATS_ON_VIEW}${clashes}${known}">Hide what's around here</a> <span class="muted">· from <a href="${DIRECTORY_PATH}">the instance's directory</a></span></p>`
     : html`<p class="around"><a href="${WHATS_ON_VIEW}${clashes}${known}&amp;around=1">Show what's around here</a> <span class="muted">· public calendars this instance lists, that you don't follow</span></p>`;
   if (all.length === 0)
-    return html`${head(me, "on")}${intro}${noscript}${around}<p class="muted">Nothing on in the next ${WHATS_ON_DAYS} days from the calendars you follow${view.around ? " or around here" : ""}.</p>`;
+    return html`${head(me, "on")}${intro}${noscript}${around}<p class="muted">Nothing on from now to ${reach} from the calendars you follow${view.around ? " or around here" : ""}.</p>`;
   if (base.length === 0)
-    return html`${head(me, "on")}${intro}${people}${around}<p class="muted">Nobody whose answer you may read is going to anything in the next ${WHATS_ON_DAYS} days.</p>`;
-  const range = busyRange(now);
+    return html`${head(me, "on")}${intro}${people}${around}<p class="muted">Nobody whose answer you may read is going to anything from now to ${reach}.</p>`;
+  const range = busyRange(now, until);
   return html`${FOLLOW_STYLE}${STYLE}${head(me, "on")}
 <div data-whats-on="${BUSY_PATH}" data-from="${range.from}" data-to="${range.to}" data-clashes="${showClashes ? "1" : "0"}">${intro}
 ${noscript}
 ${people}
 ${toggle}
 ${around}
-<p class="muted" data-none${shown.length === 0 ? "" : " hidden"}>Nothing on when you're free in the next ${WHATS_ON_DAYS} days.</p>${days.map(
+<p class="muted" data-none${shown.length === 0 ? "" : " hidden"}>Nothing on when you're free from now to ${reach}.</p>${days.map(
     (d) =>
       html`<h2 class="day">${dayTitle(d.day, d.rows[0]?.when.tzid ?? null, now)}</h2><ul class="one">${d.rows.map((r) => row(r, ctx))}</ul>`,
   )}</div>${whatsOnBusyAssets()}`;
+}
+
+const MONTH = new Intl.DateTimeFormat("en-GB", { month: "long", timeZone: "UTC" });
+
+/** "the end of January": the month whose last day is the last before `until` (rc72). */
+export function reachText(until: string): string {
+  const last = Temporal.Instant.from(until).subtract({ nanoseconds: 1 });
+  return `the end of ${MONTH.format(new Date(last.epochMilliseconds))}`;
 }
 
 /** Which of home's list, and for What's on, whether to show what clashes (rc62). */
@@ -450,7 +464,7 @@ export async function homeList(deps: HomeDeps, me: SignedIn, view: HomeView): Pr
   const days = byDay(soon, now);
   const nothing =
     needs.length === 0 && others.length === 0 && days.length === 0 && split.later.length === 0;
-  const range = busyRange(now);
+  const range = busyRange(now, listUntil(now));
   const ctx = await rowContext(deps, me, "all", view.went);
   const summaries = (list: readonly EventAccess[]) => items(list.map(eventSummary));
 
