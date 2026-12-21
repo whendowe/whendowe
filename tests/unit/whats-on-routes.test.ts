@@ -294,7 +294,7 @@ it("draws each kind of time, and only what each event has", async () => {
   );
   // No clash: nothing after its calendar but Going (rc62).
   expect(page).toContain(
-    `<li class="on fc-f1" data-start="2026-11-22T19:00:00Z" data-end="2026-11-23T00:00:00Z"><span class="when">20:00 – Mon 01:00</span><a href="${sheetPath({ calendarId, uid: "late" }).replace("&", "&amp;")}">Late jam</a> <span class="muted">· Swing &lt;school&gt;</span> <form class="go" method="post" action="${WHATS_ON_PATH}/${calendarId}/going">`,
+    `<li class="on fc-f1" data-start="2026-11-22T19:00:00Z" data-end="2026-11-23T00:00:00Z"><span class="when">20:00 – Mon 01:00</span><a href="${sheetPath({ calendarId, uid: "late" }).replace("&", "&amp;")}">Late jam</a> <span class="muted">· Swing &lt;school&gt;</span><div class="acts"> <form class="go" method="post" action="${WHATS_ON_PATH}/${calendarId}/going">`,
   );
   // All-day: no instants.
   expect(page).toContain(
@@ -444,7 +444,7 @@ it("Going makes an event of yours, a POST with its CSRF; the sheet and the page 
     `<li class="on fc-f1" data-going data-start="2026-11-21T18:00:00Z" data-end="2026-11-21T22:00:00Z">`,
   );
   expect(page).toContain(
-    ` · <a href="/events/${id}">You're going</a> <form class="go" method="get" action="${WHATS_ON_PATH}/${calendarId}/invite"><input type="hidden" name="e" value="tonight" /><input type="hidden" name="from" value="on" /><button type="submit">Invite</button></form></li>`,
+    ` · <a href="/events/${id}">You're going</a><div class="acts"> <form class="go" method="get" action="${WHATS_ON_PATH}/${calendarId}/invite"><input type="hidden" name="e" value="tonight" /><input type="hidden" name="from" value="on" /><button type="submit">Invite</button></form></div></li>`,
   );
   expect(page).not.toContain('Show what clashes</a> <span class="muted" data-clash-count>(1');
   // Other events aren't marked.
