@@ -629,3 +629,98 @@ export async function directoryLog(storage: StoragePort, limit = 200): Promise<L
     };
   });
 }
+
+// ---------------------------------------------------------------------------
+// Around here (D4)
+// ---------------------------------------------------------------------------
+
+/** A listed calendar in someone's Around here: one they don't follow, shown by its listing. */
+export interface AroundHere {
+  readonly calendarId: string;
+  readonly name: string;
+  readonly url: string;
+}
+
+/**
+ * The one check (§10 rc71): a listing is in this person's Around here when its calendar can be
+ * read, they haven't said Not for this calendar, and neither they nor a group of theirs follows
+ * it — a followed one is simply theirs, never shown twice. Binds the person three times.
+ */
+const AROUND_HERE = `SELECT l.calendar_id, l.name, c.url
+       FROM directory_listing l JOIN followed_calendar c ON c.id = l.calendar_id
+       WHERE c.status = 'ok'
+         AND NOT EXISTS (SELECT 1 FROM directory_hidden h
+                         WHERE h.calendar_id = l.calendar_id AND h.person_id = ?)
+         AND NOT EXISTS (SELECT 1 FROM calendar_follow f
+                         LEFT JOIN group_member m ON m.group_id = f.group_id AND m.person_id = ?
+                         WHERE f.calendar_id = l.calendar_id
+                           AND (f.person_id = ? OR m.person_id IS NOT NULL))`;
+
+const aroundHereSchema = z.object({ calendar_id: z.string(), name: z.string(), url: z.string() });
+const aroundHereOf = (r: unknown): AroundHere => {
+  const x = aroundHereSchema.parse(r);
+  return { calendarId: x.calendar_id, name: x.name, url: x.url };
+};
+
+/** Every calendar in this person's Around here. Reads only, and counts nothing. */
+export async function aroundHere(storage: StoragePort, personId: string): Promise<AroundHere[]> {
+  return (
+    await storage.query(stmt(`${AROUND_HERE} ORDER BY l.calendar_id`, personId, personId, personId))
+  ).map(aroundHereOf);
+}
+
+/** One calendar, when it is in this person's Around here; otherwise null. */
+export async function aroundHereCalendar(
+  storage: StoragePort,
+  personId: string,
+  calendarId: string,
+): Promise<AroundHere | null> {
+  const [row] = await storage.query(
+    stmt(`${AROUND_HERE} AND l.calendar_id = ?`, personId, personId, personId, calendarId),
+  );
+  return row === undefined ? null : aroundHereOf(row);
+}
+
+/** Not for this calendar: hidden from this person's Around here, for them only. Listed ones only. */
+export async function hideFromAroundHere(
+  storage: StoragePort,
+  personId: string,
+  calendarId: string,
+): Promise<boolean> {
+  const done = await storage.query(
+    stmt(
+      `INSERT INTO directory_hidden (person_id, calendar_id)
+       SELECT ?, calendar_id FROM directory_listing WHERE calendar_id = ?
+       ON CONFLICT DO NOTHING RETURNING calendar_id`,
+      personId,
+      calendarId,
+    ),
+  );
+  return done.length > 0;
+}
+
+/** Show a calendar in this person's Around here again. */
+export async function showInAroundHere(
+  storage: StoragePort,
+  personId: string,
+  calendarId: string,
+): Promise<void> {
+  await storage.batch([
+    stmt(
+      "DELETE FROM directory_hidden WHERE person_id = ? AND calendar_id = ?",
+      personId,
+      calendarId,
+    ),
+  ]);
+}
+
+/** The calendars this person hid from their Around here. */
+export async function hiddenFromAroundHere(
+  storage: StoragePort,
+  personId: string,
+): Promise<ReadonlySet<string>> {
+  const rows = await storage.query(
+    stmt("SELECT calendar_id FROM directory_hidden WHERE person_id = ?", personId),
+  );
+  return new Set(rows.map((r) => z.object({ calendar_id: z.string() }).parse(r).calendar_id));
+}

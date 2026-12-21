@@ -530,6 +530,14 @@ for (const row of (
     newId: () => (String(row.url).includes("lindy") ? "log-2" : "log-1"),
   });
 pages.directory = DIRECTORY_PATH;
+// Around here in What's on (rc71 D4): the boulder hall is listed and the DM doesn't follow it,
+// so its Saturday meet is added, by its listing's name; its sheet offers Follow this calendar
+// and Not for this calendar.
+const [climbCalendar] = (
+  await client.execute("SELECT id FROM followed_calendar WHERE url LIKE '%climb%'")
+).rows;
+pages["whats-on-around"] = `${WHATS_ON_VIEW}&around=1`;
+pages["whats-on-around-sheet"] = sheetPath({ calendarId: String(climbCalendar?.id), uid: "meet" });
 mkdirSync(OUT, { recursive: true });
 for (const [name, path] of Object.entries(pages)) {
   const res = await app.request(path, { headers: { cookie } });

@@ -19,7 +19,7 @@ import { type AskDraft, listAskDrafts } from "../../plans/ask.js";
 import { listPlans } from "../../plans/plan.js";
 import { decidesByConsensus, findThreadForMember, listThreadsFor } from "../../plans/thread.js";
 import { dayLabel } from "../../plans/weeks.js";
-import { BUSY_PATH, EVENTS_PATH, type Html, html } from "../layout.js";
+import { BUSY_PATH, DIRECTORY_PATH, EVENTS_PATH, type Html, html } from "../layout.js";
 import type { AppEnv, SignedIn } from "../session.js";
 import { whatsOnBusyAssets } from "../whats-on-busy.js";
 import { ASK_PATH } from "./ask.js";
@@ -181,12 +181,17 @@ interface RowContext {
   /** The event Going just made, from `went` (rc62), and whether it can still be undone. */
   readonly went: string | null;
   readonly undo: { readonly calendarId: string; readonly uid: string } | null;
+  /** rc71 D4: What's on shows what's around here, to come back to after Going or Undo. */
+  readonly around: boolean;
 }
+
+const aroundField = (ctx: RowContext) =>
+  ctx.around ? html`<input type="hidden" name="around" value="1" />` : "";
 
 /** Going, posted from a row (rc62): the sheet's Going, coming back to this list. */
 function goingForm(e: OnEvent, ctx: RowContext): Html | string {
   if (e.going !== null || goingFields(e) === null) return "";
-  return html` <form class="go" method="post" action="${WHATS_ON_PATH}/${encodeURIComponent(e.calendarId)}/going"><input type="hidden" name="csrf" value="${ctx.csrf}" /><input type="hidden" name="e" value="${e.uid}" /><input type="hidden" name="from" value="${ctx.from}" /><button type="submit">Going</button></form>`;
+  return html` <form class="go" method="post" action="${WHATS_ON_PATH}/${encodeURIComponent(e.calendarId)}/going"><input type="hidden" name="csrf" value="${ctx.csrf}" /><input type="hidden" name="e" value="${e.uid}" /><input type="hidden" name="from" value="${ctx.from}" />${aroundField(ctx)}<button type="submit">Going</button></form>`;
 }
 
 /** Invite, on a row (rc62): "Who's coming?", a GET that makes nothing until asked. */
@@ -202,7 +207,7 @@ function wentLine(eventId: string, title: string, ctx: RowContext): Html | strin
   return html`<div class="went" id="went">You're going to ${title}${
     undo === null
       ? "."
-      : html` · <form class="go" method="post" action="${WHATS_ON_PATH}/${encodeURIComponent(undo.calendarId)}/undo"><input type="hidden" name="csrf" value="${ctx.csrf}" /><input type="hidden" name="e" value="${undo.uid}" /><input type="hidden" name="from" value="${ctx.from}" /><button type="submit">Undo</button></form>`
+      : html` · <form class="go" method="post" action="${WHATS_ON_PATH}/${encodeURIComponent(undo.calendarId)}/undo"><input type="hidden" name="csrf" value="${ctx.csrf}" /><input type="hidden" name="e" value="${undo.uid}" /><input type="hidden" name="from" value="${ctx.from}" />${aroundField(ctx)}<button type="submit">Undo</button></form>`
   }</div>`;
 }
 
@@ -212,7 +217,7 @@ function row(r: Row, ctx: RowContext): Html {
     const e = r.on;
     // data-start and data-end are for the page's script, which marks what Google says is busy.
     // One you're going to is left alone by it: your Google copy is one of Google's busy times.
-    return html`<li class="on fc-${e.colour}${e.clashes ? " clash" : ""}"${goes(e) ? " data-going" : ""} data-start="${e.startUtc ?? ""}" data-end="${e.endUtc ?? ""}">${when}<a href="${sheetPath(e)}">${e.title}</a> <span class="muted">· ${e.calendarName}${e.toldOnly ? " (not followed)" : ""}${
+    return html`<li class="on fc-${e.colour}${e.clashes ? " clash" : ""}"${goes(e) ? " data-going" : ""} data-start="${e.startUtc ?? ""}" data-end="${e.endUtc ?? ""}">${when}<a href="${sheetPath(e)}">${e.title}</a> <span class="muted">· ${e.calendarName}${e.aroundHere ? " · around here" : e.toldOnly ? " (not followed)" : ""}${
       e.clashes ? ` · ${clashText(r.with)}` : ""
     }</span>${e.toldGoing.length === 0 ? "" : html` · <strong class="told">${toldGoingText(e.toldGoing)}</strong>`}${
       goes(e) && e.going !== null
@@ -278,10 +283,10 @@ async function whatsOnList(deps: HomeDeps, me: SignedIn, view: HomeView): Promis
   const showClashes = view.clashes;
   const google = view.google;
   const now = deps.now();
-  const ctx = await rowContext(deps, me, showClashes ? "clashes" : "on", view.went);
+  const ctx = await rowContext(deps, me, showClashes ? "clashes" : "on", view.went, view.around);
   const [events, all] = await Promise.all([
     listEventsFor(deps.storage, me.personId),
-    whatsOn(deps.storage, me.personId, now),
+    whatsOn(deps.storage, me.personId, now, { around: view.around }),
   ]);
   const yours = namedBusy(splitEvents(events, now).soon);
   // rc70: With people I know — rows where someone whose answer you may read is going. A lever,
@@ -295,10 +300,12 @@ async function whatsOnList(deps: HomeDeps, me: SignedIn, view: HomeView): Promis
   );
   // Without clashes shown, the toggle is there even with none, hidden: the script shows it
   // when Google's busy times take some out (F2b), adding to the count it holds.
+  // Each link keeps the page's other settings (rc70's known, rc71's around).
   const known = view.known ? "&known=1" : "";
+  const aroundQ = view.around ? "&around=1" : "";
   const toggle = showClashes
-    ? html`<p><a href="${WHATS_ON_VIEW}${known}">Hide what clashes</a></p>`
-    : html`<p data-clash-toggle="${hidden}"${hidden === 0 ? " hidden" : ""}><a href="${WHATS_ON_VIEW}&amp;clashes=1${known}">Show what clashes</a> <span class="muted" data-clash-count>(${
+    ? html`<p><a href="${WHATS_ON_VIEW}${known}${aroundQ}">Hide what clashes</a></p>`
+    : html`<p data-clash-toggle="${hidden}"${hidden === 0 ? " hidden" : ""}><a href="${WHATS_ON_VIEW}&amp;clashes=1${known}${aroundQ}">Show what clashes</a> <span class="muted" data-clash-count>(${
         hidden === 1 ? "1 event overlaps" : `${hidden} events overlap`
       } something of yours)</span></p>`;
   const intro = html`<p class="muted intro">The next ${WHATS_ON_DAYS} days from the calendars you and your groups follow, when you're free: what overlaps something of yours is left out. <a href="${FOLLOWING_PATH}">Calendars you follow</a></p>`;
@@ -307,18 +314,23 @@ async function whatsOnList(deps: HomeDeps, me: SignedIn, view: HomeView): Promis
     : "";
   const clashes = showClashes ? "&clashes=1" : "";
   const people = view.known
-    ? html`<p class="filters"><a href="${WHATS_ON_VIEW}${clashes}">Everything</a> · <strong>With people I know</strong></p>`
-    : html`<p class="filters"><strong>Everything</strong> · <a href="${WHATS_ON_VIEW}${clashes}&amp;known=1">With people I know</a></p>`;
+    ? html`<p class="filters"><a href="${WHATS_ON_VIEW}${clashes}${aroundQ}">Everything</a> · <strong>With people I know</strong></p>`
+    : html`<p class="filters"><strong>Everything</strong> · <a href="${WHATS_ON_VIEW}${clashes}&amp;known=1${aroundQ}">With people I know</a></p>`;
+  // rc71 D4: like Show what clashes, a link that adds rows — the listed calendars you don't follow.
+  const around = view.around
+    ? html`<p class="around"><a href="${WHATS_ON_VIEW}${clashes}${known}">Hide what's around here</a> <span class="muted">· from <a href="${DIRECTORY_PATH}">the instance's directory</a></span></p>`
+    : html`<p class="around"><a href="${WHATS_ON_VIEW}${clashes}${known}&amp;around=1">Show what's around here</a> <span class="muted">· public calendars this instance lists, that you don't follow</span></p>`;
   if (all.length === 0)
-    return html`${head(me, "on")}${intro}${noscript}<p class="muted">Nothing on in the next ${WHATS_ON_DAYS} days from the calendars you follow.</p>`;
+    return html`${head(me, "on")}${intro}${noscript}${around}<p class="muted">Nothing on in the next ${WHATS_ON_DAYS} days from the calendars you follow${view.around ? " or around here" : ""}.</p>`;
   if (base.length === 0)
-    return html`${head(me, "on")}${intro}${people}<p class="muted">Nobody whose answer you may read is going to anything in the next ${WHATS_ON_DAYS} days.</p>`;
+    return html`${head(me, "on")}${intro}${people}${around}<p class="muted">Nobody whose answer you may read is going to anything in the next ${WHATS_ON_DAYS} days.</p>`;
   const range = busyRange(now);
   return html`${FOLLOW_STYLE}${STYLE}${head(me, "on")}
 <div data-whats-on="${BUSY_PATH}" data-from="${range.from}" data-to="${range.to}" data-clashes="${showClashes ? "1" : "0"}">${intro}
 ${noscript}
 ${people}
 ${toggle}
+${around}
 <p class="muted" data-none${shown.length === 0 ? "" : " hidden"}>Nothing on when you're free in the next ${WHATS_ON_DAYS} days.</p>${days.map(
     (d) =>
       html`<h2 class="day">${dayTitle(d.day, d.rows[0]?.when.tzid ?? null, now)}</h2><ul class="one">${d.rows.map((r) => row(r, ctx))}</ul>`,
@@ -331,6 +343,8 @@ export interface HomeView {
   readonly clashes: boolean;
   /** rc70: only what someone whose answer you may read is going to. */
   readonly known: boolean;
+  /** rc71 D4: with what's on around here — listed calendars you don't follow. */
+  readonly around: boolean;
   /** This instance has a Google client, so Google's busy times may count (rc41). */
   readonly google: boolean;
   /** The event a row's Going just made, to say so on its row (rc62); from the query. */
@@ -342,11 +356,13 @@ async function rowContext(
   me: SignedIn,
   from: From,
   went: string | null,
+  around = false,
 ): Promise<RowContext> {
   return {
     csrf: me.csrfToken,
     from,
     went,
+    around,
     undo: went === null ? null : await undoable(deps.storage, me.personId, went),
   };
 }

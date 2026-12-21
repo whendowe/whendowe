@@ -6,6 +6,7 @@ import {
   decline,
   directoryLog,
   type FieldsProblem,
+  hiddenFromAroundHere,
   isCurator,
   type Listing,
   type LogLine,
@@ -17,6 +18,7 @@ import {
   MAX_WAITING,
   removeListing,
   type SuggestResult,
+  showInAroundHere,
   suggest,
   type Waiting,
   waitingSuggestions,
@@ -107,7 +109,7 @@ function contactLine(contact: string | undefined): Html {
 export const aboutOf = (l: { readonly area: string | null; readonly topics: readonly string[] }) =>
   [l.area, l.topics.join(", ")].filter((x) => x !== null && x !== "").join(" · ");
 
-function listingItem(l: Listing, followed: boolean, csrf: string): Html {
+function listingItem(l: Listing, followed: boolean, hidden: boolean, csrf: string): Html {
   const about = aboutOf(l);
   const added = l.addedBy === "organizer" ? "Added by its organizer" : "Suggested by a member";
   const follow = followed
@@ -115,7 +117,12 @@ function listingItem(l: Listing, followed: boolean, csrf: string): Html {
     : html`<form method="post" action="${FOLLOWING_PATH}"><input type="hidden" name="csrf" value="${csrf}" /><input type="hidden" name="for" value="me" /><input type="hidden" name="link" value="${l.url}" /><button type="submit">Follow</button></form>`;
   return html`<li><strong>${l.name}</strong>${about === "" ? "" : html` <span class="muted">· ${about}</span>`}<br />
 <span class="muted">${added}</span> · <a href="${l.url}" rel="noreferrer noopener" class="muted">${l.url}</a><br />
-${follow}</li>`;
+${follow}${
+  // rc71 D4: Not for this calendar, said in Around here, is undone here.
+  hidden && !followed
+    ? html` <span class="muted">Left out of what's around here, for you.</span> <form method="post" action="${DIRECTORY_PATH}/hidden/${l.calendarId}/show"><input type="hidden" name="csrf" value="${csrf}" /><button type="submit">Show it again</button></form>`
+    : ""
+}</li>`;
 }
 
 async function directoryPage(
@@ -128,6 +135,7 @@ async function directoryPage(
   // A calendar that can't be read is left out here, as in Around here; curators see it.
   const listed = (await listings(deps.storage)).filter((l) => l.status === "ok");
   const yours = new Set((await followsFor(deps.storage, me.personId)).map((f) => f.calendarId));
+  const hidden = await hiddenFromAroundHere(deps.storage, me.personId);
   const waiting = await yourSuggestions(deps.storage, me.personId);
   const sent = problem?.sent ?? NOTHING_SENT;
   const csrf = html`<input type="hidden" name="csrf" value="${me.csrfToken}" />`;
@@ -135,7 +143,7 @@ async function directoryPage(
   return html`${STYLE}<h1>Around here</h1>
 ${curates ? html`<p><a href="${CURATE_PATH}">Curate the directory</a> <span class="muted">· what waits for a curator, and the log</span></p>` : ""}
 <p class="muted">Public calendars this instance lists, for everyone signed in to it. Looking here or following one tells nobody, and nothing counts it. A followed calendar's events are never yours: they don't make you busy.</p>
-${listed.length === 0 ? html`<p class="muted">Nothing is listed yet.</p>` : html`<ul class="listings">${listed.map((l) => listingItem(l, yours.has(l.calendarId), me.csrfToken))}</ul>`}
+${listed.length === 0 ? html`<p class="muted">Nothing is listed yet.</p>` : html`<ul class="listings">${listed.map((l) => listingItem(l, yours.has(l.calendarId), hidden.has(l.calendarId), me.csrfToken))}</ul>`}
 ${contactLine(deps.contact)}
 <p>Run a public calendar yourself? <a href="${ORGANIZE_PATH}">Add it as its organizer</a>, with no curator asked.</p>
 <h2 id="suggest">Suggest a calendar</h2>
@@ -328,6 +336,16 @@ export function registerDirectoryRoutes(app: Hono<AppEnv>, deps: DirectoryDeps):
     if (made.fetchNow && deps.publicGet !== undefined)
       await refreshCalendar(deps.storage, deps.publicGet, made.calendarId, now);
     return c.redirect(`${DIRECTORY_PATH}?suggested=1#suggest`, 303);
+  });
+
+  // rc71 D4: a calendar left out of your Around here comes back into it.
+  app.post(`${DIRECTORY_PATH}/hidden/:id/show`, async (c) => {
+    const me = await member(c);
+    if (me instanceof Response) return me;
+    const form = await c.req.parseBody();
+    if (!(await verifyFormCsrf(me, form))) return rejectedPage(c, form);
+    await showInAroundHere(deps.storage, me.personId, c.req.param("id") ?? "");
+    return c.redirect(DIRECTORY_PATH, 303);
   });
 
   app.post(`${DIRECTORY_PATH}/suggestions/:id/withdraw`, async (c) => {
