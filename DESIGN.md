@@ -3998,8 +3998,11 @@ same day, as written below.
   - A followed calendar's events are kept that far: 62 days ahead in place of rc56's 60, enough
     for the longest such window (from the 1st of a 31-day month whose next month has 31).
   - The busy times it is checked against, yours and Google's (rc41, rc58), cover the same days.
+    They are asked for as UTC days with a day either side (rc58: an event's own date may be a
+    day off UTC's), so the longest window is 64 days of `GET /busy`: one request may now ask for
+    up to 64 days in place of B1's 62. Google's free/busy lookup documents no limit on its range.
   - Home's **All** keeps its 14 days (rc62): what's on beyond them is on What's on.
-  - *Amends rc58's* two weeks and rc56's 60 days.
+  - *Amends rc58's* two weeks, rc56's 60 days and B1's 62 days.
 - **A calendar beside the list, wherever there is a list of days.** The answer page's toggle
   (rc65: two icons, a list and a table) is the pattern: a small toggle of **List** and
   **Calendar** icons beside the page's heading, the chosen one pressed in tomato (rc50), each a
