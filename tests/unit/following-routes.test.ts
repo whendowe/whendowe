@@ -127,7 +127,7 @@ it("following a link fetches it at once and shows what it holds", async () => {
   expect(server.asked).toEqual([URL_ICS]);
   const text = await page(b);
   expect(text).toContain(`<li id="f-${id}" class="fc-f1"><strong>Swing school</strong>`);
-  expect(text).toContain("1 event in the next 60 days");
+  expect(text).toContain("1 event in the next 62 days");
   expect(text).toContain(`<a href="${URL_ICS}" rel="noreferrer noopener" class="muted">`);
   // Following the same link again is the same follow, and isn't fetched again.
   const again = await b.request(FOLLOWING_PATH, post({ csrf, link: URL_ICS, for: "me" }));
@@ -168,7 +168,7 @@ it("says when a calendar couldn't be read, and how many events were left out", a
   const csrf2 = await signedIn(c, "ann@example.org");
   await c.request(FOLLOWING_PATH, post({ csrf: csrf2, link: URL_ICS }));
   expect(await page(c)).toContain(
-    "1 event in the next 60 days · 1 event we couldn&#39;t read is left out",
+    "1 event in the next 62 days · 1 event we couldn&#39;t read is left out",
   );
 });
 
@@ -335,7 +335,7 @@ it("counts in the plural, says nothing of what's left out when nothing is, and n
   const csrf = await signedIn(b, "ann@example.org");
   await b.request(FOLLOWING_PATH, post({ csrf, link: URL_ICS }));
   const text = await page(b);
-  expect(text).toContain('<span class="muted">2 events in the next 60 days</span>');
+  expect(text).toContain('<span class="muted">2 events in the next 62 days</span>');
 
   const odd = await browser({
     now: () => NOW,
@@ -344,7 +344,7 @@ it("counts in the plural, says nothing of what's left out when nothing is, and n
   const csrf2 = await signedIn(odd, "ann@example.org");
   await odd.request(FOLLOWING_PATH, post({ csrf: csrf2, link: URL_ICS }));
   expect(await page(odd)).toContain(
-    "1 event in the next 60 days · 2 events we couldn&#39;t read are left out</span>",
+    "1 event in the next 62 days · 2 events we couldn&#39;t read are left out</span>",
   );
 
   const refusing: PublicGet = () => Promise.reject(new AddressRefused("private"));

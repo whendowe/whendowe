@@ -93,8 +93,8 @@ describe("who may ask", () => {
   it(`asks for at most ${MAX_BUSY_DAYS} days at once`, async () => {
     const { b } = await signedIn();
     expect((await b.request(ask("2101-11-01", "2101-11-01", "UTC"))).status).toBe(200); // one day
-    expect((await b.request(ask("2101-11-01", "2102-01-01", "UTC"))).status).toBe(200); // 62
-    expect((await b.request(ask("2101-11-01", "2102-01-02", "UTC"))).status).toBe(400); // 63
+    expect((await b.request(ask("2101-11-01", "2102-01-03", "UTC"))).status).toBe(200); // 64
+    expect((await b.request(ask("2101-11-01", "2102-01-04", "UTC"))).status).toBe(400); // 65
   });
 });
 

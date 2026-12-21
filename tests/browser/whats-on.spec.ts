@@ -57,7 +57,7 @@ test("Google's busy times take out what overlaps them, or dim it when clashes ar
     "(2 events overlap something of yours)",
   );
   // The same days the server counted, in UTC.
-  expect(await asked(page)).toEqual(["/busy?from=2026-10-23&to=2026-11-08&tz=UTC"]);
+  expect(await asked(page)).toEqual(["/busy?from=2026-10-23&to=2026-12-01&tz=UTC"]);
   await expect(page).toHaveScreenshot("whats-on-google.png", { fullPage: true });
 
   await open(page, "whats-on-clashes");
