@@ -6,6 +6,7 @@ import { stmt } from "../db/port.js";
 import { type ToldOpenEvent, toldGoingTo, toldOpenEvents } from "../events/tell.js";
 import { type Busy, ownBusy } from "../feeds/busy.js";
 import { listKnownPeople } from "../people/known.js";
+import { type AroundHere, aroundHere, aroundHereCalendar } from "./directory.js";
 import { type FollowColour, followsFor } from "./follow.js";
 import { followedKey, type Going, goingAll, goingTo } from "./going.js";
 
@@ -57,6 +58,11 @@ export interface OnEvent {
    * going, shown as their copy has it, with Follow this calendar and Not for me.
    */
   readonly toldOnly: boolean;
+  /**
+   * rc71 D4: from a listed calendar you don't follow, here because you asked what's around
+   * here — shown by its listing's name, with Follow this calendar and Not for this calendar.
+   */
+  readonly aroundHere: boolean;
 }
 
 const rowSchema = z.object({
@@ -163,7 +169,14 @@ function onEvent(
   };
   const goes = going !== null && !going.cancelled;
   // Nobody told, until the caller says who did (rc70).
-  return { ...e, clashes: !goes && clashes(e, busy), going, toldGoing: [], toldOnly: false };
+  return {
+    ...e,
+    clashes: !goes && clashes(e, busy),
+    going,
+    toldGoing: [],
+    toldOnly: false,
+    aroundHere: false,
+  };
 }
 
 /**
@@ -197,21 +210,36 @@ const FOLLOWED = `SELECT f.calendar_id FROM calendar_follow f
        LEFT JOIN group_member m ON m.group_id = f.group_id AND m.person_id = ?
        WHERE f.person_id = ? OR m.person_id IS NOT NULL`;
 
+/** A listed calendar as Around here shows it (rc71): by its listing's name. */
+const aroundCalendar = (a: AroundHere): Calendar => ({ name: a.name, url: a.url, colour: "f6" });
+
 /**
  * What's on from `now` for WHATS_ON_DAYS, from what `personId` follows, by start; each event
- * once; cancelled ones left out. Reads only.
+ * once; cancelled ones left out. With `around` (rc71 D4), the listed calendars of their Around
+ * here too, unranked, in the same order of time. Reads only.
  */
 export async function whatsOn(
   storage: StoragePort,
   personId: string,
   now: string,
+  options: { readonly around?: boolean } = {},
 ): Promise<OnEvent[]> {
   const from = Temporal.Instant.from(now);
   const until = from.add({ hours: 24 * WHATS_ON_DAYS });
   // Wall clocks differ by at most a day across zones, so a day's margin each way finds every
   // candidate by its stored text; each is then checked by its own instants.
   const utc = (i: Temporal.Instant) => i.toZonedDateTimeISO("UTC").toPlainDate();
-  const [calendars, busy, going, told, toldOpen, followedRows] = await Promise.all([
+  const window = [
+    utc(until).add({ days: 2 }).toString(),
+    utc(from).subtract({ days: 1 }).toString(),
+  ] as const;
+  const around = new Map(
+    (options.around === true ? await aroundHere(storage, personId) : []).map((a) => [
+      a.calendarId,
+      aroundCalendar(a),
+    ]),
+  );
+  const [calendars, busy, going, told, toldOpen, followedRows, aroundRows] = await Promise.all([
     calendarsOf(storage, personId),
     busyAround(storage, personId, now),
     goingAll(storage, personId),
@@ -226,30 +254,48 @@ export async function whatsOn(
          ORDER BY e.start_local, e.calendar_id, e.uid`,
         personId,
         personId,
-        utc(until).add({ days: 2 }).toString(),
-        utc(from).subtract({ days: 1 }).toString(),
+        ...window,
       ),
     ),
+    around.size === 0
+      ? Promise.resolve([])
+      : storage.query(
+          stmt(
+            `SELECT ${EVENT_COLUMNS} FROM followed_event e
+             WHERE e.calendar_id IN (SELECT value FROM json_each(?))
+               AND e.status = 'confirmed'
+               AND e.start_local < ? AND e.end_local >= ?`,
+            JSON.stringify([...around.keys()]),
+            ...window,
+          ),
+        ),
   ]);
   // rc70 T3b: what you were told about from calendars you don't follow, as the teller's copy has it.
-  const toldOnly = toldOpen.filter((t) => !calendars.has(t.calendarId));
+  // One from a calendar in your Around here is shown from it, not again as told (each event once).
+  const toldOnly = toldOpen.filter(
+    (t) => !calendars.has(t.calendarId) && !around.has(t.calendarId),
+  );
   const rows = [
-    ...followedRows.map((row) => ({ row, toldOnly: false })),
-    ...toldOnly.map((t) => ({ row: toldRow(t), toldOnly: true })),
+    ...followedRows.map((row) => ({ row, from: "followed" as const })),
+    ...toldOnly.map((t) => ({ row: toldRow(t), from: "told" as const })),
+    ...aroundRows.map((row) => ({ row, from: "around" as const })),
   ];
   const toldCalendars = new Map(toldOnly.map((t) => [t.calendarId, toldCalendar(t)]));
   const today = from.toZonedDateTimeISO("UTC").toPlainDate();
   const lastDay = until.toZonedDateTimeISO("UTC").toPlainDate();
   const events: OnEvent[] = [];
-  for (const { row, toldOnly: onlyTold } of rows) {
+  for (const { row, from: source } of rows) {
     const r = rowSchema.parse(row);
-    const calendar = onlyTold ? toldCalendars.get(r.calendar_id) : calendars.get(r.calendar_id);
+    const calendar = (
+      source === "told" ? toldCalendars : source === "around" ? around : calendars
+    ).get(r.calendar_id);
     if (calendar === undefined) continue;
     const key = followedKey({ calendarId: r.calendar_id, uid: r.uid });
     const e = {
       ...onEvent(r, calendar, busy, going.get(key) ?? null),
       toldGoing: told.get(key) ?? [],
-      toldOnly: onlyTold,
+      toldOnly: source === "told",
+      aroundHere: source === "around",
     };
     if (e.startUtc !== null && e.endUtc !== null) {
       const s = Temporal.Instant.from(e.startUtc);
@@ -324,7 +370,12 @@ export async function followedEvent(
   now: string,
 ): Promise<(OnEvent & { readonly cancelled: boolean }) | null> {
   const calendars = await calendarsOf(storage, personId);
-  const calendar = calendars.get(calendarId);
+  // rc71 D4: a listed calendar in your Around here, which you don't follow, is read from as one.
+  const listed = calendars.has(calendarId)
+    ? null
+    : await aroundHereCalendar(storage, personId, calendarId);
+  const calendar =
+    calendars.get(calendarId) ?? (listed === null ? undefined : aroundCalendar(listed));
   if (calendar === undefined) {
     // rc70 T3b: a calendar you don't follow, when someone told you they're going to this one.
     const key = followedKey({ calendarId, uid });
@@ -339,6 +390,7 @@ export async function followedEvent(
       ...onEvent(rowSchema.parse(toldRow(t)), toldCalendar(t), busy, going),
       toldGoing: told.get(key) ?? [],
       toldOnly: true,
+      aroundHere: false,
       cancelled: false,
     };
   }
@@ -360,6 +412,7 @@ export async function followedEvent(
   return {
     ...onEvent(r, calendar, busy, going),
     toldGoing: told.get(followedKey({ calendarId, uid })) ?? [],
+    aroundHere: listed !== null,
     cancelled: r.status === "cancelled",
   };
 }

@@ -5,6 +5,7 @@ import type { StoragePort } from "../../db/port.js";
 import { splitEvents } from "../../events/day-list.js";
 import { listEventsFor } from "../../events/event.js";
 import { hideTold } from "../../events/tell.js";
+import { hideFromAroundHere } from "../../following/directory.js";
 import { go, goingFields, undoGoing } from "../../following/going.js";
 import { followedEvent, type OnEvent } from "../../following/whats-on.js";
 import { holdAction } from "../../held.js";
@@ -59,9 +60,13 @@ export function fromOf(value: unknown): From | null {
   return value === "all" || value === "on" || value === "clashes" ? value : null;
 }
 
-/** The list a row was in, with the event Going made, when it made one, to say so there. */
-export function listPath(from: From, went: string | null = null): string {
-  const path = from === "all" ? "/" : from === "on" ? WHATS_ON_VIEW : `${WHATS_ON_VIEW}&clashes=1`;
+/**
+ * The list a row was in, with the event Going made, when it made one, to say so there; and in
+ * What's on, with what's around here still shown when it was (rc71 D4).
+ */
+export function listPath(from: From, went: string | null = null, around = false): string {
+  const on = from === "on" ? WHATS_ON_VIEW : `${WHATS_ON_VIEW}&clashes=1`;
+  const path = from === "all" ? "/" : around ? `${on}&around=1` : on;
   if (went === null) return path;
   return `${path}${from === "all" ? "?" : "&"}went=${encodeURIComponent(went)}#went`;
 }
@@ -159,6 +164,22 @@ function toldOnlyPart(e: OnEvent, me: SignedIn): Html {
 </form>`;
 }
 
+/**
+ * rc71 D4: on an event from a listed calendar you don't follow — Follow this calendar, so it is
+ * yours from now on, and Not for this calendar, which leaves it out of your Around here, for you
+ * only. Neither tells anybody, and nothing counts them.
+ */
+function aroundHerePart(e: OnEvent, me: SignedIn): Html {
+  return html`<form method="post" action="${FOLLOWING_PATH}">
+  <input type="hidden" name="csrf" value="${me.csrfToken}" /><input type="hidden" name="link" value="${e.calendarUrl}" />
+  <p><button type="submit">Follow this calendar</button> <span class="muted">Everything ${e.calendarName} holds, in What's on.</span></p>
+</form>
+<form method="post" action="${WHATS_ON_PATH}/${encodeURIComponent(e.calendarId)}/not-for-this-calendar">
+  <input type="hidden" name="csrf" value="${me.csrfToken}" />
+  <p><button type="submit">Not for this calendar</button> <span class="muted">Left out of what's around here, for you; nobody is told.</span></p>
+</form>`;
+}
+
 /** You're going to it (rc59), and haven't cancelled your event. */
 const goes = (e: OnEvent) => e.going !== null && !e.going.cancelled;
 
@@ -206,12 +227,13 @@ ${e.cancelled ? html`<p class="error">Cancelled.</p>` : ""}
 ${e.location === null ? "" : html`<p>${e.location}</p>`}
 ${e.description === null ? "" : html`<p class="description">${e.description}</p>`}
 ${feedLink(e.url)}
-<p class="muted"><span class="fc-dot" aria-hidden="true"></span>From ${e.calendarName}${e.toldOnly ? ", a calendar you don't follow" : ""}.${goes(e) ? "" : html` It isn't an event of yours: nobody is asked anything about it.`}</p>
+<p class="muted"><span class="fc-dot" aria-hidden="true"></span>From ${e.calendarName}${e.aroundHere ? ", around here: a calendar you don't follow" : e.toldOnly ? ", a calendar you don't follow" : ""}.${goes(e) ? "" : html` It isn't an event of yours: nobody is asked anything about it.`}</p>
 ${e.toldGoing.length === 0 ? "" : html`<p class="told"><strong>${toldGoingText(e.toldGoing)}.</strong> <span class="muted">They told you.</span></p>`}
 ${e.clashes ? html`<p class="muted">${clashText(names)}.</p>` : ""}
 </div>
 ${goingPart(e, me)}
 ${e.toldOnly && !goes(e) ? toldOnlyPart(e, me) : ""}
+${e.aroundHere ? aroundHerePart(e, me) : ""}
 ${
   e.cancelled
     ? ""
@@ -220,7 +242,7 @@ ${
   <p><button type="submit">Invite people</button> <span class="muted">Ask who's coming, with this time as the one option.</span></p>
 </form>`
 }
-<p><a href="${WHATS_ON_VIEW}">What's on</a></p>`;
+<p><a href="${e.aroundHere ? `${WHATS_ON_VIEW}&around=1` : WHATS_ON_VIEW}">What's on</a></p>`;
 }
 
 interface StepView {
@@ -342,7 +364,7 @@ export function registerWhatsOnRoutes(app: Hono<AppEnv>, deps: WhatsOnDeps): voi
     if (went.kind === "moment") return c.redirect(sheetPath(e), 303);
     // From a row of home's list (rc62): back to that list, which says so with Undo.
     const from = fromOf(form.from);
-    if (from !== null) return c.redirect(listPath(from, went.eventId), 303);
+    if (from !== null) return c.redirect(listPath(from, went.eventId, form.around === "1"), 303);
     return c.redirect(`${EVENTS_PATH}/${went.eventId}`, 303);
   });
 
@@ -357,6 +379,16 @@ export function registerWhatsOnRoutes(app: Hono<AppEnv>, deps: WhatsOnDeps): voi
     return c.redirect(WHATS_ON_PATH, 303);
   });
 
+  // rc71 D4: Not for this calendar, from an Around here sheet — for you only, nobody told. A POST (§13).
+  app.post(`${WHATS_ON_PATH}/:calendar/not-for-this-calendar`, async (c) => {
+    const me = requireSignedIn(c);
+    if (me instanceof Response) return me;
+    const form = await c.req.parseBody();
+    if (!(await verifyFormCsrf(me, form))) return rejectedPage(c, form);
+    await hideFromAroundHere(deps.storage, me.personId, c.req.param("calendar"));
+    return c.redirect(`${WHATS_ON_VIEW}&around=1`, 303);
+  });
+
   // Undo deletes the event Going made (rc62), so it is a POST (§13: GET never mutates).
   app.post(`${WHATS_ON_PATH}/:calendar/undo`, async (c) => {
     const me = requireSignedIn(c);
@@ -364,7 +396,7 @@ export function registerWhatsOnRoutes(app: Hono<AppEnv>, deps: WhatsOnDeps): voi
     const form = await c.req.parseBody();
     if (!(await verifyFormCsrf(me, form))) return rejectedPage(c, form);
     const uid = typeof form.e === "string" ? form.e : "";
-    const back = listPath(fromOf(form.from) ?? "all");
+    const back = listPath(fromOf(form.from) ?? "all", null, form.around === "1");
     const result = await undoGoing(deps.storage, {
       personId: me.personId,
       event: { calendarId: c.req.param("calendar"), uid },

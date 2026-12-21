@@ -174,6 +174,32 @@ test("Invite on a row opens Who's coming?, with the event and who to ask", async
   expect(errors).toEqual([]);
 });
 
+test("Show what's around here adds a listed calendar you don't follow, by its listing's name (rc71)", async ({
+  page,
+}) => {
+  const errors = await open(page, "whats-on");
+  await expect(page.getByRole("link", { name: "Saturday meet" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Show what's around here" })).toBeVisible();
+
+  await open(page, "whats-on-around");
+  const meet = page.locator("li.on").filter({ hasText: "Saturday meet" });
+  await expect(meet).toContainText("Boulder hall · around here");
+  await expect(meet.getByRole("button", { name: "Going" })).toBeVisible();
+  // What the DM follows is still there, once.
+  await expect(page.getByRole("link", { name: "Beginners' class" })).toHaveCount(1);
+  await expect(page.getByRole("link", { name: "Hide what's around here" })).toBeVisible();
+  await expect(page).toHaveScreenshot("whats-on-around.png", { fullPage: true });
+
+  await open(page, "whats-on-around-sheet");
+  await expect(
+    page.getByText("From Boulder hall, around here: a calendar you don't follow."),
+  ).toBeVisible();
+  for (const name of ["Going", "Follow this calendar", "Not for this calendar"])
+    await expect(page.getByRole("button", { name })).toBeVisible();
+  await expect(page).toHaveScreenshot("whats-on-around-sheet.png", { fullPage: true });
+  expect(errors).toEqual([]);
+});
+
 test.describe("without JavaScript (DESIGN rc15: every form works without it)", () => {
   test.use({ javaScriptEnabled: false });
 
@@ -217,6 +243,14 @@ test.describe("without JavaScript (DESIGN rc15: every form works without it)", (
       "pp",
     );
     await expect(form.getByLabel(/Add by email/)).toBeVisible();
+  });
+
+  test("what's around here is a link; its sheet's choices are forms (rc71)", async ({ page }) => {
+    await open(page, "whats-on");
+    await expect(page.getByRole("link", { name: "Show what's around here" })).toBeVisible();
+    await open(page, "whats-on-around-sheet");
+    for (const name of ["Going", "Follow this calendar", "Not for this calendar"])
+      await expect(page.getByRole("button", { name })).toBeVisible();
   });
 
   test("clashes are a link, and Invite people a GET form to its step (rc62)", async ({ page }) => {
