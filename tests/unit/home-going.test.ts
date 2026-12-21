@@ -69,11 +69,11 @@ it("a row's Going comes back to the list, which says so on the row, with Undo", 
   const going = `${WHATS_ON_PATH}/${cal}/going`;
   const list = await page(b, "/");
   expect(list).toContain(
-    `· Swing school</span> <form class="go" method="post" action="${going}"><input type="hidden" name="csrf" value="${csrf}" /><input type="hidden" name="e" value="social" /><input type="hidden" name="from" value="all" /><button type="submit">Going</button></form> <form class="go" method="get" action="${WHATS_ON_PATH}/${cal}/invite"><input type="hidden" name="e" value="social" /><input type="hidden" name="from" value="all" /><button type="submit">Invite</button></form></li>`,
+    `· Swing school</span><div class="acts"> <form class="go" method="post" action="${going}"><input type="hidden" name="csrf" value="${csrf}" /><input type="hidden" name="e" value="social" /><input type="hidden" name="from" value="all" /><button type="submit">Going</button></form> <form class="go" method="get" action="${WHATS_ON_PATH}/${cal}/invite"><input type="hidden" name="e" value="social" /><input type="hidden" name="from" value="all" /><button type="submit">Invite</button></form></div></li>`,
   );
   // A moment has no Going, only Invite, as on its sheet.
   expect(list).toMatch(
-    />Bell<\/a> <span class="muted">· Swing school<\/span> <form class="go" method="get" [^>]*><input type="hidden" name="e" value="bell" \/><input type="hidden" name="from" value="all" \/><button type="submit">Invite<\/button><\/form><\/li>/,
+    />Bell<\/a> <span class="muted">· Swing school<\/span><div class="acts"> <form class="go" method="get" [^>]*><input type="hidden" name="e" value="bell" \/><input type="hidden" name="from" value="all" \/><button type="submit">Invite<\/button><\/form><\/div><\/li>/,
   );
 
   const res = await b.request(going, post({ csrf, e: "social", from: "all" }));
@@ -121,7 +121,7 @@ it("comes back to What's on, with or without what clashes; the sheet's Going to 
   expect(location).toMatch(/^\/\?show=on&clashes=1&went=[0-9a-f-]{36}#went$/);
   const view = await page(b, location.replace("#went", ""));
   expect(view).toContain(
-    `· <a href="/events/${/went=([^#]+)/.exec(location)?.[1]}">You're going</a> <form class="go" method="get" action="${WHATS_ON_PATH}/${cal}/invite"><input type="hidden" name="e" value="social" /><input type="hidden" name="from" value="clashes" /><button type="submit">Invite</button></form><div class="went" id="went">You're going to Social · <form`,
+    `· <a href="/events/${/went=([^#]+)/.exec(location)?.[1]}">You're going</a><div class="acts"> <form class="go" method="get" action="${WHATS_ON_PATH}/${cal}/invite"><input type="hidden" name="e" value="social" /><input type="hidden" name="from" value="clashes" /><button type="submit">Invite</button></form></div><div class="went" id="went">You're going to Social · <form`,
   );
   expect(view).toContain(
     '<input type="hidden" name="from" value="clashes" /><button type="submit">Undo</button>',
