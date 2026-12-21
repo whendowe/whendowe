@@ -6,6 +6,7 @@ import { createTokenCipher } from "../../src/crypto/tokens.js";
 import { sqliteStoragePort } from "../../src/db/sqlite.js";
 import { approve, nameCurator } from "../../src/following/directory.js";
 import type { PublicResponse } from "../../src/following/fetch.js";
+import { claimFound } from "../../src/following/organizer.js";
 import type { MailMessage } from "../../src/mail/port.js";
 import { findOrCreatePerson } from "../../src/people/person.js";
 import { acceptPlan, listPlans } from "../../src/plans/plan.js";
@@ -16,6 +17,7 @@ import { CONFIRM_PATH, SIGN_IN_PATH, SWITCH_PATH } from "../../src/web/routes/au
 import { CURATE_PATH, DIRECTORY_PATH } from "../../src/web/routes/directory.js";
 import { FOLLOWING_PATH } from "../../src/web/routes/following.js";
 import { GROUPS_PATH } from "../../src/web/routes/groups.js";
+import { ORGANIZE_PATH } from "../../src/web/routes/organize.js";
 import { PLANS_PATH } from "../../src/web/routes/plans.js";
 import { sheetPath, WHATS_ON_PATH, WHATS_ON_VIEW } from "../../src/web/routes/whats-on.js";
 import { loadMigrationSql } from "../conftest.js";
@@ -562,6 +564,31 @@ await nameCurator(sqliteStoragePort(client), {
 const curate = await app.request(CURATE_PATH, { headers: { cookie } });
 if (curate.status !== 200) throw new Error(`${CURATE_PATH} answered ${curate.status}`);
 writeFileSync(new URL("directory-curate.html", OUT), await curate.text());
+
+// The organizer's page (rc71 D3b), after the curators' page so neither lists it: the DM asks
+// for codes for two calendars they run; a read finds the first one's, which lists it as theirs,
+// and the second waits. The code is random; the screenshot masks it.
+for (const [link, name, area, topics] of [
+  ["https://swing.example/school.ics", "Swing school", "Brno", "dance, swing"],
+  ["https://tango.example/milonga.ics", "Tango milonga", "Brno", "dance"],
+] as const)
+  await app.request(
+    ORGANIZE_PATH,
+    post({ csrf: await csrfOf(cookie), link, name, area, topics }, cookie),
+  );
+const [ownCode] = (
+  await client.execute(
+    "SELECT r.calendar_id, r.code FROM directory_request r JOIN followed_calendar c ON c.id = r.calendar_id WHERE r.kind = 'claim' AND c.url LIKE '%swing%'",
+  )
+).rows;
+await claimFound(sqliteStoragePort(client), {
+  calendarId: String(ownCode?.calendar_id),
+  codes: [String(ownCode?.code)],
+  now: NOW,
+});
+const organize = await app.request(ORGANIZE_PATH, { headers: { cookie } });
+if (organize.status !== 200) throw new Error(`${ORGANIZE_PATH} answered ${organize.status}`);
+writeFileSync(new URL("directory-organize.html", OUT), await organize.text());
 
 // What the grandparents see: the details link opened with no account at all.
 const groupPage = await (await app.request(group, { headers: { cookie } })).text();

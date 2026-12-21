@@ -30,6 +30,7 @@ import {
   registerOAuthRoutes,
 } from "./routes/oauth.js";
 import { registerOperatorRoutes } from "./routes/operator.js";
+import { registerOrganizeRoutes } from "./routes/organize.js";
 import { registerPictureRoutes } from "./routes/picture.js";
 import { chooseRunner, registerPlanRoutes, voteLinksRunner } from "./routes/plans.js";
 import { registerRespondRoutes, VOTE_PATH, waitingMarkup } from "./routes/respond.js";
@@ -216,6 +217,7 @@ ${account}`
       ...auth,
       ...(options.publicGet === undefined ? {} : { publicGet: options.publicGet }),
     });
+    registerOrganizeRoutes(app, auth);
   }
   if (oauth !== undefined) registerOAuthRoutes(app, oauth, auth);
   if (oauth !== undefined && options.poke !== undefined)
