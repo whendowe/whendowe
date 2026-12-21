@@ -517,15 +517,17 @@ for (const [link, name, area, topics] of [
 const curator = await findOrCreatePerson(sqliteStoragePort(client), "operator@example.org", {
   now: NOW,
 });
+// Both are approved at NOW, so the log's order falls to its ids: fixed here, or it is random.
 for (const row of (
   await client.execute(
-    "SELECT r.id FROM directory_request r JOIN followed_calendar c ON c.id = r.calendar_id WHERE c.url NOT LIKE '%salsa%'",
+    "SELECT r.id, c.url FROM directory_request r JOIN followed_calendar c ON c.id = r.calendar_id WHERE c.url NOT LIKE '%salsa%'",
   )
 ).rows)
   await approve(sqliteStoragePort(client), {
     requestId: String(row.id),
     curatorId: curator.id,
     now: NOW,
+    newId: () => (String(row.url).includes("lindy") ? "log-2" : "log-1"),
   });
 pages.directory = DIRECTORY_PATH;
 mkdirSync(OUT, { recursive: true });
