@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+
 import type { Context, Hono } from "hono";
 import type { StoragePort } from "../../db/port.js";
 import {
@@ -28,6 +29,7 @@ import {
 import type { PublicGet } from "../../following/fetch.js";
 import { followsFor, refreshCalendar } from "../../following/follow.js";
 import { followableLink, type LinkRefusal, MAX_LINK_LENGTH } from "../../following/link.js";
+import { KEEP_DAYS } from "../../following/read.js";
 import { type CapabilityConfig, EVERYTHING } from "../../people/capability.js";
 import { DIRECTORY_PATH, type Html, html, ORGANIZE_PATH } from "../layout.js";
 import { type AppEnv, page, rejectedPage, type SignedIn, verifyFormCsrf } from "../session.js";
@@ -182,7 +184,7 @@ function readLine(c: {
     return html`<span class="error">Couldn't read this calendar. Around here leaves it out.</span>`;
   if (c.fetchedAt === null) return html`<span class="muted">Not read yet.</span>`;
   if (c.events === undefined) return html``;
-  return html`<span class="muted">${c.events === 1 ? "1 event" : `${c.events} events`} in the next 60 days</span>`;
+  return html`<span class="muted">${c.events === 1 ? "1 event" : `${c.events} events`} in the next ${KEEP_DAYS} days</span>`;
 }
 
 export const when = (at: string) => at.slice(0, 16).replace("T", " ");

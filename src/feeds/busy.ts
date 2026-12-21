@@ -11,8 +11,11 @@ import { feedEntries } from "./feed.js";
 // the picker and the feed never disagree. Times only: the picker shades, it doesn't
 // describe, so no title, place or link leaves this module.
 
-/** The widest range one request may ask for; a month in whole weeks is at most 42 days. */
-export const MAX_BUSY_DAYS = 62;
+/**
+ * The widest range one request may ask for (rc72): What's on's longest reach, 62 days, with a
+ * day either side. A month in whole weeks is at most 42.
+ */
+export const MAX_BUSY_DAYS = 64;
 
 /** Days, the last one included; or a wall-clock span in the asker's zone, to the minute. */
 export type Busy =

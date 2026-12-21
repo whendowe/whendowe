@@ -320,7 +320,7 @@ export interface Waiting extends ListingFields {
   readonly calendarName: string | null;
   readonly status: "ok" | "unreadable" | "refused";
   readonly fetchedAt: string | null;
-  /** Events kept from it: the next 60 days (rc56). */
+  /** Events kept from it: the next KEEP_DAYS days (rc56, rc72). */
   readonly events: number;
   readonly suggestedBy: string;
   readonly createdAt: string;

@@ -10,8 +10,14 @@ import { needsAcknowledgment } from "./response.js";
 // Pure: it places what it is given and reads nothing. Times are each item's own wall clock in
 // its own zone, as the pages draw them; a time with no zone is read as UTC.
 
-/** How far ahead the days go (rc62: as What's on, rc58). */
+/** How far ahead home's days go (rc62). */
 export const LIST_DAYS = 14;
+
+/** The end of home's days from `now`: LIST_DAYS on, an instant. */
+export const listUntil = (now: string): string =>
+  Temporal.Instant.from(now)
+    .add({ hours: 24 * LIST_DAYS })
+    .toString();
 
 /** Something with a time: an event, one occurrence of a series, or one event of an option. */
 export interface Dated {
@@ -46,17 +52,15 @@ export function busyOf(d: Dated): Busy {
 
 export type Place = "past" | "soon" | "later";
 
-/** Over (ended by `now`), in the next LIST_DAYS days (or going on now), or after them. */
-export function placeOf(d: Dated, now: string): Place {
+/** Over (ended by `now`), in the days before `until` (or going on now), or after them. */
+export function placeOf(d: Dated, now: string, until: string = listUntil(now)): Place {
   const from = Temporal.Instant.from(now);
   const start = instant(d.startLocal, d.tzid);
   const end = instant(d.endLocal, d.tzid);
   // One with no length is over once it starts; anything else, once it ends.
   if (Temporal.Instant.compare(end, from) <= 0 && Temporal.Instant.compare(start, from) < 0)
     return "past";
-  return Temporal.Instant.compare(start, from.add({ hours: 24 * LIST_DAYS })) >= 0
-    ? "later"
-    : "soon";
+  return Temporal.Instant.compare(start, Temporal.Instant.from(until)) >= 0 ? "later" : "soon";
 }
 
 /** The day it is listed under: its first day, or today (in its zone) if it began before. */
@@ -97,8 +101,11 @@ export function byDay<T extends { readonly when: Dated }>(
     }));
 }
 
-/** The most occurrences of one series listed in the days (a daily series has 14 or 15). */
-const MAX_SOON = 30;
+/**
+ * The most occurrences of one series listed in the days: a daily series has 15 in home's, and
+ * 63 in What's on's longest (rc72).
+ */
+const MAX_SOON = 64;
 
 /** A wall-clock time in `zone` for an instant, as a series' occurrences are compared. */
 const wallAt = (i: Temporal.Instant, zone: string | null) =>
@@ -115,7 +122,7 @@ function dated(allDay: boolean, tzid: string | null, startLocal: string, endLoca
 }
 
 export interface EventsSplit {
-  /** One row per event, or per occurrence of a series, in the next LIST_DAYS days. */
+  /** One row per event, or per occurrence of a series, in the days before `until`. */
   readonly soon: readonly { readonly access: EventAccess; readonly when: Dated }[];
   /** After the days: soonest first. A series with nothing in the days, once. */
   readonly later: readonly EventAccess[];
@@ -123,8 +130,15 @@ export interface EventsSplit {
   readonly past: readonly EventAccess[];
 }
 
-/** Your events placed: in the days, later, or past (rc62). `events` in start order. */
-export function splitEvents(events: readonly EventAccess[], now: string): EventsSplit {
+/**
+ * Your events placed: in the days before `until` (home's, by default), later, or past (rc62).
+ * `events` in start order.
+ */
+export function splitEvents(
+  events: readonly EventAccess[],
+  now: string,
+  until: string = listUntil(now),
+): EventsSplit {
   const soon: { access: EventAccess; when: Dated }[] = [];
   const later: EventAccess[] = [];
   const past: EventAccess[] = [];
@@ -133,7 +147,7 @@ export function splitEvents(events: readonly EventAccess[], now: string): Events
     const e = access.event;
     if (e.rrule === null) {
       const when = dated(e.allDay, e.tzid, e.startLocal, e.endLocal);
-      const place = placeOf(when, now);
+      const place = placeOf(when, now, until);
       if (place === "soon") soon.push({ access, when });
       else if (place === "later") later.push(access);
       else past.push(access);
@@ -141,7 +155,7 @@ export function splitEvents(events: readonly EventAccess[], now: string): Events
     }
     const series = { ...e, exdates: [] };
     const fromLocal = wallAt(from, e.tzid);
-    const untilLocal = wallAt(from.add({ hours: 24 * LIST_DAYS }), e.tzid);
+    const untilLocal = wallAt(Temporal.Instant.from(until), e.tzid);
     // Not ended by now and starting before the days end: exactly what placeOf calls soon.
     const inDays = upcomingOccurrences(series, fromLocal, MAX_SOON, untilLocal).map((o) =>
       dated(e.allDay, e.tzid, o.startLocal, o.endLocal),

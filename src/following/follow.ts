@@ -211,7 +211,7 @@ export interface FollowShown {
   readonly leftOut: number;
   /** When a fetch last changed what is kept; null before the first one. */
   readonly fetchedAt: string | null;
-  /** The events kept: today to 60 days ahead, as of the last fetch. */
+  /** The events kept: today to KEEP_DAYS ahead, as of the last fetch. */
   readonly kept: number;
   /** null for your own; else the group, and whether you may change it (organizers only). */
   readonly group: {
