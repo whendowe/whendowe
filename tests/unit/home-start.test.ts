@@ -101,7 +101,7 @@ it("an empty list offers its starts, Ask when being the page's one primary butto
   expect(text).toContain("Nothing planned yet.");
   expect(text.split('class="primary"')).toHaveLength(2);
   expect(text).toContain(
-    `<form method="post" action="${ASK_PATH}"><input type="hidden" name="csrf" value="${csrf}" /><button class="primary" type="submit">Ask when</button></form>`,
+    `<form method="post" action="${ASK_PATH}"><input type="hidden" name="csrf" value="${csrf}" /><label for="start-title">What are you planning? <span class="muted">(optional)</span></label><span class="pair"><input id="start-title" name="title" maxlength="200" /><button class="primary" type="submit">Ask when</button></span></form>`,
   );
   expect(text).toContain(`<li><strong>Ask when</strong>, above:`);
   expect(text).toContain(`<li><a href="${FOLLOWING_PATH}">Follow a calendar</a>:`);
