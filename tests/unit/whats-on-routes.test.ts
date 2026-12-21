@@ -110,7 +110,7 @@ it("the old page redirects to the filter, keeping its query; the filter writes n
   expect(page).toContain("<strong>What's on</strong></p>");
   // Nothing on: no toggle and no script, as there is nothing to take out (F2b).
   expect(page.replace(/\s+/g, " ")).toContain(
-    '<a href="/following">Calendars you follow</a></p><p class="around"><a href="/?show=on&amp;around=1">Show what\'s around here</a> <span class="muted">· public calendars this instance lists, that you don\'t follow</span></p><p class="muted">Nothing on in the next 14 days from the calendars you follow.</p>',
+    '<a href="/following">Calendars you follow</a></p><p class="around"><a href="/?show=on&amp;around=1">Show what\'s around here</a> <span class="muted">· public calendars this instance lists, that you don\'t follow</span></p><p class="muted">Nothing on from now to the end of December from the calendars you follow.</p>',
   );
   expect(page).not.toContain("WhenDoWeWhatsOnBusy");
   expect(b.writes).toBe(before);
@@ -194,7 +194,7 @@ it("says when everything clashes, and counts more than one", async () => {
   });
   const page = await text(b, WHATS_ON_VIEW);
   expect(page).toContain(
-    '<p class="muted" data-none>Nothing on when you\'re free in the next 14 days.</p>',
+    '<p class="muted" data-none>Nothing on when you\'re free from now to the end of December.</p>',
   );
   expect(page).toContain("(7 events overlap something of yours)");
 });
@@ -290,7 +290,7 @@ it("draws each kind of time, and only what each event has", async () => {
   expect(page).toContain("<title>What&#39;s on · WhenDoWe</title>");
   // Nothing clashes: between the list's line and its first day, only what the script may show.
   expect(page).toContain(
-    '<div data-whats-on="/busy" data-from="2026-11-20" data-to="2026-12-06" data-clashes="0"><p class="muted intro">The next 14 days from the calendars you and your groups follow, when you\'re free: what overlaps something of yours is left out. <a href="/following">Calendars you follow</a></p> <p class="filters"><strong>Everything</strong> · <a href="/?show=on&amp;known=1">With people I know</a></p> <p data-clash-toggle="0" hidden><a href="/?show=on&amp;clashes=1">Show what clashes</a> <span class="muted" data-clash-count>(0 events overlap something of yours)</span></p> <p class="around"><a href="/?show=on&amp;around=1">Show what\'s around here</a> <span class="muted">· public calendars this instance lists, that you don\'t follow</span></p> <p class="muted" data-none hidden>Nothing on when you\'re free in the next 14 days.</p><h2 class="day">Today',
+    '<div data-whats-on="/busy" data-from="2026-11-20" data-to="2027-01-01" data-clashes="0"><p class="muted intro">From now to the end of December, from the calendars you and your groups follow, when you\'re free: what overlaps something of yours is left out. <a href="/following">Calendars you follow</a></p> <p class="filters"><strong>Everything</strong> · <a href="/?show=on&amp;known=1">With people I know</a></p> <p data-clash-toggle="0" hidden><a href="/?show=on&amp;clashes=1">Show what clashes</a> <span class="muted" data-clash-count>(0 events overlap something of yours)</span></p> <p class="around"><a href="/?show=on&amp;around=1">Show what\'s around here</a> <span class="muted">· public calendars this instance lists, that you don\'t follow</span></p> <p class="muted" data-none hidden>Nothing on when you\'re free from now to the end of December.</p><h2 class="day">Today',
   );
   // No clash: nothing after its calendar but Going (rc62).
   expect(page).toContain(
@@ -399,7 +399,7 @@ it("gives the page's script the days to ask Google about, and says when it can't
   const { b } = await following();
   const page = await text(b, WHATS_ON_VIEW);
   // The same UTC days the server counted your own busy times over, a day either side.
-  expect(page).toContain('data-whats-on="/busy" data-from="2026-11-20" data-to="2026-12-06"');
+  expect(page).toContain('data-whats-on="/busy" data-from="2026-11-20" data-to="2027-01-01"');
   expect(page).toContain("globalThis.WhenDoWeWhatsOnBusy");
   expect(await text(b, `${WHATS_ON_VIEW}&clashes=1`)).toContain('data-clashes="1"');
   // An instance with no Google client has no Google busy times to miss.
