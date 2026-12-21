@@ -82,6 +82,11 @@ const STYLE = html`<style>
   h2.day[hidden] { display: none; }
   h2.day .n { order: -1; font-family: var(--display); font-size: 36px; font-weight: 700; line-height: 36px; letter-spacing: -.04em;
     text-transform: none; color: var(--fg); }
+  /* rc72 P2: Ask when with what it's for — the name optional, beside the button. */
+  .start label { display: block; margin-bottom: 4px; }
+  .start .pair { display: flex; gap: 8px; align-items: center; }
+  .start input { flex: 1; min-width: 0; font: inherit; padding: .5rem; box-sizing: border-box; }
+  .start button { flex: none; }
   .one, .needs ul { list-style: none; padding: 0; margin: 0; }
   .one > li, .needs li { padding: 10px 0; border-bottom: 1px solid var(--line); line-height: 24px; }
   .one > li.opt { border-bottom-style: dashed; }
@@ -273,7 +278,7 @@ function head(me: SignedIn, show: Show): Html {
   const filter = (which: Show, href: string, name: Html) =>
     show === which ? html`<strong>${name}</strong>` : html`<a href="${href}">${name}</a>`;
   return html`<h1>${show === "on" ? html`What's on` : "Your events"}</h1>
-<form method="post" action="${ASK_PATH}"><input type="hidden" name="csrf" value="${me.csrfToken}" /><button class="primary" type="submit">Ask when</button></form>
+<div class="start"><form method="post" action="${ASK_PATH}"><input type="hidden" name="csrf" value="${me.csrfToken}" /><label for="start-title">What are you planning? <span class="muted">(optional)</span></label><span class="pair"><input id="start-title" name="title" maxlength="200" /><button class="primary" type="submit">Ask when</button></span></form></div>
 <p class="filters">${filter("all", "/", html`All`)} · ${filter("mine", MINE, html`Mine`)} · ${filter("on", WHATS_ON_VIEW, html`What's on`)}</p>`;
 }
 

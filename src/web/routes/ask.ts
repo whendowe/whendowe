@@ -1003,7 +1003,7 @@ ${input.seeing === null ? "" : html`<input type="hidden" name="s" value="${Strin
 ${input.editing === null ? "" : html`<input type="hidden" name="x" value="${String(input.editing.i)}" /><input type="hidden" name="e" value="${input.editing.sid ?? ""}" />`}
 <button type="submit" name="act" value="save" hidden></button>
 <button type="submit" name="act" value="save" hidden data-drag-act></button>
-<p><label>What<br /><input name="title" maxlength="200" value="${b.title}" class="wide" required /></label></p>
+<p><label>What<br /><input name="title" maxlength="200" value="${b.title}" class="wide" /></label></p>
 <p><label>Where <span class="muted">(optional)</span><br /><input name="location" maxlength="200" value="${b.location ?? ""}" class="wide" /></label></p>
 <div class="row spread"><h2>When could it be</h2>${viewSwitch(input.view)}</div>
 ${input.view === "hours" ? hoursView(b, input.from, input.today) : daysView(b, input.month, input.today)}
@@ -1129,11 +1129,15 @@ export function registerAskRoutes(app: Hono<AppEnv>, deps: AuthDeps): void {
       now: deps.now(),
     });
     if (draft === null) return notFound(c);
-    // A new question starts with one time to fill in.
+    // A new question starts with one time to fill in, and (rc72 P2) the name typed on home.
     await saveAskDraft(deps.storage, {
       id: draft.id,
       authorId: me.personId,
-      body: withSids({ ...draft.body, options: [[EMPTY_EVENT]] }),
+      body: withSids({
+        ...draft.body,
+        title: str(form, "title").trim().slice(0, 200),
+        options: [[EMPTY_EVENT]],
+      }),
       now: deps.now(),
     });
     return c.redirect(`${ASK_PATH}/${draft.id}`, 303);
@@ -1242,6 +1246,9 @@ export function registerAskRoutes(app: Hono<AppEnv>, deps: AuthDeps): void {
     const saved: AskDraft = { ...draft, body, updatedAt: now };
     let asked: Awaited<ReturnType<typeof askDraft>>;
     try {
+      // rc72 P2: picking never needs a name; sending does, asked for here, with the rest kept.
+      if (body.title.trim() === "")
+        throw new PollInputError("Give it a name before asking: what are you planning?");
       // rc50: one time and nobody to ask is made as an event, and the page after is its own.
       if (await makesEvent(deps.storage, saved, me.personId)) {
         const made = await askAsEvent(deps.storage, { id, authorId: me.personId, now });
