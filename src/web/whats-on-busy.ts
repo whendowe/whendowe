@@ -88,7 +88,9 @@ const SCRIPT = html`<script>
           var note = document.createElement("span");
           note.className = "muted";
           note.textContent = "· Busy in Google";
-          li.append(" ", note);
+          // rc72 P1: on the row's text line, before its buttons' own line.
+          var acts = li.querySelector(".acts");
+          if (acts) acts.before(" ", note); else li.append(" ", note);
         } else li.hidden = true;
       }
       if (more === 0 || showing) return;

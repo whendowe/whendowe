@@ -93,6 +93,8 @@ const STYLE = html`<style>
     border: 2px solid var(--fg); border-radius: 7px; background: color-mix(in srgb, var(--fg) 16%, var(--paper));
     box-shadow: 2px 2px 0 var(--shadow); transform: rotate(-5deg); font-family: var(--display); font-weight: 700; font-size: 13px;
     line-height: 1; vertical-align: middle; }
+  /* rc72 P1: a row's buttons together on a line of their own, in the same place on every row. */
+  .one .acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
   .one form.go { display: inline; }
   .one form.go button { padding: 0 .75rem; font-size: .9rem; }
   .one .went { margin: .25rem 0 0; scroll-margin-top: 4rem; }
@@ -220,9 +222,10 @@ function row(r: Row, ctx: RowContext): Html {
     return html`<li class="on fc-${e.colour}${e.clashes ? " clash" : ""}"${goes(e) ? " data-going" : ""} data-start="${e.startUtc ?? ""}" data-end="${e.endUtc ?? ""}">${when}<a href="${sheetPath(e)}">${e.title}</a> <span class="muted">· ${e.calendarName}${e.aroundHere ? " · around here" : e.toldOnly ? " (not followed)" : ""}${
       e.clashes ? ` · ${clashText(r.with)}` : ""
     }</span>${e.toldGoing.length === 0 ? "" : html` · <strong class="told">${toldGoingText(e.toldGoing)}</strong>`}${
+      // rc72 P1: what the row says stays on its text's line; its buttons go on one of their own.
       goes(e) && e.going !== null
-        ? html` · <a href="${EVENTS_PATH}/${e.going.eventId}">You're going</a>${inviteForm(e, ctx)}${wentLine(e.going.eventId, e.title, ctx)}`
-        : html`${goingForm(e, ctx)}${inviteForm(e, ctx)}`
+        ? html` · <a href="${EVENTS_PATH}/${e.going.eventId}">You're going</a><div class="acts">${inviteForm(e, ctx)}</div>${wentLine(e.going.eventId, e.title, ctx)}`
+        : html`<div class="acts">${goingForm(e, ctx)}${inviteForm(e, ctx)}</div>`
     }</li>`;
   }
   if (r.kind === "option")
