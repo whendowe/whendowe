@@ -55,6 +55,30 @@ test("the curators' page: what waits, with Approve and Decline; every listing, w
   expect(errors).toEqual([]);
 });
 
+test("an organizer's page: their listing with Change and Remove; a code waiting, with Withdraw", async ({
+  page,
+}) => {
+  const errors = await open(page, "directory-organize");
+  await expect(
+    page.getByRole("heading", { name: "Your calendars in the directory" }),
+  ).toBeVisible();
+  const swing = listing(page, "Swing school");
+  await expect(swing).toContainText("Brno · dance, swing");
+  await expect(swing.getByRole("button", { name: "Remove from the directory" })).toBeVisible();
+  await swing.getByText("Change").click();
+  await expect(swing.getByRole("textbox", { name: "Name" })).toHaveValue("Swing school");
+  const tango = listing(page, "Tango milonga");
+  await expect(tango.locator("code")).toHaveText(/^whendowe-[2-9A-Z]{4}-[2-9A-Z]{4}$/);
+  await expect(tango.getByRole("button", { name: "Withdraw" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Get a code" })).toBeVisible();
+  // The code is new on every render; mask it, not the item.
+  await expect(page).toHaveScreenshot("directory-organize.png", {
+    fullPage: true,
+    mask: [page.locator("code.code")],
+  });
+  expect(errors).toEqual([]);
+});
+
 test.describe("without JavaScript (DESIGN rc15: every form works without it)", () => {
   test.use({ javaScriptEnabled: false });
 
@@ -67,6 +91,14 @@ test.describe("without JavaScript (DESIGN rc15: every form works without it)", (
       await expect(page.getByRole("textbox", { name })).toBeVisible();
     await expect(page.getByRole("button", { name: "Suggest" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Withdraw" })).toBeVisible();
+  });
+
+  test("adding, changing, removing and withdrawing are forms", async ({ page }) => {
+    await open(page, "directory-organize");
+    for (const name of ["Get a code", "Remove from the directory", "Withdraw"])
+      await expect(page.getByRole("button", { name })).toBeVisible();
+    await listing(page, "Swing school").getByText("Change").click();
+    await expect(page.getByRole("button", { name: "Save" })).toBeVisible();
   });
 
   test("curating is forms", async ({ page }) => {

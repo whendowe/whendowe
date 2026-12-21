@@ -98,6 +98,8 @@ export const BUSY_PATH = "/busy";
 export const WHATS_ON_VIEW = "/?show=on";
 /** The instance's directory of calendars (rc71); here so the following page can link to it. */
 export const DIRECTORY_PATH = "/directory";
+/** Where an organizer adds their own calendar to the directory, and keeps it (rc71 D3). */
+export const ORGANIZE_PATH = `${DIRECTORY_PATH}/organize`;
 /** Starting a Google connection (src/web/routes/oauth.ts); here for the reconnect banner. */
 export const GOOGLE_CONNECT_PATH = "/oauth/google/connect";
 

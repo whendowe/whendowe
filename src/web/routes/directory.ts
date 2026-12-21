@@ -27,7 +27,7 @@ import type { PublicGet } from "../../following/fetch.js";
 import { followsFor, refreshCalendar } from "../../following/follow.js";
 import { followableLink, type LinkRefusal, MAX_LINK_LENGTH } from "../../following/link.js";
 import { type CapabilityConfig, EVERYTHING } from "../../people/capability.js";
-import { DIRECTORY_PATH, type Html, html } from "../layout.js";
+import { DIRECTORY_PATH, type Html, html, ORGANIZE_PATH } from "../layout.js";
 import { type AppEnv, page, rejectedPage, type SignedIn, verifyFormCsrf } from "../session.js";
 import { FOLLOWING_PATH } from "./following.js";
 
@@ -53,7 +53,7 @@ export interface DirectoryDeps {
   readonly capabilities?: CapabilityConfig;
 }
 
-const LINK_REFUSED: Readonly<Record<LinkRefusal, string>> = {
+export const LINK_REFUSED: Readonly<Record<LinkRefusal, string>> = {
   "not-a-link":
     "That isn't a link we can read. Paste the calendar's address, as its page gives it.",
   "not-https": "Only https: and webcal: links can be suggested.",
@@ -61,7 +61,7 @@ const LINK_REFUSED: Readonly<Record<LinkRefusal, string>> = {
   port: "A link with a port number in it can't be suggested.",
 };
 
-const FIELDS_REFUSED: Readonly<Record<FieldsProblem, string>> = {
+export const FIELDS_REFUSED: Readonly<Record<FieldsProblem, string>> = {
   "no-name": "Give the calendar a name, as the directory should show it.",
   "name-too-long": `A name has at most ${MAX_LISTING_NAME} characters.`,
   "area-too-long": `An area has at most ${MAX_AREA} characters.`,
@@ -75,18 +75,18 @@ const SUGGEST_REFUSED: Readonly<Record<Extract<SuggestResult, { ok: false }>["re
 };
 
 /** What the suggest form was sent, to show it again beside what was wrong with it. */
-interface Sent {
+export interface Sent {
   readonly link: string;
   readonly name: string;
   readonly area: string;
   readonly topics: string;
 }
-const NOTHING_SENT: Sent = { link: "", name: "", area: "", topics: "" };
+export const NOTHING_SENT: Sent = { link: "", name: "", area: "", topics: "" };
 
-const field = (form: Record<string, unknown>, key: string): string =>
+export const field = (form: Record<string, unknown>, key: string): string =>
   typeof form[key] === "string" ? form[key] : "";
 
-const STYLE = html`<style>
+export const STYLE = html`<style>
   .listings { list-style: none; padding: 0; margin: 0 0 1rem; }
   .listings > li { padding: 10px 0; border-bottom: 1px solid var(--line); }
   .listings > li:first-child { border-top: 1px solid var(--line); }
@@ -104,7 +104,7 @@ function contactLine(contact: string | undefined): Html {
 }
 
 /** A listing's area and topics, in a line: "Brno · dance, swing". */
-const aboutOf = (l: { readonly area: string | null; readonly topics: readonly string[] }) =>
+export const aboutOf = (l: { readonly area: string | null; readonly topics: readonly string[] }) =>
   [l.area, l.topics.join(", ")].filter((x) => x !== null && x !== "").join(" · ");
 
 function listingItem(l: Listing, followed: boolean, csrf: string): Html {
@@ -137,6 +137,7 @@ ${curates ? html`<p><a href="${CURATE_PATH}">Curate the directory</a> <span clas
 <p class="muted">Public calendars this instance lists, for everyone signed in to it. Looking here or following one tells nobody, and nothing counts it. A followed calendar's events are never yours: they don't make you busy.</p>
 ${listed.length === 0 ? html`<p class="muted">Nothing is listed yet.</p>` : html`<ul class="listings">${listed.map((l) => listingItem(l, yours.has(l.calendarId), me.csrfToken))}</ul>`}
 ${contactLine(deps.contact)}
+<p>Run a public calendar yourself? <a href="${ORGANIZE_PATH}">Add it as its organizer</a>, with no curator asked.</p>
 <h2 id="suggest">Suggest a calendar</h2>
 ${suggested ? html`<p role="status"><strong>Suggested.</strong> It waits for a curator; it is listed as suggested by a member, never with your name.</p>` : ""}
 <form method="post" action="${DIRECTORY_PATH}/suggest" class="suggest">${csrf}
@@ -176,7 +177,7 @@ function readLine(c: {
   return html`<span class="muted">${c.events === 1 ? "1 event" : `${c.events} events`} in the next 60 days</span>`;
 }
 
-const when = (at: string) => at.slice(0, 16).replace("T", " ");
+export const when = (at: string) => at.slice(0, 16).replace("T", " ");
 
 function waitingItem(w: Waiting, csrf: Html): Html {
   const about = aboutOf(w);
@@ -239,7 +240,7 @@ ${log.length === 0 ? html`<p class="muted">Nothing yet.</p>` : html`<ul>${log.ma
 }
 
 /** The signed-in person; for anyone else the directory doesn't exist (rc71: 404, not sign-in). */
-async function member(c: Context<AppEnv>): Promise<SignedIn | Response> {
+export async function member(c: Context<AppEnv>): Promise<SignedIn | Response> {
   return c.get("signedIn") ?? (await c.notFound());
 }
 
