@@ -44,6 +44,7 @@ import {
   type SignedIn,
   verifyFormCsrf,
 } from "../session.js";
+import { shownOf, shows } from "../views.js";
 import type { AuthDeps } from "./auth.js";
 import { EVENTS_PATH, zoneOptions } from "./events.js";
 import { lineList, PLANS_PATH, weeksHtml } from "./plans.js";
@@ -450,21 +451,6 @@ function readBack(
     : html`<p class="readback">Emails ${who} in a minute, asking ${question}${about}. ${then}</p>`;
 }
 
-const MONTHS = [
-  "January",
-  "February",
-  "March",
-  "April",
-  "May",
-  "June",
-  "July",
-  "August",
-  "September",
-  "October",
-  "November",
-  "December",
-];
-
 /**
  * What the Days view shows, as `m` carries it: a month (`2026-12`), or five weeks from a day's
  * week (`2026-12-03`). Unasked, it opens on the first option's week, else today's (rc62), so
@@ -474,66 +460,6 @@ function monthOf(body: AskBody, asked: string | null, today: string): string {
   if (asked !== null && shows(asked)) return asked;
   const first = body.options.flat().find((e) => DAY.test(e.startLocal.slice(0, 10)));
   return (first?.startLocal ?? today).slice(0, 10);
-}
-
-const MONTH = /^\d{4}-\d{2}$/;
-
-/** Whether `m` is a month or a day that exists: a link can carry anything. */
-function shows(m: string): boolean {
-  try {
-    if (MONTH.test(m)) Temporal.PlainDate.from(`${m}-01`, { overflow: "reject" });
-    else if (DAY.test(m)) Temporal.PlainDate.from(m, { overflow: "reject" });
-    else return false;
-    return true;
-  } catch {
-    return false;
-  }
-}
-/** rc62: how many weeks the Days view shows from a day's week, and how far ‹ and › move. */
-const WINDOW_WEEKS = 5;
-const STEP_WEEKS = 4;
-
-interface Shown {
-  readonly start: Temporal.PlainDate;
-  readonly end: Temporal.PlainDate;
-  /** The month drawn, whose other days are dimmed; null for weeks, where none is. */
-  readonly month: Temporal.PlainDate | null;
-  readonly title: string;
-  readonly prev: string;
-  readonly next: string;
-}
-
-/** The days `m` shows: a month in whole weeks, or WINDOW_WEEKS from a day's Monday. */
-function shownOf(m: string): Shown {
-  if (MONTH.test(m)) {
-    const first = Temporal.PlainDate.from(`${m}-01`);
-    const last = first.add({ months: 1 }).subtract({ days: 1 });
-    return {
-      start: first.subtract({ days: first.dayOfWeek - 1 }),
-      end: last.add({ days: 7 - last.dayOfWeek }),
-      month: first,
-      title: `${MONTHS[first.month - 1] ?? ""} ${String(first.year)}`,
-      prev: first.subtract({ months: 1 }).toString().slice(0, 7),
-      next: first.add({ months: 1 }).toString().slice(0, 7),
-    };
-  }
-  const day = Temporal.PlainDate.from(m);
-  const start = day.subtract({ days: day.dayOfWeek - 1 });
-  const end = start.add({ days: WINDOW_WEEKS * 7 - 1 });
-  const name = (d: Temporal.PlainDate) => MONTHS[d.month - 1] ?? "";
-  return {
-    start,
-    end,
-    month: null,
-    title:
-      start.month === end.month
-        ? `${name(start)} ${String(start.year)}`
-        : start.year === end.year
-          ? `${name(start)} – ${name(end)} ${String(end.year)}`
-          : `${name(start)} ${String(start.year)} – ${name(end)} ${String(end.year)}`,
-    prev: start.subtract({ weeks: STEP_WEEKS }).toString(),
-    next: start.add({ weeks: STEP_WEEKS }).toString(),
-  };
 }
 
 /** rc62: whether a tapped day is on what `m` shows, so the view stays put; else it moves there. */

@@ -6,8 +6,11 @@ import type { StoragePort } from "../../db/port.js";
 import {
   byDay,
   type Dated,
+  daysOf,
   type EventNeed,
   eventNeed,
+  eventsBetween,
+  inDayOrder,
   LIST_DAYS,
   listUntil,
   placeOf,
@@ -24,6 +27,20 @@ import { decidesByConsensus, findThreadForMember, listThreadsFor } from "../../p
 import { dayLabel } from "../../plans/weeks.js";
 import { BUSY_PATH, DIRECTORY_PATH, EVENTS_PATH, type Html, html } from "../layout.js";
 import type { AppEnv, SignedIn } from "../session.js";
+import {
+  CALENDAR_ICON,
+  CALENDAR_STYLE,
+  type CalendarDay,
+  DAY,
+  LIST_ICON,
+  type Mark,
+  monthCalendar,
+  shownOf,
+  shows,
+  VIEWS_STYLE,
+  viewAssets,
+  viewSwitch,
+} from "../views.js";
 import { whatsOnBusyAssets } from "../whats-on-busy.js";
 import { ASK_PATH } from "./ask.js";
 import {
@@ -47,7 +64,6 @@ import {
   WHATS_ON_PATH,
   WHATS_ON_VIEW,
 } from "./whats-on.js";
-
 // Home is one list (DESIGN §10 rc62): what needs you, then the next 14 days by day — your
 // events solid, the options of open questions you're in dashed on each of their days — then
 // your later events and the past, folded. What's on is in the days too, muted, and what of it
@@ -277,10 +293,11 @@ export function draftName(d: AskDraft): string {
 const items = (lines: readonly Html[]) => html`<ul>${lines.map((l) => html`<li>${l}</li>`)}</ul>`;
 
 /** The top of home: its heading, Ask when, and the filters (rc62). */
-function head(me: SignedIn, show: Show): Html {
+function head(me: SignedIn, show: Show, views: Html | null = null): Html {
   const filter = (which: Show, href: string, name: Html) =>
     show === which ? html`<strong>${name}</strong>` : html`<a href="${href}">${name}</a>`;
-  return html`<h1>${show === "on" ? html`What's on` : "Your events"}</h1>
+  const h1 = html`<h1>${show === "on" ? html`What's on` : "Your events"}</h1>`;
+  return html`${views === null ? h1 : html`<div class="titled">${h1}${views}</div>`}
 <div class="start"><form method="post" action="${ASK_PATH}"><input type="hidden" name="csrf" value="${me.csrfToken}" /><label for="start-title">What are you planning? <span class="muted">(optional)</span></label><span class="pair"><input id="start-title" name="title" maxlength="200" /><button class="primary" type="submit">Ask when</button></span></form></div>
 <p class="filters">${filter("all", "/", html`All`)} · ${filter("mine", MINE, html`Mine`)} · ${filter("on", WHATS_ON_VIEW, html`What's on`)}</p>`;
 }
@@ -371,6 +388,78 @@ export interface HomeView {
   readonly google: boolean;
   /** The event a row's Going just made, to say so on its row (rc62); from the query. */
   readonly went: string | null;
+  /** rc72: the view asked for by a link (`view`), or null when none was, and the list shows. */
+  readonly view?: HomeShows | null;
+  /** rc72: what the calendar shows (`m`, a month or a day's weeks) and the day picked. */
+  readonly m?: string | null;
+  readonly day?: string | null;
+}
+
+/** rc72: home's two views of its days. */
+export type HomeShows = "list" | "calendar";
+
+/** A `view` from the query: only "list" or "calendar" mean anything. */
+export function homeShowsOf(value: string | undefined): HomeShows | null {
+  return value === "list" || value === "calendar" ? value : null;
+}
+
+/** The marks a row puts on its days (rc72): your event a dot, an option its letter. */
+function markOf(r: Row): Mark {
+  if (r.kind === "option") return { kind: "letter", letter: r.letter };
+  if (r.kind === "on") return { kind: "dot", colour: r.on.colour };
+  return { kind: "dot", colour: null };
+}
+
+/**
+ * Your events as a calendar (DESIGN §10 rc72): what the list holds, by month — your events
+ * (past ones too, muted), the options on the table, and under All what's on, which reaches
+ * only its 14 days. Each day's rows are the list's rows.
+ */
+function calendarOf(input: {
+  readonly view: HomeView;
+  readonly now: string;
+  readonly events: readonly EventAccess[];
+  readonly options: readonly OptionRow[];
+  readonly on: readonly OnRow[];
+  readonly ctx: RowContext;
+}): Html {
+  const { view, now } = input;
+  const today = now.slice(0, 10);
+  const day =
+    view.day !== undefined && view.day !== null && DAY.test(view.day) && shows(view.day)
+      ? view.day
+      : null;
+  const asked = view.m !== undefined && view.m !== null && shows(view.m) ? view.m : null;
+  const m = asked ?? day ?? today;
+  const { start, end } = shownOf(m);
+  const first = start.toString();
+  const last = end.toString();
+  const rows: Row[] = [
+    ...eventsBetween(input.events, first, last).map((s): Row => ({ kind: "event", ...s })),
+    ...input.options,
+    ...input.on,
+  ];
+  const onDays = new Map<string, Row[]>();
+  for (const r of rows)
+    for (const d of daysOf(r.when, first, last)) onDays.set(d, [...(onDays.get(d) ?? []), r]);
+  const days = new Map<string, CalendarDay>();
+  for (const [d, rs] of onDays) {
+    const ordered = inDayOrder(rs);
+    days.set(d, {
+      marks: ordered.map(markOf),
+      label: dayHeading(d, null, now),
+      heading: dayTitle(d, null, now),
+      rows: ordered.map((r) => row(r, input.ctx)),
+    });
+  }
+  const base = view.show === "mine" ? `${MINE}&` : "/?";
+  return monthCalendar({
+    m,
+    today,
+    days,
+    picked: day ?? (asked === null ? today : null),
+    href: (to, picked) => `${base}view=calendar&m=${to}${picked === null ? "" : `&day=${picked}`}`,
+  });
 }
 
 async function rowContext(
@@ -468,7 +557,46 @@ export async function homeList(deps: HomeDeps, me: SignedIn, view: HomeView): Pr
   const ctx = await rowContext(deps, me, "all", view.went);
   const summaries = (list: readonly EventAccess[]) => items(list.map(eventSummary));
 
-  return html`${on.length === 0 ? "" : FOLLOW_STYLE}${STYLE}${head(me, show)}
+  // rc72: the list, or the same days as a calendar, chosen by the icons beside the heading.
+  const shown: HomeShows = view.view ?? "list";
+  const inView = (v: HomeShows) => html` data-view="${v}"${shown === v ? "" : html` hidden`}`;
+  const listHref = show === "mine" ? MINE : "/";
+  const calendarHref = `${show === "mine" ? `${MINE}&` : "/?"}view=calendar`;
+  const toggle = viewSwitch([
+    { view: "list", name: "List", icon: LIST_ICON, href: listHref, current: shown === "list" },
+    {
+      view: "calendar",
+      name: "Calendar",
+      icon: CALENDAR_ICON,
+      href: calendarHref,
+      current: shown === "calendar",
+    },
+  ]);
+  const calendar = calendarOf({ view, now, events, options, on, ctx });
+  const list = html`${
+    nothing
+      ? // rc62: an empty list offers the starts, Ask when being the page's one primary button.
+        html`<p class="muted">Nothing planned yet. Events you create, or are added to, show up here.</p>
+<ul class="starts"><li><strong>Ask when</strong>, above: offer some dates and send one link, and everyone says which work.</li>
+<li><a href="${FOLLOWING_PATH}">Follow a calendar</a>: a dance school's classes or a venue's programme, beside your own.</li></ul>`
+      : days.length === 0
+        ? html`<p class="muted">Nothing in the next ${LIST_DAYS} days.</p>`
+        : days.map(
+            (d) =>
+              html`<h2 class="day">${dayTitle(d.day, d.rows[0]?.when.tzid ?? null, now)}</h2><ul class="one">${d.rows.map((r) => row(r, ctx))}</ul>`,
+          )
+  }
+${split.later.length === 0 ? "" : html`<details><summary>Later (${split.later.length})</summary>${summaries(split.later)}</details>`}
+${split.past.length === 0 ? "" : html`<details><summary>Past (${split.past.length})</summary>${summaries(split.past)}</details>`}`;
+  const both = html`<div${inView("list")}>${list}</div><div${inView("calendar")}>${calendar}</div>`;
+  // The page's script marks, and never hides, what Google says you're busy for (rc58), in
+  // either view.
+  const body =
+    days.length === 0
+      ? both
+      : html`<div data-whats-on="${BUSY_PATH}" data-from="${range.from}" data-to="${range.to}" data-clashes="1">${both}</div>`;
+
+  return html`${on.length === 0 ? "" : FOLLOW_STYLE}${STYLE}${VIEWS_STYLE}${CALENDAR_STYLE}<div data-views="homeView"${view.view === null || view.view === undefined ? "" : html` data-chosen`}>${head(me, show, toggle)}
 ${
   needs.length === 0 && others.length === 0
     ? ""
@@ -479,22 +607,7 @@ ${
           : html`<details><summary>${others.length} ${others.length === 1 ? "question" : "questions"} waiting for others</summary>${items(others)}</details>`
       }</section>`
 }
-${
-  nothing
-    ? // rc62: an empty list offers the starts, Ask when being the page's one primary button.
-      html`<p class="muted">Nothing planned yet. Events you create, or are added to, show up here.</p>
-<ul class="starts"><li><strong>Ask when</strong>, above: offer some dates and send one link, and everyone says which work.</li>
-<li><a href="${FOLLOWING_PATH}">Follow a calendar</a>: a dance school's classes or a venue's programme, beside your own.</li></ul>`
-    : days.length === 0
-      ? html`<p class="muted">Nothing in the next ${LIST_DAYS} days.</p>`
-      : // The page's script marks, and never hides, what Google says you're busy for (rc58).
-        html`<div data-whats-on="${BUSY_PATH}" data-from="${range.from}" data-to="${range.to}" data-clashes="1">${days.map(
-          (d) =>
-            html`<h2 class="day">${dayTitle(d.day, d.rows[0]?.when.tzid ?? null, now)}</h2><ul class="one">${d.rows.map((r) => row(r, ctx))}</ul>`,
-        )}</div>${on.length === 0 ? "" : whatsOnBusyAssets()}`
-}
-${split.later.length === 0 ? "" : html`<details><summary>Later (${split.later.length})</summary>${summaries(split.later)}</details>`}
-${split.past.length === 0 ? "" : html`<details><summary>Past (${split.past.length})</summary>${summaries(split.past)}</details>`}`;
+${body}</div>${on.length === 0 ? "" : whatsOnBusyAssets()}${viewAssets()}`;
 }
 
 export function registerHomeRoutes(app: Hono<AppEnv>): void {

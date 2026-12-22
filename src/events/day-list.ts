@@ -168,6 +168,55 @@ export function splitEvents(
   return { soon, later, past: past.reverse() };
 }
 
+/** The most occurrences of one series on a calendar's days: a daily one over five weeks. */
+const MAX_SHOWN = 40;
+
+/**
+ * Your events, and each occurrence of a series, that are on any of the days `first` to `last`
+ * (rc72's calendar), by their own wall clock: past or to come, as the calendar shows both.
+ */
+export function eventsBetween(
+  events: readonly EventAccess[],
+  first: string,
+  last: string,
+): { readonly access: EventAccess; readonly when: Dated }[] {
+  const out: { access: EventAccess; when: Dated }[] = [];
+  const before = `${Temporal.PlainDate.from(last).add({ days: 1 }).toString()}T00:00`;
+  for (const access of events) {
+    const e = access.event;
+    if (e.rrule === null) {
+      const when = dated(e.allDay, e.tzid, e.startLocal, e.endLocal);
+      if (daysOf(when, first, last).length > 0) out.push({ access, when });
+      continue;
+    }
+    const series = { ...e, exdates: [] };
+    for (const o of upcomingOccurrences(series, `${first}T00:00`, MAX_SHOWN, before))
+      out.push({ access, when: dated(e.allDay, e.tzid, o.startLocal, o.endLocal) });
+  }
+  return out;
+}
+
+/**
+ * The days a time is on, from `first` to `last` (rc72's calendar): each date it touches by its
+ * own wall clock; an end at midnight, or an all-day end (the day after), is not one of them.
+ */
+export function daysOf(d: Dated, first: string, last: string): string[] {
+  const a = d.startLocal.slice(0, 10);
+  let z = d.endLocal.slice(0, 10);
+  if (z > a && (d.allDay || /^T00:00(:00)?$/.test(d.endLocal.slice(10))))
+    z = Temporal.PlainDate.from(z).subtract({ days: 1 }).toString();
+  const out: string[] = [];
+  let day = Temporal.PlainDate.from(a < first ? first : a);
+  const end = z > last ? last : z;
+  for (; day.toString() <= end; day = day.add({ days: 1 })) out.push(day.toString());
+  return out;
+}
+
+/** Rows in a day's order: all-day first, then by the moment each starts (as byDay sorts). */
+export function inDayOrder<T extends { readonly when: Dated }>(rows: readonly T[]): T[] {
+  return [...rows].sort((a, b) => orderKey(a.when).localeCompare(orderKey(b.when)));
+}
+
 /** What an open question wants of you (rc62), or null when nothing is on the table. */
 export type ThreadNeed = "vote" | "choose" | "others";
 

@@ -78,6 +78,7 @@ import {
 } from "../layout.js";
 import { busyAssets, busyAttrs, busyClash, PLAN_STYLE, statusLine } from "../plan-editor.js";
 import type { AppEnv } from "../session.js";
+import { LIST_ICON, TABLE_ICON, viewSwitch as toggle, viewAssets } from "../views.js";
 import { keepCopy } from "./app-shell.js";
 import { describeRRule, EVENTS_PATH, formatWhen, verifiedLine } from "./events.js";
 
@@ -578,52 +579,29 @@ export interface Views {
   readonly href: (view: AnswerView) => string;
 }
 
-const LIST_ICON = html`<svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M7 5h10M7 10h10M7 15h10M3 5h0M3 10h0M3 15h0"/></svg>`;
-const TABLE_ICON = html`<svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><rect x="2.5" y="3.5" width="15" height="13" rx="2"/><path d="M2.5 8.5h15M8 8.5v8M12.5 8.5v8"/></svg>`;
-
 /** rc65: two icons beside the heading, plain links to the page in each view. */
 function viewSwitch(views: Views): Html {
-  const link = (view: AnswerView, name: string, icon: Html) =>
-    html`<a href="${views.href(view)}" data-show="${view}" aria-current="${String(views.view === view)}">${icon}<span class="vh">${name}</span></a>`;
-  return html`<div class="views" role="group" aria-label="View">${link("list", "List", LIST_ICON)}${link("table", "Table", TABLE_ICON)}</div>`;
+  return toggle([
+    {
+      view: "list",
+      name: "List",
+      icon: LIST_ICON,
+      href: views.href("list"),
+      current: views.view === "list",
+    },
+    {
+      view: "table",
+      name: "Table",
+      icon: TABLE_ICON,
+      href: views.href("table"),
+      current: views.view === "table",
+    },
+  ]);
 }
 
-// rc65: with the script, the icons switch the view in place and this device remembers the
-// choice; a view asked for by the link (data-chosen) wins over what is remembered. A literal
-// inside the html tag, like the plan pages' scripts: no backtick, dollar-brace or backslash.
-const VIEW_SCRIPT = html`<script>
-(function () {
-  "use strict";
-  var KEY = "whendowe.answerView";
-  var box = document.querySelector("[data-views]");
-  if (!box) return;
-  var field = box.querySelector("input[name=view]");
-  function show(view) {
-    box.querySelectorAll("[data-view]").forEach(function (el) {
-      el.hidden = el.getAttribute("data-view") !== view;
-    });
-    box.querySelectorAll("[data-show]").forEach(function (a) {
-      a.setAttribute("aria-current", String(a.getAttribute("data-show") === view));
-    });
-    if (field) field.value = view;
-  }
-  box.querySelectorAll("[data-show]").forEach(function (a) {
-    a.addEventListener("click", function (ev) {
-      var view = a.getAttribute("data-show");
-      ev.preventDefault();
-      show(view);
-      try { localStorage.setItem(KEY, view); } catch (e) { return; }
-    });
-  });
-  var kept = null;
-  try { kept = localStorage.getItem(KEY); } catch (e) { kept = null; }
-  if (!box.hasAttribute("data-chosen") && (kept === "list" || kept === "table")) show(kept);
-})();
-</script>`;
-
-/** The answer pages' view script, for the CSP's list of hashes. */
+/** The answer pages' view script, for the CSP's list of hashes (rc65; views.ts since rc72). */
 export function answerViewAssets() {
-  return VIEW_SCRIPT;
+  return viewAssets();
 }
 
 /**
@@ -718,7 +696,7 @@ export function answerPart(
   <div${shown("list")}>${list}</div>
   <div${shown("table")}>${othersTable(voter, onTable, chosen, took)}</div></div>
   ${note}
-  <p>${sendNote}</p>${VIEW_SCRIPT}`;
+  <p>${sendNote}</p>${viewAssets()}`;
 }
 
 /**

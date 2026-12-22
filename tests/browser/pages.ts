@@ -493,6 +493,8 @@ const lindyCalendar = must(
   "the lindy calendar",
 );
 pages["whats-on"] = WHATS_ON_VIEW;
+// rc72: Your events as a calendar, asked for by its link.
+pages["home-calendar"] = "/?view=calendar";
 pages["whats-on-clashes"] = `${WHATS_ON_VIEW}&clashes=1`;
 pages["whats-on-sheet"] = sheetPath({ calendarId: lindyCalendar, uid: "social" });
 // Invite's step (rc62), from a row of What's on: it makes nothing until asked.
