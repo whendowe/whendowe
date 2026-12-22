@@ -10,6 +10,10 @@ import { FOLLOWING_PATH } from "../../src/web/routes/following.js";
 import { fromOf, listPath, WHATS_ON_PATH } from "../../src/web/routes/whats-on.js";
 import { addAccount, type Browser, browser, home, post } from "../property/one-browser.js";
 
+/** rc72: home's list view alone; its calendar lists the same rows again, by day. */
+const listView = (text: string) =>
+  text.slice(text.indexOf('data-view="list"'), text.indexOf('data-view="calendar"'));
+
 // Going on each row of home's list (DESIGN §10 rc62): the sheet's Going, posted from the row,
 // back to the same list, which says "You're going to Social · Undo" on the row, now your event.
 // Undo deletes the event Going made, while nothing of yours has changed it and nobody else is
@@ -86,7 +90,7 @@ it("a row's Going comes back to the list, which says so on the row, with Undo", 
   const back = await page(b, location.replace("#went", ""));
   expect(b.writes).toBe(before);
   // The row is your event now, once, with the line under it.
-  expect(back.split(">Social</a>").length - 1).toBe(1);
+  expect(listView(back).split(">Social</a>").length - 1).toBe(1);
   expect(back).toContain(
     `<a href="/events/${id}">Social</a><div class="went" id="went">You're going to Social · <form class="go" method="post" action="${WHATS_ON_PATH}/${cal}/undo"><input type="hidden" name="csrf" value="${csrf}" /><input type="hidden" name="e" value="social" /><input type="hidden" name="from" value="all" /><button type="submit">Undo</button></form></div></li>`,
   );

@@ -75,16 +75,19 @@ test("home's list keeps what's on: what clashes named, what Google says is busy 
   await answerBusy(page, { status: 200, busy: GOOGLE, google: "shown" });
   const errors = await open(page, "home");
   // The social clashes with the DM's session: it stays, dimmed, and says what with.
-  const social = page.locator("ul.one > li.on", { hasText: "Friday social" });
+  // rc72: the list's rows; the calendar beside it lists them again, by day.
+  const social = page.locator("[data-view=list] ul.one > li.on", { hasText: "Friday social" });
   await expect(social).toHaveClass(/clash/);
   await expect(social).toContainText("Clashes with Session 14");
   // Google's busy hour marks the class, and takes nothing out of the list.
-  const lesson = page.locator("ul.one > li.on", { hasText: "Beginners' class" });
+  const lesson = page.locator("[data-view=list] ul.one > li.on", { hasText: "Beginners' class" });
   await expect(lesson).toBeVisible();
   await expect(lesson).toHaveClass(/clash/);
   await expect(lesson).toContainText("Busy in Google");
   await expect(page.getByRole("heading", { name: "Tuesday 3 November" })).toBeVisible();
-  await expect(page.locator("ul.one > li.on", { hasText: "Game night" })).not.toHaveClass(/clash/);
+  await expect(
+    page.locator("[data-view=list] ul.one > li.on", { hasText: "Game night" }),
+  ).not.toHaveClass(/clash/);
   expect(await asked(page)).toEqual(["/busy?from=2026-10-23&to=2026-11-08&tz=UTC"]);
   // rc64 L4: home's list as lines, a day as its numeral, what needs you as a sun sticker.
   await expect(page).toHaveScreenshot("home.png", { fullPage: true });

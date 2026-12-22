@@ -12,6 +12,10 @@ import {
   post,
 } from "../property/one-browser.js";
 
+/** rc72: home's list view alone; its calendar lists the same rows again, by day. */
+const listView = (text: string) =>
+  text.slice(text.indexOf('data-view="list"'), text.indexOf('data-view="calendar"'));
+
 // The plan pages (DESIGN §10 rc19), driven through the whole app as two people on one
 // browser would: start a thread, draw a plan with no JavaScript at all, send it, answer
 // it with changes, and accept it by both saying yes.
@@ -164,7 +168,7 @@ it("two co-parents agree two weeks, with no JavaScript", async () => {
   expect(await page(b, planB)).toContain("Both said yes to it");
   expect(await page(b, planA)).toContain("Replaced by “mara&#39;s changes to A”");
   const h = (await home(b)).text;
-  expect(h.match(/With Adam/g)?.length).toBe(2);
+  expect(listView(h).match(/With Adam/g)?.length).toBe(2);
   expect(await page(b, t)).toContain(
     "Both said yes to “mara&#39;s changes to A”: 2 events now agreed.",
   );
