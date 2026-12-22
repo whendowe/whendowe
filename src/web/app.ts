@@ -20,7 +20,7 @@ import { registerFeedRoutes } from "./routes/feeds.js";
 import { FOLLOWING_PATH, registerFollowingRoutes } from "./routes/following.js";
 import { registerFontRoutes } from "./routes/fonts.js";
 import { GROUPS_PATH, registerGroupRoutes } from "./routes/groups.js";
-import { homeList, registerHomeRoutes, showOf } from "./routes/home.js";
+import { homeList, homeShowsOf, registerHomeRoutes, showOf } from "./routes/home.js";
 import { registerHookRoutes } from "./routes/hooks.js";
 import {
   deleteMadeCalendar,
@@ -165,6 +165,10 @@ export function createApp(options: AppOptions = {}): Hono<AppEnv> {
       around: c.req.query("around") === "1",
       google: oauth !== undefined,
       went: c.req.query("went") ?? null,
+      // rc72: the calendar beside the list, the month or weeks it shows, and the day picked.
+      view: homeShowsOf(c.req.query("view")),
+      m: c.req.query("m") ?? null,
+      day: c.req.query("day") ?? null,
     };
     // rc66 P2: a signed-in home is kept on the phone for reading offline; signed out, it isn't.
     if (signedIn !== null && auth !== undefined) keepCopy(c);
