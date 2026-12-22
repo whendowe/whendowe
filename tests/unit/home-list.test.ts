@@ -9,6 +9,10 @@ import { findThreadForMember } from "../../src/plans/thread.js";
 import { draftName, started, timeOf } from "../../src/web/routes/home.js";
 import { addAccount, type Browser, browser, home, post } from "../property/one-browser.js";
 
+/** rc72: home's list view alone; its calendar lists the same rows again, by day. */
+const listView = (text: string) =>
+  text.slice(text.indexOf('data-view="list"'), text.indexOf('data-view="calendar"'));
+
 // Home is one list (DESIGN §10 rc62): Needs you, then the next 14 days by day with the options
 // of open questions dashed on their days, then Later and Past. GETs write nothing.
 
@@ -210,7 +214,7 @@ it("marks a repeating event's days with how it repeats", async () => {
   );
   expect(res.status, await res.clone().text()).toBe(303);
   const text = (await home(b)).text;
-  expect(text.split("↻ Every week").length - 1).toBe(2); // the 2nd and the 9th
+  expect(listView(text).split("↻ Every week").length - 1).toBe(2); // the 2nd and the 9th
 });
 
 describe("a row's time", () => {

@@ -10,6 +10,10 @@ import { MINE, showOf } from "../../src/web/routes/home.js";
 import { sheetPath, WHATS_ON_PATH, WHATS_ON_VIEW } from "../../src/web/routes/whats-on.js";
 import { addAccount, type Browser, browser, home, post } from "../property/one-browser.js";
 
+/** rc72: home's list view alone; its calendar lists the same rows again, by day. */
+const listView = (text: string) =>
+  text.slice(text.indexOf('data-view="list"'), text.indexOf('data-view="calendar"'));
+
 // Home's one list with What's on in it (DESIGN §10 rc62): what the calendars you follow hold
 // is in the days, muted, and what clashes with something of yours stays, dimmed, saying what
 // with. Mine leaves it out; one you're going to is your event, listed once.
@@ -150,7 +154,7 @@ it("lists one you're going to as your event, never twice", async () => {
   );
   expect(res.status).toBe(303);
   const text = (await home(b)).text;
-  expect(text.split(">Social</a>").length - 1).toBe(1);
+  expect(listView(text).split(">Social</a>").length - 1).toBe(1);
   expect(text).toMatch(/<a href="\/events\/[0-9a-f-]{36}">Social<\/a>/);
   expect(text).toContain(">Class</a>"); // the other is still what's on
 });
