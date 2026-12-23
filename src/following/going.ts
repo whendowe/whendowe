@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { z } from "zod";
 import { diff } from "../changelog.js";
-import { type StoragePort, stmt } from "../db/port.js";
+import { type SqlStatement, type StoragePort, stmt } from "../db/port.js";
 import {
   createEvent,
   type EventFields,
@@ -10,9 +10,10 @@ import {
   findEventForParticipant,
   flatten,
 } from "../events/event.js";
-import { tellBackOpen } from "../events/tell.js";
+import { tellBackOpen, toldOpenEvents } from "../events/tell.js";
 import { purge } from "../privacy/purge.js";
 import { followsFor } from "./follow.js";
+import { removeStatement, restoreStatement, SAVED, withLink } from "./saved.js";
 import type { OnEvent } from "./whats-on.js";
 
 // Going (DESIGN §10 *Following calendars*, rc56/rc59): a followed event made an ordinary event
@@ -102,7 +103,8 @@ export type GoResult =
 
 /**
  * Go to a followed event: an event of yours made from it, or the one you made before. Two at
- * once make one: the second insert breaks the unique index, and finds the first.
+ * once make one: the second insert breaks the unique index, and finds the first. One you saved
+ * from a page (rc61) is removed in the same batch, its link kept in the event's description.
  */
 export async function go(
   storage: StoragePort,
@@ -116,7 +118,11 @@ export async function go(
   // A tap after the first finds yours here, without an insert the index refuses. (Without
   // this, the catch below would find it too: the same answer, by a failed write.)
   if (before !== null) return { kind: "already", eventId: before.eventId };
-  const fields = goingFields(input.event);
+  const { event } = input;
+  const saved = event.calendarId === SAVED;
+  const fields = goingFields(
+    saved ? { ...event, description: withLink(event.description, event.url) } : event,
+  );
   if (fields === null) return { kind: "moment" };
   try {
     const made = await createEvent(storage, {
@@ -125,6 +131,7 @@ export async function go(
       fields,
       now: input.now,
       followedFrom: followedKey(input.event),
+      ...(saved ? { alongside: [removeStatement(input.personId, event.uid)] } : {}),
     });
     // rc70: whoever told you they're going to it reads yours back.
     await tellBackOpen(storage, {
@@ -178,7 +185,8 @@ export type UndoResult = "undone" | "changed" | "mirrored" | "none";
 
 /**
  * Undo Going (rc62): the event it made is deleted, while it is still undoable. In someone's
- * calendar already (MVP-4), it isn't purged here, as its copy would be left behind.
+ * calendar already (MVP-4), it isn't purged here, as its copy would be left behind. One you had
+ * saved from a page (rc61) is saved again; one someone told you about is theirs, and still told.
  */
 export async function undoGoing(
   storage: StoragePort,
@@ -191,7 +199,15 @@ export async function undoGoing(
   const going = await goingTo(storage, input.personId, input.event);
   if (going === null) return "none";
   if ((await undoable(storage, input.personId, going.eventId)) === null) return "changed";
-  const done = await purge(storage, "event", going.eventId, input.now);
+  const back: SqlStatement[] = [];
+  if (input.event.calendarId === SAVED) {
+    const key = followedKey(input.event);
+    const told = (await toldOpenEvents(storage, input.personId)).some((t) => t.key === key);
+    const access = await findEventForParticipant(storage, going.eventId, input.personId);
+    if (!told && access !== null)
+      back.push(restoreStatement(input.personId, access.event, input.now));
+  }
+  const done = await purge(storage, "event", going.eventId, input.now, back);
   return done.kind === "purged" ? "undone" : "mirrored";
 }
 

@@ -395,6 +395,8 @@ function toldRow(t: ToldOpenEvent): z.input<typeof rowSchema> {
 
 /** The calendar a told event came from, as someone who doesn't follow it sees it. */
 function toldCalendar(t: ToldOpenEvent): Calendar {
+  // rc61: one they saved from a page; its link, if it had one, is in their copy's description.
+  if (t.calendarUrl === null) return { name: "From a page", url: null, colour: SAVED };
   return {
     name: t.calendarName ?? new URL(t.calendarUrl).hostname,
     url: t.calendarUrl,
@@ -422,7 +424,7 @@ const order = (e: OnEvent) =>
 /**
  * One followed event, for its sheet: only to someone who follows its calendar, themselves or
  * through a group; otherwise null. A cancelled one is still found, and says so on its sheet.
- * One saved from a page (rc61) only to who saved it.
+ * One saved from a page (rc61) only to who saved it, and to whom they told they're going (rc70).
  */
 export async function followedEvent(
   storage: StoragePort,
@@ -433,10 +435,11 @@ export async function followedEvent(
 ): Promise<(OnEvent & { readonly cancelled: boolean }) | null> {
   if (calendarId === SAVED) {
     const saved = await savedRow(storage, personId, uid);
-    if (saved === null) return null;
-    const r = rowSchema.parse(saved);
-    const busy = await busyAround(storage, personId, now, whatsOnUntil(now));
-    return { ...onEvent(r, savedCalendar(r.url), busy, null), cancelled: false };
+    if (saved !== null) {
+      const r = rowSchema.parse(saved);
+      const busy = await busyAround(storage, personId, now, whatsOnUntil(now));
+      return { ...onEvent(r, savedCalendar(r.url), busy, null), cancelled: false };
+    }
   }
   const calendars = await calendarsOf(storage, personId);
   // rc71 D4: a listed calendar in your Around here, which you don't follow, is read from as one.

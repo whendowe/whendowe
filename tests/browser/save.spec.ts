@@ -28,10 +28,11 @@ test("the form, filled in with what was read, in the browser's zone", async ({ p
   expect(errors).toEqual([]);
 });
 
-test("its sheet, with Remove", async ({ page }) => {
+test("its sheet, with Going, Invite people and Remove", async ({ page }) => {
   const errors = await open(page, "saved-sheet");
   await expect(page.getByText("Saved · from oldmill.example.")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Remove" })).toBeVisible();
+  for (const name of ["Going", "Invite people", "Remove"])
+    await expect(page.getByRole("button", { name })).toBeVisible();
   await expect(page).toHaveScreenshot("saved-sheet.png", { fullPage: true });
   expect(errors).toEqual([]);
 });
@@ -47,6 +48,8 @@ test("its row among what's on, in a colour no calendar has", async ({ page }) =>
     );
   const grey = await dot("li.fc-saved");
   expect(grey).not.toBe(await dot("li.fc-f3"));
+  await expect(jam.getByRole("button", { name: "Going" })).toBeVisible();
+  await expect(jam.getByRole("button", { name: "Invite" })).toBeVisible();
   // The one past the end of next month is under the list, with its date, and not in the calendar.
   await expect(page.getByRole("heading", { name: "Saved, further ahead" })).toBeVisible();
   const spring = page.locator("li.on", { hasText: "Spring jam" });
