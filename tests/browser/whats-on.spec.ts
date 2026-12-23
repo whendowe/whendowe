@@ -30,7 +30,8 @@ test("what's on when you're free, and what clashes, dimmed", async ({ page }) =>
   await expect(page).toHaveScreenshot("whats-on.png", { fullPage: true });
 
   await open(page, "whats-on-clashes");
-  const social = page.locator("li.on.clash");
+  // rc72: the list's rows; the calendar beside it lists them again, by day.
+  const social = page.locator("[data-view=list] li.on.clash");
   await expect(social).toHaveCount(1);
   await expect(social).toContainText("Friday social");
   await expect(social).toContainText("Clashes with Session 14");
@@ -61,7 +62,7 @@ test("Google's busy times take out what overlaps them, or dim it when clashes ar
   await expect(page).toHaveScreenshot("whats-on-google.png", { fullPage: true });
 
   await open(page, "whats-on-clashes");
-  const clash = page.locator("li.on.clash");
+  const clash = page.locator("[data-view=list] li.on.clash");
   await expect(clash).toHaveCount(2);
   // Google's mark says where it comes from (rc62); the server's names what of yours.
   await expect(clash.filter({ hasText: "Beginners' class" })).toContainText("Busy in Google");
@@ -135,7 +136,7 @@ test("what you're going to is listed as going, and Google's busy times leave it 
   await answerBusy(page, { status: 200, busy: GOOGLE, google: "shown" });
   const errors = await open(page, "whats-on-going");
   await expect(page.locator(".busynote")).toHaveText("Your Google busy times are counted too.");
-  const going = page.locator("li.on[data-going]");
+  const going = page.locator("[data-view=list] li.on[data-going]");
   await expect(going).toHaveCount(1);
   await expect(going).toContainText("Beginners' class");
   await expect(going.getByRole("link", { name: "You're going" })).toHaveAttribute(
@@ -164,7 +165,7 @@ test("what you're going to is listed as going, and Google's busy times leave it 
 test("Invite on a row opens Who's coming?, with the event and who to ask", async ({ page }) => {
   // It clashes, so it's in the list with what clashes shown.
   const errors = await open(page, "whats-on-clashes");
-  const row = page.locator("li.on", { hasText: "Friday social" });
+  const row = page.locator("[data-view=list] li.on", { hasText: "Friday social" });
   await expect(row.getByRole("button", { name: "Invite" })).toBeVisible();
   await open(page, "whos-coming");
   await expect(page.getByRole("heading", { name: "Who's coming?" })).toBeVisible();
@@ -185,7 +186,7 @@ test("Show what's around here adds a listed calendar you don't follow, by its li
   await expect(page.getByRole("link", { name: "Show what's around here" })).toBeVisible();
 
   await open(page, "whats-on-around");
-  const meet = page.locator("li.on").filter({ hasText: "Saturday meet" });
+  const meet = page.locator("[data-view=list] li.on").filter({ hasText: "Saturday meet" });
   await expect(meet).toContainText("Boulder hall · around here");
   await expect(meet.getByRole("button", { name: "Going" })).toBeVisible();
   // What the DM follows is still there, once.
@@ -230,7 +231,7 @@ test.describe("without JavaScript (DESIGN rc15: every form works without it)", (
   }) => {
     await open(page, "whats-on-clashes");
     const invite = page
-      .locator("li.on", { hasText: "Friday social" })
+      .locator("[data-view=list] li.on", { hasText: "Friday social" })
       .locator("form", { has: page.getByRole("button", { name: "Invite" }) });
     await expect(invite).toHaveAttribute("method", "get");
     await expect(invite.locator('input[name="e"]')).toHaveValue("social");
