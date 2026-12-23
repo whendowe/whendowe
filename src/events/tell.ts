@@ -36,7 +36,8 @@ const tellRowSchema = z.object({
 });
 
 /**
- * An open event (rc70): your own, gone to from a followed calendar's event (rc59). Its answer is
+ * An open event (rc70): your own, gone to from a followed calendar's event (rc59) or from one
+ * saved from a page (rc61). Its answer is
  * the event itself — going while it is scheduled — and it is told to people you know and your
  * groups. Every other event is one you were invited to, told only to people on it.
  */
@@ -229,7 +230,8 @@ export interface ToldOpenEvent {
   readonly key: string;
   readonly calendarId: string;
   readonly calendarName: string | null;
-  readonly calendarUrl: string;
+  /** Null for one its teller saved from a page (rc61): there is no calendar to follow. */
+  readonly calendarUrl: string | null;
   readonly title: string;
   readonly location: string | null;
   readonly description: string | null;
@@ -241,9 +243,8 @@ export interface ToldOpenEvent {
 
 const toldOpenRowSchema = z.object({
   followed_from: z.string(),
-  calendar_id: z.string(),
   calendar_name: z.string().nullable(),
-  calendar_url: z.string(),
+  calendar_url: z.string().nullable(),
   title: z.string(),
   location: z.string().nullable(),
   description: z.string().nullable(),
@@ -256,22 +257,24 @@ const toldOpenRowSchema = z.object({
 /**
  * The followed events people told `viewerId` they're going to, each once, as the first teller's
  * own copy has it (DESIGN §10 rc70: an open invitation says where anyway) — while its calendar is
- * still followed by someone, which is where Follow this calendar and Going come from. Not the
- * ones the viewer said Not for me to.
+ * still followed by someone, which is where Follow this calendar and Going come from. One the
+ * teller saved from a page (rc61) has no calendar, only their copy. Not the ones the viewer said
+ * Not for me to.
  */
 export async function toldOpenEvents(
   storage: StoragePort,
   viewerId: string,
 ): Promise<ToldOpenEvent[]> {
   const rows = await storage.query({
-    sql: `SELECT e.followed_from, fc.id AS calendar_id, fc.name AS calendar_name,
+    sql: `SELECT e.followed_from, fc.name AS calendar_name,
                  fc.url AS calendar_url, e.title, e.location, e.description,
                  e.start_local, e.end_local, e.tzid, e.all_day
           FROM answer_reader r
             JOIN canonical_event e ON e.id = r.canonical_event_id
-            JOIN followed_calendar fc
+            LEFT JOIN followed_calendar fc
               ON fc.id = substr(e.followed_from, 1, instr(e.followed_from, '/') - 1)
-          WHERE e.followed_from IS NOT NULL AND e.status = 'scheduled'
+          WHERE (fc.id IS NOT NULL OR instr(e.followed_from, 'saved/') = 1)
+            AND e.status = 'scheduled'
             AND e.owner_id = r.person_id AND r.person_id <> ?
             AND (${READS_OPEN})
             AND ${NOT_HIDDEN}
@@ -284,7 +287,7 @@ export async function toldOpenEvents(
     if (seen.has(r.followed_from)) continue;
     seen.set(r.followed_from, {
       key: r.followed_from,
-      calendarId: r.calendar_id,
+      calendarId: r.followed_from.slice(0, r.followed_from.indexOf("/")),
       calendarName: r.calendar_name,
       calendarUrl: r.calendar_url,
       title: r.title,

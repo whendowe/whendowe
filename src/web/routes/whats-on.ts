@@ -6,7 +6,7 @@ import { splitEvents } from "../../events/day-list.js";
 import { listEventsFor } from "../../events/event.js";
 import { hideTold } from "../../events/tell.js";
 import { hideFromAroundHere } from "../../following/directory.js";
-import { go, goingFields, undoGoing } from "../../following/going.js";
+import { go, goingFields, goingTo, undoGoing } from "../../following/going.js";
 import { removeSaved, SAVED } from "../../following/saved.js";
 import { followedEvent, type OnEvent, whatsOnUntil } from "../../following/whats-on.js";
 import { holdAction } from "../../held.js";
@@ -176,10 +176,15 @@ export function toldGoingText(names: readonly string[]): string {
  * it for you only and tells nobody.
  */
 function toldOnlyPart(e: OnEvent, me: SignedIn): Html {
-  return html`<form method="post" action="${FOLLOWING_PATH}">
-  <input type="hidden" name="csrf" value="${me.csrfToken}" /><input type="hidden" name="link" value="${e.calendarUrl ?? ""}" />
+  // One they saved from a page (rc61) has no calendar to follow.
+  const follow =
+    e.calendarUrl === null
+      ? ""
+      : html`<form method="post" action="${FOLLOWING_PATH}">
+  <input type="hidden" name="csrf" value="${me.csrfToken}" /><input type="hidden" name="link" value="${e.calendarUrl}" />
   <p><button type="submit">Follow this calendar</button> <span class="muted">Everything ${e.calendarName} holds, in What's on.</span></p>
-</form>
+</form>`;
+  return html`${follow}
 <form method="post" action="${WHATS_ON_PATH}/${encodeURIComponent(e.calendarId)}/not-for-me">
   <input type="hidden" name="csrf" value="${me.csrfToken}" /><input type="hidden" name="e" value="${e.uid}" />
   <p><button type="submit">Not for me</button> <span class="muted">Hidden for you; nobody is told.</span></p>
@@ -259,15 +264,16 @@ ${e.cancelled ? html`<p class="error">Cancelled.</p>` : ""}
 ${e.location === null ? "" : html`<p>${e.location}</p>`}
 ${e.description === null ? "" : html`<p class="description">${e.description}</p>`}
 ${feedLink(e.url)}
-<p class="muted"><span class="fc-dot" aria-hidden="true"></span>${e.calendarUrl === null ? "" : "From "}${e.calendarName}${e.aroundHere ? ", around here: a calendar you don't follow" : e.toldOnly ? ", a calendar you don't follow" : ""}.${goes(e) ? "" : html` It isn't an event of yours: nobody is asked anything about it.`}</p>
+<p class="muted"><span class="fc-dot" aria-hidden="true"></span>${e.calendarUrl === null ? "" : "From "}${e.calendarName}${e.aroundHere ? ", around here: a calendar you don't follow" : e.toldOnly && e.calendarUrl !== null ? ", a calendar you don't follow" : ""}.${goes(e) ? "" : html` It isn't an event of yours: nobody is asked anything about it.`}</p>
 ${e.toldGoing.length === 0 ? "" : html`<p class="told"><strong>${toldGoingText(e.toldGoing)}.</strong> <span class="muted">They told you.</span></p>`}
 ${e.clashes ? html`<p class="muted">${clashText(names)}.</p>` : ""}
 </div>
-${e.calendarId === SAVED ? savedPart(e, me) : goingPart(e, me)}
+${goingPart(e, me)}
+${e.calendarId === SAVED && !e.toldOnly ? savedPart(e, me) : ""}
 ${e.toldOnly && !goes(e) ? toldOnlyPart(e, me) : ""}
 ${e.aroundHere ? aroundHerePart(e, me) : ""}
 ${
-  e.cancelled || e.calendarId === SAVED
+  e.cancelled
     ? ""
     : html`<form method="get" action="${invitePath(e)}">
   <input type="hidden" name="e" value="${e.uid}" />
@@ -353,6 +359,20 @@ export function registerWhatsOnRoutes(app: Hono<AppEnv>, deps: WhatsOnDeps): voi
       404,
     );
 
+  /** Not found, unless you saved it from a page and went: then it says it's yours (rc61). */
+  const goneTo = async (c: Context<AppEnv>, me: SignedIn, calendarId: string, uid: string) => {
+    const going =
+      calendarId === SAVED ? await goingTo(deps.storage, me.personId, { calendarId, uid }) : null;
+    if (going === null) return notFound(c);
+    return c.html(
+      page(
+        c,
+        "It's yours already",
+        html`<h1>It's yours already</h1><p>${going.cancelled ? html`You went, and cancelled it since: it's` : html`You're going, so it's`} <a href="${EVENTS_PATH}/${going.eventId}">your event</a> now, and no longer in What's on.</p><p><a href="${WHATS_ON_VIEW}">What's on</a></p>`,
+      ),
+    );
+  };
+
   // rc62: What's on is a filter of home. A link already sent, or bookmarked, still works,
   // with what it asked for: "?clashes=1" still shows what clashes.
   app.get(WHATS_ON_PATH, (c) => {
@@ -372,7 +392,7 @@ export function registerWhatsOnRoutes(app: Hono<AppEnv>, deps: WhatsOnDeps): voi
       uid,
       deps.now(),
     );
-    if (e === null) return notFound(c);
+    if (e === null) return goneTo(c, me, c.req.param("calendar"), uid);
     return c.html(page(c, e.title, sheetPage(e, me, await clashesWith(deps, me, e))));
   });
 
@@ -391,13 +411,15 @@ export function registerWhatsOnRoutes(app: Hono<AppEnv>, deps: WhatsOnDeps): voi
       deps.now(),
     );
     // A cancelled one offers no Going; one you went to before goes to your event.
-    if (e === null || e.calendarId === SAVED || (e.cancelled && e.going === null))
-      return notFound(c);
+    if (e === null || (e.cancelled && e.going === null))
+      return goneTo(c, me, c.req.param("calendar"), uid);
     const went = await go(deps.storage, { personId: me.personId, event: e, now: deps.now() });
     if (went.kind === "moment") return c.redirect(sheetPath(e), 303);
     // From a row of home's list (rc62): back to that list, which says so with Undo.
+    // One you saved (rc61) is gone from What's on once it's yours, so from there, to your event.
     const from = fromOf(form.from);
-    if (from !== null)
+    const listed = e.calendarId !== SAVED || e.toldOnly || from === "all";
+    if (from !== null && listed)
       return c.redirect(
         listPath(from, went.eventId, form.around === "1", calendarOfForm(form)),
         303,
@@ -486,7 +508,7 @@ export function registerWhatsOnRoutes(app: Hono<AppEnv>, deps: WhatsOnDeps): voi
   /** The followed event a form or link names, if it can be invited to: not cancelled. */
   const invitable = async (me: SignedIn, calendar: string, uid: string) => {
     const e = await followedEvent(deps.storage, me.personId, calendar, uid, deps.now());
-    return e === null || e.cancelled || e.calendarId === SAVED ? null : e;
+    return e === null || e.cancelled ? null : e;
   };
 
   // "Who's coming?" (rc62): drawn, and nothing made, until one of its buttons is pressed.

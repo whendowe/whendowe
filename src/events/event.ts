@@ -330,6 +330,8 @@ export async function createEvent(
      * A second for the same person and followed event is refused by a unique index.
      */
     readonly followedFrom?: string;
+    /** rc61: written in the same batch, last: the saved event Going makes this one from. */
+    readonly alongside?: readonly SqlStatement[];
   },
 ): Promise<CanonicalEvent> {
   const others = await takingPart(storage, input);
@@ -410,6 +412,7 @@ export async function createEvent(
       diff({}, { ...flatten(fields), status, ...(verified ? { verified: 1 } : {}) }),
       input.now,
     ),
+    ...(input.alongside ?? []),
   ]);
 
   return {
