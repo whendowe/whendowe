@@ -10,6 +10,11 @@ import { html } from "./layout.js";
 // An event you're going to (rc59) is skipped: your Google copy of it is one of Google's busy
 // times, and it would clash with itself.
 //
+// rc72: the page holds each event more than once, in the list and on each of its days in the
+// calendar beside it. Every row is hidden or marked, the event counted once; and What's on's
+// calendar days (data-dots) have their dots drawn again from the rows left: a day with none
+// left is a day with nothing on it. The settings' links also keep the view shown.
+//
 // Only timed busy times are used. Google's are always timed (busyFromSpans); whole days are
 // your own WhenDoWe events, which the server counted already, so an all-day event — which
 // clashes only with whole days (rc58) — is never touched here.
@@ -54,12 +59,61 @@ const SCRIPT = html`<script>
     if (state === "unavailable") return "Showing Google busy times isn't available to this account.";
     return "";
   }
+  /** A calendar day's dots from its rows: up to three (views.ts MAX_MARKS), and how many more. */
+  function dots(rows) {
+    var left = rows.filter(function (r) { return !r.hidden; });
+    return { shown: left.slice(0, 3), more: Math.max(0, left.length - 3) };
+  }
+  /**
+   * A settings link in the view shown now: the calendar's as the server wrote it, or with the
+   * calendar asked for; the list's without, since a view asked for wins over the one kept.
+   */
+  function inView(href, calendar) {
+    var at = href.indexOf("&view=calendar");
+    if (calendar) return at < 0 ? href + "&view=calendar" : href;
+    return at < 0 ? href : href.slice(0, at);
+  }
 
-  globalThis.WhenDoWeWhatsOnBusy = { spans: spans, clashes: clashes, countText: countText, googleLine: googleLine };
+  globalThis.WhenDoWeWhatsOnBusy = { spans: spans, clashes: clashes, countText: countText, googleLine: googleLine, dots: dots, inView: inView };
   if (typeof document === "undefined") return;
 
   var box = document.querySelector("[data-whats-on]");
-  if (!box || typeof fetch !== "function") return;
+  if (!box) return;
+  var calendar = box.querySelector("[data-dots]");
+  if (calendar) box.addEventListener("click", function (ev) {
+    var a = ev.target.closest("a[href^='/?show=on']");
+    if (a && !a.closest("[data-view]")) a.setAttribute("href", inView(a.getAttribute("href"), !calendar.hidden));
+  });
+  /** A calendar day's marks, drawn again from its rows. */
+  function redraw(a) {
+    var rows = calendar.querySelector("[data-rows='" + a.getAttribute("data-pick") + "']");
+    var d = dots(Array.from(rows.querySelectorAll("ul.one > li")).map(function (li) {
+      var colour = Array.from(li.classList).filter(function (c) { return c.indexOf("fc-") === 0; })[0] || "";
+      return { hidden: li.hidden, look: "dot " + colour + (li.classList.contains("clash") ? " dim" : "") };
+    }));
+    if (d.shown.length === 0) {
+      var plain = document.createElement("span");
+      plain.className = a.className;
+      plain.append(a.querySelector("b"));
+      a.replaceWith(plain);
+      if (!rows.hidden) calendar.querySelector("[data-rows='']").hidden = false;
+      rows.hidden = true;
+      return;
+    }
+    var marks = a.querySelector(".marks");
+    marks.replaceChildren();
+    d.shown.forEach(function (r) {
+      var dot = document.createElement("i");
+      dot.className = r.look;
+      marks.append(dot);
+    });
+    if (d.more === 0) return;
+    var more = document.createElement("span");
+    more.className = "more";
+    more.textContent = "+" + d.more;
+    marks.append(more);
+  }
+  if (typeof fetch !== "function") return;
   var showing = box.getAttribute("data-clashes") === "1";
   var q = "?from=" + box.getAttribute("data-from") + "&to=" + box.getAttribute("data-to") + "&tz=UTC";
   fetch(box.getAttribute("data-whats-on") + q, { credentials: "same-origin", headers: { Accept: "application/json" } })
@@ -78,11 +132,13 @@ const SCRIPT = html`<script>
       }
       var list = spans(data.busy);
       if (list.length === 0) return;
-      var items = box.querySelectorAll("li[data-start]:not(.clash):not([data-going])"), more = 0;
+      var items = box.querySelectorAll("li[data-start]:not(.clash):not([data-going])"), met = [];
       for (var i = 0; i < items.length; i++) {
         var li = items[i];
         if (!clashes(list, li.getAttribute("data-start"), li.getAttribute("data-end"))) continue;
-        more++;
+        // The event's own link says which it is, wherever it is listed.
+        var link = li.querySelector("a"), which = link ? link.getAttribute("href") : "";
+        if (met.indexOf(which) < 0) met.push(which);
         li.classList.add("clash");
         if (showing) {
           var note = document.createElement("span");
@@ -93,7 +149,9 @@ const SCRIPT = html`<script>
           if (acts) acts.before(" ", note); else li.append(" ", note);
         } else li.hidden = true;
       }
-      if (more === 0 || showing) return;
+      if (met.length === 0) return;
+      if (calendar) calendar.querySelectorAll("[data-pick]").forEach(redraw);
+      if (showing) return;
       var left = 0, days = box.querySelectorAll("ul.one");
       for (var d = 0; d < days.length; d++) {
         var open = days[d].querySelectorAll("li:not([hidden])").length;
@@ -106,7 +164,7 @@ const SCRIPT = html`<script>
       var toggle = box.querySelector("[data-clash-toggle]");
       if (toggle) {
         toggle.querySelector("[data-clash-count]").textContent =
-          countText(Number(toggle.getAttribute("data-clash-toggle")) + more);
+          countText(Number(toggle.getAttribute("data-clash-toggle")) + met.length);
         toggle.hidden = false;
       }
       var none = box.querySelector("[data-none]");

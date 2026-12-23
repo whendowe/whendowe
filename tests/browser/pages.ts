@@ -84,7 +84,17 @@ function followedAnswer(url: string): PublicResponse {
         ? calendar("Board game café", [
             event("night", "20261029T180000", "20261029T230000", "Game night", "The Meeple"),
           ])
-        : "<!doctype html><title>Not a calendar</title>";
+        : url.includes("festival")
+          ? // rc72 C2: a day with more than three on it, and one on two days.
+            calendar("Autumn festival", [
+              event("talk", "20261112T100000", "20261112T110000", "Talk", "Hall"),
+              event("lunch", "20261112T120000", "20261112T130000", "Lunch", "Yard"),
+              event("workshop", "20261112T150000", "20261112T160000", "Workshop", "Hall"),
+              event("panel", "20261112T170000", "20261112T180000", "Panel", "Hall"),
+              event("concert", "20261112T200000", "20261112T220000", "Concert", "Yard"),
+              event("walk", "20261113T220000", "20261114T020000", "Night walk", "Gate"),
+            ])
+          : "<!doctype html><title>Not a calendar</title>";
   return {
     status: 200,
     header: () => null,
@@ -495,6 +505,8 @@ const lindyCalendar = must(
 pages["whats-on"] = WHATS_ON_VIEW;
 // rc72: Your events as a calendar, asked for by its link.
 pages["home-calendar"] = "/?view=calendar";
+// rc72 C2: What's on as a calendar, asked for by its link.
+pages["whats-on-calendar"] = `${WHATS_ON_VIEW}&view=calendar`;
 pages["whats-on-clashes"] = `${WHATS_ON_VIEW}&clashes=1`;
 pages["whats-on-sheet"] = sheetPath({ calendarId: lindyCalendar, uid: "social" });
 // Invite's step (rc62), from a row of What's on: it makes nothing until asked.
@@ -738,6 +750,16 @@ const asLea = must(switched.headers.get("set-cookie")?.split(";")[0], "Lea's coo
 const elsewhere = await app.request(event, { headers: { cookie: asLea } });
 if (elsewhere.status !== 404) throw new Error(`${event} as Lea answered ${elsewhere.status}`);
 writeFileSync(new URL("visible-elsewhere.html", OUT), await elsewhere.text());
+
+// What's on's calendar with a festival followed too (rc72 C2): after every other page of the
+// DM's, so none of them holds it.
+await app.request(
+  FOLLOWING_PATH,
+  post({ csrf: await csrfOf(cookie), link: "https://festival.example/all.ics", for: "me" }, cookie),
+);
+const festival = await app.request(`${WHATS_ON_VIEW}&view=calendar`, { headers: { cookie } });
+if (festival.status !== 200) throw new Error(`What's on answered ${festival.status}`);
+writeFileSync(new URL("whats-on-calendar-festival.html", OUT), await festival.text());
 
 // Signed out, on an instance with Google credentials: the sign-in page offers Google
 // beside the email link (DESIGN §13 rc20). Placeholder credentials; nothing is called.
