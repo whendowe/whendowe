@@ -316,6 +316,27 @@ export async function exportPerson(storage: StoragePort, personId: string, now: 
        WHERE f.person_id = ? ORDER BY f.created_at, f.id`,
       [personId],
     ),
+    // rc61: the events you saved from pages, whole: they are yours alone.
+    events_you_saved: (
+      await all(
+        storage,
+        {
+          title: z.string(),
+          description: nullable,
+          location: nullable,
+          link: nullable,
+          all_day: z.number(),
+          start: z.string(),
+          end: z.string(),
+          time_zone: nullable,
+          saved_at: z.string(),
+        },
+        `SELECT title, description, location, url AS link, all_day, start_local AS start,
+                end_local AS "end", tzid AS time_zone, created_at AS saved_at
+         FROM saved_event WHERE person_id = ? ORDER BY start_local, id`,
+        [personId],
+      )
+    ).map((e) => ({ ...e, all_day: e.all_day === 1 })),
     // rc71: the instance's directory — the calendars you added as their organizer, what you
     // asked for that still waits (a suggestion for a curator, or a code to be found), whether
     // you're named a curator, and the calendars you left out of your Around here. Never the
