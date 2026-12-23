@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { Temporal } from "temporal-polyfill";
 import { z } from "zod";
-import { type SqlRow, type StoragePort, stmt } from "../db/port.js";
+import { type SqlRow, type SqlStatement, type StoragePort, stmt } from "../db/port.js";
 import { type EventFields, eventFieldsSchema } from "../events/event.js";
 import { uuidv7 } from "../ids.js";
 
@@ -51,6 +51,36 @@ export type SavedInput = Omit<z.input<typeof eventFieldsSchema>, "rrule"> & {
   readonly url: string | null;
 };
 
+/** Saves an event, or updates the one from the same page at the same start; gives its id. */
+function saveStatement(
+  personId: string,
+  fields: EventFields,
+  url: string | null,
+  now: string,
+): SqlStatement {
+  return stmt(
+    `INSERT INTO saved_event
+       (id, person_id, title, location, description, url, start_local, end_local, tzid, all_day,
+        created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT (person_id, url, start_local) WHERE url IS NOT NULL DO UPDATE SET
+       title = excluded.title, location = excluded.location, description = excluded.description,
+       end_local = excluded.end_local, tzid = excluded.tzid, all_day = excluded.all_day
+     RETURNING id`,
+    uuidv7(),
+    personId,
+    fields.title,
+    fields.location,
+    fields.description,
+    url,
+    fields.startLocal,
+    fields.endLocal,
+    fields.tzid,
+    fields.allDay ? 1 : 0,
+    now,
+  );
+}
+
 /** Whether an event is over already, so that saving it would show nothing. */
 function isOver(e: Pick<EventFields, "allDay" | "endLocal" | "tzid">, now: string): boolean {
   const end = e.allDay
@@ -76,29 +106,7 @@ export async function saveEvent(
     url,
   });
   if (isOver(fields, input.now)) return null;
-  const [row] = await storage.query(
-    stmt(
-      `INSERT INTO saved_event
-         (id, person_id, title, location, description, url, start_local, end_local, tzid, all_day,
-          created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT (person_id, url, start_local) WHERE url IS NOT NULL DO UPDATE SET
-         title = excluded.title, location = excluded.location, description = excluded.description,
-         end_local = excluded.end_local, tzid = excluded.tzid, all_day = excluded.all_day
-       RETURNING id`,
-      uuidv7(),
-      input.personId,
-      fields.title,
-      fields.location,
-      fields.description,
-      page,
-      fields.startLocal,
-      fields.endLocal,
-      fields.tzid,
-      fields.allDay ? 1 : 0,
-      input.now,
-    ),
-  );
+  const [row] = await storage.query(saveStatement(input.personId, fields, page, input.now));
   return z.object({ id: z.string() }).parse(row).id;
 }
 
@@ -157,13 +165,41 @@ export async function savedRow(
   return row ?? null;
 }
 
+/** Remove a saved event, as a statement: Going removes it in the batch that makes yours. */
+export const removeStatement = (personId: string, id: string): SqlStatement =>
+  stmt("DELETE FROM saved_event WHERE id = ? AND person_id = ?", id, personId);
+
 /** Remove a saved event; nothing happens when it isn't there, or isn't theirs. */
 export async function removeSaved(
   storage: StoragePort,
   personId: string,
   id: string,
 ): Promise<void> {
-  await storage.batch([
-    stmt("DELETE FROM saved_event WHERE id = ? AND person_id = ?", id, personId),
-  ]);
+  await storage.batch([removeStatement(personId, id)]);
+}
+
+/**
+ * The description of the event Going makes (rc61): the saved one's, with the page's link under
+ * it, as an event has no link of its own and nothing else would keep it.
+ */
+export function withLink(description: string | null, url: string | null): string | null {
+  if (url === null) return description;
+  return description === null ? url : `${description}\n\n${url}`;
+}
+
+/** withLink undone: the link on the last line, and what was above it. */
+function apart(text: string | null): { description: string | null; url: string | null } {
+  const cut = text?.lastIndexOf("\n\n") ?? -1;
+  const last = text === null ? "" : cut < 0 ? text : text.slice(cut + 2);
+  if (text === null || pageUrl(last) !== last) return { description: text, url: null };
+  return { description: cut < 0 ? null : text.slice(0, cut), url: last };
+}
+
+/**
+ * Save again what Going made an event of, as a statement: Undo (rc62) deletes the event, and
+ * the saved one it came from is gone, so without this the person would lose both.
+ */
+export function restoreStatement(personId: string, made: EventFields, now: string): SqlStatement {
+  const { description, url } = apart(made.description);
+  return saveStatement(personId, { ...made, description }, url, now);
 }

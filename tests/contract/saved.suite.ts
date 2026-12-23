@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from "vitest";
 import { type StoragePort, stmt } from "../../src/db/port.js";
+import { findEventForParticipant, setCancelled } from "../../src/events/event.js";
+import { hideTold, tellOn } from "../../src/events/tell.js";
 import { ownBusy } from "../../src/feeds/busy.js";
+import { go, goingTo, undoGoing } from "../../src/following/going.js";
 import { removeSaved, SAVED, type SavedInput, saveEvent } from "../../src/following/saved.js";
 import { followedEvent, savedAhead, whatsOn, whatsOnUntil } from "../../src/following/whats-on.js";
+import { createGroup } from "../../src/people/group.js";
 import { findOrCreatePerson } from "../../src/people/person.js";
 import { eraseAccount } from "../../src/privacy/erasure.js";
 import { exportPerson } from "../../src/privacy/export.js";
@@ -192,6 +196,110 @@ export function runSavedContract(makePort: () => Promise<StoragePort>): void {
       expect(await count(port, ann)).toBe(2);
       expect((await retentionPass(counted, "2026-11-28T00:00:00.000Z")).sweeps).toBe(1);
       expect(await count(port, ann)).toBe(0);
+    });
+
+    it("Going makes it yours and removes it, once, however many tap; Undo puts it back", async () => {
+      const port = await makePort();
+      const ann = await person(port, "go-ann");
+      const id = (await save(port, ann)) ?? "";
+      const event = await followedEvent(port, ann, SAVED, id, T0);
+      if (event === null) throw new Error("saved");
+      const taps = await Promise.all([1, 2].map(() => go(port, { personId: ann, event, now: T0 })));
+      const [one, two] = taps.map((t) => (t.kind === "moment" ? "" : t.eventId));
+      expect(one).toBe(two);
+      expect(taps.filter((t) => t.kind === "made")).toHaveLength(1);
+      expect(await count(port, ann)).toBe(0);
+      expect(await whatsOn(port, ann, T0)).toEqual([]);
+      const made = await findEventForParticipant(port, one ?? "", ann);
+      expect(made?.event).toMatchObject({
+        title: "Gig",
+        location: "Club",
+        description: "Doors at seven\n\nhttps://www.venue.example/gig?id=1",
+        startLocal: "2026-11-26T19:00:00",
+        tzid: "Europe/Prague",
+        status: "scheduled",
+      });
+      expect(await go(port, { personId: ann, event, now: T0 })).toEqual({
+        kind: "already",
+        eventId: one,
+      });
+      const undo = { personId: ann, event: { calendarId: SAVED, uid: id }, now: T0 };
+      expect(await undoGoing(port, undo)).toBe("undone");
+      expect(await goingTo(port, ann, { calendarId: SAVED, uid: id })).toBeNull();
+      expect(await whatsOn(port, ann, T0)).toMatchObject([
+        { title: "Gig", description: "Doors at seven", url: "https://www.venue.example/gig?id=1" },
+      ]);
+      expect(await undoGoing(port, undo)).toBe("none");
+      expect(await count(port, ann)).toBe(1);
+    });
+
+    it("a refused Going leaves the saved event where it was", async () => {
+      const port = await makePort();
+      const ann = await person(port, "refuse-ann");
+      const id = (await save(port, ann)) ?? "";
+      const event = await followedEvent(port, ann, SAVED, id, T0);
+      if (event === null) throw new Error("saved");
+      const failing: StoragePort = {
+        query: (q) => port.query(q),
+        batch: (list) => port.batch([...list, stmt("INSERT INTO saved_event (id) VALUES (NULL)")]),
+      };
+      await expect(go(failing, { personId: ann, event, now: T0 })).rejects.toThrow();
+      expect(await count(port, ann)).toBe(1);
+      expect(await goingTo(port, ann, event)).toBeNull();
+    });
+
+    it("told by who went (rc70), it is in their What's on from the teller's copy, to go to or hide", async () => {
+      const port = await makePort();
+      const [ann, bea, cid] = [
+        await person(port, "tell-ann"),
+        await person(port, "tell-bea"),
+        await person(port, "tell-cid"),
+      ];
+      // Known to each other through a group.
+      const group = await createGroup(port, { name: "Band", creatorId: ann, now: T0 });
+      await port.batch(
+        [bea, cid].map((p) =>
+          stmt(
+            "INSERT INTO group_member (group_id, person_id, role, joined_at) VALUES (?, ?, 'member', ?)",
+            group.id,
+            p,
+            T0,
+          ),
+        ),
+      );
+      const id = (await save(port, ann)) ?? "";
+      const event = await followedEvent(port, ann, SAVED, id, T0);
+      if (event === null) throw new Error("saved");
+      const went = await go(port, { personId: ann, event, now: T0 });
+      if (went.kind !== "made") throw new Error(went.kind);
+      const access = await findEventForParticipant(port, went.eventId, ann);
+      if (access === null) throw new Error("made");
+      for (const personId of [bea, cid])
+        expect(await tellOn(port, access, { kind: "person", personId }, { now: T0 })).toBe("told");
+      const [told, ...more] = await whatsOn(port, bea, T0);
+      expect(more).toEqual([]);
+      expect(told).toMatchObject({
+        uid: id,
+        title: "Gig",
+        description: "Doors at seven\n\nhttps://www.venue.example/gig?id=1",
+        calendarName: "From a page",
+        calendarUrl: null,
+        toldOnly: true,
+      });
+      expect(told?.toldGoing).toHaveLength(1);
+      // Not for me hides it from that reader only.
+      await hideTold(port, cid, `${SAVED}/${id}`);
+      expect(await whatsOn(port, cid, T0)).toEqual([]);
+      // Bea goes, and undoes it: it is still told to her, and nothing is saved as hers.
+      if (told === undefined) throw new Error("told");
+      expect((await go(port, { personId: bea, event: told, now: T0 })).kind).toBe("made");
+      expect((await whatsOn(port, bea, T0))[0]?.going?.cancelled).toBe(false);
+      expect(await undoGoing(port, { personId: bea, event: told, now: T0 })).toBe("undone");
+      expect(await count(port, bea)).toBe(0);
+      expect(await whatsOn(port, bea, T0)).toHaveLength(1);
+      // Ann cancels: it is told to nobody.
+      await setCancelled(port, access, { cancelled: true, now: T0 });
+      expect(await whatsOn(port, bea, T0)).toEqual([]);
     });
   });
 }

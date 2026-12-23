@@ -123,12 +123,14 @@ const STATEMENTS: Readonly<Record<PurgeKind, (id: string, now: string) => SqlSta
  * Purge an event, group or thread now. An event still mirrored into someone's calendar
  * (a projection not yet 'deleted', MVP-4) is not purged — its mirrors would be orphaned
  * as unmanaged copies — and the answer says so; nothing exists to mirror before MVP-4.
+ * `alongside` is written in the same batch (rc61: what Undo puts back), or not at all.
  */
 export async function purge(
   storage: StoragePort,
   kind: PurgeKind,
   id: string,
   now: string,
+  alongside: readonly SqlStatement[] = [],
 ): Promise<{ readonly kind: "purged" | "mirrored" }> {
   if (kind === "event") {
     const live = await storage.query({
@@ -137,7 +139,7 @@ export async function purge(
     });
     if (live.length > 0) return { kind: "mirrored" };
   }
-  await storage.batch(STATEMENTS[kind](id, now));
+  await storage.batch([...STATEMENTS[kind](id, now), ...alongside]);
   return { kind: "purged" };
 }
 

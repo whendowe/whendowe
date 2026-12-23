@@ -3,7 +3,7 @@ import { expect, it } from "vitest";
 import { createEvent } from "../../src/events/event.js";
 import { findOrCreatePerson } from "../../src/people/person.js";
 import { eventOf, formOf, SAVE_PATH } from "../../src/web/routes/save.js";
-import { WHATS_ON_PATH, WHATS_ON_VIEW } from "../../src/web/routes/whats-on.js";
+import { listPath, WHATS_ON_PATH, WHATS_ON_VIEW } from "../../src/web/routes/whats-on.js";
 import { addAccount, type Browser, browser, home, post } from "../property/one-browser.js";
 
 // Saving an event from a page (DESIGN §10 rc61): GET /save draws what the bookmarklet read as a
@@ -349,4 +349,108 @@ it("nobody else finds it: not its sheet, nor Remove; and Remove takes the CSRF t
   expect(res.headers.get("location")).toBe(WHATS_ON_VIEW);
   expect(await count(b)).toBe(0);
   expect((await b.request(at)).status).toBe(404);
+});
+
+/** Ann has saved the gig: its id and sheet. */
+async function saved(over: Partial<typeof GIG> = {}) {
+  const { b, csrf } = await signedIn();
+  const res = await b.request(SAVE_PATH, post({ csrf, ...GIG, ...over }));
+  const sheet = res.headers.get("location") ?? "";
+  return { b, csrf, sheet, id: sheet.split("e=")[1] ?? "" };
+}
+
+it("Going from a row makes it yours, with Undo; from What's on or its sheet, to your event", async () => {
+  const { b, csrf, sheet, id } = await saved();
+  const going = `${WHATS_ON_PATH}/saved/going`;
+  expect(await (await b.request("/")).text()).toContain(`action="${going}"`);
+  expect(await (await b.request(sheet)).text()).toContain(`action="${going}"`);
+  expect((await b.request(going, post({ csrf: "wrong", e: id, from: "all" }))).status).toBe(403);
+  expect(await count(b)).toBe(1);
+
+  const row = await b.request(going, post({ csrf, e: id, from: "all" }));
+  const at = row.headers.get("location") ?? "";
+  expect(at).toMatch(/^\/\?went=[0-9a-f-]{36}#went$/);
+  expect(await count(b)).toBe(0);
+  const list = await (await b.request(at.replace("#went", ""))).text();
+  expect(list).toContain("You're going to Gig ·");
+  expect(list).toContain(`action="${WHATS_ON_PATH}/saved/undo"`);
+  expect(list).not.toContain(sheet);
+
+  // A second tap, and the old sheet, say it's yours already.
+  const eventId = at.slice("/?went=".length, -"#went".length);
+  for (const res of [
+    await b.request(going, post({ csrf, e: id, from: "all" })),
+    await b.request(sheet),
+  ]) {
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    expect(text).toContain("It's yours already");
+    expect(text).toContain(`<a href="/events/${eventId}">your event</a>`);
+  }
+
+  await b.request(`${WHATS_ON_PATH}/saved/undo`, post({ csrf, e: id, from: "all" }));
+  expect(await count(b)).toBe(1);
+  // It has left What's on, where its row would have said so: to your event instead.
+  const again = await (await b.request(WHATS_ON_VIEW)).text();
+  const next = /saved\?e=([0-9a-f-]{36})/.exec(again)?.[1] ?? "";
+  const on = await b.request(going, post({ csrf, e: next, from: "on" }));
+  expect(on.headers.get("location")).toMatch(/^\/events\/[0-9a-f-]{36}$/);
+});
+
+it("nobody else can go to it, undo it or invite to it", async () => {
+  const { b, csrf, id } = await saved();
+  const bob = b.another();
+  await addAccount(bob, "bob@example.org");
+  const theirs = (await home(bob)).csrf;
+  for (const what of ["going", "invite"]) {
+    const res = await bob.request(
+      `${WHATS_ON_PATH}/saved/${what}`,
+      post({ csrf: theirs, e: id, from: "all", act: "more" }),
+    );
+    expect(res.status, what).toBe(404);
+  }
+  expect((await bob.request(`${WHATS_ON_PATH}/saved/invite?e=${id}`)).status).toBe(404);
+  expect(await count(b)).toBe(1);
+  await b.request(`${WHATS_ON_PATH}/saved/going`, post({ csrf, e: id }));
+  const undo = await bob.request(
+    `${WHATS_ON_PATH}/saved/undo`,
+    post({ csrf: theirs, e: id, from: "all" }),
+  );
+  expect(undo.headers.get("location")).toBe(listPath("all"));
+  expect(
+    await b.storage.query({ sql: "SELECT title FROM canonical_event", params: [] }),
+  ).toHaveLength(1);
+});
+
+it("Invite people starts an Ask with its time, title, place and link, and keeps it saved", async () => {
+  const { b, csrf, sheet, id } = await saved();
+  const invite = `${WHATS_ON_PATH}/saved/invite`;
+  expect(await (await b.request(sheet)).text()).toContain(`action="${invite}"`);
+  const step = await (await b.request(`${invite}?e=${id}&from=all`)).text();
+  expect(step).toContain("Who's coming?");
+  expect(step).toContain("https://www.venue.example/gig");
+  const res = await b.request(invite, post({ csrf, e: id, act: "more" }));
+  expect(res.headers.get("location")).toMatch(/^\/ask\/[0-9a-f-]{36}$/);
+  const ask = await (await b.request(res.headers.get("location") ?? "")).text();
+  for (const has of [
+    "Gig",
+    "Club",
+    "https://www.venue.example/gig",
+    "2026-11-26",
+    "19:00",
+    "22:00",
+  ])
+    expect(ask).toContain(has);
+  expect(await count(b)).toBe(1);
+});
+
+it("one further ahead has the same buttons; Going opens it as your event", async () => {
+  const { b, csrf, id } = await saved({ day: "2027-03-04" });
+  const text = await (await b.request(WHATS_ON_VIEW)).text();
+  const { ahead } = further(text);
+  expect(ahead).toContain(`action="${WHATS_ON_PATH}/saved/going"`);
+  expect(ahead).toContain(`action="${WHATS_ON_PATH}/saved/invite"`);
+  const res = await b.request(`${WHATS_ON_PATH}/saved/going`, post({ csrf, e: id, from: "on" }));
+  expect(res.headers.get("location")).toMatch(/^\/events\/[0-9a-f-]{36}$/);
+  expect(await (await b.request(WHATS_ON_VIEW)).text()).not.toContain("further ahead");
 });
