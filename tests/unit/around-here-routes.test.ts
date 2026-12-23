@@ -66,6 +66,9 @@ async function listedFor(): Promise<{ b: Browser; csrf: string; calendarId: stri
   return { b, csrf: (await home(b)).csrf, calendarId: c.calendarId };
 }
 const text = async (b: Browser, path: string) => (await b.request(path)).text();
+/** rc72: the list view alone; the calendar beside it lists the same rows again, by day. */
+const listView = (text: string) =>
+  text.slice(text.indexOf('data-view="list"'), text.indexOf('data-view="calendar"'));
 
 it("Show what's around here adds listed calendars you don't follow, by name; the GET writes nothing", async () => {
   const { b } = await listedFor();
@@ -146,7 +149,7 @@ it("once you follow it, it is simply yours", async () => {
   const { b, csrf } = await listedFor();
   await b.request(FOLLOWING_PATH, post({ csrf, for: "me", link: URL_ICS }));
   const page = await text(b, AROUND);
-  expect(page.match(/Saturday social/g)?.length).toBe(1);
+  expect(listView(page).match(/Saturday social/g)?.length).toBe(1);
   expect(page).not.toContain("· around here");
 });
 

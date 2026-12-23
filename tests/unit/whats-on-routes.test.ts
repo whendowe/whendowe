@@ -92,6 +92,9 @@ async function following(now = NOW): Promise<{ b: Browser; csrf: string; calenda
 }
 
 const text = async (b: Browser, path: string) => (await b.request(path)).text();
+/** rc72: the list view alone; the calendar beside it lists the same rows again, by day. */
+const listView = (text: string) =>
+  text.slice(text.indexOf('data-view="list"'), text.indexOf('data-view="calendar"'));
 
 it("the old page redirects to the filter, keeping its query; the filter writes nothing", async () => {
   const b = await browser({ now: () => NOW });
@@ -290,7 +293,7 @@ it("draws each kind of time, and only what each event has", async () => {
   expect(page).toContain("<title>What&#39;s on · WhenDoWe</title>");
   // Nothing clashes: between the list's line and its first day, only what the script may show.
   expect(page).toContain(
-    '<div data-whats-on="/busy" data-from="2026-11-20" data-to="2027-01-01" data-clashes="0"><p class="muted intro">From now to the end of December, from the calendars you and your groups follow, when you\'re free: what overlaps something of yours is left out. <a href="/following">Calendars you follow</a></p> <p class="filters"><strong>Everything</strong> · <a href="/?show=on&amp;known=1">With people I know</a></p> <p data-clash-toggle="0" hidden><a href="/?show=on&amp;clashes=1">Show what clashes</a> <span class="muted" data-clash-count>(0 events overlap something of yours)</span></p> <p class="around"><a href="/?show=on&amp;around=1">Show what\'s around here</a> <span class="muted">· public calendars this instance lists, that you don\'t follow</span></p> <p class="muted" data-none hidden>Nothing on when you\'re free from now to the end of December.</p><h2 class="day">Today',
+    '<div data-whats-on="/busy" data-from="2026-11-20" data-to="2027-01-01" data-clashes="0"><p class="muted intro">From now to the end of December, from the calendars you and your groups follow, when you\'re free: what overlaps something of yours is left out. <a href="/following">Calendars you follow</a></p> <p class="filters"><strong>Everything</strong> · <a href="/?show=on&amp;known=1">With people I know</a></p> <p data-clash-toggle="0" hidden><a href="/?show=on&amp;clashes=1">Show what clashes</a> <span class="muted" data-clash-count>(0 events overlap something of yours)</span></p> <p class="around"><a href="/?show=on&amp;around=1">Show what\'s around here</a> <span class="muted">· public calendars this instance lists, that you don\'t follow</span></p> <p class="muted" data-none hidden>Nothing on when you\'re free from now to the end of December.</p><div data-view="list"><h2 class="day">Today',
   );
   // No clash: nothing after its calendar but Going (rc62).
   expect(page).toContain(
@@ -448,7 +451,7 @@ it("Going makes an event of yours, a POST with its CSRF; the sheet and the page 
   );
   expect(page).not.toContain('Show what clashes</a> <span class="muted" data-clash-count>(1');
   // Other events aren't marked.
-  expect(page.split('<li class="on fc-f1" data-going').length).toBe(2);
+  expect(listView(page).split('<li class="on fc-f1" data-going').length).toBe(2);
 });
 
 it("Going: a cancelled event offers none, a moment can't be one, and others get not found", async () => {
