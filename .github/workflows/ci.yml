@@ -8,6 +8,9 @@ on:
   push:
     branches: [main]
   pull_request:
+  # By hand, on a branch whose pull request waits its turn (one is open at a time):
+  # gh workflow run ci.yml --ref <branch>
+  workflow_dispatch:
 
 permissions:
   contents: read
