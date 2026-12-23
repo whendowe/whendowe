@@ -34,6 +34,7 @@ import { registerOrganizeRoutes } from "./routes/organize.js";
 import { registerPictureRoutes } from "./routes/picture.js";
 import { chooseRunner, registerPlanRoutes, voteLinksRunner } from "./routes/plans.js";
 import { registerRespondRoutes, VOTE_PATH, waitingMarkup } from "./routes/respond.js";
+import { registerSaveRoutes } from "./routes/save.js";
 import { ownerNotice, registerSetupRoutes } from "./routes/setup.js";
 import { registerShareRoutes, SHARE_PATH } from "./routes/share.js";
 import { registerWhatsOnRoutes } from "./routes/whats-on.js";
@@ -214,6 +215,7 @@ ${account}`
     });
     registerOperatorRoutes(app, auth, { google: oauth !== undefined });
     registerWhatsOnRoutes(app, auth);
+    registerSaveRoutes(app, auth);
     registerFollowingRoutes(app, {
       ...auth,
       ...(options.publicGet === undefined ? {} : { publicGet: options.publicGet }),

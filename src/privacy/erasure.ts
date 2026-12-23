@@ -387,6 +387,8 @@ export async function eraseAccount(
     { sql: "DELETE FROM directory_curator WHERE person_id = ?", params: [p] },
     { sql: "UPDATE directory_listing SET organizer_id = NULL WHERE organizer_id = ?", params: [p] },
     { sql: "UPDATE directory_log SET actor_id = NULL WHERE actor_id = ?", params: [p] },
+    // rc61: what they saved from pages, theirs alone.
+    { sql: "DELETE FROM saved_event WHERE person_id = ?", params: [p] },
     // rc68: their pictures, the account's and every group's; their addresses answer 404 now.
     // The cascade would; said here, as the others are.
     { sql: "DELETE FROM picture WHERE person_id = ?", params: [p] },

@@ -350,13 +350,21 @@ export const WANTED_CALENDARS = `SELECT calendar_id FROM calendar_follow
   UNION SELECT calendar_id FROM directory_request`;
 
 /**
+ * An event saved from a page (rc61) that is over: its last day, with a day's margin for zones,
+ * as retention counts days (retention.ts `dueAfter`). An all-day end is the day after its last.
+ * A constant fragment, taking the time now.
+ */
+const SAVED_OVER = `substr(end_local, 1, 10)
+  < date(?, CASE all_day WHEN 1 THEN '+0 days' ELSE '-1 days' END)`;
+
+/**
  * Rows whose time is up, within a day: sign-in links (every address ever typed into the
  * form), sessions, answer and vote links and invites a day after they expire or were revoked —
  * the day keeps the per-address and per-group rate windows whole — mail_send rows from
  * before this month (the cap counts this month only), opt-out links once they expire
  * (they hold the address; rc24), notes on days past their
  * retention, unsent questions untouched for 90 days and held actions a day after they ran
- * (rc46), and the erasure ledger after the
+ * (rc46), events saved from a page once over (rc61), and the erasure ledger after the
  * backup window. One read says which have
  * anything to delete; only those statements run.
  */
@@ -448,6 +456,8 @@ async function expired(storage: StoragePort, now: string): Promise<number> {
     // rc56: a followed calendar nobody follows any more — its last follower's account or group
     // went by cascade — goes, with its events (a cache).
     { flag: "followed", stmt: unfollowedSweep() },
+    // rc61: an event saved from a page goes once it is over.
+    { flag: "saved", stmt: stmt(`DELETE FROM saved_event WHERE ${SAVED_OVER}`, now) },
   ];
   const [flags] = await storage.query({
     sql: `SELECT
@@ -467,7 +477,8 @@ async function expired(storage: StoragePort, now: string): Promise<number> {
               AS claim,
             EXISTS (SELECT 1 FROM directory_log WHERE at < ?) AS dirlog,
             EXISTS (SELECT 1 FROM followed_calendar WHERE id NOT IN (${WANTED_CALENDARS}))
-              AS followed`,
+              AS followed,
+            EXISTS (SELECT 1 FROM saved_event WHERE ${SAVED_OVER}) AS saved`,
     params: [
       dayAgo,
       dayAgo,
@@ -485,6 +496,7 @@ async function expired(storage: StoragePort, now: string): Promise<number> {
       ledgerBefore,
       cutoff(now, CODE_DAYS),
       cutoff(now, DIRECTORY_LOG_DAYS),
+      now,
     ],
   });
   // A code going may leave its calendar unwanted: the calendars' sweep runs after it too.
