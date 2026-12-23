@@ -7,6 +7,7 @@ import { listEventsFor } from "../../events/event.js";
 import { hideTold } from "../../events/tell.js";
 import { hideFromAroundHere } from "../../following/directory.js";
 import { go, goingFields, undoGoing } from "../../following/going.js";
+import { removeSaved, SAVED } from "../../following/saved.js";
 import { followedEvent, type OnEvent, whatsOnUntil } from "../../following/whats-on.js";
 import { holdAction } from "../../held.js";
 import { uuidv7 } from "../../ids.js";
@@ -176,7 +177,7 @@ export function toldGoingText(names: readonly string[]): string {
  */
 function toldOnlyPart(e: OnEvent, me: SignedIn): Html {
   return html`<form method="post" action="${FOLLOWING_PATH}">
-  <input type="hidden" name="csrf" value="${me.csrfToken}" /><input type="hidden" name="link" value="${e.calendarUrl}" />
+  <input type="hidden" name="csrf" value="${me.csrfToken}" /><input type="hidden" name="link" value="${e.calendarUrl ?? ""}" />
   <p><button type="submit">Follow this calendar</button> <span class="muted">Everything ${e.calendarName} holds, in What's on.</span></p>
 </form>
 <form method="post" action="${WHATS_ON_PATH}/${encodeURIComponent(e.calendarId)}/not-for-me">
@@ -192,7 +193,7 @@ function toldOnlyPart(e: OnEvent, me: SignedIn): Html {
  */
 function aroundHerePart(e: OnEvent, me: SignedIn): Html {
   return html`<form method="post" action="${FOLLOWING_PATH}">
-  <input type="hidden" name="csrf" value="${me.csrfToken}" /><input type="hidden" name="link" value="${e.calendarUrl}" />
+  <input type="hidden" name="csrf" value="${me.csrfToken}" /><input type="hidden" name="link" value="${e.calendarUrl ?? ""}" />
   <p><button type="submit">Follow this calendar</button> <span class="muted">Everything ${e.calendarName} holds, in What's on.</span></p>
 </form>
 <form method="post" action="${WHATS_ON_PATH}/${encodeURIComponent(e.calendarId)}/not-for-this-calendar">
@@ -237,6 +238,14 @@ async function clashesWith(deps: WhatsOnDeps, me: SignedIn, e: OnEvent): Promise
   );
 }
 
+/** rc61: Remove, on an event you saved from a page. */
+function savedPart(e: OnEvent, me: SignedIn): Html {
+  return html`<form method="post" action="${WHATS_ON_PATH}/${SAVED}/remove">
+  <input type="hidden" name="csrf" value="${me.csrfToken}" /><input type="hidden" name="e" value="${e.uid}" />
+  <p><button type="submit">Remove</button> <span class="muted">Take it out of What's on.</span></p>
+</form>`;
+}
+
 function sheetPage(
   e: OnEvent & { readonly cancelled: boolean },
   me: SignedIn,
@@ -250,15 +259,15 @@ ${e.cancelled ? html`<p class="error">Cancelled.</p>` : ""}
 ${e.location === null ? "" : html`<p>${e.location}</p>`}
 ${e.description === null ? "" : html`<p class="description">${e.description}</p>`}
 ${feedLink(e.url)}
-<p class="muted"><span class="fc-dot" aria-hidden="true"></span>From ${e.calendarName}${e.aroundHere ? ", around here: a calendar you don't follow" : e.toldOnly ? ", a calendar you don't follow" : ""}.${goes(e) ? "" : html` It isn't an event of yours: nobody is asked anything about it.`}</p>
+<p class="muted"><span class="fc-dot" aria-hidden="true"></span>${e.calendarUrl === null ? "" : "From "}${e.calendarName}${e.aroundHere ? ", around here: a calendar you don't follow" : e.toldOnly ? ", a calendar you don't follow" : ""}.${goes(e) ? "" : html` It isn't an event of yours: nobody is asked anything about it.`}</p>
 ${e.toldGoing.length === 0 ? "" : html`<p class="told"><strong>${toldGoingText(e.toldGoing)}.</strong> <span class="muted">They told you.</span></p>`}
 ${e.clashes ? html`<p class="muted">${clashText(names)}.</p>` : ""}
 </div>
-${goingPart(e, me)}
+${e.calendarId === SAVED ? savedPart(e, me) : goingPart(e, me)}
 ${e.toldOnly && !goes(e) ? toldOnlyPart(e, me) : ""}
 ${e.aroundHere ? aroundHerePart(e, me) : ""}
 ${
-  e.cancelled
+  e.cancelled || e.calendarId === SAVED
     ? ""
     : html`<form method="get" action="${invitePath(e)}">
   <input type="hidden" name="e" value="${e.uid}" />
@@ -382,7 +391,8 @@ export function registerWhatsOnRoutes(app: Hono<AppEnv>, deps: WhatsOnDeps): voi
       deps.now(),
     );
     // A cancelled one offers no Going; one you went to before goes to your event.
-    if (e === null || (e.cancelled && e.going === null)) return notFound(c);
+    if (e === null || e.calendarId === SAVED || (e.cancelled && e.going === null))
+      return notFound(c);
     const went = await go(deps.storage, { personId: me.personId, event: e, now: deps.now() });
     if (went.kind === "moment") return c.redirect(sheetPath(e), 303);
     // From a row of home's list (rc62): back to that list, which says so with Undo.
@@ -414,6 +424,16 @@ export function registerWhatsOnRoutes(app: Hono<AppEnv>, deps: WhatsOnDeps): voi
     if (!(await verifyFormCsrf(me, form))) return rejectedPage(c, form);
     await hideFromAroundHere(deps.storage, me.personId, c.req.param("calendar"));
     return c.redirect(`${WHATS_ON_VIEW}&around=1`, 303);
+  });
+
+  // rc61: Remove, on an event you saved from a page: yours alone, so only ever your own. A POST (§13).
+  app.post(`${WHATS_ON_PATH}/${SAVED}/remove`, async (c) => {
+    const me = requireSignedIn(c);
+    if (me instanceof Response) return me;
+    const form = await c.req.parseBody();
+    if (!(await verifyFormCsrf(me, form))) return rejectedPage(c, form);
+    await removeSaved(deps.storage, me.personId, typeof form.e === "string" ? form.e : "");
+    return c.redirect(WHATS_ON_VIEW, 303);
   });
 
   // Undo deletes the event Going made (rc62), so it is a POST (§13: GET never mutates).
@@ -466,7 +486,7 @@ export function registerWhatsOnRoutes(app: Hono<AppEnv>, deps: WhatsOnDeps): voi
   /** The followed event a form or link names, if it can be invited to: not cancelled. */
   const invitable = async (me: SignedIn, calendar: string, uid: string) => {
     const e = await followedEvent(deps.storage, me.personId, calendar, uid, deps.now());
-    return e === null || e.cancelled ? null : e;
+    return e === null || e.cancelled || e.calendarId === SAVED ? null : e;
   };
 
   // "Who's coming?" (rc62): drawn, and nothing made, until one of its buttons is pressed.

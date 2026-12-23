@@ -54,6 +54,8 @@ export interface FollowingDeps {
  */
 export const FOLLOW_STYLE = html`<style>
   ${FOLLOW_COLOURS.map((k) => `.fc-${k} { --fc: var(--${k}); }`).join("\n  ")}
+  /* rc61: what you saved from a page is no calendar's: a grey of its own. */
+  .fc-saved { --fc: var(--muted); }
   .fc-dot { display: inline-block; width: .8em; height: .8em; border-radius: 50%; background: var(--fc);
     vertical-align: -.05em; margin-right: .4em; }
   /* rc64 L7: a followed calendar is a line, its colour a dot before its name, as on home. */

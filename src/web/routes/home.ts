@@ -21,7 +21,14 @@ import {
 import { type EventAccess, listEventsFor } from "../../events/event.js";
 import type { Answer } from "../../events/poll.js";
 import { goingFields, undoable } from "../../following/going.js";
-import { busyRange, type OnEvent, whatsOn, whatsOnUntil } from "../../following/whats-on.js";
+import { SAVED } from "../../following/saved.js";
+import {
+  busyRange,
+  type OnEvent,
+  savedAhead,
+  whatsOn,
+  whatsOnUntil,
+} from "../../following/whats-on.js";
 import { type AskDraft, listAskDrafts } from "../../plans/ask.js";
 import { listPlans } from "../../plans/plan.js";
 import { decidesByConsensus, findThreadForMember, listThreadsFor } from "../../plans/thread.js";
@@ -216,6 +223,8 @@ interface RowContext {
   readonly calendar?: { readonly m: string; readonly day: string };
   /** rc72: false where the row is drawn again, out of view: a page has one #went. */
   readonly anchor?: boolean;
+  /** rc61: now, where a row has no day's heading over it, and so says its date itself. */
+  readonly dated?: string;
 }
 
 /** What a row's Going and Undo come back to, beside its list. */
@@ -249,8 +258,26 @@ function wentLine(eventId: string, title: string, ctx: RowContext): Html | strin
   }</div>`;
 }
 
+/** "Thursday 4 March", and its year when that isn't this one. */
+function dateText(when: Dated, now: string): string {
+  const day = when.startLocal.slice(0, 10);
+  const year = day.slice(0, 4);
+  return `${dayHeading(day, when.tzid, now)}${year === now.slice(0, 4) ? "" : ` ${year}`}`;
+}
+
+/**
+ * rc61: what you saved that starts after What's on's reach, under the rest of its list, each
+ * with its date: often months ahead, and found nowhere else until then. Not in the calendar,
+ * and out of the page's script's way, which counts and hides only what it reaches.
+ */
+function aheadPart(ahead: readonly OnEvent[], now: string, ctx: RowContext): Html | string {
+  if (ahead.length === 0) return "";
+  return html`<h2 class="day">Saved, further ahead</h2><ul class="one">${ahead.map((e) => row(onRow(e, []), { ...ctx, dated: now }))}</ul>`;
+}
+
 function row(r: Row, ctx: RowContext): Html {
-  const when = html`<span class="when">${timeOf(r.when)}</span>`;
+  const date = ctx.dated === undefined ? "" : `${dateText(r.when, ctx.dated)} · `;
+  const when = html`<span class="when">${date}${timeOf(r.when)}</span>`;
   if (r.kind === "on") {
     const e = r.on;
     // data-start and data-end are for the page's script, which marks what Google says is busy.
@@ -261,7 +288,9 @@ function row(r: Row, ctx: RowContext): Html {
       // rc72 P1: what the row says stays on its text's line; its buttons go on one of their own.
       goes(e) && e.going !== null
         ? html` · <a href="${EVENTS_PATH}/${e.going.eventId}">You're going</a><div class="acts">${inviteForm(e, ctx)}</div>${wentLine(e.going.eventId, e.title, ctx)}`
-        : html`<div class="acts">${goingForm(e, ctx)}${inviteForm(e, ctx)}</div>`
+        : e.calendarId === SAVED // rc61: Going and Invite on these come next
+          ? ""
+          : html`<div class="acts">${goingForm(e, ctx)}${inviteForm(e, ctx)}</div>`
     }</li>`;
   }
   if (r.kind === "option")
@@ -331,9 +360,11 @@ async function whatsOnList(deps: HomeDeps, me: SignedIn, view: HomeView): Promis
   const until = whatsOnUntil(now);
   const reach = reachText(until);
   const ctx = await rowContext(deps, me, showClashes ? "clashes" : "on", view.went, view.around);
-  const [events, all] = await Promise.all([
+  const [events, all, ahead] = await Promise.all([
     listEventsFor(deps.storage, me.personId),
     whatsOn(deps.storage, me.personId, now, { around: view.around, until }),
+    // Nobody told you about what you saved: With people I know leaves it out here too.
+    view.known ? Promise.resolve([]) : savedAhead(deps.storage, me.personId, until),
   ]);
   const yours = namedBusy(splitEvents(events, now, until).soon);
   // rc70: With people I know — rows where someone whose answer you may read is going. A lever,
@@ -356,7 +387,9 @@ async function whatsOnList(deps: HomeDeps, me: SignedIn, view: HomeView): Promis
     : html`<p data-clash-toggle="${hidden}"${hidden === 0 ? " hidden" : ""}><a href="${WHATS_ON_VIEW}&amp;clashes=1${known}${aroundQ}">Show what clashes</a> <span class="muted" data-clash-count>(${
         hidden === 1 ? "1 event overlaps" : `${hidden} events overlap`
       } something of yours)</span></p>`;
-  const intro = html`<p class="muted intro">From now to ${reach}, from the calendars you and your groups follow, when you're free: what overlaps something of yours is left out. <a href="${FOLLOWING_PATH}">Calendars you follow</a></p>`;
+  // Said only to who has saved something (rc61): the page is true either way.
+  const saved = ahead.length > 0 || all.some((e) => e.calendarId === SAVED);
+  const intro = html`<p class="muted intro">From now to ${reach}, from the calendars you and your groups follow${saved ? " and the events you saved" : ""}, when you're free: what overlaps something of yours is left out. <a href="${FOLLOWING_PATH}">Calendars you follow</a></p>`;
   const noscript = google
     ? html`<noscript><p class="small muted">Without JavaScript, your Google busy times aren't counted.</p></noscript>`
     : "";
@@ -369,7 +402,7 @@ async function whatsOnList(deps: HomeDeps, me: SignedIn, view: HomeView): Promis
     ? html`<p class="around"><a href="${WHATS_ON_VIEW}${clashes}${known}${keep}">Hide what's around here</a> <span class="muted">· from <a href="${DIRECTORY_PATH}">the instance's directory</a></span></p>`
     : html`<p class="around"><a href="${WHATS_ON_VIEW}${clashes}${known}&amp;around=1${keep}">Show what's around here</a> <span class="muted">· public calendars this instance lists, that you don't follow</span></p>`;
   if (all.length === 0)
-    return html`${head(me, "on")}${intro}${noscript}${around}<p class="muted">Nothing on from now to ${reach} from the calendars you follow${view.around ? " or around here" : ""}.</p>`;
+    return html`${ahead.length === 0 ? "" : html`${FOLLOW_STYLE}${STYLE}`}${head(me, "on")}${intro}${noscript}${around}<p class="muted">Nothing on from now to ${reach} from the calendars you follow${saved ? " or the events you saved" : ""}${view.around ? " or around here" : ""}.</p>${aheadPart(ahead, now, ctx)}`;
   if (base.length === 0)
     return html`${head(me, "on")}${intro}${people}${around}<p class="muted">Nobody whose answer you may read is going to anything from now to ${reach}.</p>`;
   const range = busyRange(now, until);
@@ -395,7 +428,11 @@ ${around}
 <p class="muted" data-none${shown.length === 0 ? "" : " hidden"}>Nothing on when you're free from now to ${reach}.</p><div data-view="list"${seen === "list" ? "" : " hidden"}>${days.map(
     (d) =>
       html`<h2 class="day">${dayTitle(d.day, d.rows[0]?.when.tzid ?? null, now)}</h2><ul class="one">${d.rows.map((r) => row(r, listCtx))}</ul>`,
-  )}</div><div data-view="calendar" data-dots${seen === "calendar" ? "" : " hidden"}>${onCalendar({ view, now, until, rows, ctx, here })}</div></div></div>${whatsOnBusyAssets()}${viewAssets()}`;
+  )}</div><div data-view="calendar" data-dots${seen === "calendar" ? "" : " hidden"}>${onCalendar({ view, now, until, rows, ctx, here })}</div></div>${
+    ahead.length === 0
+      ? ""
+      : html`<div data-view="list"${seen === "list" ? "" : " hidden"}>${aheadPart(ahead, now, ctx)}</div>`
+  }</div>${whatsOnBusyAssets()}${viewAssets()}`;
 }
 
 /**
