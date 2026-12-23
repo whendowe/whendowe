@@ -437,6 +437,24 @@ describe("readFeed — the edges of reading", () => {
     expect(read(feed(["UID:now", "DTSTART:20261121T120000Z"])).events).toHaveLength(1);
   });
 
+  // Found by the nightly soak: the one-off was kept and the series' date dropped.
+  it("a series' date with no length starting now is kept, one that started before is not", () => {
+    const series = feed([
+      "UID:s",
+      "DTSTART:20261107T120000Z",
+      "DTEND:20261107T120000Z",
+      "SUMMARY:Bell",
+      "RRULE:FREQ=WEEKLY;COUNT=4",
+    ]);
+    const starts = (now: string) => {
+      const r = readFeed(series, now);
+      if (!r.ok) throw new Error("unreadable");
+      return r.events.map((e) => e.startLocal);
+    };
+    expect(starts(NOW)).toEqual(["2026-11-21T13:00:00", "2026-11-28T13:00:00"]);
+    expect(starts("2026-11-21T12:00:00.001Z")).toEqual(["2026-11-28T13:00:00"]);
+  });
+
   it("a series with no FREQ is left out, not a failure of the whole feed", () => {
     const r = read(feed(["UID:nofreq", "DTSTART:20261201T180000Z", "RRULE:BYDAY=TU"], ev()));
     expect(r.leftOut).toBe(1);
