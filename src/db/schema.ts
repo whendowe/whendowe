@@ -1443,3 +1443,32 @@ export const directoryLog = sqliteTable(
   // The retention pass deletes by age.
   (t) => [index("directory_log_at_idx").on(t.at)],
 );
+
+// rc61 (DESIGN §10 *Saving an event from a page*): an event someone saved from a page — theirs
+// alone, a maybe in What's on until they go, remove it, or it is over. `url` is the page it was
+// saved from, https: or http: only. Times as canonical_event's: wall clock and an IANA zone, or
+// bare dates, the end the day after, and no zone.
+export const savedEvent = sqliteTable(
+  "saved_event",
+  {
+    id: text("id").primaryKey(),
+    personId: text("person_id")
+      .notNull()
+      .references(() => person.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    location: text("location"),
+    description: text("description"),
+    url: text("url"),
+    startLocal: text("start_local").notNull(),
+    endLocal: text("end_local").notNull(),
+    tzid: text("tzid"),
+    allDay: integer("all_day").notNull(),
+    createdAt: text("created_at").notNull(),
+  },
+  // Saving the same page at the same start again updates the row.
+  (t) => [
+    uniqueIndex("saved_event_page_uq")
+      .on(t.personId, t.url, t.startLocal)
+      .where(sql`${t.url} IS NOT NULL`),
+  ],
+);
