@@ -14,7 +14,7 @@ const sandbox: { WhenDoWeWhatsOnBusy?: unknown } = {};
 runInNewContext(source, sandbox);
 const fn = z.custom<(...args: unknown[]) => unknown>((v) => typeof v === "function");
 const api = z
-  .object({ spans: fn, clashes: fn, countText: fn, googleLine: fn })
+  .object({ spans: fn, clashes: fn, countText: fn, googleLine: fn, dots: fn, inView: fn })
   .parse(sandbox.WhenDoWeWhatsOnBusy);
 const plain = (v: unknown) => JSON.parse(JSON.stringify(v));
 const spans = (items: unknown) =>
@@ -95,6 +95,29 @@ describe("clashes", () => {
     const morning = { allDay: false, start: "2101-11-22T08:00", end: "2101-11-22T09:00" };
     expect(clashes([evening, morning], "2101-11-22T08:30:00Z", "2101-11-22T10:00:00Z")).toBe(true);
   });
+});
+
+it("draws a calendar day's dots from the rows left: up to three, and how many more (rc72)", () => {
+  const rows = (...hidden: boolean[]) => hidden.map((h, i) => ({ hidden: h, look: `dot f${i}` }));
+  const drawn = z.object({ shown: z.array(z.object({ look: z.string() })), more: z.number() });
+  const dots = (...hidden: boolean[]) => {
+    const d = drawn.parse(plain(api.dots(rows(...hidden))));
+    return [d.shown.map((r) => r.look), d.more];
+  };
+  expect(dots(false, false, false)).toEqual([["dot f0", "dot f1", "dot f2"], 0]);
+  expect(dots(false, false, false, false, false)).toEqual([["dot f0", "dot f1", "dot f2"], 2]);
+  // One taken out: the next takes its place, and there are fewer more.
+  expect(dots(true, false, false, false, false)).toEqual([["dot f1", "dot f2", "dot f3"], 1]);
+  expect(dots(true, true, false, false, false)).toEqual([["dot f2", "dot f3", "dot f4"], 0]);
+  expect(dots(true, true)).toEqual([[], 0]);
+});
+
+it("keeps a settings link in the view shown (rc72)", () => {
+  const asked = "/?show=on&known=1&view=calendar&m=2026-12&day=2026-12-30";
+  expect(api.inView(asked, true)).toBe(asked);
+  expect(api.inView(asked, false)).toBe("/?show=on&known=1");
+  expect(api.inView("/?show=on", true)).toBe("/?show=on&view=calendar");
+  expect(api.inView("/?show=on", false)).toBe("/?show=on");
 });
 
 it("counts like the server", () => {

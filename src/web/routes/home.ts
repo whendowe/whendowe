@@ -6,6 +6,7 @@ import type { StoragePort } from "../../db/port.js";
 import {
   byDay,
   type Dated,
+  dayOf,
   daysOf,
   type EventNeed,
   eventNeed,
@@ -56,6 +57,7 @@ import {
 import { FOLLOW_STYLE, FOLLOWING_PATH } from "./following.js";
 import { PLANS_PATH } from "./plans.js";
 import {
+  calendarQuery,
   dayHeading,
   type From,
   invitePath,
@@ -209,15 +211,24 @@ interface RowContext {
   readonly undo: { readonly calendarId: string; readonly uid: string } | null;
   /** rc71 D4: What's on shows what's around here, to come back to after Going or Undo. */
   readonly around: boolean;
+  /** rc72: the day of What's on's calendar a row is under, and its weeks, to come back to. */
+  readonly calendar?: { readonly m: string; readonly day: string };
+  /** rc72: false where the row is drawn again, out of view: a page has one #went. */
+  readonly anchor?: boolean;
 }
 
-const aroundField = (ctx: RowContext) =>
-  ctx.around ? html`<input type="hidden" name="around" value="1" />` : "";
+/** What a row's Going and Undo come back to, beside its list. */
+const backFields = (ctx: RowContext) =>
+  html`${ctx.around ? html`<input type="hidden" name="around" value="1" />` : ""}${
+    ctx.calendar === undefined
+      ? ""
+      : html`<input type="hidden" name="m" value="${ctx.calendar.m}" /><input type="hidden" name="day" value="${ctx.calendar.day}" />`
+  }`;
 
 /** Going, posted from a row (rc62): the sheet's Going, coming back to this list. */
 function goingForm(e: OnEvent, ctx: RowContext): Html | string {
   if (e.going !== null || goingFields(e) === null) return "";
-  return html` <form class="go" method="post" action="${WHATS_ON_PATH}/${encodeURIComponent(e.calendarId)}/going"><input type="hidden" name="csrf" value="${ctx.csrf}" /><input type="hidden" name="e" value="${e.uid}" /><input type="hidden" name="from" value="${ctx.from}" />${aroundField(ctx)}<button type="submit">Going</button></form>`;
+  return html` <form class="go" method="post" action="${WHATS_ON_PATH}/${encodeURIComponent(e.calendarId)}/going"><input type="hidden" name="csrf" value="${ctx.csrf}" /><input type="hidden" name="e" value="${e.uid}" /><input type="hidden" name="from" value="${ctx.from}" />${backFields(ctx)}<button type="submit">Going</button></form>`;
 }
 
 /** Invite, on a row (rc62): "Who's coming?", a GET that makes nothing until asked. */
@@ -230,10 +241,10 @@ function wentLine(eventId: string, title: string, ctx: RowContext): Html | strin
   if (eventId !== ctx.went) return "";
   const undo = ctx.undo;
   // A div, not a p: a form may not be inside a p, and a parser would close it before.
-  return html`<div class="went" id="went">You're going to ${title}${
+  return html`<div class="went"${ctx.anchor === false ? "" : html` id="went"`}>You're going to ${title}${
     undo === null
       ? "."
-      : html` · <form class="go" method="post" action="${WHATS_ON_PATH}/${encodeURIComponent(undo.calendarId)}/undo"><input type="hidden" name="csrf" value="${ctx.csrf}" /><input type="hidden" name="e" value="${undo.uid}" /><input type="hidden" name="from" value="${ctx.from}" />${aroundField(ctx)}<button type="submit">Undo</button></form>`
+      : html` · <form class="go" method="post" action="${WHATS_ON_PATH}/${encodeURIComponent(undo.calendarId)}/undo"><input type="hidden" name="csrf" value="${ctx.csrf}" /><input type="hidden" name="e" value="${undo.uid}" /><input type="hidden" name="from" value="${ctx.from}" />${backFields(ctx)}<button type="submit">Undo</button></form>`
   }</div>`;
 }
 
@@ -325,15 +336,16 @@ async function whatsOnList(deps: HomeDeps, me: SignedIn, view: HomeView): Promis
   const base = view.known ? all.filter((e) => e.toldGoing.length > 0) : all;
   const shown = showClashes ? base : base.filter((e) => !e.clashes);
   const hidden = base.length - shown.length;
-  const days = byDay(
-    shown.map((e) => onRow(e, yours)),
-    now,
-  );
+  const rows = shown.map((e) => onRow(e, yours));
+  const days = byDay(rows, now);
   // Without clashes shown, the toggle is there even with none, hidden: the script shows it
   // when Google's busy times take some out (F2b), adding to the count it holds.
-  // Each link keeps the page's other settings (rc70's known, rc71's around).
+  // Each link keeps the page's other settings (rc70's known, rc71's around), and the calendar
+  // when it's the view asked for (rc72): last, so the page's script can take it off.
   const known = view.known ? "&known=1" : "";
-  const aroundQ = view.around ? "&around=1" : "";
+  const seen: HomeShows = view.view ?? "list";
+  const keep = seen === "calendar" ? calendarQuery(view.m, view.day) : "";
+  const aroundQ = `${view.around ? "&around=1" : ""}${keep}`;
   const toggle = showClashes
     ? html`<p><a href="${WHATS_ON_VIEW}${known}${aroundQ}">Hide what clashes</a></p>`
     : html`<p data-clash-toggle="${hidden}"${hidden === 0 ? " hidden" : ""}><a href="${WHATS_ON_VIEW}&amp;clashes=1${known}${aroundQ}">Show what clashes</a> <span class="muted" data-clash-count>(${
@@ -349,23 +361,89 @@ async function whatsOnList(deps: HomeDeps, me: SignedIn, view: HomeView): Promis
     : html`<p class="filters"><strong>Everything</strong> · <a href="${WHATS_ON_VIEW}${clashes}&amp;known=1${aroundQ}">With people I know</a></p>`;
   // rc71 D4: like Show what clashes, a link that adds rows — the listed calendars you don't follow.
   const around = view.around
-    ? html`<p class="around"><a href="${WHATS_ON_VIEW}${clashes}${known}">Hide what's around here</a> <span class="muted">· from <a href="${DIRECTORY_PATH}">the instance's directory</a></span></p>`
-    : html`<p class="around"><a href="${WHATS_ON_VIEW}${clashes}${known}&amp;around=1">Show what's around here</a> <span class="muted">· public calendars this instance lists, that you don't follow</span></p>`;
+    ? html`<p class="around"><a href="${WHATS_ON_VIEW}${clashes}${known}${keep}">Hide what's around here</a> <span class="muted">· from <a href="${DIRECTORY_PATH}">the instance's directory</a></span></p>`
+    : html`<p class="around"><a href="${WHATS_ON_VIEW}${clashes}${known}&amp;around=1${keep}">Show what's around here</a> <span class="muted">· public calendars this instance lists, that you don't follow</span></p>`;
   if (all.length === 0)
     return html`${head(me, "on")}${intro}${noscript}${around}<p class="muted">Nothing on from now to ${reach} from the calendars you follow${view.around ? " or around here" : ""}.</p>`;
   if (base.length === 0)
     return html`${head(me, "on")}${intro}${people}${around}<p class="muted">Nobody whose answer you may read is going to anything from now to ${reach}.</p>`;
   const range = busyRange(now, until);
-  return html`${FOLLOW_STYLE}${STYLE}${head(me, "on")}
+  // rc72: the list, or the same rows as a calendar, under the same settings.
+  const here = `${WHATS_ON_VIEW}${clashes}${known}${view.around ? "&around=1" : ""}`;
+  const views = viewSwitch([
+    { view: "list", name: "List", icon: LIST_ICON, href: here, current: seen === "list" },
+    {
+      view: "calendar",
+      name: "Calendar",
+      icon: CALENDAR_ICON,
+      href: `${here}&view=calendar`,
+      current: seen === "calendar",
+    },
+  ]);
+  const listCtx = { ...ctx, anchor: seen === "list" };
+  return html`${FOLLOW_STYLE}${STYLE}${VIEWS_STYLE}${CALENDAR_STYLE}<div data-views="whatsOnView"${view.view ? html` data-chosen` : ""}>${head(me, "on", views)}
 <div data-whats-on="${BUSY_PATH}" data-from="${range.from}" data-to="${range.to}" data-clashes="${showClashes ? "1" : "0"}">${intro}
 ${noscript}
 ${people}
 ${toggle}
 ${around}
-<p class="muted" data-none${shown.length === 0 ? "" : " hidden"}>Nothing on when you're free from now to ${reach}.</p>${days.map(
+<p class="muted" data-none${shown.length === 0 ? "" : " hidden"}>Nothing on when you're free from now to ${reach}.</p><div data-view="list"${seen === "list" ? "" : " hidden"}>${days.map(
     (d) =>
-      html`<h2 class="day">${dayTitle(d.day, d.rows[0]?.when.tzid ?? null, now)}</h2><ul class="one">${d.rows.map((r) => row(r, ctx))}</ul>`,
-  )}</div>${whatsOnBusyAssets()}`;
+      html`<h2 class="day">${dayTitle(d.day, d.rows[0]?.when.tzid ?? null, now)}</h2><ul class="one">${d.rows.map((r) => row(r, listCtx))}</ul>`,
+  )}</div><div data-view="calendar" data-dots${seen === "calendar" ? "" : " hidden"}>${onCalendar({ view, now, until, rows, ctx, here })}</div></div></div>${whatsOnBusyAssets()}${viewAssets()}`;
+}
+
+/**
+ * What's on as a calendar (DESIGN §10 rc72): the list's rows on each of their days, from the
+ * day the list has them under to the end of the page's reach, and ‹ › no further than that.
+ */
+function onCalendar(input: {
+  readonly view: HomeView;
+  readonly now: string;
+  readonly until: string;
+  readonly rows: readonly OnRow[];
+  readonly ctx: RowContext;
+  /** The page with its settings, which every link keeps. */
+  readonly here: string;
+}): Html {
+  const { view, now } = input;
+  const today = now.slice(0, 10);
+  const end = Temporal.Instant.from(input.until).subtract({ nanoseconds: 1 });
+  const lastDay = end.toString().slice(0, 10);
+  // The list's day is always one of them: in its own zone it may be a day off the reach's.
+  const placed = input.rows.map((r) => {
+    const from = dayOf(r.when, now);
+    const days = daysOf(r.when, from, from > lastDay ? from : lastDay);
+    return { row: r, days: days.length === 0 ? [from] : days };
+  });
+  const all = [today, lastDay, ...placed.flatMap((p) => p.days)].sort();
+  const reach = { first: all[0] ?? today, last: all.at(-1) ?? lastDay };
+  // A month or day the page can't show is read as none asked for.
+  const asked = askedOf(view);
+  const meets = (m: string) => {
+    const s = shownOf(m);
+    return s.start.toString() <= reach.last && s.end.toString() >= reach.first;
+  };
+  const wanted = asked.m !== null && meets(asked.m) ? asked.m : null;
+  const day = asked.day !== null && meets(asked.day) ? asked.day : null;
+  const m = wanted ?? day ?? today;
+  const picked = day ?? (wanted === null ? today : null);
+  return monthCalendar({
+    m,
+    today,
+    days: calendarDays(placed, now, {
+      mark: (r) => ({ kind: "dot", colour: r.on.colour, dim: r.on.clashes }),
+      draw: (r, d) =>
+        row(r, {
+          ...input.ctx,
+          calendar: { m, day: d },
+          anchor: view.view === "calendar" && d === picked,
+        }),
+    }),
+    picked,
+    href: (to, on) => `${input.here}${calendarQuery(to, on)}`,
+    reach,
+  });
 }
 
 const MONTH = new Intl.DateTimeFormat("en-GB", { month: "long", timeZone: "UTC" });
@@ -410,6 +488,37 @@ function markOf(r: Row): Mark {
   return { kind: "dot", colour: null };
 }
 
+/** The month or weeks and the day a calendar's link asks for (rc72); nonsense is null. */
+function askedOf(view: HomeView): { readonly m: string | null; readonly day: string | null } {
+  const { m = null, day = null } = view;
+  return {
+    m: m !== null && shows(m) ? m : null,
+    day: day !== null && DAY.test(day) && shows(day) ? day : null,
+  };
+}
+
+/** Rows on their days, as a calendar draws them (rc72): each day's in order, with its marks. */
+function calendarDays<R extends Row>(
+  placed: readonly { readonly row: R; readonly days: readonly string[] }[],
+  now: string,
+  as: { readonly mark: (r: R) => Mark; readonly draw: (r: R, day: string) => Html },
+): Map<string, CalendarDay> {
+  const onDays = new Map<string, R[]>();
+  for (const { row: r, days } of placed)
+    for (const d of days) onDays.set(d, [...(onDays.get(d) ?? []), r]);
+  const days = new Map<string, CalendarDay>();
+  for (const [d, rs] of onDays) {
+    const ordered = inDayOrder(rs);
+    days.set(d, {
+      marks: ordered.map(as.mark),
+      label: dayHeading(d, null, now),
+      heading: dayTitle(d, null, now),
+      rows: ordered.map((r) => as.draw(r, d)),
+    });
+  }
+  return days;
+}
+
 /**
  * Your events as a calendar (DESIGN §10 rc72): what the list holds, by month — your events
  * (past ones too, muted), the options on the table, and under All what's on, which reaches
@@ -425,11 +534,7 @@ function calendarOf(input: {
 }): Html {
   const { view, now } = input;
   const today = now.slice(0, 10);
-  const day =
-    view.day !== undefined && view.day !== null && DAY.test(view.day) && shows(view.day)
-      ? view.day
-      : null;
-  const asked = view.m !== undefined && view.m !== null && shows(view.m) ? view.m : null;
+  const { m: asked, day } = askedOf(view);
   const m = asked ?? day ?? today;
   const { start, end } = shownOf(m);
   const first = start.toString();
@@ -439,19 +544,11 @@ function calendarOf(input: {
     ...input.options,
     ...input.on,
   ];
-  const onDays = new Map<string, Row[]>();
-  for (const r of rows)
-    for (const d of daysOf(r.when, first, last)) onDays.set(d, [...(onDays.get(d) ?? []), r]);
-  const days = new Map<string, CalendarDay>();
-  for (const [d, rs] of onDays) {
-    const ordered = inDayOrder(rs);
-    days.set(d, {
-      marks: ordered.map(markOf),
-      label: dayHeading(d, null, now),
-      heading: dayTitle(d, null, now),
-      rows: ordered.map((r) => row(r, input.ctx)),
-    });
-  }
+  const days = calendarDays(
+    rows.map((r) => ({ row: r, days: daysOf(r.when, first, last) })),
+    now,
+    { mark: markOf, draw: (r) => row(r, input.ctx) },
+  );
   const base = view.show === "mine" ? `${MINE}&` : "/?";
   return monthCalendar({
     m,

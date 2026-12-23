@@ -37,6 +37,7 @@ import {
   type SignedIn,
   verifyFormCsrf,
 } from "../session.js";
+import { DAY as DAY_KEY, shows } from "../views.js";
 import { ASK_PATH, askProblem, fromChips } from "./ask.js";
 import { clashNames, clashText, namedBusy } from "./events.js";
 import { FOLLOW_STYLE, FOLLOWING_PATH } from "./following.js";
@@ -62,14 +63,34 @@ export function fromOf(value: unknown): From | null {
 
 /**
  * The list a row was in, with the event Going made, when it made one, to say so there; and in
- * What's on, with what's around here still shown when it was (rc71 D4).
+ * What's on, with what's around here still shown when it was (rc71 D4), and its calendar when
+ * the row was in that (rc72, calendarQuery).
  */
-export function listPath(from: From, went: string | null = null, around = false): string {
+export function listPath(
+  from: From,
+  went: string | null = null,
+  around = false,
+  calendar = "",
+): string {
   const on = from === "on" ? WHATS_ON_VIEW : `${WHATS_ON_VIEW}&clashes=1`;
-  const path = from === "all" ? "/" : around ? `${on}&around=1` : on;
+  const path = from === "all" ? "/" : `${on}${around ? "&around=1" : ""}${calendar}`;
   if (went === null) return path;
   return `${path}${from === "all" ? "?" : "&"}went=${encodeURIComponent(went)}#went`;
 }
+
+/**
+ * What's on's calendar in a link (rc72): the weeks or month it shows and the day picked, each
+ * only when it is one. From a row's form it is there only when the row was in the calendar.
+ */
+export function calendarQuery(m: unknown, day: unknown): string {
+  const weeks = typeof m === "string" && shows(m) ? `&m=${m}` : "";
+  const picked = typeof day === "string" && DAY_KEY.test(day) && shows(day) ? `&day=${day}` : "";
+  return `&view=calendar${weeks}${picked}`;
+}
+
+/** The calendar a row's form was in, to come back to; "" from the list. */
+const calendarOfForm = (form: Record<string, unknown>) =>
+  form.day === undefined ? "" : calendarQuery(form.m, form.day);
 
 export interface WhatsOnDeps {
   readonly storage: StoragePort;
@@ -366,7 +387,11 @@ export function registerWhatsOnRoutes(app: Hono<AppEnv>, deps: WhatsOnDeps): voi
     if (went.kind === "moment") return c.redirect(sheetPath(e), 303);
     // From a row of home's list (rc62): back to that list, which says so with Undo.
     const from = fromOf(form.from);
-    if (from !== null) return c.redirect(listPath(from, went.eventId, form.around === "1"), 303);
+    if (from !== null)
+      return c.redirect(
+        listPath(from, went.eventId, form.around === "1", calendarOfForm(form)),
+        303,
+      );
     return c.redirect(`${EVENTS_PATH}/${went.eventId}`, 303);
   });
 
@@ -398,7 +423,12 @@ export function registerWhatsOnRoutes(app: Hono<AppEnv>, deps: WhatsOnDeps): voi
     const form = await c.req.parseBody();
     if (!(await verifyFormCsrf(me, form))) return rejectedPage(c, form);
     const uid = typeof form.e === "string" ? form.e : "";
-    const back = listPath(fromOf(form.from) ?? "all", null, form.around === "1");
+    const back = listPath(
+      fromOf(form.from) ?? "all",
+      null,
+      form.around === "1",
+      calendarOfForm(form),
+    );
     const result = await undoGoing(deps.storage, {
       personId: me.personId,
       event: { calendarId: c.req.param("calendar"), uid },

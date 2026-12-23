@@ -172,7 +172,7 @@ export function shownOf(m: string): Shown {
 
 /** What a day of a calendar carries (rc72): a dot in a colour, or an option's letter. */
 export type Mark =
-  | { readonly kind: "dot"; readonly colour: string | null }
+  | { readonly kind: "dot"; readonly colour: string | null; readonly dim?: boolean }
   | { readonly kind: "letter"; readonly letter: string };
 
 /** A day with something on it: its marks, its heading and what it is called, and its rows. */
@@ -188,7 +188,7 @@ const MAX_MARKS = 3;
 
 function mark(m: Mark): Html {
   return m.kind === "dot"
-    ? html`<i class="dot${m.colour === null ? "" : ` fc-${m.colour}`}"></i>`
+    ? html`<i class="dot${m.colour === null ? "" : ` fc-${m.colour}`}${m.dim === true ? " dim" : ""}"></i>`
     : html`<i class="lt">${m.letter}</i>`;
 }
 
@@ -196,6 +196,7 @@ function mark(m: Mark): Html {
  * A calendar beside a list (rc72): a month of weeks, Monday first, as `m` says (shownOf), with
  * ‹ › as links. A day with something on it is a link to the page with that day picked, whose
  * rows are listed under the calendar; the script lists them in place. Days gone are muted.
+ * With `reach`, the first and last day the page can show, ‹ › go no further than those.
  */
 export function monthCalendar(input: {
   readonly m: string;
@@ -203,8 +204,12 @@ export function monthCalendar(input: {
   readonly days: ReadonlyMap<string, CalendarDay>;
   readonly picked: string | null;
   readonly href: (m: string, day: string | null) => string;
+  readonly reach?: { readonly first: string; readonly last: string };
 }): Html {
   const shown = shownOf(input.m);
+  const { reach } = input;
+  const before = reach === undefined || shown.start.toString() > reach.first;
+  const after = reach === undefined || shown.end.toString() < reach.last;
   const weeks: Html[] = [];
   const listed: Html[] = [];
   for (let w = shown.start; Temporal.PlainDate.compare(w, shown.end) <= 0; w = w.add({ days: 7 })) {
@@ -233,7 +238,7 @@ export function monthCalendar(input: {
   const picked = input.picked !== null && input.days.has(input.picked);
   const later = shown.month === null ? "Later weeks" : "Later month";
   const earlier = shown.month === null ? "Earlier weeks" : "Earlier month";
-  return html`<div class="cal"><p class="calnav"><a href="${input.href(shown.prev, null)}" aria-label="${earlier}">‹</a><strong>${shown.title}</strong><a href="${input.href(shown.next, null)}" aria-label="${later}">›</a></p>
+  return html`<div class="cal"><p class="calnav">${before ? html`<a href="${input.href(shown.prev, null)}" aria-label="${earlier}">‹</a>` : html`<span></span>`}<strong>${shown.title}</strong>${after ? html`<a href="${input.href(shown.next, null)}" aria-label="${later}">›</a>` : html`<span></span>`}</p>
 <div class="wkrow head">${["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"].map((x) => html`<span>${x}</span>`)}</div>
 ${weeks}</div>
 <div id="cal-day"><p class="muted" data-rows=""${picked ? html` hidden` : ""}>Tap a day to see what's on it.</p>${listed}</div>`;
@@ -244,6 +249,7 @@ export const CALENDAR_STYLE = html`<style>
   .cal { display: grid; gap: 4px; margin: 8px 0 0; }
   .cal .calnav { display: flex; justify-content: space-between; align-items: center; margin: 0; }
   .cal .calnav a { display: inline-grid; place-items: center; min-width: 44px; min-height: 44px; font-size: 1.25rem; color: var(--fg); text-decoration: none; }
+  .cal .calnav span { width: 44px; height: 44px; }
   .cal .wkrow { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
   .cal .wkrow.head span { font-size: 10px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; line-height: 16px;
     color: var(--muted); text-align: center; }
@@ -256,6 +262,7 @@ export const CALENDAR_STYLE = html`<style>
   .cal a.d[aria-current=true] { background: color-mix(in srgb, var(--accent) 16%, transparent); border-radius: 6px; }
   .cal .marks { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 2px; line-height: 14px; }
   .cal .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--fc, var(--fg)); }
+  .cal .dot.dim { opacity: .5; }
   .cal .lt { display: inline-grid; place-items: center; box-sizing: border-box; width: 14px; height: 14px; border: 1.5px solid var(--fg);
     border-radius: 4px; font-family: var(--display); font-style: normal; font-weight: 700; font-size: 9px; line-height: 1; }
   .cal .more { font-size: 10px; color: var(--muted); }
