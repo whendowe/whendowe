@@ -465,6 +465,11 @@ function occurrences(
 ): FollowedEventRow[] {
   const zone = master.ruleZone ?? feedZone;
   const local = (i: Temporal.Instant) => i.toZonedDateTimeISO(zone).toPlainDateTime().toString();
+  // The scan keeps what ends after `from`. A date with no length is kept until the moment it
+  // starts, as inWindow has it: a millisecond earlier, the one starting now ends after it.
+  const from = master.ruleStart.equals(master.ruleEnd)
+    ? w.from.subtract({ milliseconds: 1 })
+    : w.from;
   const exdates = master.exdates.map((m) => wallClock(m, master.ruleZone).toString());
   const found = upcomingOccurrences(
     {
@@ -474,7 +479,7 @@ function occurrences(
       rrule,
       exdates,
     },
-    local(w.from),
+    local(from),
     MAX_OCCURRENCES,
     local(w.before),
   );
