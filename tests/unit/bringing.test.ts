@@ -136,7 +136,7 @@ it("not going, or an event that says no: nobody but its organizers adds people",
   expect((await bring(b("bea"), eventId, "tom@example.org")).status).toBe(403);
   expect(await terms(ann, eventId, "tom@example.org")).toBeUndefined();
   expect(await pageOf(b("bea"), eventId)).toContain(
-    "bringing: anyone coming may bring someone → only its organizers add people",
+    "changed bringing someone to: only its organizers add people",
   );
   // The organizer still adds people.
   expect((await bring(ann, eventId, "tom@example.org")).status).toBe(303);

@@ -536,10 +536,10 @@ it("your event's page: the calendar's changes in its history, and its cancelling
   expect(page).toContain("📍 Old Mill");
   // By the name she follows it under, escaped; nobody's name, as nobody made it.
   expect(page).toContain(
-    '<span class="muted">2026-11-21 12:00</span> · changed it in Swing &lt;school&gt;<ul><li>location: Hall &amp; bar → Old Mill</li></ul>',
+    '<span class="muted">Sat 21 Nov 13:00</span> · changed it in Swing &lt;school&gt;: changed the place from Hall &amp; bar to Old Mill',
   );
   // Nothing cancelled: nothing between the title and the time.
-  expect(page).toContain("</h1> <p>2026-11-21 19:00 – 23:00 · Europe/Prague</p>");
+  expect(page).toContain("</h1> <p>Sat 21 Nov, 19:00–23:00 · Europe/Prague</p>");
   expect(page).not.toContain("cancelled this");
   const cancelled = servingWith((f) =>
     f.replace("LOCATION:Hall & bar", "LOCATION:Old Mill\r\nSTATUS:CANCELLED"),
@@ -563,6 +563,6 @@ it("your event's page: the calendar's changes in its history, and its cancelling
   const followId = /action="\/following\/([^"/]+)\/stop"/.exec(following_)?.[1] ?? "";
   expect((await b.request(`${FOLLOWING_PATH}/${followId}/stop`, post({ csrf }))).status).toBe(303);
   const after = squash(await text(b, `/events/${id}`));
-  expect(after).toContain("· changed it in its calendar<ul>");
+  expect(after).toContain("· changed it in its calendar: ");
   expect(after).not.toContain("cancelled this");
 });
