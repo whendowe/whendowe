@@ -85,7 +85,8 @@ it("creates a group and shows it with its organizer", async () => {
   // No name chosen yet: a guest to everyone, themselves included — never the address
   // (DESIGN §10 rc21). Home asks for a name.
   expect(page).toMatch(/<li>Guest \d{4} \(you\)/);
-  expect(page).toContain("You appear here as");
+  const settings = await h.app.request(`${location}/settings`, { headers: { cookie: me.cookie } });
+  expect(await settings.text()).toContain("You appear here as");
   const front = await (await h.app.request("/", { headers: { cookie: me.cookie } })).text();
   expect(front).toContain("Choose the name people see");
   const list = await (await h.app.request(GROUPS_PATH, { headers: { cookie: me.cookie } })).text();
