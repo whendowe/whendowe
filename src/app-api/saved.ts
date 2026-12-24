@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { ZodError, z } from "zod";
 import { type SqlStatement, type StoragePort, stmt } from "../db/port.js";
-import { type CheckedSaved, checkSaved, saveStatement } from "../following/saved.js";
+import { type CheckedSaved, checkSaved } from "../following/saved.js";
 import { uuidv7 } from "../ids.js";
 import { addedEventSchema, type SavedResult, type savedRequestSchema } from "./contract.js";
 import type { Phone } from "./device.js";
@@ -11,193 +11,279 @@ import type { Phone } from "./device.js";
 // is new is app_entry, which says what each of the phone's entries became, so that the same one
 // again updates it, and one gone to or removed since is never brought back. That row outlives
 // the saved event and holds nothing about it.
+//
+// A request is read, planned and written whole: two reads and one batch of a few statements,
+// however many entries it has, as a Worker may only ask the database so often in one request.
+// The plan is what taking the entries one by one, in order, would come to. What it assumed is
+// checked again as it is written, by the keys and the unique index; if anything moved meanwhile
+// the batch fails whole, and it is read and planned again.
 
-/** Entries one phone may add: a bound on what a key can write, far past what a person adds. */
-export const MAX_PHONE_ENTRIES = 2000;
+/** Entries one person's phones may add: a bound on what a key can write, far past real use. */
+export const MAX_ADDED = 2000;
+
+/** Tries before giving up: each failure means another request got in between. */
+const TRIES = 4;
 
 type Entry = z.infer<typeof savedRequestSchema>["entries"][number];
 
-/** An entry this phone sent before: its saved event as it stands, or null when that is gone. */
-const beforeRow = z.object({
-  id: z.string().nullable(),
-  title: z.string().nullable(),
+/** A saved event, by its columns. */
+const savedRow = z.object({
+  id: z.string(),
+  title: z.string(),
   location: z.string().nullable(),
   description: z.string().nullable(),
   url: z.string().nullable(),
-  start_local: z.string().nullable(),
-  end_local: z.string().nullable(),
+  start_local: z.string(),
+  end_local: z.string(),
   tzid: z.string().nullable(),
-  all_day: z.number().nullable(),
+  all_day: z.number(),
+});
+type SavedRow = z.infer<typeof savedRow>;
+
+const rowOf = (id: string, { fields, url }: CheckedSaved): SavedRow => ({
+  id,
+  title: fields.title,
+  location: fields.location,
+  description: fields.description,
+  url,
+  start_local: fields.startLocal,
+  end_local: fields.endLocal,
+  tzid: fields.tzid,
+  all_day: fields.allDay ? 1 : 0,
 });
 
-async function before(storage: StoragePort, phone: Phone, entryId: string) {
-  const [row] = await storage.query(
-    stmt(
-      `SELECT s.id, s.title, s.location, s.description, s.url, s.start_local, s.end_local,
-              s.tzid, s.all_day
-       FROM app_entry e LEFT JOIN saved_event s ON s.id = e.saved_id AND s.person_id = ?
-       WHERE e.device_id = ? AND e.entry_id = ?`,
-      phone.personId,
-      phone.id,
-      entryId,
-    ),
-  );
-  return row === undefined ? null : beforeRow.parse(row);
+/** What makes two saved events one (rc61's unique index): the page and the start; else null. */
+const pageOf = (r: SavedRow) => (r.url === null ? null : JSON.stringify([r.url, r.start_local]));
+
+/** What was there before: the entries sent before, and their person's events they may meet. */
+interface Before {
+  /** The saved event each entry is; null when that is gone. An entry not here is new. */
+  readonly links: ReadonlyMap<string, string | null>;
+  readonly rows: readonly SavedRow[];
+  /** Entries this person's phones have added, all told. */
+  readonly added: number;
 }
 
-/** Another saved event of theirs from the same page at the same start (rc61's unique index). */
-async function samePage(
+const COUNT_ADDED = `(SELECT count(*) FROM app_entry c JOIN app_device d ON d.id = c.device_id
+  WHERE d.person_id = ?)`;
+
+async function readBefore(
   storage: StoragePort,
   phone: Phone,
-  id: string,
-  e: CheckedSaved,
-): Promise<string | null> {
-  if (e.url === null) return null;
-  const [row] = await storage.query(
+  sent: readonly { readonly entryId: string; readonly checked: CheckedSaved | Refused }[],
+): Promise<Before> {
+  const ids = JSON.stringify(sent.map((s) => s.entryId));
+  const urls = JSON.stringify(
+    sent.flatMap((s) => (typeof s.checked === "string" ? [] : (s.checked.url ?? []))),
+  );
+  const linked = await storage.query(
     stmt(
-      "SELECT id FROM saved_event WHERE person_id = ? AND url = ? AND start_local = ? AND id <> ?",
+      `SELECT e.entry_id, s.id AS saved_id, ${COUNT_ADDED} AS added
+       FROM (SELECT 1) LEFT JOIN app_entry e
+         ON e.device_id = ? AND e.entry_id IN (SELECT value FROM json_each(?))
+       LEFT JOIN saved_event s ON s.id = e.saved_id AND s.person_id = ?`,
       phone.personId,
-      e.url,
-      e.fields.startLocal,
-      id,
+      phone.id,
+      ids,
+      phone.personId,
     ),
   );
-  return row === undefined ? null : z.string().parse(row.id);
+  const links = new Map<string, string | null>();
+  let added = 0;
+  for (const raw of linked) {
+    const r = z
+      .object({
+        entry_id: z.string().nullable(),
+        saved_id: z.string().nullable(),
+        added: z.number(),
+      })
+      .parse(raw);
+    added = r.added;
+    if (r.entry_id !== null) links.set(r.entry_id, r.saved_id);
+  }
+  const rows = await storage.query(
+    stmt(
+      `SELECT id, title, location, description, url, start_local, end_local, tzid, all_day
+       FROM saved_event WHERE person_id = ?
+         AND (id IN (SELECT value FROM json_each(?)) OR url IN (SELECT value FROM json_each(?)))`,
+      phone.personId,
+      JSON.stringify([...links.values()].filter((id) => id !== null)),
+      urls,
+    ),
+  );
+  return { links, rows: rows.map((r) => savedRow.parse(r)), added };
 }
+
+type Refused = "over" | "invalid";
 
 /** The event as sent, checked as the save form's is; an empty place or description is none. */
-function checkSent(event: unknown, now: string): CheckedSaved | null {
-  const { location, description, ...rest } = addedEventSchema.parse(event);
-  const text = (s: string | null) => (s === null || s.trim() === "" ? null : s);
-  return checkSaved({ ...rest, location: text(location), description: text(description) }, now);
-}
-
-/** Only ever an UPDATE: an event gone to or removed a moment ago isn't there to change. */
-function updateStatement(phone: Phone, id: string, { fields, url }: CheckedSaved): SqlStatement {
-  return stmt(
-    `UPDATE saved_event SET title = ?, location = ?, description = ?, url = ?, start_local = ?,
-            end_local = ?, tzid = ?, all_day = ?
-     WHERE id = ? AND person_id = ?`,
-    fields.title,
-    fields.location,
-    fields.description,
-    url,
-    fields.startLocal,
-    fields.endLocal,
-    fields.tzid,
-    fields.allDay ? 1 : 0,
-    id,
-    phone.personId,
-  );
-}
-
-/** Bring what an entry became up to date; nothing is written when it already is. */
-async function update(
-  storage: StoragePort,
-  phone: Phone,
-  entryId: string,
-  was: z.infer<typeof beforeRow> & { readonly id: string },
-  e: CheckedSaved,
-): Promise<void> {
-  const { fields, url } = e;
-  if (
-    was.title === fields.title &&
-    was.location === fields.location &&
-    was.description === fields.description &&
-    was.url === url &&
-    was.start_local === fields.startLocal &&
-    was.end_local === fields.endLocal &&
-    was.tzid === fields.tzid &&
-    (was.all_day === 1) === fields.allDay
-  )
-    return;
-  const other = await samePage(storage, phone, was.id, e);
-  if (other === null) return storage.batch([updateStatement(phone, was.id, e)]);
-  // It moved onto one they have from the same page at the same start: the two become that one,
-  // as saving the page twice does. Its old one goes, unless another entry is still that.
-  await storage.batch([
-    stmt(
-      `UPDATE app_entry SET saved_id = (SELECT id FROM saved_event WHERE id = ?)
-       WHERE device_id = ? AND entry_id = ?`,
-      other,
-      phone.id,
-      entryId,
-    ),
-    stmt(
-      `DELETE FROM saved_event WHERE id = ? AND person_id = ?
-         AND NOT EXISTS (SELECT 1 FROM app_entry WHERE saved_id = ?)`,
-      was.id,
-      phone.personId,
-      was.id,
-    ),
-    updateStatement(phone, other, e),
-  ]);
-}
-
-/** A first sending: the saved event, and what the entry became, together or not at all. */
-async function add(
-  storage: StoragePort,
-  phone: Phone,
-  entryId: string,
-  e: CheckedSaved,
-  now: string,
-): Promise<void> {
-  const id = uuidv7();
-  await storage.batch([
-    saveStatement(phone.personId, e.fields, e.url, now, id),
-    // With a link it may have become one they had (the unique index); without, it is the new one.
-    stmt(
-      `INSERT INTO app_entry (device_id, entry_id, saved_id)
-       SELECT ?, ?, id FROM saved_event
-       WHERE person_id = ? AND (id = ? OR (url = ? AND start_local = ?))`,
-      phone.id,
-      entryId,
-      phone.personId,
-      id,
-      e.url,
-      e.fields.startLocal,
-    ),
-  ]);
-}
-
-async function saveOne(
-  storage: StoragePort,
-  phone: Phone,
-  { entryId, event }: Entry,
-  now: string,
-): Promise<SavedResult> {
-  // What became of it comes first: one that is gone stays gone, whatever is sent for it now.
-  const was = await before(storage, phone, entryId);
-  if (was !== null && was.id === null) return { entryId, result: "gone" };
-  let checked: CheckedSaved | null;
+function checkSent(event: unknown, now: string): CheckedSaved | Refused {
   try {
-    checked = checkSent(event, now);
+    const { location, description, ...rest } = addedEventSchema.parse(event);
+    const text = (s: string | null) => (s === null || s.trim() === "" ? null : s);
+    const sent = { ...rest, location: text(location), description: text(description) };
+    return checkSaved(sent, now) ?? "over";
   } catch (error) {
-    if (error instanceof ZodError) return { entryId, result: "refused", why: "invalid" };
+    if (error instanceof ZodError) return "invalid";
     throw error;
   }
-  if (checked === null) return { entryId, result: "refused", why: "over" };
-  if (was === null) {
-    const [sent] = await storage.query(
-      stmt("SELECT count(*) AS n FROM app_entry WHERE device_id = ?", phone.id),
-    );
-    if (z.number().parse(sent?.n) >= MAX_PHONE_ENTRIES)
-      return { entryId, result: "refused", why: "full" };
-    try {
-      await add(storage, phone, entryId, checked, now);
-      return { entryId, result: "saved" };
-    } catch (error) {
-      // The same entry, sent twice at once: the key refuses the second whole, and it is the
-      // first one's to bring up to date.
-      const raced = await before(storage, phone, entryId);
-      if (raced === null) throw error;
-      if (raced.id === null) return { entryId, result: "gone" };
-      await update(storage, phone, entryId, { ...raced, id: raced.id }, checked);
-      return { entryId, result: "saved" };
-    }
+}
+
+/** What to answer, and to write: nothing, when every entry already is as it was sent. */
+interface Plan {
+  readonly results: SavedResult[];
+  readonly statements: SqlStatement[];
+}
+
+function planOf(
+  phone: Phone,
+  sent: readonly { readonly entryId: string; readonly checked: CheckedSaved | Refused }[],
+  before: Before,
+  now: string,
+): Plan {
+  const were = new Map(before.rows.map((r) => [r.id, r]));
+  const rows = new Map(were);
+  const pages = new Map<string, string>();
+  for (const r of before.rows) {
+    const page = pageOf(r);
+    if (page !== null) pages.set(page, r.id);
   }
-  if (was.id !== null) await update(storage, phone, entryId, { ...was, id: was.id }, checked);
-  return { entryId, result: "saved" };
+  const links = new Map(before.links);
+  const added: string[] = [];
+  const left = new Set<string>();
+
+  const place = (row: SavedRow) => {
+    const old = rows.get(row.id);
+    const from = old === undefined ? null : pageOf(old);
+    if (from !== null && pages.get(from) === row.id) pages.delete(from);
+    rows.set(row.id, row);
+    const to = pageOf(row);
+    if (to !== null) pages.set(to, row.id);
+  };
+
+  const results = sent.map(({ entryId, checked }): SavedResult => {
+    const link = links.get(entryId);
+    // What became of it comes first: one that is gone stays gone, whatever is sent for it now.
+    if (link === null) return { entryId, result: "gone" };
+    if (typeof checked === "string") return { entryId, result: "refused", why: checked };
+    if (link === undefined) {
+      if (before.added + added.length >= MAX_ADDED)
+        return { entryId, result: "refused", why: "full" };
+      added.push(entryId);
+    }
+    const page = pageOf(rowOf("", checked));
+    // One they have from the same page at the same start is the one it becomes, as saving a page
+    // twice does; what it was goes, unless another entry is still that.
+    const id = (page === null ? undefined : pages.get(page)) ?? link ?? uuidv7();
+    if (link !== undefined && link !== id) left.add(link);
+    links.set(entryId, id);
+    place(rowOf(id, checked));
+    return { entryId, result: "saved" };
+  });
+
+  const same = (a: SavedRow | undefined, b: SavedRow) =>
+    a !== undefined && JSON.stringify(savedRow.parse(a)) === JSON.stringify(savedRow.parse(b));
+  const made = [...rows.values()].filter((r) => !were.has(r.id));
+  const changed = [...rows.values()].filter((r) => were.has(r.id) && !same(were.get(r.id), r));
+  const relinked = [...links].filter(([entry, id]) => before.links.get(entry) !== id);
+  return {
+    results,
+    statements: writes(phone, { added, made, changed, relinked, left: [...left] }, now),
+  };
+}
+
+function writes(
+  phone: Phone,
+  w: {
+    readonly added: readonly string[];
+    readonly made: readonly SavedRow[];
+    readonly changed: readonly SavedRow[];
+    readonly relinked: readonly (readonly [string, string | null])[];
+    readonly left: readonly string[];
+  },
+  now: string,
+): SqlStatement[] {
+  const out: SqlStatement[] = [];
+  if (w.added.length > 0)
+    // The count is taken here, where nothing can come between: past the limit there is no id to
+    // insert, and the whole batch fails. So does an entry another request added meanwhile.
+    out.push(
+      stmt(
+        `INSERT INTO app_entry (device_id, entry_id)
+         SELECT ?, CASE WHEN ${COUNT_ADDED} + ? <= ? THEN value END FROM json_each(?)`,
+        phone.id,
+        phone.personId,
+        w.added.length,
+        MAX_ADDED,
+        JSON.stringify(w.added),
+      ),
+    );
+  if (w.changed.length > 0) {
+    const changed = JSON.stringify(w.changed);
+    // Without their links first, so that events changing places never meet in the unique index.
+    // Only ever an UPDATE: one gone to or removed a moment ago isn't there to change.
+    out.push(
+      stmt(
+        `UPDATE saved_event SET url = NULL
+         WHERE person_id = ? AND id IN (SELECT json_extract(value, '$.id') FROM json_each(?))`,
+        phone.personId,
+        changed,
+      ),
+      stmt(
+        `UPDATE saved_event SET
+           title = json_extract(j.value, '$.title'),
+           location = json_extract(j.value, '$.location'),
+           description = json_extract(j.value, '$.description'),
+           url = json_extract(j.value, '$.url'),
+           start_local = json_extract(j.value, '$.start_local'),
+           end_local = json_extract(j.value, '$.end_local'),
+           tzid = json_extract(j.value, '$.tzid'),
+           all_day = json_extract(j.value, '$.all_day')
+         FROM json_each(?) AS j
+         WHERE saved_event.id = json_extract(j.value, '$.id') AND saved_event.person_id = ?`,
+        changed,
+        phone.personId,
+      ),
+    );
+  }
+  if (w.made.length > 0)
+    out.push(
+      stmt(
+        `INSERT INTO saved_event
+           (id, person_id, title, location, description, url, start_local, end_local, tzid,
+            all_day, created_at)
+         SELECT json_extract(value, '$.id'), ?, json_extract(value, '$.title'),
+                json_extract(value, '$.location'), json_extract(value, '$.description'),
+                json_extract(value, '$.url'), json_extract(value, '$.start_local'),
+                json_extract(value, '$.end_local'), json_extract(value, '$.tzid'),
+                json_extract(value, '$.all_day'), ?
+         FROM json_each(?)`,
+        phone.personId,
+        now,
+        JSON.stringify(w.made),
+      ),
+    );
+  if (w.relinked.length > 0)
+    out.push(
+      stmt(
+        `UPDATE app_entry SET saved_id =
+           (SELECT s.id FROM saved_event s WHERE s.id = json_extract(j.value, '$[1]'))
+         FROM json_each(?) AS j
+         WHERE app_entry.device_id = ? AND app_entry.entry_id = json_extract(j.value, '$[0]')`,
+        JSON.stringify(w.relinked),
+        phone.id,
+      ),
+    );
+  if (w.left.length > 0)
+    out.push(
+      stmt(
+        `DELETE FROM saved_event WHERE person_id = ? AND id IN (SELECT value FROM json_each(?))
+           AND NOT EXISTS (SELECT 1 FROM app_entry WHERE saved_id = saved_event.id)`,
+        phone.personId,
+        JSON.stringify(w.left),
+      ),
+    );
+  return out;
 }
 
 /** Each entry by itself, in order: one refused changes nothing for the rest. */
@@ -207,7 +293,15 @@ export async function saveFromPhone(
   entries: readonly Entry[],
   now: string,
 ): Promise<SavedResult[]> {
-  const results: SavedResult[] = [];
-  for (const entry of entries) results.push(await saveOne(storage, phone, entry, now));
-  return results;
+  const sent = entries.map((e) => ({ entryId: e.entryId, checked: checkSent(e.event, now) }));
+  for (let attempt = 1; ; attempt += 1) {
+    const plan = planOf(phone, sent, await readBefore(storage, phone, sent), now);
+    if (plan.statements.length === 0) return plan.results;
+    try {
+      await storage.batch(plan.statements);
+      return plan.results;
+    } catch (error) {
+      if (attempt === TRIES) throw error;
+    }
+  }
 }
