@@ -2,28 +2,38 @@
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { test } from "vitest";
+import type { AddedEvent, AppEvent, SavedResult } from "../../src/contract";
 import {
   addedOf,
   type Details,
   detailsOf,
+  endOf,
+  keyOf,
+  linkOf,
   type PhoneEntry,
   sameAdded,
   sameDetails,
 } from "../../src/sync/convert";
-import type { AddedEvent, AppEvent, SavedResult } from "../../src/sync/instance";
-import { type Memory, memorySchema } from "../../src/sync/memory";
+import { DAY_MS, datesOf } from "../../src/sync/dates";
+import { afterAsked, type Memory, memorySchema } from "../../src/sync/memory";
+import { AHEAD_MS, BACK_MS } from "../../src/sync/plan";
 import { type SyncPorts, sync } from "../../src/sync/run";
 import { propertySettings } from "./budget";
 
-// DESIGN §10 rc74: the sync, run through any order of events coming, changing and going, people
-// adding, changing and deleting entries, going to what they saved, syncs that fail half-way or
-// are cut off, syncs run twice, and another account being connected. Held throughout:
-//   - no event ever has a second entry;
-//   - an entry someone added is only ever removed once the instance has had it, and no longer lists it;
-//   - an entry deleted on the phone doesn't come back while its event is listed.
+// DESIGN §10 rc74: the sync, run through any order of events coming, changing (their dates too)
+// and going, time passing, people adding, changing and deleting entries, going to what they
+// saved, syncs that fail half-way or are cut off, syncs run twice, the phone being connected
+// again, and another account being connected. Held throughout:
+//   - no date of an event ever has a second entry;
+//   - an entry someone added is only ever removed once the instance has had it, and no longer
+//     lists it, and never for being over;
+//   - what an earlier connection saved is not sent again;
+//   - what was added under one account is not sent to another until the person has said so;
+//   - an entry deleted on the phone doesn't come back while its event has that date.
 // And once the failures stop, two syncs settle it: the third writes nothing.
 
 const ZONE = "Europe/Prague";
+const HOME = "https://whendowe.example";
 const HOUR = 3_600_000;
 const T0 = Date.UTC(2026, 11, 1, 12);
 
@@ -31,20 +41,29 @@ function must(holds: boolean, what: string): asserts holds {
   if (!holds) throw new Error(what);
 }
 
-/** An instance as contract.ts describes it, and one account there. */
-class Instance {
+/** One account on the instance, as contract.ts describes it, and the phone connected to it now. */
+class Account {
   readonly events = new Map<string, AppEvent>();
-  readonly had = new Map<string, { event: AddedEvent; stands: boolean }>();
+  /** What this connection sent: another one starts with none. */
+  had = new Map<string, { event: AddedEvent; stands: boolean }>();
+  /** The place of everything it ever had, which names the entry it came from. */
+  readonly everHad = new Set<string | null>();
   full = false;
 
   save(now: number, entryId: string, event: AddedEvent): SavedResult {
     const before = this.had.get(entryId);
     if (before !== undefined && !before.stands) return { entryId, result: "gone" };
-    if (Date.parse(`${event.endLocal.slice(0, 10)}T00:00:00Z`) <= now)
+    if (Date.parse(`${event.endLocal}Z`) - HOUR <= now)
       return { entryId, result: "refused", why: "over" };
     if (before === undefined && this.full) return { entryId, result: "refused", why: "full" };
     this.had.set(entryId, { event, stands: true });
+    this.everHad.add(event.location);
     return { entryId, result: "saved" };
+  }
+  /** The instance lists no saved event that is over. */
+  age(now: number): void {
+    for (const h of this.had.values())
+      if (Date.parse(`${h.event.endLocal}Z`) - HOUR <= now) h.stands = false;
   }
 }
 
@@ -54,17 +73,24 @@ const made = (error: unknown) => error instanceof Error && error.message.startsW
 
 class World {
   now = T0;
-  account = 0;
-  instance = new Instance();
+  accountId = 0;
+  connection = 0;
+  account = new Account();
   readonly entries = new Map<string, PhoneEntry>();
+  /** Which event's date each entry the app made is for. The app itself is never told. */
+  readonly madeFor = new Map<string, string>();
   memoryText: string | null = null;
   memoryWrites = 0;
   calendarWrites = 0;
   sent = 0;
-  /** Events whose entry a person deleted after the app had noted it, and which are still listed. */
+  /** Keys whose entry a person deleted after the app had noted it, and whose event has it still. */
   readonly away = new Set<string>();
-  /** Events whose entry a person ever deleted. */
+  /** Keys whose entry a person ever deleted. */
   readonly deleted = new Set<string>();
+  /** Places of entries the app knew to be saved when the phone was connected again. */
+  readonly settled = new Set<string>();
+  /** Places of entries that were there, not known to be saved, when another account came. */
+  readonly unasked = new Set<string>();
   private ids = 0;
 
   id(kind: string): string {
@@ -76,23 +102,66 @@ class World {
     return this.memoryText === null ? null : memorySchema.parse(JSON.parse(this.memoryText));
   }
 
-  marked(event: string): PhoneEntry[] {
-    return [...this.entries.values()].filter((e) => e.mark === event);
+  keys(): Map<string, { event: AppEvent; details: Details }> {
+    const all = new Map<string, { event: AppEvent; details: Details }>();
+    for (const event of this.account.events.values())
+      for (const on of datesOf(event, this.now - BACK_MS, this.now + AHEAD_MS))
+        all.set(keyOf(event.id, on.date), { event, details: detailsOf(HOME, event, on) });
+    return all;
+  }
+
+  /** A date an event no longer has may come back later with an entry of its own. */
+  forgetAway(): void {
+    const keys = this.keys();
+    for (const key of this.away) if (!keys.has(key)) this.away.delete(key);
   }
 
   delete(entry: PhoneEntry): void {
     this.entries.delete(entry.id);
-    if (entry.mark === null) return;
-    this.deleted.add(entry.mark);
+    const key = this.madeFor.get(entry.id);
+    if (key === undefined) return;
+    this.deleted.add(key);
     const m = this.memory();
     if (
       m !== null &&
-      m.connection === String(this.account) &&
-      m.shown.includes(entry.mark) &&
-      !m.leaving.includes(entry.mark) &&
-      this.instance.events.has(entry.mark)
+      m.account === String(this.accountId) &&
+      m.shown[key] === entry.id &&
+      !m.leaving.includes(key) &&
+      this.keys().has(key)
     )
-      this.away.add(entry.mark);
+      this.away.add(key);
+  }
+
+  private others(): PhoneEntry[] {
+    return [...this.entries.values()].filter((e) => !this.madeFor.has(e.id));
+  }
+
+  connectAgain(): void {
+    const m = this.memory();
+    for (const e of this.others())
+      if ((m?.added[e.id]?.saved ?? null) !== null) this.settled.add(e.place);
+    this.connection += 1;
+    this.account.had = new Map();
+  }
+  connectAnother(): void {
+    const first = this.memory() === null;
+    this.connectAgain();
+    if (!first)
+      for (const e of this.others()) if (!this.settled.has(e.place)) this.unasked.add(e.place);
+    this.accountId += 1;
+    this.account = new Account();
+    this.away.clear();
+  }
+  /** The person says whether the account there is now may have what waits. */
+  answer(send: "yes" | "no"): void {
+    const m = this.memory();
+    if (m === null || m.account !== String(this.accountId)) return;
+    if (send === "yes")
+      for (const [id, a] of Object.entries(m.added)) {
+        const place = this.entries.get(id)?.place;
+        if (a.send === "ask" && place !== undefined) this.unasked.delete(place);
+      }
+    this.memoryText = JSON.stringify(afterAsked(m, send));
   }
 
   ports(fault: () => Fault): SyncPorts {
@@ -105,48 +174,61 @@ class World {
       return done;
     };
     return {
-      connection: String(this.account),
+      home: HOME,
+      account: String(this.accountId),
+      connection: String(this.connection),
+      now: () => this.now,
       phoneZone: ZONE,
       makeId: () => this.id("phone-"),
       instance: {
         events: () =>
           failing(() => ({
-            events: [...this.instance.events.values()],
-            saved: [...this.instance.had]
+            events: [...this.account.events.values()],
+            saved: [...this.account.had]
               .filter(([, h]) => h.stands)
               .map(([entryId]) => ({ entryId })),
           })),
         save: (entries) =>
           failing(() => {
             this.sent += entries.length;
-            return entries.map((e) => this.instance.save(this.now, e.entryId, e.event));
+            return entries.map((e) => {
+              const place = e.event.location ?? "";
+              must(!this.settled.has(place), `${place} was saved before, and sent again`);
+              must(!this.unasked.has(place), `${place} was sent to another account unasked`);
+              return this.account.save(this.now, e.entryId, e.event);
+            });
           }),
       },
       calendar: {
         entries: () => failing(() => [...this.entries.values()]),
-        make: (mark, details) =>
+        make: (details) =>
           failing(() => {
-            must(this.marked(mark).length === 0, `a second entry for ${mark}`);
-            must(!this.away.has(mark), `${mark} was deleted here, and came back`);
+            const [key] = [...this.keys()].find(([, k]) => k.details.notes === details.notes) ?? [];
+            must(key !== undefined, `made "${details.notes}", which no event has`);
+            for (const [id, other] of this.madeFor)
+              must(other !== key || !this.entries.has(id), `a second entry for ${key}`);
+            must(!this.away.has(key), `${key} was deleted here, and came back`);
             this.calendarWrites += 1;
             const id = this.id("entry-");
-            this.entries.set(id, { ...details, id, mark });
+            this.entries.set(id, { ...details, id, repeats: false });
+            this.madeFor.set(id, key);
+            return id;
           }),
         change: (id, details) =>
           failing(() => {
             const entry = this.entries.get(id);
             must(
-              entry !== undefined && entry.mark !== null,
+              entry !== undefined && this.madeFor.has(id),
               `changed ${id}, which isn't the app's`,
             );
             this.calendarWrites += 1;
-            this.entries.set(id, { ...details, id, mark: entry.mark });
+            this.entries.set(id, { ...entry, ...details });
           }),
         remove: (id) =>
           failing(() => {
             const entry = this.entries.get(id);
             must(entry !== undefined, `removed ${id}, which isn't there`);
-            if (entry.mark === null) this.mayRemove(entry);
+            if (!this.madeFor.has(id)) this.mayRemove(entry);
             this.calendarWrites += 1;
             this.entries.delete(id);
           }),
@@ -162,11 +244,16 @@ class World {
     };
   }
 
-  /** The place of what a person adds names its entry, so the instance's copy is known by it. */
   private mayRemove(entry: PhoneEntry): void {
-    const copies = [...this.instance.had.values()].filter((h) => h.event.location === entry.place);
-    must(copies.length > 0, `removed "${entry.title}", which the instance never had`);
-    must(!copies.some((h) => h.stands), `removed "${entry.title}", which still stands`);
+    const { place, title } = entry;
+    must(this.account.everHad.has(place), `removed ${place}, which this account never had`);
+    must(!this.settled.has(place), `removed ${place}, which an earlier connection saved`);
+    const copies = [...this.account.had.values()].filter((h) => h.event.location === place);
+    must(!copies.some((h) => h.stands), `removed ${place}, which still stands`);
+    const became = [...this.account.events.values()].some(
+      (e) => e.title === title && Date.parse(e.startUtc ?? "") === entry.start,
+    );
+    must(endOf(entry) > this.now || became, `removed ${place} for being over`);
   }
 }
 
@@ -176,25 +263,35 @@ function drawInt(tc: hegel.TestCase, min: number, max: number): number {
 function drawOf<T>(tc: hegel.TestCase, from: readonly T[]): T | undefined {
   return from.length === 0 ? undefined : from[drawInt(tc, 0, from.length - 1)];
 }
+const RULES = [
+  "FREQ=WEEKLY;COUNT=3",
+  "FREQ=WEEKLY;BYDAY=MO,TH;COUNT=5",
+  "FREQ=MONTHLY;BYDAY=-1FR",
+  "FREQ=DAILY;INTERVAL=2;UNTIL=20261220T180000Z",
+];
 
 function drawEvent(tc: hegel.TestCase, id: string): AppEvent {
   const allDay = drawInt(tc, 0, 3) === 0;
   const day = `2026-12-${String(drawInt(tc, 1, 28)).padStart(2, "0")}`;
+  const rrule = (allDay ? RULES.slice(0, 2) : RULES)[drawInt(tc, 0, 7)] ?? null;
   return {
     id,
     status: drawInt(tc, 0, 5) === 0 ? "cancelled" : "scheduled",
     title: `event ${drawInt(tc, 0, 3)}`,
     location: drawInt(tc, 0, 1) === 0 ? null : "here",
     description: null,
-    url: drawInt(tc, 0, 1) === 0 ? null : `https://whendowe.example/${id}`,
+    // Null where only Busy is shown.
+    url: drawInt(tc, 0, 1) === 0 ? null : `${HOME}/events/${id}`,
     allDay,
     startLocal: allDay ? day : `${day}T19:00:00`,
-    endLocal: allDay ? `2027-01-0${drawInt(tc, 1, 9)}` : `${day}T20:00:00`,
+    endLocal: allDay
+      ? new Date(Date.parse(day) + DAY_MS).toISOString().slice(0, 10)
+      : `${day}T20:00:00`,
     tzid: allDay ? null : ZONE,
     startUtc: allDay ? null : `${day}T18:00:00Z`,
     endUtc: allDay ? null : `${day}T19:00:00Z`,
-    rrule: null,
-    removed: [],
+    rrule,
+    removed: rrule !== null && drawInt(tc, 0, 2) === 0 ? [allDay ? day : `${day}T19:00:00`] : [],
   };
 }
 
@@ -209,49 +306,46 @@ function drawAdded(tc: hegel.TestCase, place: string): Details {
     start,
     end: start + drawInt(tc, 0, 30) * HOUR,
     zone: drawInt(tc, 0, 1) === 0 ? ZONE : null,
-    rrule: null,
-    removed: [],
-    cancelled: false,
   };
 }
 
 function step(tc: hegel.TestCase, w: World): void {
-  const event = () => drawOf(tc, [...w.instance.events.keys()]);
+  const event = () => drawOf(tc, [...w.account.events.keys()]);
   const entry = () => drawOf(tc, [...w.entries.values()]);
   const saved = () =>
     drawOf(
       tc,
-      [...w.instance.had].filter(([, h]) => h.stands),
+      [...w.account.had].filter(([, h]) => h.stands),
     );
-  switch (drawInt(tc, 0, 11)) {
+  switch (drawInt(tc, 0, 13)) {
     case 0: {
       // A new event, or one that was listed before and is again: few ids, so that both are common.
       const id = `e${drawInt(tc, 0, 3)}`;
-      w.instance.events.set(id, drawEvent(tc, id));
+      w.account.events.set(id, drawEvent(tc, id));
       break;
     }
     case 1: {
       const id = event();
-      if (id !== undefined) w.instance.events.set(id, drawEvent(tc, id));
+      if (id !== undefined) w.account.events.set(id, drawEvent(tc, id));
       break;
     }
     case 2: {
       const id = event();
-      if (id === undefined) break;
-      w.instance.events.delete(id);
-      w.away.delete(id);
+      if (id !== undefined) w.account.events.delete(id);
       break;
     }
     case 3:
     case 4: {
       const id = w.id("entry-");
-      w.entries.set(id, { ...drawAdded(tc, `at ${id}`), id, mark: null });
+      w.entries.set(id, { ...drawAdded(tc, `at ${id}`), id, repeats: false });
       break;
     }
     case 5: {
+      // Changed by a person, one of the app's too: all but its last line, which nobody types over.
       const e = entry();
-      if (e !== undefined)
-        w.entries.set(e.id, { ...drawAdded(tc, e.place), id: e.id, mark: e.mark });
+      if (e === undefined) break;
+      const repeats = w.madeFor.has(e.id) && drawInt(tc, 0, 3) === 0;
+      w.entries.set(e.id, { ...e, ...drawAdded(tc, e.place), notes: e.notes, repeats });
       break;
     }
     case 6: {
@@ -260,31 +354,46 @@ function step(tc: hegel.TestCase, w: World): void {
       break;
     }
     case 7: {
-      // Going on a saved event: an event of its own from then on.
+      // Going on a saved event: an event of its own from then on, by the same name and time.
       const s = saved();
       if (s === undefined) break;
       s[1].stands = false;
       const id = w.id("went-");
-      w.instance.events.set(id, drawEvent(tc, id));
+      const { title, startLocal, endLocal, tzid } = s[1].event;
+      const from = [...w.entries.values()].find((e) => e.place === s[1].event.location);
+      const utc = (at: number) => new Date(at).toISOString();
+      const start = from?.start ?? T0;
+      w.account.events.set(id, {
+        ...drawEvent(tc, id),
+        ...{ title, startLocal, endLocal, tzid, allDay: false, rrule: null, removed: [] },
+        startUtc: utc(start),
+        endUtc: utc(from === undefined ? start + HOUR : endOf(from)),
+      });
       break;
     }
     case 8: {
-      // Removed on the website, or over.
+      // Removed on the website.
       const s = saved();
       if (s !== undefined) s[1].stands = false;
       break;
     }
     case 9:
-      w.instance.full = !w.instance.full;
+      w.account.full = !w.account.full;
       break;
     case 10:
-      w.now += 24 * HOUR;
+      w.now += drawInt(tc, 1, 40) * DAY_MS;
+      break;
+    case 11:
+      w.connectAgain();
+      break;
+    case 12:
+      w.answer(drawInt(tc, 0, 1) === 0 ? "yes" : "no");
       break;
     default:
-      w.account += 1;
-      w.instance = new Instance();
-      w.away.clear();
+      w.connectAnother();
   }
+  w.account.age(w.now);
+  w.forgetAway();
 }
 
 const CLEAN = () => "none" as const;
@@ -312,6 +421,7 @@ test("the sync settles, never doubles an event, and never loses what someone add
         };
       await sync({
         ...ports,
+        instance: { events: ports.instance.events, save: noting(ports.instance.save) },
         calendar: {
           entries: ports.calendar.entries,
           make: noting(ports.calendar.make),
@@ -339,27 +449,45 @@ test("the sync settles, never doubles an event, and never loses what someone add
     await run(CLEAN);
     must(w.calendarWrites === before.calendar, "a settled calendar was written to");
     must(w.memoryWrites === before.memory, "a settled memory was written");
-    must(w.sent === before.sent || w.instance.full, "sent again, with nothing new to say");
+    must(w.sent === before.sent || w.account.full, "sent again, with nothing new to say");
 
-    for (const [id, event] of w.instance.events) {
-      const [one, ...more] = w.marked(id);
-      must(more.length === 0, `${id} has more than one entry`);
-      if (one === undefined) must(w.deleted.has(id), `${id} has no entry, and nobody deleted it`);
-      else must(sameDetails(one, detailsOf(event)), `${id}'s entry isn't as the instance has it`);
+    const memory = w.memory();
+    must(memory !== null, "a sync leaves a memory");
+    const keys = w.keys();
+    for (const [key, { details, event }] of keys) {
+      const here = [...w.entries.values()].filter((e) => w.madeFor.get(e.id) === key);
+      must(here.length <= 1, `${key} has more than one entry`);
+      const [one] = here;
+      if (one !== undefined) {
+        must(
+          !one.repeats && sameDetails(one, details),
+          `${key}'s entry isn't as the instance has it`,
+        );
+        must(details.notes.endsWith(linkOf(HOME, event, key.split("@")[1] ?? null)), "its link");
+      } else if (details.end > w.now - BACK_MS) {
+        must(w.deleted.has(key), `${key} has no entry, and nobody deleted it`);
+      }
     }
     for (const e of w.entries.values()) {
-      if (e.mark !== null) {
-        must(w.instance.events.has(e.mark), `an entry for ${e.mark}, which isn't listed`);
+      const key = w.madeFor.get(e.id);
+      if (key !== undefined) {
+        const [event = "", date] = key.split("@");
+        const past = date !== undefined && Date.parse(date) < w.now - BACK_MS + 2 * DAY_MS;
+        must(
+          keys.has(key) || (past && w.account.events.has(event)),
+          `an entry for ${key}, which isn't listed`,
+        );
         continue;
       }
-      const known = w.memory()?.added[e.id];
+      const known = memory.added[e.id];
       const event = addedOf(e, ZONE);
       if (event === null) continue;
-      must(known !== undefined, `"${e.title}" was never sent`);
-      const copy = w.instance.had.get(known.entryId);
+      must(known !== undefined, `${e.place} was never looked at`);
+      if (known.done || known.send !== "yes") continue;
+      const copy = w.account.had.get(known.entryId);
       must(
         known.refused !== null || (copy?.stands === true && sameAdded(copy.event, event)),
-        `"${e.title}" is neither saved as it is, nor refused`,
+        `${e.place} is neither saved as it is, nor refused`,
       );
     }
   }, propertySettings));

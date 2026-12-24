@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, test } from "vitest";
-import { addedOf, detailsOf, type PhoneEntry, wallClock } from "../../src/sync/convert";
-import type { AppEvent } from "../../src/sync/instance";
-import { type Memory, newMemory } from "../../src/sync/memory";
-import { plan } from "../../src/sync/plan";
-import { sync } from "../../src/sync/run";
+import type { AddedEvent, AppEvent } from "../../src/contract";
+import { addedOf, detailsOf, linkOf, type PhoneEntry } from "../../src/sync/convert";
+import { datesOf } from "../../src/sync/dates";
+import { type Added, afterAsked, type Memory, newMemory } from "../../src/sync/memory";
+import { type PlanInput, plan } from "../../src/sync/plan";
+import { Ended, sync } from "../../src/sync/run";
 
+const HOME = "https://whendowe.example";
+const NOW = Date.parse("2026-12-24T12:00:00Z");
 const START = Date.parse("2026-12-30T18:00:00Z");
 const entry: PhoneEntry = {
   id: "7",
-  mark: null,
   title: "Concert",
   place: "Lucerna",
   notes: "Doors at 19:00\nhttps://www.facebook.com/events/123/?ref=x.",
@@ -17,9 +19,7 @@ const entry: PhoneEntry = {
   start: START,
   end: START + 2 * 3_600_000,
   zone: "Europe/Prague",
-  rrule: null,
-  removed: [],
-  cancelled: false,
+  repeats: false,
 };
 const event: AppEvent = {
   id: "e1",
@@ -27,7 +27,7 @@ const event: AppEvent = {
   title: "Dinner",
   location: "Home",
   description: "Bring wine",
-  url: "https://whendowe.example/events/e1",
+  url: `${HOME}/events/e1`,
   allDay: false,
   startLocal: "2026-12-30T19:00:00",
   endLocal: "2026-12-30T21:00:00",
@@ -36,6 +36,12 @@ const event: AppEvent = {
   endUtc: "2026-12-30T20:00:00Z",
   rrule: null,
   removed: [],
+};
+const weekly = { ...event, rrule: "FREQ=WEEKLY;COUNT=3" };
+const entryFor = (e: AppEvent, id: string, n = 0): PhoneEntry => {
+  const on = datesOf(e, NOW, NOW + 60 * 86_400_000)[n];
+  if (on === undefined) throw new Error("no such date");
+  return { ...detailsOf(HOME, e, on), id, repeats: false };
 };
 
 describe("an entry someone added, as the instance takes it", () => {
@@ -62,7 +68,7 @@ describe("an entry someone added, as the instance takes it", () => {
 
   test("all day: dates, the last one the day after", () => {
     const start = Date.parse("2026-12-30T00:00:00Z");
-    const allDay = { ...entry, allDay: true, start, zone: "UTC" };
+    const allDay = { ...entry, allDay: true, start, zone: null };
     expect(addedOf({ ...allDay, end: start + 86_400_000 }, "Europe/Prague")).toMatchObject({
       startLocal: "2026-12-30",
       endLocal: "2026-12-31",
@@ -82,115 +88,233 @@ describe("an entry someone added, as the instance takes it", () => {
       "a".repeat(199),
     );
   });
-
-  test("midnight is 00, not 24", () => {
-    expect(wallClock(Date.parse("2026-12-30T23:00:00Z"), "Europe/Prague")).toBe(
-      "2026-12-31T00:00:00",
-    );
-  });
 });
 
 describe("an event of the instance's, as its entry", () => {
+  const details = (e: AppEvent) => {
+    const [on] = datesOf(e, NOW, NOW + 86_400_000);
+    return on === undefined ? null : detailsOf(HOME, e, on);
+  };
   test("instants, and its page's link at the end of the notes", () => {
-    expect(detailsOf(event)).toMatchObject({
+    expect(details(event)).toEqual({
       title: "Dinner",
       place: "Home",
-      notes: "Bring wine\n\nhttps://whendowe.example/events/e1",
+      notes: `Bring wine\n\n${HOME}/events/e1`,
+      allDay: false,
       start: START,
+      end: START + 2 * 3_600_000,
       zone: "Europe/Prague",
     });
   });
 
-  test("all day is midnights in UTC", () => {
-    const allDay = { ...event, allDay: true, tzid: null, startUtc: null, endUtc: null };
-    expect(
-      detailsOf({ ...allDay, startLocal: "2026-12-30", endLocal: "2026-12-31" }),
-    ).toMatchObject({
-      start: Date.parse("2026-12-30T00:00:00Z"),
-      end: Date.parse("2026-12-31T00:00:00Z"),
-      zone: null,
-    });
+  test("only Busy: the front page, and which it is after the #", () => {
+    const busy = { ...event, title: "Busy", location: null, description: null, url: null };
+    expect(details(busy)?.notes).toBe(`${HOME}/#busy-e1`);
+    expect(linkOf(HOME, busy, "2026-12-30")).toBe(`${HOME}/#busy-e1@2026-12-30`);
+  });
+
+  test("a cancelled one says so", () => {
+    expect(details({ ...event, status: "cancelled" })?.title).toBe("Cancelled: Dinner");
   });
 });
 
 describe("the plan", () => {
-  const base = { connection: "a", memory: null, phoneZone: "UTC", makeId: () => "p1" };
+  const base: PlanInput = {
+    home: HOME,
+    account: "a",
+    connection: "c1",
+    memory: null,
+    list: { events: [], saved: [] },
+    entries: [],
+    now: NOW,
+    phoneZone: "UTC",
+    makeId: () => "p1",
+  };
+  const sent = addedOf(entry, "UTC");
+  if (sent === null) throw new Error("the entry can be sent");
+  const saved: Added = { entryId: "p1", saved: sent, refused: null, send: "yes", done: false };
+  const remembering = (more: Partial<Memory>): Memory => ({ ...newMemory("a", "c1"), ...more });
 
   test("going to a saved event makes its entry before the added one goes", () => {
-    const sent = addedOf(entry, "UTC");
-    if (sent === null) throw new Error("the entry can be sent");
-    const memory = {
-      ...newMemory("a"),
-      added: { "7": { entryId: "p1", saved: sent, refused: null } },
-    };
-    const { writes } = plan({
-      ...base,
-      memory,
-      list: { events: [event], saved: [] },
-      entries: [entry],
-    });
+    const memory = remembering({ added: { "7": saved } });
+    const list = { events: [event], saved: [] };
+    const { writes } = plan({ ...base, memory, list, entries: [entry] });
     expect(writes.map((w) => w.kind)).toEqual(["make", "remove"]);
   });
 
-  test("another account's word is not taken for this one's: it is sent again, not removed", () => {
-    const sent = addedOf(entry, "UTC");
-    const memory = {
-      ...newMemory("another"),
-      added: { "7": { entryId: "old", saved: sent, refused: null } },
-    };
-    const { writes } = plan({ ...base, memory, list: { events: [], saved: [] }, entries: [entry] });
-    expect(writes).toEqual([{ kind: "send", entries: [{ entryId: "p1", event: sent }] }]);
+  test("one that is over stays in the calendar, unless the event it became is there", () => {
+    const memory = remembering({ added: { "7": saved } });
+    const now = START + 3 * 86_400_000;
+    const after = plan({ ...base, now, memory, entries: [entry] });
+    expect(after.writes).toEqual([]);
+    expect(after.memory.added["7"]?.done).toBe(true);
+    const became = { ...event, title: "Concert" };
+    const list = { events: [became], saved: [] };
+    const kinds = plan({ ...base, now, memory, list, entries: [entry] }).writes.map((w) => w.kind);
+    expect(kinds).toEqual(["make", "remove"]);
+  });
+
+  test("connected again to the same account: nothing is sent again, and nothing goes", () => {
+    const memory = remembering({ added: { "7": saved }, shown: { e1: "1" } });
+    const entries = [entryFor(event, "1"), entry];
+    const list = { events: [event], saved: [] };
+    expect(plan({ ...base, connection: "c2", memory, list, entries }).writes).toEqual([]);
+  });
+
+  test("another account: its predecessor's events go, and what was never sent is asked about", () => {
+    const unsent = { ...entry, id: "8" };
+    const memory = remembering({ added: { "7": saved }, shown: { e1: "1" } });
+    const other = { ...base, account: "b", connection: "c2" };
+    const entries = [entryFor(event, "1"), entry, unsent];
+    const first = plan({ ...other, memory, entries });
+    expect(first.writes).toEqual([{ kind: "remove", entry: "1", key: "e1" }]);
+    expect(first.memory.added["8"]?.send).toBe("ask");
+    const now = { ...other, entries: [entry, unsent] };
+    expect(plan({ ...now, memory: afterAsked(first.memory, "no") }).writes).toEqual([]);
+    expect(plan({ ...now, memory: afterAsked(first.memory, "yes") }).writes).toEqual([
+      { kind: "send", entries: [{ entryId: "p1", event: sent }] },
+    ]);
+  });
+
+  test("a repeating event has an entry for each date, and the ones it loses go", () => {
+    const list = { events: [weekly], saved: [] };
+    const made = plan({ ...base, list }).writes;
+    expect(made.map((w) => (w.kind === "make" ? w.key : null))).toEqual([
+      "e1@2026-12-30",
+      "e1@2027-01-06",
+      "e1@2027-01-13",
+    ]);
+    const entries = [0, 1, 2].map((n) => entryFor(weekly, String(n), n));
+    const shown = { "e1@2026-12-30": "0", "e1@2027-01-06": "1", "e1@2027-01-13": "2" };
+    const shorter = { ...weekly, title: "Supper", rrule: "FREQ=WEEKLY;COUNT=2" };
+    const memory = remembering({ shown });
+    const changed = plan({ ...base, memory, list: { events: [shorter], saved: [] }, entries });
+    expect(changed.writes.map((w) => [w.kind, "entry" in w ? w.entry : null])).toEqual([
+      ["change", "0"],
+      ["change", "1"],
+      ["remove", "2"],
+    ]);
+  });
+
+  test("one date deleted on the phone stays away, and only that one", () => {
+    const list = { events: [weekly], saved: [] };
+    const shown = { "e1@2026-12-30": "0", "e1@2027-01-06": "1", "e1@2027-01-13": "2" };
+    const entries = [entryFor(weekly, "0"), entryFor(weekly, "2", 2)];
+    const { writes, memory } = plan({ ...base, memory: remembering({ shown }), list, entries });
+    expect(writes).toEqual([]);
+    expect(memory.hidden).toEqual(["e1@2027-01-06"]);
+  });
+
+  test("dates gone by stay as time passes, and go with their event", () => {
+    const shown = { "e1@2026-12-30": "0" };
+    const entries = [entryFor(weekly, "0")];
+    const later = { ...base, now: NOW + 200 * 86_400_000, memory: remembering({ shown }), entries };
+    expect(plan({ ...later, list: { events: [weekly], saved: [] } }).writes).toEqual([]);
+    expect(plan(later).writes.map((w) => w.kind)).toEqual(["remove"]);
+  });
+
+  test("a copy somebody made of an entry of the app's is left alone, and not saved", () => {
+    const memory = remembering({ shown: { e1: "1" } });
+    const entries = [entryFor(event, "1"), entryFor(event, "2")];
+    const { writes } = plan({ ...base, memory, list: { events: [event], saved: [] }, entries });
+    expect(writes).toEqual([]);
   });
 
   test("more than fifty are sent fifty at a time", () => {
     let n = 0;
     const entries = Array.from({ length: 120 }, (_, i) => ({ ...entry, id: String(i) }));
-    const { writes } = plan({
-      ...base,
-      list: { events: [], saved: [] },
-      entries,
-      makeId: () => `p${++n}`,
-    });
+    const { writes } = plan({ ...base, entries, makeId: () => `p${++n}` });
     expect(writes.map((w) => (w.kind === "send" ? w.entries.length : 0))).toEqual([50, 50, 20]);
   });
 });
 
-describe("a sync cut off", () => {
-  test("after an entry was removed, before that was remembered: the event back, so is its entry", async () => {
-    const entries = new Map<string, PhoneEntry>([
-      ["1", { ...detailsOf(event), id: "1", mark: "e1" }],
-    ]);
-    let listed: AppEvent[] = [];
-    let memory: Memory | null = { ...newMemory("a"), shown: ["e1"] };
-    let writes = 0;
-    const run = (writesAllowed: number) =>
-      sync({
-        connection: "a",
-        phoneZone: "UTC",
-        makeId: () => "p1",
-        instance: {
-          events: async () => ({ events: listed, saved: [] }),
-          save: async () => [],
-        },
-        calendar: {
-          entries: async () => [...entries.values()],
-          make: async (mark, details) => void entries.set("2", { ...details, id: "2", mark }),
-          change: async () => undefined,
-          remove: async (id) => void entries.delete(id),
-        },
-        memory: {
-          read: async () => memory,
-          write: async (next) => {
-            writes += 1;
-            if (writes > writesAllowed) throw new Error("the app was stopped");
-            memory = next;
+describe("a sync", () => {
+  const world = (memory: Memory | null, first: readonly PhoneEntry[]) => {
+    const entries = new Map(first.map((e) => [e.id, e]));
+    const w = {
+      entries,
+      memory,
+      listed: [] as AppEvent[],
+      writesAllowed: Number.POSITIVE_INFINITY,
+      ended: false,
+      run: () =>
+        sync({
+          home: HOME,
+          account: "a",
+          connection: "c1",
+          now: () => NOW,
+          phoneZone: "UTC",
+          makeId: () => "p1",
+          instance: {
+            events: async () => ({ events: w.listed, saved: [] }),
+            save: async (_: readonly { entryId: string; event: AddedEvent }[]) => {
+              if (w.ended) throw new Ended();
+              return [];
+            },
           },
-        },
-      });
-    await expect(run(1)).rejects.toThrow("stopped");
-    expect([...entries]).toEqual([]);
-    listed = [event];
-    await run(Number.POSITIVE_INFINITY);
-    expect([...entries.values()].map((e) => e.mark)).toEqual(["e1"]);
+          calendar: {
+            entries: async () => [...entries.values()],
+            make: async (details) => {
+              entries.set("2", { ...details, id: "2", repeats: false });
+              return "2";
+            },
+            change: async () => undefined,
+            remove: async (id) => void entries.delete(id),
+          },
+          memory: {
+            read: async () => w.memory,
+            write: async (next) => {
+              if (w.writesAllowed-- <= 0) throw new Error("the app was stopped");
+              w.memory = next;
+            },
+          },
+        }),
+    };
+    return w;
+  };
+  const shown = { ...newMemory("a", "c1"), shown: { e1: "1" } };
+
+  test("cut off after an entry was removed: the event back, so is its entry", async () => {
+    const w = world(shown, [entryFor(event, "1")]);
+    w.writesAllowed = 1;
+    await expect(w.run()).rejects.toThrow("stopped");
+    expect([...w.entries]).toEqual([]);
+    w.listed = [event];
+    w.writesAllowed = Number.POSITIVE_INFINITY;
+    await w.run();
+    expect([...w.entries.keys()]).toEqual(["2"]);
+  });
+
+  test("cut off after an entry was made: it is known again by its link, and not made twice", async () => {
+    for (const one of [event, { ...event, url: null }]) {
+      const w = world(null, []);
+      w.listed = [one];
+      w.writesAllowed = 1;
+      await expect(w.run()).rejects.toThrow("stopped");
+      w.writesAllowed = Number.POSITIVE_INFINITY;
+      expect(await w.run()).toEqual({ writes: 0, failed: 0 });
+      expect(w.memory?.shown).toEqual({ e1: "2" });
+    }
+  });
+
+  // Found by the property test at soak budget.
+  test("an entry removed and made again is remembered last, which is nothing to write", async () => {
+    const other = { ...event, id: "e2", url: `${HOME}/events/e2` };
+    const both = { ...newMemory("a", "c1"), shown: { e1: "1", e2: "9" } };
+    const w = world(both, [{ ...entryFor(event, "1"), repeats: true }, entryFor(other, "9")]);
+    w.listed = [event, other];
+    await w.run();
+    await w.run();
+    expect([...w.entries.keys()].sort()).toEqual(["2", "9"]);
+    const before = w.memory;
+    await w.run();
+    expect(w.memory).toBe(before);
+  });
+
+  test("with a key that has ended stops there, and removes nothing", async () => {
+    const w = world(shown, [entryFor(event, "1"), entry]);
+    w.ended = true;
+    await expect(w.run()).rejects.toBeInstanceOf(Ended);
+    expect([...w.entries.keys()]).toEqual(["1", "7"]);
   });
 });

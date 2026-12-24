@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import type { AddedEvent, EventsResponse, SavedResult } from "../contract";
 import type { Details, PhoneEntry } from "./convert";
-import type { AddedEvent, EventsResponse, SavedResult } from "./instance";
-import { afterMade, afterRemoved, afterSent, type Memory } from "./memory";
+import { afterMade, afterRemoved, afterSent, type Memory, sameMemory } from "./memory";
 import { plan, type Write } from "./plan";
 
 // One sync: read, decide (plan.ts), write. What it reads and writes is handed in, so the
 // property test runs this same code against a phone and an instance that fail half-way.
 
 export interface SyncPorts {
-  /** The connection's name, kept with the memory. */
+  readonly home: string;
+  readonly account: string;
   readonly connection: string;
+  readonly now: () => number;
   readonly phoneZone: string;
   readonly makeId: () => string;
   readonly instance: {
@@ -19,9 +21,13 @@ export interface SyncPorts {
     ) => Promise<readonly SavedResult[]>;
   };
   readonly calendar: {
-    /** Every entry, or an error: never some of them (PlanInput.entries). */
-    readonly entries: () => Promise<readonly PhoneEntry[]>;
-    readonly make: (mark: string, details: Details) => Promise<void>;
+    /**
+     * Every entry, or an error: never some of them (PlanInput.entries). `remembered` are the ids
+     * of those that must be looked for by themselves when a list of the near years lacks them.
+     */
+    readonly entries: (remembered: readonly string[]) => Promise<readonly PhoneEntry[]>;
+    /** Android's id for the entry made. */
+    readonly make: (details: Details) => Promise<string>;
     readonly change: (entry: string, details: Details) => Promise<void>;
     readonly remove: (entry: string) => Promise<void>;
   };
@@ -31,15 +37,13 @@ export interface SyncPorts {
   };
 }
 
+/** The instance no longer knows the phone's key: Disconnect, or 180 days unused. */
+export class Ended extends Error {}
+
 export interface Synced {
   readonly writes: number;
   /** Writes that failed, and are tried again by the next sync. */
   readonly failed: number;
-}
-
-/** Nothing to write down: told by what they say, as the same refusal twice is no news. */
-function sameMemory(a: Memory, b: Memory): boolean {
-  return JSON.stringify(a) === JSON.stringify(b);
 }
 
 /**
@@ -47,19 +51,19 @@ function sameMemory(a: Memory, b: Memory): boolean {
  * doesn't stop the others; not being able to remember does, since going on would forget.
  */
 export async function sync(ports: SyncPorts): Promise<Synced> {
-  const { connection, phoneZone, makeId, instance, calendar } = ports;
+  const { instance, calendar } = ports;
   const list = await instance.events();
-  const entries = await calendar.entries();
   const was = await ports.memory.read();
-  const planned = plan({ connection, memory: was, list, entries, phoneZone, makeId });
+  const remembered = was === null ? [] : [...Object.values(was.shown), ...Object.keys(was.added)];
+  const entries = await calendar.entries(remembered);
+  const planned = plan({ ...ports, now: ports.now(), memory: was, list, entries });
   let memory = planned.memory;
   if (was === null || !sameMemory(memory, was)) await ports.memory.write(memory);
 
   const perform = async (write: Write): Promise<Memory> => {
     switch (write.kind) {
       case "make":
-        await calendar.make(write.event, write.details);
-        return afterMade(memory, write.event);
+        return afterMade(memory, write.key, await calendar.make(write.details));
       case "change":
         await calendar.change(write.entry, write.details);
         return memory;
@@ -67,7 +71,7 @@ export async function sync(ports: SyncPorts): Promise<Synced> {
         return afterSent(memory, write.entries, await instance.save(write.entries));
       case "remove":
         await calendar.remove(write.entry);
-        return afterRemoved(memory, write.entry, write.mark);
+        return afterRemoved(memory, write.entry, write.key);
       default: {
         const never: never = write;
         return never;
@@ -79,7 +83,9 @@ export async function sync(ports: SyncPorts): Promise<Synced> {
     let after: Memory;
     try {
       after = await perform(write);
-    } catch {
+    } catch (error) {
+      // The key has ended: the instance would answer the rest the same way.
+      if (error instanceof Ended) throw error;
       failed += 1;
       continue;
     }
