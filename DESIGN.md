@@ -4188,6 +4188,20 @@ app adds only what a website can't do on a phone.
 **What it is.**
 - **The website, inside.** The app shows the instance's own pages, so no page is written twice and a
   new release of the instance reaches it at once. Links to anywhere else open in the browser.
+- **Everything the website does, the app does** (owner, 2026-12-24: "a fully featured app mirroring the
+  web"). Most of it comes with the pages. What an embedded page can't do by itself, the app does for
+  it, so that nobody has to leave for the browser and find their way back:
+  - *Signing in and connecting with Google*, which Google refuses in an embedded page, opens in the
+    phone's browser and comes back to the app signed in. **Continue in the app**, a page of the
+    instance shown there once signed in, makes a one-time code by POST, tied to the app that asked by
+    the same PKCE as *Connect this phone*; the app exchanges it for an ordinary session, `via`
+    `device` (rc60), listed and revocable like any other. The browser keeps its own session.
+  - *Links to the instance* from mail or a chat open in the app where Android lets it, and answer as
+    they do in the browser. Which links Android gives an app depends on the instance's address, so
+    this is offered in settings, not promised.
+  - *Copy, the phone's own share sheet, choosing a picture, saving an `.ics`, the back button, and
+    pages kept offline (rc66)* work as in the phone's browser.
+  - A list of the website's features, checked on the emulated phone, is part of the tests.
 - **You say which instance.** The first screen asks for its address (`https://` only, except in test
   builds) and checks that a WhenDoWe answers there. No address is built in.
 - **A calendar named WhenDoWe on the phone**, made by the app and stored on the phone, with no account
@@ -4271,18 +4285,19 @@ CREATE TABLE app_entry (               -- what a phone added, and what it became
   tests, the build, and a run on an emulated phone against a real instance started beside it.
 - **On an iPhone**, later: the same code, less the parts Android alone has.
 
-**Not in rc74:** notifications; changing or answering events from the phone's calendar; Google
-sign-in inside the app (Google refuses it in an embedded page: sign in by email or by *Sign in on
-another device*); widgets; an iPhone build; any store.
+**Not in rc74:** notifications (owner: they don't matter for now); changing or answering events from the
+phone's calendar; widgets; screens drawn by the app in place of the website's; an iPhone build; any
+store.
 
 **Done** is: on the owner's phone, an event added from Facebook's *Add to calendar* to WhenDoWe shows in
 What's on with its time; Going there leaves one entry; an event agreed on the website appears in the
 phone's own calendar app; a link shared from any app opens the save form; and Disconnect on the
 website stops it all.
 
-- **Slices:** M0 the app with the website in it and the calendar made, to try Facebook with · M1 the
-  server's part (migration first) · M2 connecting and the sync · M3 the share menu · M4 the run on an
-  emulated phone, and a build to install. Going public with it, testers first, is decided after the
+- **Slices:** M0 the app with the website in it and the calendar made, to try Facebook with, first of
+  all · M1 the server's part (migration first) · M2 connecting and the sync · M3 the share menu ·
+  M4 the rest of what the website does: Google by way of the browser, links, files, offline · M5 a
+  build to install. Each is run on an emulated phone as it is made. Going public with it, testers first, is decided after the
   owner has used it.
 
 ## 11. Core reconcile loop
@@ -4519,7 +4534,7 @@ The new milestones are labelled **MVP-1…MVP-5**, deliberately *not* reusing M2
 - **Around here (rc71)** (owner, 2026-12-19: "a way to have ~server wide agregation of calendar feeds", organizers adding their own, opt-out for the rest; WORKFLOWS v1.4). §10 *Around here*. Slices, one PR at a time: D1 the migration · D2 curators, suggesting, the curators' page and log · D3 an organizer's code · D4 Around here in What's on · D5 the export, the purge and the log's year. *Accept: an organizer lists their calendar with a code; a member without its calendars finds it in Around here, follows it and goes; a suggestion waits for a curator and never names its suggester; a removal is at once and followers keep it.*
 - **Papercuts before production (rc72)** (owner, 2026-12-21: the row's buttons, a lonely Ask when that forces a name first, "switch between list view and calendar view … more prevalent", and What's on "~current and the end of next month"). §10 *Papercuts before production*. Slices, one PR at a time: P1 a row's buttons on their own line · P2 Ask when's field · W1 What's on to the end of next month · C1 the calendar on Your events · C2 on What's on · C3 on a group's page · C4 on the options. *Accept: every row's buttons in one place on a phone; a question started from home with its name; the four pages as a calendar, with and without a script.*
 - **After the first answer (rc73)** (owner, 2026-12-23: a review "to identify rough edges, places where things don't flow or where features are confusing or clash"). §10 *After the first answer*. Slices, one PR at a time: F1 what was wrong or misleading · G1 a yes is Going · S1 an event's settings page and one Add · S2 a group's settings page · A1 after asking · T1 whose clock · N1 the nudge · L1 the words. *Accept: the owner walks the same path again on staging, from asking to cancelling, with a friend's phone on the shared link, and neither is misled or stuck.* Then production.
-- **An app for the phone (rc74)** (owner, 2026-12-24: "Having whendowe as one of those could be nice", of the calendars Facebook offers to add an event to). §10 *An app for the phone*. Beside the way to production, not before it. Slices: M0 the app and its calendar · M1 the server's part · M2 connecting and the sync · M3 the share menu · M4 an emulated phone and a build to install. *Accept: the owner adds a Facebook event from their phone and goes to it, with one entry in the phone's calendar.*
+- **An app for the phone (rc74)** (owner, 2026-12-24: "Having whendowe as one of those could be nice", of the calendars Facebook offers to add an event to). §10 *An app for the phone*. Beside the way to production, not before it. Slices: M0 the app and its calendar · M1 the server's part · M2 connecting and the sync · M3 the share menu · M4 the rest of what the website does · M5 a build to install. *Accept: the owner adds a Facebook event from their phone and goes to it, with one entry in the phone's calendar, and never needs the browser for anything the website does.*
 - **→ Public MVP: the first ~100.**
 - **Later:** Microsoft Graph and CalDAV two-way; Google OAuth verification (required before user 101 — start it before it is needed); hardening of whole-series recurrence end to end.
 
