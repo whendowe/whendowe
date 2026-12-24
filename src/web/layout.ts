@@ -320,12 +320,14 @@ export function ownAnswersForm(v: {
   readonly on: boolean;
   /** "here", or "on new events from this group". */
   readonly where: string;
+  /** rc73: this instance sends no email, so no link is ever sent to an address. */
+  readonly noMail?: boolean;
 }): Html {
   return html`<form method="post" action="${v.action}" class="wd-own">${Object.entries(
     v.hidden,
   ).map(([name, value]) => html`<input type="hidden" name="${name}" value="${value}" />`)}
   <p><label><input type="checkbox" name="on" value="1"${v.on ? html` checked` : ""} /> Only my own email answers for me ${v.where}</label> <button type="submit">Save</button><br />
-  <span class="muted">Then nobody can copy a link that answers as you. Links sent to your address, and signing in, still work.</span></p>
+  <span class="muted">Then nobody can copy a link that answers as you. ${v.noMail === true ? "Signing in still works." : "Links sent to your address, and signing in, still work."}</span></p>
 </form>`;
 }
 

@@ -873,6 +873,54 @@ const festival = await app.request(`${WHATS_ON_VIEW}&view=calendar`, { headers: 
 if (festival.status !== 200) throw new Error(`What's on answered ${festival.status}`);
 writeFileSync(new URL("whats-on-calendar-festival.html", OUT), await festival.text());
 
+// An event's page and its settings (rc73), for its organizer and for a guest who is coming. Both
+// are new here, on phones of their own, and Ann knows one person besides, from another event:
+// what the pages list has one order, whatever the ids are.
+const annsPhone = await signIn("ann@example.org");
+const beasPhone = await signIn("bea@example.org");
+const annMakes = async (fields: Record<string, string>) => {
+  const res = await app.request(
+    "/events",
+    asPost({ csrf: await csrfOf(annsPhone), tzid: "Europe/Prague", ...fields }, annsPhone),
+  );
+  return must(res.headers.get("location"), "Ann's event");
+};
+await annMakes({
+  title: "Mila's birthday",
+  start: "2026-11-20T18:00",
+  end: "2026-11-20T21:00",
+  pc_0: "e:mila@example.org",
+  pn_0: "Mila",
+});
+const supper = await annMakes({
+  title: "Supper club",
+  location: "Ann's kitchen",
+  description: "Bring a dish that travels well.",
+  start: "2026-11-06T19:00",
+  end: "2026-11-06T22:30",
+  pc_0: "e:bea@example.org",
+});
+for (const [path, fields] of [
+  ["attendance", { attendance: "going" }],
+  ["feedback", { note: "Might be ten minutes late." }],
+] as const) {
+  const res = await app.request(
+    `${supper}/${path}`,
+    asPost({ csrf: await csrfOf(beasPhone), ...fields }, beasPhone),
+  );
+  if (res.status !== 303) throw new Error(`Bea's ${path} answered ${res.status}`);
+}
+for (const [name, path, phone] of [
+  ["event", supper, annsPhone],
+  ["event-settings", `${supper}/settings`, annsPhone],
+  ["event-guest", supper, beasPhone],
+  ["event-settings-guest", `${supper}/settings`, beasPhone],
+] as const) {
+  const res = await app.request(path, { headers: { cookie: phone } });
+  if (res.status !== 200) throw new Error(`${path} answered ${res.status}`);
+  writeFileSync(new URL(`${name}.html`, OUT), await res.text());
+}
+
 // Signed out, on an instance with Google credentials: the sign-in page offers Google
 // beside the email link (DESIGN §13 rc20). Placeholder credentials; nothing is called.
 // Like the hosted instance it stands for, it names its operators (rc43), so it has an owner
