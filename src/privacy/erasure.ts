@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { z } from "zod";
+import { disconnectAllStatements } from "../app-api/device.js";
 import type { SqlStatement, StoragePort } from "../db/port.js";
 import { transitionStatements } from "../events/event.js";
 import { uuidv7 } from "../ids.js";
@@ -387,6 +388,8 @@ export async function eraseAccount(
     { sql: "DELETE FROM directory_curator WHERE person_id = ?", params: [p] },
     { sql: "UPDATE directory_listing SET organizer_id = NULL WHERE organizer_id = ?", params: [p] },
     { sql: "UPDATE directory_log SET actor_id = NULL WHERE actor_id = ?", params: [p] },
+    // rc74: their phones, and what each added.
+    ...disconnectAllStatements(p),
     // rc61: what they saved from pages, theirs alone.
     { sql: "DELETE FROM saved_event WHERE person_id = ?", params: [p] },
     // rc68: their pictures, the account's and every group's; their addresses answer 404 now.
@@ -487,6 +490,8 @@ export async function requestDeletion(
       sql: "UPDATE session SET revoked_at = ? WHERE person_id = ? AND revoked_at IS NULL",
       params: [now, personId],
     },
+    // rc74: its phones too, for the same reason; keeping the account, they are connected again.
+    ...disconnectAllStatements(personId),
   ]);
   const day = await pendingDeletion(storage, personId);
   if (day === null) throw new Error("the deletion request did not record");

@@ -487,13 +487,15 @@ export function renderPage(
   body: Html,
   viewer: Viewer | null,
   preview: Preview | null = null,
+  /** The policy in the page itself; a page needing another also sends it as its header (rc74). */
+  policy: string = META_CONTENT_SECURITY_POLICY,
 ): string {
   return html`<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<meta http-equiv="Content-Security-Policy" content="${META_CONTENT_SECURITY_POLICY}" />
+<meta http-equiv="Content-Security-Policy" content="${policy}" />
 <title>${title} · WhenDoWe</title>
 <link rel="preload" href="${SPACE_GROTESK_URL}" as="font" type="font/woff2" crossorigin />
 ${installHead()}
