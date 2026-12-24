@@ -9,6 +9,7 @@ import type { PublicResponse } from "../../src/following/fetch.js";
 import { claimFound } from "../../src/following/organizer.js";
 import { HOLD_MS, runDueHeld } from "../../src/held.js";
 import type { MailMessage } from "../../src/mail/port.js";
+import { acceptInvite } from "../../src/people/invite.js";
 import { findOrCreatePerson } from "../../src/people/person.js";
 import { acceptPlan, createPollThread, listPlans } from "../../src/plans/plan.js";
 import { findThreadForMember } from "../../src/plans/thread.js";
@@ -892,6 +893,33 @@ await annMakes({
   pc_0: "e:mila@example.org",
   pn_0: "Mila",
 });
+// A group of Ann's with Mila in it: whole groups are ticked above the people.
+const climbers = must(
+  (
+    await app.request(
+      GROUPS_PATH,
+      asPost({ csrf: await csrfOf(annsPhone), name: "Tuesday climbers" }, annsPhone),
+    )
+  ).headers.get("location"),
+  "Ann's group",
+);
+await app.request(
+  `${climbers}/invites`,
+  asPost(
+    {
+      csrf: await csrfOf(annsPhone),
+      email: "mila@example.org",
+      editTier: "view",
+      visibility: "FULL",
+    },
+    annsPhone,
+  ),
+);
+await acceptInvite(
+  storage,
+  must(/\/invite\?t=([A-Za-z0-9_-]+)/.exec(sent.at(-1)?.text ?? "")?.[1], "Mila's invite"),
+  NOW,
+);
 const supper = await annMakes({
   title: "Supper club",
   location: "Ann's kitchen",
@@ -920,6 +948,21 @@ for (const [name, path, phone] of [
   if (res.status !== 200) throw new Error(`${path} answered ${res.status}`);
   writeFileSync(new URL(`${name}.html`, OUT), await res.text());
 }
+// Adding someone there, with an address that can't be read: nobody is added, and it says so.
+const refused = await app.request(
+  `${supper}/people`,
+  asPost(
+    {
+      csrf: await csrfOf(annsPhone),
+      email: "cid@example.org, dan@",
+      visibility: "DETAILS",
+      person: (await findOrCreatePerson(storage, "mila@example.org", { now: NOW })).id,
+    },
+    annsPhone,
+  ),
+);
+if (refused.status !== 400) throw new Error(`adding dan@ answered ${refused.status}`);
+writeFileSync(new URL("event-add-refused.html", OUT), await refused.text());
 
 // Signed out, on an instance with Google credentials: the sign-in page offers Google
 // beside the email link (DESIGN §13 rc20). Placeholder credentials; nothing is called.
