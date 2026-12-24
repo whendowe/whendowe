@@ -105,6 +105,7 @@ it("an empty list offers its starts, Ask when being the page's one primary butto
   );
   expect(text).toContain(`<li><strong>Ask when</strong>, above:`);
   expect(text).toContain(`<li><a href="${FOLLOWING_PATH}">Follow a calendar</a>:`);
+  expect(text).toContain(`<li><a href="${WHATS_ON_VIEW}#add">Add to WhenDoWe</a>:`);
 });
 
 it("after following a calendar, the page says so and leads to What's on; its GET writes nothing", async () => {
