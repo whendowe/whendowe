@@ -1495,6 +1495,18 @@ export const appDevice = sqliteTable(
   (t) => [index("app_device_person_idx").on(t.personId)],
 );
 
+// rc74: Continue in the app — a one-time code that signs the app in, waiting to be used. A table of
+// its own, so that no code for a calendar key is ever found here, nor the other way round. One
+// waits per account: asking again replaces it, and using it deletes it.
+export const appSignIn = sqliteTable("app_sign_in", {
+  personId: text("person_id")
+    .primaryKey()
+    .references(() => person.id, { onDelete: "cascade" }),
+  codeHash: text("code_hash").notNull().unique(),
+  challenge: text("challenge").notNull(),
+  codeUntil: text("code_until").notNull(),
+});
+
 // rc74: what a phone added, and the saved event it became. Null once that was gone to, removed
 // or over, so the same entry sent again brings nothing back.
 export const appEntry = sqliteTable(
