@@ -52,11 +52,12 @@ export type SavedInput = Omit<z.input<typeof eventFieldsSchema>, "rrule"> & {
 };
 
 /** Saves an event, or updates the one from the same page at the same start; gives its id. */
-function saveStatement(
+export function saveStatement(
   personId: string,
   fields: EventFields,
   url: string | null,
   now: string,
+  id: string = uuidv7(),
 ): SqlStatement {
   return stmt(
     `INSERT INTO saved_event
@@ -67,7 +68,7 @@ function saveStatement(
        title = excluded.title, location = excluded.location, description = excluded.description,
        end_local = excluded.end_local, tzid = excluded.tzid, all_day = excluded.all_day
      RETURNING id`,
-    uuidv7(),
+    id,
     personId,
     fields.title,
     fields.location,
@@ -89,6 +90,19 @@ function isOver(e: Pick<EventFields, "allDay" | "endLocal" | "tzid">, now: strin
   return Temporal.Instant.compare(end.toInstant(), Temporal.Instant.from(now)) <= 0;
 }
 
+/** An event that may be saved: its fields checked, and its link if it is one to keep. */
+export interface CheckedSaved {
+  readonly fields: EventFields;
+  readonly url: string | null;
+}
+
+/** Null for one that is over. Throws ZodError for what can't be an event. */
+export function checkSaved(event: SavedInput, now: string): CheckedSaved | null {
+  const { url, ...given } = event;
+  const checked = savedSchema.parse({ fields: given, description: given.description, url });
+  return isOver(checked.fields, now) ? null : { fields: checked.fields, url: checked.url };
+}
+
 /**
  * Save an event from a page, for `personId`: the same page at the same start again updates the
  * one saved before (a unique index holds it), and one without a link is always a new one. Its
@@ -99,14 +113,11 @@ export async function saveEvent(
   storage: StoragePort,
   input: { readonly personId: string; readonly event: SavedInput; readonly now: string },
 ): Promise<string | null> {
-  const { url, ...given } = input.event;
-  const { fields, url: page } = savedSchema.parse({
-    fields: given,
-    description: given.description,
-    url,
-  });
-  if (isOver(fields, input.now)) return null;
-  const [row] = await storage.query(saveStatement(input.personId, fields, page, input.now));
+  const checked = checkSaved(input.event, input.now);
+  if (checked === null) return null;
+  const [row] = await storage.query(
+    saveStatement(input.personId, checked.fields, checked.url, input.now),
+  );
   return z.object({ id: z.string() }).parse(row).id;
 }
 
