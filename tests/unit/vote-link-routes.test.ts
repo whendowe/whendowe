@@ -102,7 +102,7 @@ it("the page shows what's on the table, escaped, as nobody signed in, and writes
   expect(text).not.toContain(" if need be · ");
   expect(text).toContain("Bring a cake");
   expect(text).toMatch(/from Guest \d{4}<\/span>/); // no handle yet: a pseudonym, never the address
-  expect(text).toContain("<title>Your vote");
+  expect(text).toContain("<title>Your answer");
   expect(text).not.toContain("Signed in as");
   expect(text).not.toContain("<h2>Notes</h2>");
 
@@ -122,7 +122,7 @@ it("a pasted vote link's card shows the title and times, never the place, notes 
   });
   await acceptPlan(b.storage, await f.as(f.mara.id), { planId: f.planIds[0] ?? "", now: NOW });
   expect(og(await (await b.request(f.link(0))).text()).description).toBe(
-    "Nothing to vote on any more.",
+    "Nothing to answer any more.",
   );
   expect(og(await (await b.request(`${VOTE_PATH}?t=nope`)).text())).toEqual({});
 });
@@ -141,7 +141,7 @@ it("a vote is saved and comes back checked; a form with no answer is refused", a
   expect(res.status).toBe(303);
   expect(res.headers.get("location")).toBe(`${f.link(0)}&saved=1`);
   const text = await (await b.request(res.headers.get("location") ?? "")).text();
-  expect(text).toContain("Thanks — your vote is saved.");
+  expect(text).toContain("Thanks — your answer is saved.");
   // rc46: each answer is a button; the one given is pressed, and tapping it takes it back.
   expect(text).toContain(`name="plan_${early}" value="none" aria-pressed="true">If need be<`);
   expect(text).toContain(`name="plan_${late}" value="none" aria-pressed="true">No<`);
@@ -279,7 +279,7 @@ async function signedInPoll(
   return { ...f, thread: `${PLANS_PATH}/${f.threadId}` };
 }
 
-/** Press "Email vote links", let its minute pass (rc46), and read the thread page. */
+/** Press "Email answer links", let its minute pass (rc46), and read the thread page. */
 async function sendLinks(b: Browser, thread: string) {
   const pressed = await b.request(`${thread}/links`, post({ csrf: (await home(b)).csrf }));
   if (pressed.status !== 303) return pressed; // refused: the page says why
@@ -290,11 +290,11 @@ async function sendLinks(b: Browser, thread: string) {
 it("the organizer emails each member their own link, in the thread's name for them", async () => {
   const b = await browser({ now: () => NOW });
   const f = await signedInPoll(b, ["david", "ana"]);
-  expect(await (await b.request(f.thread)).text()).toContain("Email vote links");
+  expect(await (await b.request(f.thread)).text()).toContain("Email answer links");
   const res = await sendLinks(b, f.thread);
   expect(res.status).toBe(200);
   const body = await res.text();
-  expect(body).toContain("<strong>Emailing vote links:</strong> Sent to 2 people.");
+  expect(body).toContain("<strong>Emailing answer links:</strong> Sent to 2 people.");
   expect(body).not.toMatch(/Couldn(&#39;|')t send/);
   const mails = b.sent.filter((m) => m.subject === 'When can you make "Picnic"?');
   expect(mails.map((m) => m.to).sort()).toEqual(["ana@example.org", "david@example.org"]);
@@ -343,19 +343,19 @@ it("only the organizer, with CSRF, while something is on the table", async () =>
   const f = await signedInPoll(b, ["david", "ana"]);
   expect((await b.request(`${f.thread}/links`, post({ csrf: "nope" }))).status).toBe(403);
   await acceptPlan(b.storage, await f.as(f.mara.id), { planId: f.planIds[0] ?? "", now: NOW });
-  expect(await (await b.request(f.thread)).text()).not.toContain("Email vote links");
+  expect(await (await b.request(f.thread)).text()).not.toContain("Email answer links");
   const closed = await sendLinks(b, f.thread);
   expect(closed.status).toBe(409);
-  expect(await closed.text()).toContain("Nothing is on the table to vote on.");
+  expect(await closed.text()).toContain("There&#39;s nothing to answer here right now.");
 
   const c = await browser({ now: () => NOW });
   const g = await pollWith(c, ["david", "ana"]);
   await addAccount(c, "david@example.org");
   const thread = `${PLANS_PATH}/${g.threadId}`;
-  expect(await (await c.request(thread)).text()).not.toContain("Email vote links");
+  expect(await (await c.request(thread)).text()).not.toContain("Email answer links");
   const res = await sendLinks(c, thread);
   expect(res.status).toBe(403);
-  expect(await res.text()).toContain("Only the organizer sends vote links.");
+  expect(await res.text()).toContain("Only the organizer sends answer links.");
   expect(c.sent.some((m) => m.subject.startsWith("When can you make"))).toBe(false);
 });
 
@@ -517,7 +517,7 @@ it("a note from the plan page lands on the thread and on the plans whose days it
     post({ csrf: (await home(b)).csrf, note: "late" }),
   );
   expect(closed.status).toBe(409);
-  expect(await closed.text()).toContain("Nothing is on the table to note against.");
+  expect(await closed.text()).toContain("There&#39;s nothing to add a note to right now.");
 });
 
 // --- Copying a member's vote link (rc36) ------------------------------------------------
@@ -860,7 +860,7 @@ it("everyone agrees in a thread (rc42): a member asks; each is emailed; the page
   expect(await again.text()).toContain("Everyone is already being asked");
   const page = await (await b.request(f.thread)).text();
   expect(page).toContain(
-    "asks everyone in it to agree to <strong>stop verifying answers here</strong>",
+    "asks all of you to agree to <strong>stop verifying answers here</strong>",
   );
   expect(page).toContain('<span class="muted">You said yes. </span>');
 
@@ -874,7 +874,7 @@ it("everyone agrees in a thread (rc42): a member asks; each is emailed; the page
   const ana = linkOf("ana@example.org");
   const anaPage = await (await b.request(`${ana.pathname}${ana.search}`)).text();
   expect(anaPage).toContain(
-    "asks everyone in it to agree to <strong>stop verifying answers here</strong>",
+    "asks all of you to agree to <strong>stop verifying answers here</strong>",
   );
   expect(anaPage).toContain("<h1>Picnic</h1>");
   expect((await b.request("/agree", post({ t: ana.searchParams.get("t") ?? "" }))).status).toBe(
@@ -951,7 +951,7 @@ it("only the organizer copies links, and only a member's", async () => {
     post({ csrf: (await home(b)).csrf, person: f.mara.id }),
   );
   expect(asDavid.status).toBe(403);
-  expect(await asDavid.text()).toContain("Only the organizer copies vote links.");
+  expect(await asDavid.text()).toContain("Only the organizer copies answer links.");
 });
 
 it("copying refuses a guest, a form without its token, and a thread with nothing on the table", async () => {
@@ -974,13 +974,13 @@ it("copying refuses a guest, a form without its token, and a thread with nothing
   expect(guest.status).toBe(409);
   expect(await guest.text()).toContain("They have no link of their own here.");
   expect((await copy(f.rest[1]?.id ?? "", "forged")).status).toBe(403);
-  // Nothing on the table: nothing to vote on, so no links to copy.
+  // Nothing on the table: nothing to answer, so no links to copy.
   const mara = await f.as(f.mara.id);
   for (const planId of f.planIds) await withdrawPlan(b.storage, mara, { planId, now: NOW });
   expect(await (await b.request(f.thread)).text()).not.toContain("Their own links");
   const closed = await copy(f.rest[1]?.id ?? "");
   expect(closed.status).toBe(409);
-  expect(await closed.text()).toContain("Nothing is on the table to vote on.");
+  expect(await closed.text()).toContain("There&#39;s nothing to answer here right now.");
 });
 
 it("the section is there while anything is on the table, and only with someone to send to", async () => {
@@ -1019,11 +1019,11 @@ it("without `long_history` a thread's history shows 90 days to the millisecond; 
   const DAYS_90 = 90 * 86_400_000;
   await sentAgo(DAYS_90);
   const edge = await page();
-  expect(edge).toContain("on the table");
+  expect(edge).toContain("asked about “");
   expect(edge).not.toContain(OLDER);
   await sentAgo(DAYS_90 + 1);
   const past = await page();
-  expect(past).not.toContain("on the table");
+  expect(past).not.toContain("asked about “");
   expect(past).toContain(OLDER);
   // Granted, the same entries show again: nothing was removed.
   await grantCapability(b.storage, {
@@ -1033,7 +1033,7 @@ it("without `long_history` a thread's history shows 90 days to the millisecond; 
     now: NOW,
   });
   const all = await page();
-  expect(all).toContain("on the table");
+  expect(all).toContain("asked about “");
   expect(all).not.toContain(OLDER);
 });
 
@@ -1223,13 +1223,13 @@ it("mail that stops (rc51): in a verified thread of two, the line and Copy link 
   const box = `<textarea class="paste wide" rows="1" readonly aria-label="Link to this page">https://whendowe.example${f.thread}</textarea>`;
   const page = async () => (await b.request(f.thread)).text();
 
-  expect(await page()).toContain("Email vote links");
+  expect(await page()).toContain("Email answer links");
   await suppress(b.storage, "ana@example.org", { kind: "person", id: f.mara.id }, NOW);
   const stopped = await page();
   expect(stopped).toMatch(line);
   expect(stopped).not.toContain("asked for the link instead");
   expect(stopped).toContain(box);
-  expect(stopped).not.toContain("Email vote links");
+  expect(stopped).not.toContain("Email answer links");
 
   // A thread of three says nothing, and still offers the mail.
   const g = await signedInPoll(b, ["david", "cat"]);
@@ -1237,7 +1237,7 @@ it("mail that stops (rc51): in a verified thread of two, the line and Copy link 
   await suppress(b.storage, "david@example.org", { kind: "all" }, NOW);
   const three = await (await b.request(g.thread)).text();
   expect(three).not.toMatch(/receiving email about this/);
-  expect(three).toContain("Email vote links");
+  expect(three).toContain("Email answer links");
 });
 
 it("under each option, who can come, by name: yes, if need be, no, then not yet (rc65)", async () => {

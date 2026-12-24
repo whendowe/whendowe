@@ -114,9 +114,9 @@ it("US-14: the D&D table finds a date and says who's coming — players never si
       })
     ).headers.get("location") ?? "";
   expect((await dm(`${thread}/links`)).status).toBe(303); // held a minute, with Undo (rc46)
-  expect(await dmGet(thread)).toContain("Emailing vote links</strong> — in about a minute");
+  expect(await dmGet(thread)).toContain("Emailing answer links</strong> — in about a minute");
   expect(await minuteLater()).toBe(1);
-  expect(await dmGet(thread)).toContain("Emailing vote links:</strong> Sent to 5 people.");
+  expect(await dmGet(thread)).toContain("Emailing answer links:</strong> Sent to 5 people.");
 
   // Times in order: 0 = Thu 6th, 1 = Sat 8th, 2 = Sun 9th. Everyone can do Saturday.
   const ballots: Record<string, readonly string[]> = {

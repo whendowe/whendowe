@@ -79,7 +79,7 @@ it("a vote link leads with what was decided, at its own tier, and its .ics holds
   expect(page).toContain(
     `<p><a href="${f.voteHref}" download="event.ics">Add to your calendar</a></p>`,
   );
-  expect(page).not.toContain("There's nothing to vote on any more.");
+  expect(page).not.toContain("There's nothing to answer any more.");
 
   const res = await b.request(f.voteIcs);
   expect(res.status).toBe(200);
@@ -119,7 +119,7 @@ it("at BUSY a vote link shows only the time; HIDDEN, nothing decided is shown; c
   await tier("HIDDEN");
   const hidden = await (await b.request(f.vote)).text();
   expect(hidden).not.toContain("Decided:");
-  expect(hidden).toContain("There's nothing to vote on any more.");
+  expect(hidden).toContain("There's nothing to answer any more.");
   expect((await b.request(f.voteIcs)).status).toBe(404);
 
   await tier("FULL");
@@ -168,7 +168,7 @@ it("while it's open there is nothing to add; withdrawn says so; a dead link is 4
   for (const planId of f.planIds) await withdrawPlan(b.storage, mara, { planId, now: NOW });
   const vote = await (await b.request(f.vote)).text();
   expect(vote).toContain("<p><strong>This question was withdrawn.</strong></p>");
-  expect(vote).not.toContain("There's nothing to vote on any more.");
+  expect(vote).not.toContain("There's nothing to answer any more.");
   const share = written(await (await b.another().request(f.share)).text());
   expect(share).toContain("<p><strong>This question was withdrawn.</strong></p>");
   expect(share).not.toContain("This is decided.");

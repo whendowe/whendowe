@@ -119,7 +119,7 @@ it("a reminder goes only to who hasn't answered every option, each their own lin
   expect(page).toContain('<button type="submit">Remind 2 people by email</button>');
   expect(page).toContain(`${await f.nameOf(dan)} and ${await f.nameOf(cat)} haven&#39;t answered`);
   // It takes the first mail's place, and is never the main button.
-  expect(page).not.toContain("Email vote links");
+  expect(page).not.toContain("Email answer links");
 
   expect((await f.press("/remind")).status).toBe(303);
   expect(reminders(b)).toEqual([]);
@@ -188,7 +188,7 @@ it("who got a link within the hour isn't reminded yet, and the day's reminder is
   const f = await ask(b, ["lea", "cat"]);
   // Before any link went out, sending them is the first time.
   const before = await f.page();
-  expect(before).toContain("Email vote links");
+  expect(before).toContain("Email answer links");
   expect(before).not.toContain("by email</button>");
   await f.press("/links");
   await b.pass();
@@ -225,7 +225,7 @@ it("the minute's changes count: answered meanwhile isn't mailed; all answered, o
     await withdrawPlan(h.b.storage, await h.f.as(h.f.mara), { planId, now: NOW });
   await h.b.pass();
   expect(reminders(h.b)).toEqual([]);
-  expect(await h.f.page()).toContain("Nothing is on the table any more, so nobody was emailed.");
+  expect(await h.f.page()).toContain("Nothing is being asked any more, so nobody was emailed.");
 });
 
 it("someone who opted out isn't mailed, and is counted apart", async () => {

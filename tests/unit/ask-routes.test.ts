@@ -154,7 +154,7 @@ it("asking makes the thread, holds the email a minute with Undo, and the draft i
   const thread = res.headers.get("location") ?? "";
   expect(thread).toMatch(/^\/plans\/[0-9a-f-]+$/);
   expect(await (await b.request(thread)).text()).toContain(
-    "<strong>Emailing vote links</strong> — in about a minute",
+    "<strong>Emailing answer links</strong> — in about a minute",
   );
   expect(b.sent.filter((m) => m.subject.startsWith("When can you make"))).toEqual([]);
   await b.pass();
@@ -267,9 +267,9 @@ it("one person; no times; a time with no end kept as typed; ten options and no m
   ]);
   await f.send({ ...PIZZA, act: "drop:0:0" });
   const none = await (await b.request(f.path)).text();
-  expect(none).toContain('<p class="hint">Tap a day to add it as an option.</p>');
+  expect(none).toContain('<p class="hint">Tap a day to add it.</p>');
   expect(none).toContain(
-    '<p class="readback">Tap a day or a time above: each one is an option, A, B, C.</p>',
+    '<p class="readback">Tap a day or a time above: each one is asked about, as A, B, C.</p>',
   );
   for (let i = 0; i < 11; i++) await f.send({ ...PIZZA, act: "option" });
   const ten = await (await b.request(f.path)).text();
@@ -608,11 +608,9 @@ it("a drag along a week's empty days adds one all-day option over them, with Und
   ).toEqual([{ allDay: true, startLocal: "2101-12-14", endLocal: "2101-12-17" }]);
   // Its first and last days carry a grip on B's letter; the day between doesn't.
   expect(after).toContain(
-    'aria-label="Option B" data-grip="1:0" data-ends="start" draggable="false"',
+    'aria-label="Time B" data-grip="1:0" data-ends="start" draggable="false"',
   );
-  expect(after).toContain(
-    'aria-label="Option B" data-grip="1:0" data-ends="end" draggable="false"',
-  );
+  expect(after).toContain('aria-label="Time B" data-grip="1:0" data-ends="end" draggable="false"');
   expect(after.match(/data-grip="1:0"/g)).toHaveLength(2);
   // A day that isn't one adds nothing.
   await f.send({
