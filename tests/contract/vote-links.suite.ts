@@ -48,6 +48,7 @@ import {
   resolveVoteLink,
   revokeUndeliveredVoteLink,
   setThreadOwnAnswersOnly,
+  voteLinkTimes,
 } from "../../src/plans/vote-link.js";
 import { eraseAccount } from "../../src/privacy/erasure.js";
 import { purgeThreadStatements, retentionPass } from "../../src/privacy/purge.js";
@@ -124,6 +125,41 @@ export function runVoteLinksContract(makePort: () => Promise<StoragePort>): void
         params: [f.threadId],
       });
       expect(rows.some((row) => row.token_hash === david?.token)).toBe(false);
+    });
+
+    it("a reminder (rc73): only for who hasn't answered every option still on the table, hourly", async () => {
+      const port = await makePort();
+      const f = await poll(port, "remind");
+      const mara = await f.as(f.mara.id);
+      expect((await voteLinkTimes(port, mara)).size).toBe(0);
+      await issued(port, mara);
+      expect((await voteLinkTimes(port, mara)).get(f.david.id)).toEqual({
+        madeAt: T0,
+        until: "2101-10-15T10:00:00.000Z",
+      });
+      const remind = async (now: string) => {
+        const r = await issueVoteLinks(port, mara, { now, unanswered: true });
+        if (r.kind !== "issued") throw new Error(r.kind);
+        return { to: r.links.map((l) => l.personId), throttled: r.throttled };
+      };
+      expect(await remind(LATER)).toEqual({ to: [], throttled: 2 });
+      const [first, second] = await listPlans(port, mara);
+      const vote = async (personId: string, planId: string | undefined) =>
+        castVote(port, await f.as(personId), {
+          planId: planId ?? "",
+          answer: "no",
+          now: T0,
+          arrival: SIGNED_IN,
+        });
+      await vote(f.david.id, first?.id);
+      await vote(f.david.id, second?.id);
+      await vote(f.ana.id, first?.id); // one of the two
+      expect(await remind(HOUR)).toEqual({ to: [f.ana.id], throttled: 0 });
+      // David's link is the one he had.
+      expect((await voteLinkTimes(port, mara)).get(f.david.id)?.madeAt).toBe(T0);
+      expect((await voteLinkTimes(port, mara)).get(f.ana.id)?.madeAt).toBe(HOUR);
+      await vote(f.ana.id, second?.id);
+      expect(await remind(EXPIRED)).toEqual({ to: [], throttled: 0 });
     });
 
     it("copying (rc36): just that member's link, replaced even within the resend hour", async () => {

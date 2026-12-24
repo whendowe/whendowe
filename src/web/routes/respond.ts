@@ -2041,6 +2041,8 @@ export async function sendVoteLink(
     readonly publicBaseUrl: string;
     /** What the link asks about: one time is asked as one question (rc33). */
     readonly onTable: readonly Plan[];
+    /** rc73: asked before, and not all answered. */
+    readonly reminder?: boolean;
   },
 ): Promise<void> {
   const { link, access, from } = input;
@@ -2048,9 +2050,11 @@ export async function sendVoteLink(
   const url = voteUrl(input.publicBaseUrl, link.token);
   const name = access.thread.name;
   const days = VOTE_LINK_TTL_MS / (24 * 60 * 60 * 1000);
+  const reminder = input.reminder === true;
+  const subject = one === null ? `When can you make "${name}"?` : `Can you make "${name}"?`;
   await mail.send({
     to: link.email,
-    subject: one === null ? `When can you make "${name}"?` : `Can you make "${name}"?`,
+    subject: reminder ? `Reminder: ${subject}` : subject,
     cause: {
       kind: "from",
       senderId: access.personId,
@@ -2059,6 +2063,7 @@ export async function sendVoteLink(
       about: { kind: "thread", id: access.thread.id, what: "vote_link" },
     },
     text: [
+      ...(reminder ? [`${from} is still waiting for your answer.`, ""] : []),
       one === null
         ? `${from} is finding a time for "${name}" and would like to know which times work for you.`
         : `${from} would like to know whether you can make "${name}" on ${whenText(one)}.`,
@@ -2066,7 +2071,7 @@ export async function sendVoteLink(
       "Vote here — no account, nothing to install:",
       url.toString(),
       "",
-      `This link is just for you and works for ${days} days; you can change your vote with it any time.`,
+      `This link is just for you and works for ${days} days; you can change your vote with it any time.${reminder ? " It takes the place of any you had before." : ""}`,
     ].join("\n"),
   });
 }

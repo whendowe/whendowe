@@ -431,7 +431,12 @@ export async function exportPerson(storage: StoragePort, personId: string, now: 
         })
         .parse(raw);
       return {
-        action: h.kind === "vote_links" ? "email vote links" : h.kind,
+        action:
+          h.kind === "vote_links"
+            ? "email vote links"
+            : h.kind === "remind"
+              ? "email a reminder"
+              : h.kind,
         plan: h.thread,
         due_at: h.due_at,
         ran_at: h.taken_at,
