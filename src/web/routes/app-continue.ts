@@ -2,6 +2,7 @@
 import type { Context, Hono } from "hono";
 import {
   APP_SIGN_IN_LINKS,
+  type AppBuild,
   CONTINUE_PATH,
   continueQuerySchema,
   SESSION_PATH,
@@ -19,7 +20,7 @@ import {
   verifyFormCsrf,
 } from "../session.js";
 import { CODE_BODY_LIMIT, jsonOf, limited, refuse } from "./app-api.js";
-import { sealed, signInFirst, toAppPage } from "./app-connect.js";
+import { type AppConnectDeps, buildsOf, sealed, signInFirst, toAppPage } from "./app-connect.js";
 
 // Continue in the app (DESIGN §10 rc74): signed in here in the phone's browser, to be signed in
 // inside the app too, which Google and an emailed link can't do there.
@@ -32,12 +33,13 @@ import { sealed, signInFirst, toAppPage } from "./app-connect.js";
 // (app-api/sign-in.ts). POST /app/session sets a cookie and has no form token, since whoever
 // sends it may not be signed in yet: it takes application/json alone, which a browser lets no
 // other site send here (that needs a preflight, which nothing here answers), so nobody can be
-// signed in to somebody else's account by opening a page.
+// signed in to somebody else's account by opening a page. What PKCE leaves to the person reading
+// the page is said in app-connect.ts; here it is the whole account that depends on it.
 
 /** What the app asked, or null. */
-function askedOf(given: Record<string, unknown>) {
+function askedOf(given: Record<string, unknown>, builds: readonly AppBuild[]) {
   const asked = continueQuerySchema.safeParse(given);
-  return asked.success ? asked.data : null;
+  return asked.success && builds.includes(asked.data.build) ? asked.data : null;
 }
 
 function notAsked(c: Context<AppEnv>) {
@@ -53,15 +55,21 @@ function notAsked(c: Context<AppEnv>) {
   );
 }
 
-export function registerAppContinueRoutes(app: Hono<AppEnv>, deps: SessionDeps): void {
+export function registerAppContinueRoutes(
+  app: Hono<AppEnv>,
+  deps: SessionDeps & AppConnectDeps,
+): void {
+  const builds = buildsOf(deps);
+
   app.get(CONTINUE_PATH, (c) => {
     sealed(c);
-    const asked = askedOf(c.req.query());
+    const asked = askedOf(c.req.query(), builds);
     if (asked === null) return notAsked(c);
     const me = c.get("signedIn");
     if (me === null) return signInFirst(c, CONTINUE_PATH, asked);
     return toAppPage(
       c,
+      builds,
       "Continue in the app",
       html`<h1>Sign the app in as ${me.email}?</h1>
 <p><strong>The WhenDoWe app on this phone will be signed in to your whole account</strong>, and can see and do everything you can here. Only go on if you just came from the app.</p>
@@ -78,7 +86,7 @@ export function registerAppContinueRoutes(app: Hono<AppEnv>, deps: SessionDeps):
   app.post(CONTINUE_PATH, async (c) => {
     sealed(c);
     const form = await c.req.parseBody();
-    const asked = askedOf(form);
+    const asked = askedOf(form, builds);
     if (asked === null) return notAsked(c);
     const me = c.get("signedIn");
     if (me === null) return signInFirst(c, CONTINUE_PATH, asked);
