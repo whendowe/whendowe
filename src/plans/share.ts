@@ -5,7 +5,7 @@ import { uuidv7 } from "../ids.js";
 import { handleSchema } from "../people/person.js";
 import { hashToken, issueToken } from "../people/tokens.js";
 import { listNotes, type PlanNote } from "./note.js";
-import { listPlans, type Plan, type QuestionStep, questionStep } from "./plan.js";
+import { goneSince, listPlans, type Plan, type QuestionStep, questionStep } from "./plan.js";
 import {
   findThreadById,
   findThreadForMember,
@@ -147,6 +147,8 @@ export async function questionAsOutsider(
   readonly onTable: readonly Plan[];
   /** Where the question stands (rc50); never Decided, since no one's held choice shows here. */
   readonly step: QuestionStep;
+  /** How many decided events were deleted for everyone since (rc73). */
+  readonly gone: number;
   readonly notes: readonly PlanNote[];
   readonly members: readonly ThreadMember[];
 }> {
@@ -161,6 +163,7 @@ export async function questionAsOutsider(
   return {
     onTable,
     step: questionStep(plans, false),
+    gone: goneSince(plans, null),
     notes: await listNotes(storage, nobody),
     members,
   };

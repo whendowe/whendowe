@@ -12,6 +12,8 @@ import {
 } from "../../events/participation.js";
 import { type Answer, answerSchema } from "../../events/poll.js";
 import { SIGNED_IN } from "../../events/response.js";
+import { decidedEntries } from "../../feeds/feed.js";
+import type { FeedEntry } from "../../feeds/ics.js";
 import { type HeldAction, type HeldRunner, heldOn, holdAction, undoHeld } from "../../held.js";
 import { MailCapReachedError } from "../../mail/capped.js";
 import type { MailPort } from "../../mail/port.js";
@@ -29,6 +31,7 @@ import {
   castVote,
   clipDraft,
   discardDraft,
+  goneSince,
   listPlans,
   overlaps,
   type Plan,
@@ -146,8 +149,10 @@ import {
   visibleHistory,
 } from "./events.js";
 import {
+  decidedLines,
   leadingOf,
   noteList,
+  nothingOn,
   oneTime,
   sendResultMail,
   sendThreadReceipt,
@@ -220,6 +225,8 @@ interface View {
   readonly noMail: boolean;
   /** rc62: vote links this very request made, shown once in their rows. */
   readonly copied: CopiedLinks;
+  /** rc73: once nothing is on the table, the decided events as the viewer may see them. */
+  readonly decided: readonly FeedEntry[];
 }
 
 async function load(deps: PlanRouteDeps, access: ThreadAccess, me: SignedIn): Promise<View> {
@@ -269,6 +276,13 @@ async function load(deps: PlanRouteDeps, access: ThreadAccess, me: SignedIn): Pr
         : null,
     sharedUrl: null,
     copied: NO_COPIES,
+    decided:
+      questionStep(plans, false) === "in_calendars"
+        ? await decidedEntries(deps.storage, {
+            threadId: access.thread.id,
+            personId: access.personId,
+          })
+        : [],
   };
 }
 
@@ -534,10 +548,17 @@ function answersGrid(v: View): Html | "" {
   const waiting = people.filter(
     (m) => !options.some((p) => p.votes.some((x) => x.personId === m.personId)),
   );
-  const waitingLine =
+  const answered = people.length - waiting.length;
+  const waitingLine = html`${
+    // rc73: with a shared link, only who has answered is known, never that everyone has.
+    v.access.thread.sharedAt === null || answered === 0
+      ? ""
+      : html`<p class="small muted">${answered} answered so far</p>`
+  }${
     waiting.length === 0
       ? ""
-      : html`<p class="small muted">Not answered yet: ${waiting.map(memberName).join(", ")}</p>`;
+      : html`<p class="small muted">Not answered yet: ${waiting.map(memberName).join(", ")}</p>`
+  }`;
   if (people.length > GRID_MAX_PEOPLE) {
     const n = people.length;
     const pct = (k: number) => `${Math.round((k / n) * 100)}%`;
@@ -843,6 +864,21 @@ function heldSection(v: View): Html | "" {
   )}</ul>`;
 }
 
+/**
+ * rc73: once nothing is on the table, the question's page leads with what the last choice
+ * decided, each event a link, or that it was cancelled. Earlier ones are under What is agreed.
+ */
+function decidedLead(v: View): Html | null {
+  if (questionStep(v.plans, false) !== "in_calendars") return null;
+  const last = v.plans
+    .filter((p) => p.status === "accepted")
+    .reduce((a, b) => ((b.decidedAt ?? "") >= (a.decidedAt ?? "") ? b : a));
+  const ids = new Set(last.events.map((e) => e.canonicalEventId));
+  const entries = v.decided.filter((e) => ids.has(e.id));
+  const gone = goneSince([last], v.access.personId);
+  return html`${nothingOn(entries, gone) ? "" : stepLine(v)}${decidedLines(entries, gone, (id) => `${EVENTS_PATH}/${id}`) ?? ""}`;
+}
+
 function threadPage(v: View, day: string | null, notice: string | null = null): Html {
   const t = v.access.thread;
   const waiting = v.plans.filter(
@@ -880,7 +916,7 @@ function threadPage(v: View, day: string | null, notice: string | null = null): 
       // An address only where shown: its owner chose to (rc21), or the thread is verified (rc42).
       .map((m) => (m.shown.email === null ? memberName(m) : `${memberName(m)} (${m.shown.email})`))
       .join(", ")} · ${decideHint(v)}</div></div><span></span></div>
-${stepLine(v)}
+${decidedLead(v) ?? stepLine(v)}
 ${
   v.stopped === null
     ? ""

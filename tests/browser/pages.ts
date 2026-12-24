@@ -7,11 +7,12 @@ import { sqliteStoragePort } from "../../src/db/sqlite.js";
 import { approve, nameCurator } from "../../src/following/directory.js";
 import type { PublicResponse } from "../../src/following/fetch.js";
 import { claimFound } from "../../src/following/organizer.js";
+import { HOLD_MS, runDueHeld } from "../../src/held.js";
 import type { MailMessage } from "../../src/mail/port.js";
 import { findOrCreatePerson } from "../../src/people/person.js";
-import { acceptPlan, listPlans } from "../../src/plans/plan.js";
+import { acceptPlan, createPollThread, listPlans } from "../../src/plans/plan.js";
 import { findThreadForMember } from "../../src/plans/thread.js";
-import { createApp } from "../../src/web/app.js";
+import { createApp, heldRunners } from "../../src/web/app.js";
 import { ACCOUNT_PATH } from "../../src/web/layout.js";
 import { CONFIRM_PATH, SIGN_IN_PATH, SWITCH_PATH } from "../../src/web/routes/auth.js";
 import { CURATE_PATH, DIRECTORY_PATH } from "../../src/web/routes/directory.js";
@@ -721,6 +722,52 @@ const pizzaDecided = await app.request(`${pizzaUrl.pathname}${pizzaUrl.search}`)
 if (pizzaDecided.status !== 200)
   throw new Error(`the decided link answered ${pizzaDecided.status}`);
 writeFileSync(new URL("share-decided.html", OUT), await pizzaDecided.text());
+
+// The question's own page once chosen (rc73): it leads with what was decided, the choice just
+// run is said under it, and the option that lost can still be planned. Made and answered in a
+// question of its own, so no page above changes.
+const { threadId: climbId, planIds: climbPlans } = await createPollThread(storage, {
+  creatorId: dm.id,
+  group: null,
+  fields: {
+    title: "January climb",
+    location: "Boulder hall",
+    description: null,
+    allDay: false,
+    tzid: "Europe/Prague",
+  },
+  candidates: [
+    { startLocal: "2026-11-10T19:00", endLocal: "2026-11-10T21:00" },
+    { startLocal: "2026-11-14T10:00", endLocal: "2026-11-14T13:00" },
+  ],
+  people: [
+    (await findOrCreatePerson(storage, "lea@example.org", { now: NOW })).id,
+    (await findOrCreatePerson(storage, "cat@example.org", { now: NOW })).id,
+  ],
+  now: NOW,
+});
+const climb = `${PLANS_PATH}/${climbId}`;
+await app.request(
+  `${climb}/p/${must(climbPlans[0], "the first time")}/accept`,
+  asPost({ csrf: await csrfOf(cookie) }, cookie),
+);
+// The choice waits its minute, with Undo beside it; then the pass runs it.
+const waitingChoice = await app.request(climb, { headers: { cookie } });
+writeFileSync(new URL("plan-choosing.html", OUT), await waitingChoice.text());
+await runDueHeld(
+  storage,
+  heldRunners({
+    storage,
+    mail: { send: () => Promise.resolve() },
+    publicBaseUrl: "https://whendowe.example",
+    secureCookies: false,
+    now: () => NOW,
+  }),
+  new Date(Date.parse(NOW) + HOLD_MS + 1000).toISOString(),
+);
+const climbDecided = await app.request(climb, { headers: { cookie } });
+if (climbDecided.status !== 200) throw new Error(`${climb} answered ${climbDecided.status}`);
+writeFileSync(new URL("plan-decided.html", OUT), await climbDecided.text());
 
 // Lea is signed in here but not in the group; switched to her, the DM's event offers
 // the switch back (DESIGN §13 rc18). A 404, as the page is not hers to see.

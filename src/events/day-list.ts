@@ -218,13 +218,15 @@ export function inDayOrder<T extends { readonly when: Dated }>(rows: readonly T[
 }
 
 /** What an open question wants of you (rc62), or null when nothing is on the table. */
-export type ThreadNeed = "vote" | "choose" | "others";
+export type ThreadNeed = "vote" | "choose" | "so far" | "others";
 
 export interface ThreadState {
   readonly personId: string;
   readonly organizerId: string;
   /** Two members deciding together (decidesByConsensus): nobody chooses. */
   readonly consensus: boolean;
+  /** It ever had a shared link (rc25): whoever has the link and hasn't answered is unknown. */
+  readonly shared: boolean;
   readonly memberIds: readonly string[];
   /** The options on the table, with who has answered each. */
   readonly onTable: readonly { readonly voterIds: readonly string[] }[];
@@ -232,13 +234,15 @@ export interface ThreadState {
 
 /**
  * "vote" while an option waits for your answer; "choose" when you decide and everyone has
- * answered every option; otherwise "others" — it waits for someone else.
+ * answered every option, or "so far" (rc73) when only those known to be in it have, since a
+ * link was shared or nobody was asked by name; otherwise "others" — it waits for someone else.
  */
 export function threadNeed(t: ThreadState): ThreadNeed | null {
   if (t.onTable.length === 0) return null;
   if (t.onTable.some((o) => !o.voterIds.includes(t.personId))) return "vote";
   const everyone = t.onTable.every((o) => t.memberIds.every((m) => o.voterIds.includes(m)));
-  return !t.consensus && t.organizerId === t.personId && everyone ? "choose" : "others";
+  if (t.consensus || t.organizerId !== t.personId || !everyone) return "others";
+  return t.shared || t.memberIds.length < 2 ? "so far" : "choose";
 }
 
 /** What an event asks of you (rc13), if anything: agree to it, or say you've seen it. */

@@ -120,7 +120,7 @@ import { knownAddresses, listKnownPeople } from "../../people/known.js";
 import { appearanceIn, findPersonById, normalizeEmail, type Shown } from "../../people/person.js";
 import { createPollThread } from "../../plans/plan.js";
 import { findThreadForMember, ThreadInputError } from "../../plans/thread.js";
-import { whenText } from "../../plans/weeks.js";
+import { spanText, whenText } from "../../plans/weeks.js";
 import { RETAIN_CHOICES, retainDaysSchema } from "../../privacy/retention.js";
 import {
   mailTrailOf,
@@ -149,6 +149,7 @@ import {
   plainLinkBox,
   retentionSection,
   SHARE_BUTTONS,
+  shareBox,
   who,
   ZONE_GUESS,
 } from "../layout.js";
@@ -1126,6 +1127,22 @@ function seriesSection(event: CanonicalEvent, now: string): Html | string {
   }`;
 }
 
+/**
+ * rc73: once it is cancelled on an instance that sends no email, its editors read that nobody
+ * was told, with a line to paste in the chat. Not when nobody else is on it.
+ */
+function tellCancelled(access: EventAccess, alone: boolean): Html | string {
+  const { event, participation } = access;
+  if (event.status !== "cancelled" || participation.editTier !== "edit" || alone) return "";
+  const title = titleAt(access);
+  const line =
+    event.rrule === null
+      ? `${title} on ${spanText([event])} is cancelled`
+      : `${title}, ${describeRRule(event.rrule).replace(/^./, (c) => c.toLowerCase())}, is cancelled`;
+  return html`<section id="tell-cancelled"><p>Nobody has been told: this instance doesn't send email. A line for the people on it:</p>
+${shareBox("Message to paste", line)}${SHARE_BUTTONS}</section>`;
+}
+
 /** rc42: the line every page of a verified event carries, under its title. */
 export function verifiedLine(event: CanonicalEvent): Html | string {
   return event.verifiedAt === null
@@ -1663,6 +1680,7 @@ ${
       ? html`<p><a href="${EVENTS_PATH}/${event.id}/edit">Propose a change</a></p>`
       : ""
 }
+${deps.noMail === true ? tellCancelled(access, see("participants") && everyoneOn.length < 2) : ""}
 ${await requestsSection(deps, access, csrf, named)}
 ${await proposalsSection(deps, access, csrf)}
 ${people.length === 0 ? "" : peopleSection(access, people, csrf, participation.editTier === "edit" && TAKES_PEOPLE.has(event.status) ? peoplePicker({ chips: adding.chips, known: await listKnownPeople(deps.storage, participation.personId), levers: { terms: true, asking: false }, filter: adding.filter, lead: deps.noMail === true ? "Each can answer by a link you copy for them, no account needed." : "Each gets an email with a link to answer, no account needed.", group: null, exclude: new Set(people.map((p) => p.personId)) }) : html``, stopped === null ? null : { who: stopped, url: new URL(`${EVENTS_PATH}/${event.id}`, deps.publicBaseUrl).toString() }, deps.noMail === true, copied, unnamed, told)}

@@ -280,6 +280,10 @@ export function started(d: AskDraft): boolean {
   );
 }
 
+/** rc73: a question shared by a link, once all who are in it have answered, you included. */
+const soFarText = (answered: number) =>
+  answered < 2 ? "only you have answered so far" : `${answered} answered so far: choose`;
+
 /** Its title, else its first option's day as a question: "Fri 4 Dec?". */
 export function draftName(d: AskDraft): string {
   if (d.body.title.trim() !== "") return d.body.title;
@@ -500,6 +504,7 @@ export async function homeList(deps: HomeDeps, me: SignedIn, view: HomeView): Pr
       personId: me.personId,
       organizerId: t.organizerId,
       consensus: decidesByConsensus(access),
+      shared: access.thread.sharedAt !== null,
       memberIds: access.members.map((m) => m.personId),
       onTable: onTable.map((p) => ({ voterIds: p.votes.map((v) => v.personId) })),
     });
@@ -508,6 +513,8 @@ export async function homeList(deps: HomeDeps, me: SignedIn, view: HomeView): Pr
       needs.push(html`${link} · <strong class="attn">${t.waiting} waiting for your vote</strong>`);
     else if (need === "choose")
       needs.push(html`${link} · <strong class="attn">everyone answered: choose</strong>`);
+    else if (need === "so far")
+      needs.push(html`${link} · <strong class="attn">${soFarText(access.members.length)}</strong>`);
     else if (need === "others")
       others.push(html`${link} <span class="muted">· ${t.onTable} on the table</span>`);
     for (const p of onTable)

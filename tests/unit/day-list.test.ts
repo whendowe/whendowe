@@ -228,6 +228,7 @@ describe("threadNeed", () => {
     personId: "me",
     organizerId: "me",
     consensus: false,
+    shared: false,
     memberIds: ["me", "ann", "bob"],
   };
 
@@ -254,6 +255,31 @@ describe("threadNeed", () => {
         onTable: [{ voterIds: ["me", "ann"] }],
       }),
     ).toBe("others");
+  });
+});
+
+describe("threadNeed, when who was asked isn't known (rc73)", () => {
+  const all = { voterIds: ["me", "ann"] };
+  const base = {
+    personId: "me",
+    organizerId: "me",
+    consensus: false,
+    shared: true,
+    memberIds: ["me", "ann"],
+    onTable: [all, all],
+  };
+
+  it("never says everyone answered a question that had a shared link", () => {
+    expect(threadNeed(base)).toBe("so far");
+    expect(threadNeed({ ...base, shared: false })).toBe("choose");
+    expect(threadNeed({ ...base, onTable: [all, { voterIds: ["me"] }] })).toBe("others");
+    expect(threadNeed({ ...base, organizerId: "ann" })).toBe("others");
+    expect(threadNeed({ ...base, onTable: [{ voterIds: ["ann"] }] })).toBe("vote");
+  });
+
+  it("nor one that nobody else is in", () => {
+    const alone = { ...base, shared: false, memberIds: ["me"], onTable: [{ voterIds: ["me"] }] };
+    expect(threadNeed(alone)).toBe("so far");
   });
 });
 

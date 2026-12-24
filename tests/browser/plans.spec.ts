@@ -89,6 +89,34 @@ test("the thread: what waits for you, the plans, and their history", async ({ pa
   expect(errors).toEqual([]);
 });
 
+test("once chosen, the question leads with what was decided, its words on whole lines (rc73)", async ({
+  page,
+}) => {
+  // One line of words takes the width there is, not the column of an option's letter.
+  const wide = async (what: ReturnType<Page["locator"]>) => {
+    const box = await what.boundingBox();
+    expect(box?.width ?? 0).toBeGreaterThan(200);
+    expect(box?.height ?? 999).toBeLessThan(60);
+  };
+  const errors = await open(page, "plan-choosing");
+  const held = page.locator(".held li");
+  await expect(held).toContainText("Choosing A · Tue 10 Nov, 19:00–21:00 — in about a minute");
+  await wide(held.locator("> span"));
+  await expect(held.getByRole("button", { name: "Undo" })).toBeVisible();
+
+  errors.push(...(await open(page, "plan-decided")));
+  await expect(page.locator(".decided")).toHaveText(
+    "Decided: Tue 10 Nov, 19:00–21:00 · Boulder hall",
+  );
+  const event = page.locator(".decided").getByRole("link", { name: "Tue 10 Nov, 19:00–21:00" });
+  await expect(event).toHaveAttribute("href", /^\/events\//);
+  await wide(page.getByRole("button", { name: "Plan the rest of “January climb”" }));
+  await expect(held).toContainText("Chosen. Emailed 3 people the result.");
+  await wide(held.locator("> span"));
+  await expect(page).toHaveScreenshot("plan-decided.png");
+  expect(errors).toEqual([]);
+});
+
 test("the shared link, on a phone with no account: a name and the votes, one form", async ({
   page,
 }) => {

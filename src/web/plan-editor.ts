@@ -223,12 +223,16 @@ export const PLAN_STYLE = html`<style>
   .pl .rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
   .pl .rows li { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 8px; align-items: center; font-size: .92rem; }
   .pl .rows li .w { color: var(--muted); font-size: .85rem; }
+  /* What you pressed has no swatch, so no column for one (rc73). */
+  .pl .rows.held li { grid-template-columns: minmax(0, 1fr) auto; }
   .pl .rows li.gone strong { text-decoration: line-through; }
   .pl .sw { display: inline-block; width: 20px; height: 8px; border-radius: 3px; flex: 0 0 auto; background: var(--x); }
   .pl .sw.stripe { background: none; border: 1.5px dashed var(--x); box-sizing: border-box; }
   .pl .sw.muted { background: color-mix(in srgb, var(--x) 30%, var(--tile)); height: 12px; }
   .pl .choose { display: grid; gap: 6px; }
-  .pl .choose > a, .pl .choose button { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 8px; align-items: center; text-align: left; width: 100%; box-sizing: border-box; }
+  .pl .choose > a, .pl .choose button { display: block; text-align: left; width: 100%; box-sizing: border-box; }
+  /* A letter or a swatch, then the words. Words alone take the whole width (rc73). */
+  .pl .choose > a:has(> span + span), .pl .choose button:has(> span + span) { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 8px; align-items: center; }
   .pl blockquote { margin: 0; padding-left: 10px; border-left: 3px solid var(--line); font-style: italic; font-size: .92rem; }
   .pl .votes { display: flex; flex-wrap: wrap; gap: 4px; font-size: .8rem; }
   .pl .vote { padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); }
