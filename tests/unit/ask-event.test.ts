@@ -77,12 +77,12 @@ it("one time and nobody to ask: the read-back says so, and Ask makes the event a
   const f = await start(b);
   // A new question's blank time is not a time yet: it reads as a question.
   const blank = await (await b.request(f.path)).text();
-  expect(blank).toContain("Nobody to ask yet: add people below, or a group.");
+  expect(blank).toContain("Nobody added. You can ask, then share one link in your group chat.");
   expect(blank).not.toContain(MAKES);
 
   await f.send({ ...PIZZA, act: "save" });
   const page = await (await b.request(f.path)).text();
-  expect(page).toContain(`<p class="readback">${MAKES}</p>`);
+  expect(page).toContain(`<p class="readback" data-nobody>${MAKES}</p>`);
   expect(page).not.toContain(LATER);
   expect(page).toContain(">Ask</button>"); // the button keeps its name
 
