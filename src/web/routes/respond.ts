@@ -98,6 +98,7 @@ import {
   type ViewLink,
   viewAssets,
 } from "../views.js";
+import { clockLine, whenTime, type Zoned, zonesOf } from "../whose-clock.js";
 import { keepCopy } from "./app-shell.js";
 import { describeRRule, EVENTS_PATH, formatWhen, verifiedLine } from "./events.js";
 
@@ -232,7 +233,7 @@ export function deadLink(): string {
 function header(access: EventAccess): Html {
   const { event, participation } = access;
   const title = titleFor(event, participation);
-  const when = html`<p>${formatWhen(event)}${event.status === "cancelled" ? " — cancelled" : ""}</p>${
+  const when = html`<p>${whenTime(event)}${event.status === "cancelled" ? " — cancelled" : ""}</p>${clockLine([event])}${
     event.rrule === null ? "" : html`<p>↻ ${describeRRule(event.rrule)}</p>`
   }`;
   const where =
@@ -286,8 +287,8 @@ function respondPage(
   } else if (action === "vote" && event.status === "scheduled") {
     question =
       participation.responseKind === "accept"
-        ? html`<p><strong>It's settled.</strong> The time is ${formatWhen(event)}.</p>`
-        : html`<p><strong>Voting has closed.</strong> The time is ${formatWhen(event)}.</p>`;
+        ? html`<p><strong>It's settled.</strong> The time is ${whenTime(event)}.</p>`
+        : html`<p><strong>Voting has closed.</strong> The time is ${whenTime(event)}.</p>`;
   } else {
     question = html`<p><strong>There's nothing to answer here any more.</strong></p>`;
   }
@@ -361,6 +362,8 @@ export function noteList(
  * `personId` is "" for someone not in the thread yet (a shared link, rc25).
  */
 type Voter = Pick<ThreadAccess, "members" | "personId"> & {
+  /** The question's zone, which its times are in (rc73). */
+  readonly tzid: string;
   /** Two people deciding together (rc26): a yes may agree it, and its button says so (rc46). */
   readonly consensus?: boolean;
   /** rc60: this instance sends no email, so agreeing a time emails nobody. */
@@ -377,13 +380,17 @@ function mineOf(voter: Voter, p: Plan, chosen: ReadonlyMap<string, VoteValue>): 
     : (p.votes.find((v) => v.personId === voter.personId)?.answer ?? null);
 }
 
+/** The times of some options, in their question's zone (rc73). */
+export const timesOf = (plans: readonly Plan[], tzid: string): Zoned[] =>
+  plans.flatMap((p) => p.events.map((e) => ({ ...e, tzid })));
+
 /** A plan on the table: when, or its name and span, then who suggested it (rc65: no counts). */
 function planSummary(access: Voter, p: Plan): Html {
   const [e, ...more] = p.events;
   const author = access.members.find((m) => m.personId === p.authorId);
   const what =
     e !== undefined && more.length === 0
-      ? html`<strong>${whenText(e)}</strong>${busyClash(p.events)}${e.location === null ? "" : html`<br />📍 ${e.location}`}${
+      ? html`<strong>${whenTime({ ...e, tzid: access.tzid })}</strong>${busyClash(p.events)}${e.location === null ? "" : html`<br />📍 ${e.location}`}${
           e.description === null ? "" : html`<br /><span class="muted">${e.description}</span>`
         }`
       : html`<strong>${p.name}</strong> · ${p.events.length} events, ${spanText(p.events)}${busyClash(p.events)}`;
@@ -902,6 +909,7 @@ async function votePage(
           hidden: { t: token },
           arrival: mailed ? MAILED_LINK : null,
           several: decided.length + gone > 1,
+          zoned: zonesOf(decided).length > 1,
           noMail,
         })
       : "";
@@ -914,7 +922,7 @@ async function votePage(
       : html`<form class="stack" method="post" action="${VOTE_PATH}">
   <input type="hidden" name="t" value="${token}" />
   ${answerPart(
-    { ...access, consensus: decidesByConsensus(access), noMail },
+    { ...access, tzid: access.thread.tzid, consensus: decidesByConsensus(access), noMail },
     onTable,
     html`<p><label>Anything to add? <span class="muted">(optional — everyone in it sees it, e.g. "Thursday's bad next week")</span><br />
   <textarea name="note" rows="2" maxlength="500" class="wide"></textarea></label></p>`,
@@ -938,6 +946,7 @@ async function votePage(
     html`${PLAN_STYLE}<div class="pl"${busyAttrs(own ? access.thread.tzid : null)}>${notice}<h1>${access.thread.name}</h1>${threadVerifiedLine(access.thread)}
 ${nothingOn(decided, gone) ? "" : statusLine(questionStep(plans, false))}
 ${whatComesNext({ onTable, personId: access.personId, organizerId: access.thread.organizerId, members: access.members, consensus: decidesByConsensus(access) })}
+${clockLine(onTable.length === 0 ? decided : timesOf(onTable, access.thread.tzid))}
 ${body}
 ${notes === "" ? "" : html`<h2>Notes</h2>${notes}`}
 ${ownSwitch}
@@ -971,6 +980,8 @@ export function decidedLines(
   entries: readonly FeedEntry[],
   gone: number,
   href?: (eventId: string) => string,
+  /** rc73: the page's times are in several zones, so each says its own. */
+  zoned: boolean = zonesOf(entries).length > 1,
 ): Html | null {
   const [only] = entries;
   if (only === undefined)
@@ -978,7 +989,7 @@ export function decidedLines(
       ? null
       : html`<p class="decided"><strong>This isn't on any more.</strong></p>`;
   const when = (e: FeedEntry) =>
-    html`${href === undefined ? whenText(e) : html`<a href="${href(e.id)}">${whenText(e)}</a>`}${canSee(e.visibility, "location") && e.location !== null ? html` · ${e.location}` : ""}`;
+    html`${href === undefined ? whenTime(e, zoned) : html`<a href="${href(e.id)}">${whenTime(e, zoned)}</a>`}${canSee(e.visibility, "location") && e.location !== null ? html` · ${e.location}` : ""}`;
   const word = entries.some(isOn) ? "Decided:" : "Cancelled:";
   const what =
     entries.length === 1 && gone === 0
