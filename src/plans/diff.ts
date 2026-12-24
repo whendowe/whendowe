@@ -17,6 +17,8 @@ export interface PlanEventLike {
   readonly endLocal: string;
   /** Member ids, sorted; empty means everyone. */
   readonly who: readonly string[];
+  /** rc73: an agreed event's own zone (it may have moved to another); else the question's. */
+  readonly tzid?: string | null;
 }
 
 export interface Changed<E extends PlanEventLike> {

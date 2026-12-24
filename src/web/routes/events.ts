@@ -184,6 +184,7 @@ import {
   requireSignedIn,
   verifyFormCsrf,
 } from "../session.js";
+import { clockLine, whenTime } from "../whose-clock.js";
 import { saveAppearance } from "./account.js";
 import { eventSettingsPage, eventSettingsPath, type SettingsSection } from "./event-settings.js";
 // A cycle (plans.ts links back to events), safe: both are read only inside handlers.
@@ -336,7 +337,10 @@ function notFound(c: Context<AppEnv>): string {
   return page(c, "Not found", html`<h1>Not found</h1><p><a href="/groups">Your groups</a></p>`);
 }
 
-/** "Thu 20 Oct, 19:00–23:00 · Europe/Prague" (rc73), or "Mon 24 Oct, all day": no zone of its own. */
+/**
+ * For mail, where nothing can be worked out: "Thu 20 Oct, 19:00–23:00 · Europe/Prague" (rc73), or
+ * "Mon 24 Oct, all day", with no zone of its own. A page has whenTime and one line instead.
+ */
 export function formatWhen(
   e: Pick<CanonicalEvent, "allDay" | "startLocal" | "endLocal" | "tzid">,
 ): string {
@@ -407,14 +411,14 @@ export function describeRRule(rrule: string): string {
 }
 
 /** The next few dates of a series, from `now`, in the series' own zone. */
-function nextDates(event: CanonicalEvent, now: string, count: number): string[] {
+function nextDates(event: CanonicalEvent, now: string, count: number): (Html | string)[] {
   if (event.rrule === null) return [];
   const fromLocal = Temporal.Instant.from(now)
     .toZonedDateTimeISO(event.tzid ?? "UTC")
     .toPlainDateTime()
     .toString();
   return upcomingOccurrences({ ...event, exdates: [] }, fromLocal, count).map((o) =>
-    formatWhen({
+    whenTime({
       allDay: event.allDay,
       tzid: event.tzid,
       // An all-day occurrence comes back as midnight; show it as the date it is.
@@ -1695,7 +1699,7 @@ ${
     ? ""
     : html`<p class="attn">${cancelledFrom} cancelled this. It's still yours: cancel or delete it if you're not going.</p>`
 }
-<p>${formatWhen(event)}</p>
+<p>${whenTime(event)}</p>${clockLine([event])}
 ${seriesSection(event, deps.now())}
 ${see("location") && event.location !== null ? html`<p>📍 ${event.location}</p>` : ""}
 ${see("description") && event.description !== null ? html`<p style="white-space:pre-wrap">${event.description}</p>` : ""}

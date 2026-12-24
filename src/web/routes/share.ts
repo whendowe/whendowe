@@ -30,6 +30,7 @@ import { answerComing, comingPart } from "../coming.js";
 import { type Html, html, PLANS_PATH } from "../layout.js";
 import { busyAssets, busyAttrs, PLAN_STYLE, statusLine } from "../plan-editor.js";
 import { type AppEnv, page, rejectedPage, type SignedIn, verifyFormCsrf } from "../session.js";
+import { clockLine, zonesOf } from "../whose-clock.js";
 import { clearThisDevice, keepCopy } from "./app-shell.js";
 import { type AuthDeps, notSent, sendSignInLink } from "./auth.js";
 import {
@@ -54,6 +55,7 @@ import {
   sendEventReceipt,
   sensitive,
   setAsked,
+  timesOf,
   todayIn,
   tookParam,
   type VoteValue,
@@ -209,7 +211,7 @@ async function sharePage(
     held?.token === undefined ? "" : html`<input type="hidden" name="c" value="${held.token}" />`;
   const access = accessOf(who);
   const s = await shown(deps.storage, q);
-  const voter = { members: s.members, personId: access?.personId ?? "" };
+  const voter = { members: s.members, personId: access?.personId ?? "", tzid: q.thread.tzid };
   const mine = access?.members.find((m) => m.personId === access.personId);
   const lead =
     who.kind === "account"
@@ -238,6 +240,7 @@ async function sharePage(
           },
           arrival: arrivalFor(who),
           several: decided.length + s.gone > 1,
+          zoned: zonesOf(decided).length > 1,
           noMail: deps.noMail === true,
         });
   const body = !q.open
@@ -298,6 +301,7 @@ async function sharePage(
   const content = html`${PLAN_STYLE}<div class="pl"${busyAttrs(busy)}>${notice}<h1>${q.thread.name}</h1>
 ${!q.open && nothingOn(decided, s.gone) ? "" : statusLine(s.step)}
 ${q.open && access !== null ? whatComesNext({ onTable: s.onTable, personId: access.personId, organizerId: q.thread.organizerId, members: s.members, consensus: false }) : ""}
+${clockLine(q.open ? timesOf(s.onTable, q.thread.tzid) : decided)}
 ${move}${body}
 ${keep}
 ${s.notes === "" ? "" : html`<h2>Notes</h2>${s.notes}`}
@@ -338,6 +342,7 @@ ${nameStep({
   ],
   answers: answers.votes,
   onTable: s.onTable,
+  tzid: q.thread.tzid,
   name: input.name,
   problem: input.problem,
   back: viewHref(token, null, asked),

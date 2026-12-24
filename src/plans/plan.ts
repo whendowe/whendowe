@@ -395,6 +395,8 @@ export async function listPlans(storage: StoragePort, access: ThreadAccess): Pro
 export interface AgreedEvent extends PlanEventLike {
   readonly eventId: string;
   readonly planId: string;
+  /** Its own; null when all-day. */
+  readonly tzid: string | null;
 }
 
 const agreedRowSchema = z.object({
@@ -406,6 +408,7 @@ const agreedRowSchema = z.object({
   all_day: z.number(),
   start_local: z.string(),
   end_local: z.string(),
+  tzid: z.string().nullable(),
 });
 
 /**
@@ -417,7 +420,7 @@ export async function agreedEvents(
   access: ThreadAccess,
 ): Promise<AgreedEvent[]> {
   const rows = await storage.query({
-    sql: `SELECT pe.sid, pe.plan_id, pe.who, e.id AS event_id, e.title, e.all_day, e.start_local, e.end_local
+    sql: `SELECT pe.sid, pe.plan_id, pe.who, e.id AS event_id, e.title, e.all_day, e.start_local, e.end_local, e.tzid
           FROM plan_event pe
           JOIN plan p ON p.id = pe.plan_id AND p.status = 'accepted'
           JOIN canonical_event e ON e.id = pe.canonical_event_id AND e.status = 'scheduled'
@@ -435,6 +438,7 @@ export async function agreedEvents(
         allDay: r.all_day === 1,
         startLocal: r.start_local,
         endLocal: r.end_local,
+        tzid: r.tzid,
         who: whoSchema.parse(JSON.parse(r.who)),
       };
     })

@@ -141,6 +141,7 @@ import {
   verifyFormCsrf,
 } from "../session.js";
 import { viewAssets } from "../views.js";
+import { clockLine, startTime, whenTime, type Zoned, zonesOf } from "../whose-clock.js";
 import { appearanceSection, saveAppearance } from "./account.js";
 import { keepCopy } from "./app-shell.js";
 import {
@@ -173,6 +174,7 @@ import {
   sensitive,
   setAsked,
   threadVerifiedLine,
+  timesOf,
   tookParam,
   type Views,
   voteUrl,
@@ -246,6 +248,8 @@ interface View {
   readonly posted: boolean;
   /** rc73: once nothing is on the table, the decided events as the viewer may see them. */
   readonly decided: readonly FeedEntry[];
+  /** rc73: every time the thread's pages may show, for the line that names their zone. */
+  readonly times: readonly Zoned[];
 }
 
 async function load(deps: PlanRouteDeps, access: ThreadAccess, me: SignedIn): Promise<View> {
@@ -257,6 +261,13 @@ async function load(deps: PlanRouteDeps, access: ThreadAccess, me: SignedIn): Pr
   );
   const agreed = await agreedEvents(deps.storage, access);
   const names = new Map(access.members.map((m) => [m.personId, memberName(m)]));
+  const decided =
+    questionStep(plans, false) === "in_calendars"
+      ? await decidedEntries(deps.storage, {
+          threadId: access.thread.id,
+          personId: access.personId,
+        })
+      : [];
   return {
     access,
     plans,
@@ -299,13 +310,8 @@ async function load(deps: PlanRouteDeps, access: ThreadAccess, me: SignedIn): Pr
     linked:
       access.thread.organizerId === access.personId && (await anyVoteLink(deps.storage, access)),
     posted: false,
-    decided:
-      questionStep(plans, false) === "in_calendars"
-        ? await decidedEntries(deps.storage, {
-            threadId: access.thread.id,
-            personId: access.personId,
-          })
-        : [],
+    decided,
+    times: [...agreed, ...decided, ...timesOf(plans, access.thread.tzid)],
   };
 }
 
@@ -375,6 +381,22 @@ function instant(v: View, at: string | null): string {
   return `${dayLabel(k)} ${String(z.hour).padStart(2, "0")}:${String(z.minute).padStart(2, "0")}`;
 }
 
+/** An event of an option, or an agreed one, with the zone it is in. */
+const zoned = (v: View, e: PlanEventLike): Zoned => ({
+  ...e,
+  tzid: e.tzid ?? v.access.thread.tzid,
+});
+const several = (v: View) => zonesOf(v.times).length > 1;
+
+/** rc73: when something is, for the reader's clock too (whose-clock.ts). */
+const when = (v: View, e: PlanEventLike) => whenTime(zoned(v, e), several(v));
+
+/** A ribbon has room for its start alone; a tap on its day has the rest. */
+const ribbonTime = (v: View, model: Model) => (r: Ribbon) => {
+  const on = model.items.find((it) => it.kind === r.kind && it.e.sid === r.sid);
+  return on === undefined ? (r.time ?? "") : startTime(zoned(v, on.e));
+};
+
 const ANSWER_WORD: Record<Answer, string> = { yes: "yes", ifneedbe: "if need be", no: "no" };
 
 function tally(v: View, p: Plan): string {
@@ -412,6 +434,8 @@ export interface Links {
    * choosing it saves what was typed first; null keeps it a link.
    */
   readonly act?: (r: Ribbon) => string | null;
+  /** (rc73) A ribbon's time with its instant, on the pages that say whose clock it is. */
+  readonly time?: (r: Ribbon) => Html | string;
 }
 
 function weekHtml(
@@ -439,7 +463,7 @@ function weekHtml(
     const inner = html`${
       g?.start ? html`<span class="grip s" data-grip="start" aria-hidden="true"></span>` : ""
     }${g?.end ? html`<span class="grip e" data-grip="end" aria-hidden="true"></span>` : ""}<span class="t">${r.head ? "" : "‹ "}${
-      r.time === null ? "" : html`<small>${r.time}</small> `
+      r.time === null ? "" : html`<small>${links.time?.(r) ?? r.time}</small> `
     }${r.title}${r.who === null ? "" : html` <small class="who">${r.who}</small>`}${r.tail ? "" : " ›"}${
       r.badge === null ? "" : html`<span class="badge">${r.badge}</span>`
     }${r.kind === "agreed" ? html`<span class="lock" aria-hidden="true">✓</span>` : ""}</span>`;
@@ -495,7 +519,7 @@ function dayRows(
         : it.kind === "ghost"
           ? `only ${letters.base ?? "before"}`
           : (it.badge ?? (model.compared ? "in both" : letters.here));
-    return html`<li class="${it.kind === "ghost" ? "gone" : ""}"><span class="sw${it.kind === "ghost" ? " stripe" : it.kind === "agreed" ? " muted" : ""}" style="--x:${colour(v, it.e)}"></span><span><strong>${it.e.title}</strong> <span class="w">${whenText(it.e)} · for ${whoText(it.e.who, v.nameOf)}</span></span><span class="w">${label}</span></li>`;
+    return html`<li class="${it.kind === "ghost" ? "gone" : ""}"><span class="sw${it.kind === "ghost" ? " stripe" : it.kind === "agreed" ? " muted" : ""}" style="--x:${colour(v, it.e)}"></span><span><strong>${it.e.title}</strong> <span class="w">${when(v, it.e)} · for ${whoText(it.e.who, v.nameOf)}</span></span><span class="w">${label}</span></li>`;
   })}</ul>`;
 }
 
@@ -567,10 +591,14 @@ function answersGrid(v: View, shows: Stands): Html | "" {
     ...v.access.members.filter((m) => m.personId !== v.access.personId),
   ];
   // rc50: an option you haven't answered carries the attention mark on its card.
+  const label = (p: Plan) => {
+    const [e, ...more] = p.events;
+    return e !== undefined && more.length === 0 ? when(v, e) : optionLabel(p);
+  };
   const head = (p: Plan) =>
     html`<a href="${planPath(v.access.thread.id, p.id)}">${chip(p)} <span${
       p.votes.some((x) => x.personId === v.access.personId) ? "" : html` class="attn"`
-    }>${optionLabel(p)}</span></a>`;
+    }>${label(p)}</span></a>`;
   const waiting = people.filter(
     (m) => !options.some((p) => p.votes.some((x) => x.personId === m.personId)),
   );
@@ -643,7 +671,12 @@ function answersPart(v: View, options: readonly Plan[], shows: Stands, grid: Htm
   const { asked } = shows;
   const view = several ? (asked.view ?? "list") : "list";
   const views: Views = { asked, today: v.today, href: (to) => standsHref(t.id, to) };
-  const voter = { ...v.access, consensus: decidesByConsensus(v.access), noMail: v.noMail };
+  const voter = {
+    ...v.access,
+    tzid: t.tzid,
+    consensus: decidesByConsensus(v.access),
+    noMail: v.noMail,
+  };
   const out = (...on: AnswerView[]) => (on.includes(view) ? "" : html` hidden`);
   const form = (back: AnswerView, body: Html) =>
     html`<form method="post" action="${threadPath(t.id)}/answers" data-view="${back}"${out(back)}><input type="hidden" name="csrf" value="${v.csrf}" /><input type="hidden" name="view" value="${back}" />${body}</form>`;
@@ -978,7 +1011,7 @@ function decidedLead(v: View): Html | null {
   const ids = new Set(last.events.map((e) => e.canonicalEventId));
   const entries = v.decided.filter((e) => ids.has(e.id));
   const gone = goneSince([last], v.access.personId);
-  return html`${nothingOn(entries, gone) ? "" : stepLine(v)}${decidedLines(entries, gone, (id) => `${EVENTS_PATH}/${id}`) ?? ""}`;
+  return html`${nothingOn(entries, gone) ? "" : stepLine(v)}${decidedLines(entries, gone, (id) => `${EVENTS_PATH}/${id}`, several(v)) ?? ""}`;
 }
 
 function threadPage(
@@ -1022,6 +1055,7 @@ function threadPage(
       .map((m) => (m.shown.email === null ? memberName(m) : `${memberName(m)} (${m.shown.email})`))
       .join(", ")} · ${decideHint(v)}</div></div><span></span></div>
 ${decidedLead(v) ?? stepLine(v)}
+${clockLine(v.times)}
 ${
   v.stopped === null
     ? ""
@@ -1076,6 +1110,7 @@ ${
         {
           day: (k) => `${threadPath(t.id)}?day=${k}#w-${k}`,
           ribbon: (r) => `${EVENTS_PATH}/${eventOf(r.sid)}`,
+          time: ribbonTime(v, model),
         },
         { compareLetter: null, selColour: null, editing: false, hue: "person" },
       )
@@ -1088,7 +1123,7 @@ ${
           ? html`<p class="muted small">Nothing agreed on this day.</p>`
           : html`<ul class="rows">${onDay.map(
               (a) =>
-                html`<li><span class="sw muted" style="--x:${colour(v, a)}"></span><span><a href="${EVENTS_PATH}/${a.eventId}"><strong>${a.title}</strong></a> <span class="w">${whenText(a)} · for ${whoText(a.who, v.nameOf)}</span></span><span class="w">agreed</span></li>`,
+                html`<li><span class="sw muted" style="--x:${colour(v, a)}"></span><span><a href="${EVENTS_PATH}/${a.eventId}"><strong>${a.title}</strong></a> <span class="w">${when(v, a)} · for ${whoText(a.who, v.nameOf)}</span></span><span class="w">agreed</span></li>`,
             )}</ul>`
       }</section>`
 }
@@ -1168,11 +1203,11 @@ function oneEventCard(v: View, plan: Plan, base: Plan | null): Html | null {
   const [e, ...more] = plan.events;
   if (e === undefined || more.length > 0 || (base !== null && base.events.length > 1)) return null;
   const was = base?.events[0];
-  return html`<div class="card"><span class="sw" style="--x:${colour(v, e)}"></span><span class="when">${whenText(e)}</span><span><strong>${e.title}</strong> · for ${whoText(e.who, v.nameOf)}</span>${
+  return html`<div class="card"><span class="sw" style="--x:${colour(v, e)}"></span><span class="when">${when(v, e)}</span><span><strong>${e.title}</strong> · for ${whoText(e.who, v.nameOf)}</span>${
     e.location === null ? "" : html`<span class="small">at ${e.location}</span>`
   }${
     was !== undefined && was.sid === e.sid && whenText(was) !== whenText(e)
-      ? html`<span class="muted small">was ${whenText(was)}</span>`
+      ? html`<span class="muted small">was ${when(v, was)}</span>`
       : ""
   }${e.description === null ? "" : html`<p class="small notes">${e.description}</p>`}</div>`;
 }
@@ -1316,6 +1351,7 @@ function planPage(
   return shell(
     html`${header(v, p, base, model, { seeing, here })}
 ${stepLine(v)}
+${clockLine(v.times)}
 ${notice === null ? "" : html`<p class="notice error">${notice}</p>`}
 ${
   card ??
@@ -1324,6 +1360,7 @@ ${
     {
       day: (k) => `${here}?day=${k}${seeing ? "&see=base" : ""}#w-${k}`,
       ribbon: (r) => `${here}?day=${r.day}${seeing ? "&see=base" : ""}`,
+      time: ribbonTime(v, model),
     },
     { compareLetter: base?.letter ?? null, selColour: null, editing: false, hue: "person" },
   )}<a class="btn small" href="${here}?more=${q.more + 1}">Show another week</a>`
@@ -1478,7 +1515,7 @@ ${on(v.agreed).map(
 )}
 <div class="choose">${on(d.events).map(
       (e) =>
-        html`<a class="btn" href="${here}?e=${e.sid}#w-${e.startLocal.slice(0, 10)}"><span class="sw" style="--x:${colour(v, e)}"></span><span><strong>${e.title}</strong> <span class="muted small">${whenText(e)}</span></span></a>`,
+        html`<a class="btn" href="${here}?e=${e.sid}#w-${e.startLocal.slice(0, 10)}"><span class="sw" style="--x:${colour(v, e)}"></span><span><strong>${e.title}</strong> <span class="muted small">${when(v, e)}</span></span></a>`,
     )}${back.map(
       (e) =>
         html`<form method="post" action="${here}/bring/${e.sid}">${csrf}<button type="submit"><span class="sw stripe" style="--x:${colour(v, e)}"></span><span>Bring back <strong>${e.title}</strong> <span class="muted small">${whenText(e)}</span></span></button></form>`,
@@ -1527,6 +1564,7 @@ function draftPage(v: View, d: Plan, q: DraftQuery, error: string | null): Html 
   return shell(
     html`${header(v, d, base, model, { seeing, here })}
 ${stepLine(v)}
+${clockLine(v.times)}
 <div data-plan-editor data-sel="${sel?.sid ?? ""}" data-grab="${q.grab ?? ""}">
 ${weeksHtml(
   blocks,
@@ -1536,6 +1574,7 @@ ${weeksHtml(
       r.kind === "plan" && !seeing
         ? `${here}?e=${r.sid}#w-${r.day}`
         : `${here}?day=${r.day}#w-${r.day}`,
+    time: ribbonTime(v, model),
   },
   {
     compareLetter: base?.letter ?? null,
