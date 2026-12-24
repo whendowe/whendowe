@@ -412,7 +412,7 @@ it("verifying is unavailable everywhere it is turned on, and its POSTs are refus
     (
       await h.app.request(GROUPS_PATH, post({ csrf: mara.csrf, name: "Jam" }, mara.cookie))
     ).headers.get("location") ?? "";
-  expect(await text(h, group, mara)).toContain(
+  expect(await text(h, `${group}/settings`, mara)).toContain(
     `<input type="checkbox" name="on" disabled /> Verify answers on new events from this group</label><br />
   <span class="muted">${esc(VERIFY_NEEDS_MAIL)}</span>`,
   );
@@ -422,8 +422,8 @@ it("verifying is unavailable everywhere it is turned on, and its POSTs are refus
   );
   expect(on.status).toBe(403);
   const onText = await on.text();
-  expect(onText).toContain("<title>Not allowed · WhenDoWe</title>");
-  expect(onText).toContain(esc(VERIFY_NEEDS_MAIL));
+  expect(onText).toContain("<title>Settings · Jam · WhenDoWe</title>");
+  expect(onText).toContain(`<p class="error">${esc(VERIFY_NEEDS_MAIL)}</p>`);
   // Turning it off is never refused.
   expect(
     (await h.app.request(`${group}/verified`, post({ csrf: mara.csrf }, mara.cookie))).status,
@@ -433,7 +433,7 @@ it("verifying is unavailable everywhere it is turned on, and its POSTs are refus
   const membership = await findGroupForMember(h.storage, group.split("/").at(-1) ?? "", maraId);
   if (membership === null) throw new Error("no group");
   await setGroupDefaultVerified(h.storage, membership, true);
-  expect(await text(h, group, mara)).toContain(
+  expect(await text(h, `${group}/settings`, mara)).toContain(
     '<input type="checkbox" name="on" value="1" checked /> Verify answers on new events from this group</label> <button type="submit">Save</button>',
   );
 
@@ -460,7 +460,7 @@ it("with mail, verifying is offered as before", async () => {
     (
       await h.app.request(GROUPS_PATH, post({ csrf: mara.csrf, name: "Jam" }, mara.cookie))
     ).headers.get("location") ?? "";
-  expect(await text(h, group, mara)).toContain(
+  expect(await text(h, `${group}/settings`, mara)).toContain(
     '<input type="checkbox" name="on" value="1" /> Verify answers on new events from this group</label>',
   );
   const { thread } = await askedThread(h);
