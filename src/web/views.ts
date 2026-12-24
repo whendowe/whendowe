@@ -41,8 +41,8 @@ export const VIEWS_STYLE = html`<style>
 // rc65, rc72: with the script, the icons switch the view in place and this device remembers the
 // choice, per page (data-views names it; the answer page's is answerView); a view asked for by
 // the link (data-chosen) wins over what is remembered. A day of a calendar, tapped, lists its
-// rows under it in place. A literal inside the html tag, like the plan pages' scripts: no
-// backtick, dollar-brace or backslash.
+// rows under it in place, and a form around it sends which (data-picked). A literal inside the
+// html tag, like the plan pages' scripts: no backtick, dollar-brace or backslash.
 const VIEW_SCRIPT = html`<script>
 (function () {
   "use strict";
@@ -72,7 +72,9 @@ const VIEW_SCRIPT = html`<script>
     box.querySelectorAll("[data-pick]").forEach(function (a) {
       a.addEventListener("click", function (ev) {
         var day = a.getAttribute("data-pick");
+        var picked = box.querySelector("input[data-picked]");
         ev.preventDefault();
+        if (picked) picked.value = day;
         box.querySelectorAll("[data-rows]").forEach(function (el) {
           el.hidden = el.getAttribute("data-rows") !== day;
         });
