@@ -110,12 +110,14 @@ test("on a phone every control on the Ask page is at least 44 px tall (rc63 K4)"
   }
 });
 
-test("the same question by the hour: four days, the evenings marked, the weekend all day", async ({
+test("the same question by the hour: four days, a week where there is room; evenings marked, the weekend all day", async ({
   page,
-}) => {
+}, info) => {
   const errors = await open(page, "ask-hours");
   await expect(page.getByRole("button", { name: "Hours" })).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator(".hours .nav strong")).toHaveText("Thu 5 Nov – Sun 8 Nov");
+  await expect(page.locator(".hours .nav strong").filter({ visible: true })).toHaveText(
+    info.project.name.startsWith("phone") ? "Thu 5 Nov – Sun 8 Nov" : "Mon 2 Nov – Sun 8 Nov",
+  );
   // A on Thursday 19:00–23:00 is four hours; its weekend fills Saturday and Sunday's all-day row.
   await expect(page.locator('.hrow:not(.allday) a.letter[href="#o0"]')).toHaveCount(4);
   await expect(page.locator('.hrow.allday a.letter[href="#o0"]')).toHaveCount(2);
