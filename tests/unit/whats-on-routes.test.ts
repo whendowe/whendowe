@@ -7,7 +7,7 @@ import { findOrCreatePerson } from "../../src/people/person.js";
 import { findAskDraft } from "../../src/plans/ask.js";
 import { FOLLOWING_PATH } from "../../src/web/routes/following.js";
 import { sheetPath, WHATS_ON_PATH, WHATS_ON_VIEW } from "../../src/web/routes/whats-on.js";
-import { addAccount, type Browser, browser, home, post } from "../property/one-browser.js";
+import { addAccount, type Browser, browser, home, post, written } from "../property/one-browser.js";
 import { harness } from "./google-harness.js";
 
 // What's on when you're free (DESIGN §10 rc58), a filter of home since rc62: the next two weeks
@@ -532,14 +532,15 @@ it("your event's page: the calendar's changes in its history, and its cancelling
   )?.[1];
   const moved = servingWith((f) => f.replace("LOCATION:Hall & bar", "LOCATION:Old Mill"));
   await refreshCalendar(b.storage, moved, calendarId, NOW);
-  const page = squash(await text(b, `/events/${id}`));
+  const page = squash(written(await text(b, `/events/${id}`)));
   expect(page).toContain("📍 Old Mill");
   // By the name she follows it under, escaped; nobody's name, as nobody made it.
   expect(page).toContain(
     '<span class="muted">Sat 21 Nov 13:00</span> · changed it in Swing &lt;school&gt;: changed the place from Hall &amp; bar to Old Mill',
   );
   // Nothing cancelled: nothing between the title and the time.
-  expect(page).toContain("</h1> <p>Sat 21 Nov, 19:00–23:00 · Europe/Prague</p>");
+  expect(page).toContain("</h1> <p>Sat 21 Nov, 19:00–23:00</p>");
+  expect(page).toContain("Times are in Prague.");
   expect(page).not.toContain("cancelled this");
   const cancelled = servingWith((f) =>
     f.replace("LOCATION:Hall & bar", "LOCATION:Old Mill\r\nSTATUS:CANCELLED"),

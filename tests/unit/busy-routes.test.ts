@@ -11,7 +11,7 @@ import { BUSY_PATH } from "../../src/web/layout.js";
 import { PLANS_PATH } from "../../src/web/routes/plans.js";
 import { VOTE_PATH } from "../../src/web/routes/respond.js";
 import { SHARE_PATH } from "../../src/web/routes/share.js";
-import { addAccount, type Browser, browser, home, post } from "../property/one-browser.js";
+import { addAccount, type Browser, browser, home, post, written } from "../property/one-browser.js";
 
 // GET /busy (DESIGN §10 rc41): when the signed-in asker is already committed, for the
 // picker to shade. The feed's set (rc34), times only, in the asker's zone; it writes
@@ -310,7 +310,7 @@ describe("plans and voting ask too", () => {
     expect(nobody).not.toContain(SCRIPT);
 
     await addAccount(f.b, "bob@example.org"); // Bob, now the account in use
-    const asBob = await text(f.b, link);
+    const asBob = written(await text(f.b, link));
     expect(asBob).toContain(`<div class="pl" ${ON}>`);
     expect(asBob).toContain(SCRIPT);
     expect(asBob).toContain(

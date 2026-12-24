@@ -9,7 +9,7 @@ import { findThreadForMember } from "../../src/plans/thread.js";
 import { issueVoteLinks } from "../../src/plans/vote-link.js";
 import { decidedPart, VOTE_PATH } from "../../src/web/routes/respond.js";
 import { SHARE_PATH } from "../../src/web/routes/share.js";
-import { type Browser, browser } from "../property/one-browser.js";
+import { type Browser, browser, written } from "../property/one-browser.js";
 
 // A guest's link after deciding says what was decided (DESIGN §10 rc62): a vote link (rc26)
 // or a shared link (rc25) leads with "Decided: …" at the tier that link sees, and Add to your
@@ -72,7 +72,7 @@ it("a vote link leads with what was decided, at its own tier, and its .ics holds
   const b = await browser({ now: () => NOW });
   const f = await decidedPoll(b);
   const before = b.writes;
-  const page = await (await b.request(f.vote)).text();
+  const page = written(await (await b.request(f.vote)).text());
   expect(page).toContain(
     '<p class="decided"><strong>Decided:</strong> Sun 4 Dec, 19:00–21:00 · Café &amp; Lisboa</p>',
   );
@@ -109,7 +109,7 @@ it("at BUSY a vote link shows only the time; HIDDEN, nothing decided is shown; c
       stmt("UPDATE event_participation SET visibility = ? WHERE person_id = ?", v, f.david.id),
     ]);
   await tier("BUSY");
-  const busy = await (await b.request(f.vote)).text();
+  const busy = written(await (await b.request(f.vote)).text());
   expect(busy).toContain('<p class="decided"><strong>Decided:</strong> Sun 4 Dec, 19:00–21:00</p>');
   expect(busy).not.toContain("Lisboa");
   const lines = ics(await (await b.request(f.voteIcs)).text());
@@ -129,7 +129,7 @@ it("at BUSY a vote link shows only the time; HIDDEN, nothing decided is shown; c
   expect(gone.status).toBe(404);
   expect(await gone.text()).toBe("Nothing here is on, or this link no longer works.");
   // The shared link says it was cancelled (rc73), not that it is decided.
-  const share = await (await b.another().request(f.share)).text();
+  const share = written(await (await b.another().request(f.share)).text());
   expect(share).not.toContain("Decided:");
   expect(share).toContain("<strong>Cancelled:</strong> Sun 4 Dec, 19:00–21:00");
   expect(share).not.toContain("This is decided.");
@@ -139,7 +139,7 @@ it("a shared link leads with what was decided at DETAILS, never above", async ()
   const b = await browser({ now: () => NOW });
   const f = await decidedPoll(b);
   const guest = b.another();
-  const page = await (await guest.request(f.share)).text();
+  const page = written(await (await guest.request(f.share)).text());
   expect(page).toContain(
     '<p class="decided"><strong>Decided:</strong> Sun 4 Dec, 19:00–21:00 · Café &amp; Lisboa</p>',
   );
@@ -169,7 +169,7 @@ it("while it's open there is nothing to add; withdrawn says so; a dead link is 4
   const vote = await (await b.request(f.vote)).text();
   expect(vote).toContain("<p><strong>This question was withdrawn.</strong></p>");
   expect(vote).not.toContain("There's nothing to vote on any more.");
-  const share = await (await b.another().request(f.share)).text();
+  const share = written(await (await b.another().request(f.share)).text());
   expect(share).toContain("<p><strong>This question was withdrawn.</strong></p>");
   expect(share).not.toContain("This is decided.");
   expect((await b.request(f.voteIcs)).status).toBe(404);
