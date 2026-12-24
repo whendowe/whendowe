@@ -303,8 +303,10 @@ it("the organizer emails each member their own link, in the thread's name for th
   // Named as the thread shows her, never by her address.
   const mara = guestName(f.threadId, f.mara.id);
   expect(david?.text).toContain(`${mara} is finding a time for "Picnic"`);
-  expect(david?.cause).toMatchObject({ why: `${mara} added this address to a plan on WhenDoWe` });
-  expect(david?.text).toContain("Vote here — no account, nothing to install:\nhttps://");
+  expect(david?.cause).toMatchObject({
+    why: `${mara} added this address to a question on WhenDoWe`,
+  });
+  expect(david?.text).toContain("Answer here — no account, nothing to install:\nhttps://");
   expect(JSON.stringify(david)).not.toContain("mara@example.org");
   expect(david?.text).toContain("works for 14 days");
   const url = /https:\/\/whendowe\.example(\/vote\?t=\S+)/.exec(david?.text ?? "")?.[1] ?? "";
@@ -329,13 +331,25 @@ it("one time is asked as one question: on the card and in the email (rc33)", asy
   const mara = guestName(f.threadId, f.mara.id);
   const david = mails.find((m) => m.to === "david@example.org");
   expect(david?.text).toContain(
-    `${mara} would like to know whether you can make "Picnic" on Mon 21 Nov, all day.\n\nVote here`,
+    `${mara} would like to know whether you can make "Picnic" on Mon 21 Nov, all day.\n\nAnswer here`,
   );
   expect(david?.text).not.toContain("which times");
   const url = /https:\/\/whendowe\.example(\/vote\?t=\S+)/.exec(david?.text ?? "")?.[1] ?? "";
   const page = await (await b.request(url)).text();
   expect(page).toContain("Does this work for you?");
   expect(og(page).description).toBe("Does this work for you? Mon 21 Nov, all day");
+
+  // Whole days are the same on any clock: the result names no zone either (rc73).
+  const plan = /href="(\/plans\/[^"/]+\/p\/[^"]+)"/.exec(
+    await (await b.request(f.thread)).text(),
+  )?.[1];
+  await b.request(`${plan}/accept`, post({ csrf: (await home(b)).csrf }));
+  await b.pass();
+  const result = b.sent.find(
+    (m) => m.to === "david@example.org" && m.subject.startsWith("Agreed:"),
+  );
+  expect(result?.text).toContain("Picnic, Mon 21 Nov, all day");
+  expect(result?.text).not.toContain("Times are in");
 });
 
 it("only the organizer, with CSRF, while something is on the table", async () => {
@@ -1199,7 +1213,7 @@ it("mail that stops (rc51): a verified thread of two says who stopped email, and
   const ana = guestName(f.threadId, f.rest[0]?.id ?? "");
   const q = "(&#39;|')";
   expect(page).toContain(`${ana} stopped emails about this.`);
-  for (const what of ["A vote link", "The email saying what was agreed"])
+  for (const what of ["An answer link", "The email saying what was agreed"])
     expect(page).toMatch(
       new RegExp(
         `${what} to ${ana} didn${q}t go out: ${ana} isn${q}t receiving email about this\\.`,

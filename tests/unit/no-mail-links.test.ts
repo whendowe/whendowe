@@ -207,6 +207,22 @@ it("an event's answer links are copied: no Email button, adding emails nobody, a
   expect(h.sent).toEqual([]);
 });
 
+it("several people added at once are named in one sentence, not one each (rc73)", async () => {
+  const h = await harness();
+  const { mara, event } = await eventWithAnn(h);
+  const added = await h.app.request(
+    `${event}/people`,
+    post({ csrf: mara.csrf, email: "bo@example.org, cy@example.org, di@example.org" }, mara.cookie),
+  );
+  expect(added.status).toBe(200);
+  const page = await added.text();
+  expect(page).toContain(
+    "Added bo@example.org, cy@example.org and di@example.org. To ask them, copy each one&#39;s link in Taking part and send it to them.",
+  );
+  expect(page.match(/To ask them, copy/g)).toHaveLength(1);
+  expect(h.sent).toEqual([]);
+});
+
 it("someone who takes answers only from their own email answers signed in, said so", async () => {
   const h = await harness();
   const { mara, event, annId } = await eventWithAnn(h);
@@ -292,6 +308,9 @@ it("asking holds nothing to send and lands on each person's link to copy", async
   expect(tpage).toContain(`Copy ${name}'s link`);
   expect(tpage).toContain("Everyone asked sees the result here. You'll have a minute to undo it.");
   expect(tpage).not.toContain("Choosing emails");
+  // rc73: no link is ever sent to an address here.
+  expect(tpage).toContain("a link that answers as you. Signing in still works.");
+  expect(tpage).not.toContain("Links sent to your address");
 
   const links = await h.app.request(`${thread}/links`, post({ csrf: mara.csrf }, mara.cookie));
   expect(links.status).toBe(409);
@@ -513,7 +532,7 @@ it("no page promises an email: the new-event and poll forms, and a yes that agre
       `They can answer from ${lead}, with no account.`,
     );
     expect(await text(h, "/polls/new", mara)).toContain(
-      `they vote from ${lead}, no account needed`,
+      `they answer from ${lead}, no account needed`,
     );
 
     // Two people: Mara's yes is in, so Ann's would agree it. Her page and her link say so.

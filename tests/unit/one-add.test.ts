@@ -200,7 +200,7 @@ it("only someone you still share somewhere with, whatever id the form carries", 
   expect(res.status).toBe(400);
   const page = await res.text();
   expect(page).toContain(
-    "Someone ticked is no longer someone you share a group, event or thread with. Nobody was added.",
+    "Someone ticked is no longer someone you share a group, event or question with. Nobody was added.",
   );
   expect(page).not.toContain("stranger@example.org");
   expect((await taking(ann, eventId)).join()).not.toMatch(/stranger|eva/);
