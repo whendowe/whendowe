@@ -217,9 +217,9 @@ describe("the shared link's page (rc25, rc29)", () => {
     expect(taken.status).toBe(409);
     const text = await taken.text();
     expect(text).toContain("already goes by that name");
-    // What was typed and chosen comes back with the problem.
+    // What was typed and chosen comes back with the problem, to be sent with another name (rc73).
     expect(text).toContain('value=" kestrel "');
-    expect(text).toContain(`name="plan_${plan?.id}" value="none" aria-pressed="true">No<`);
+    expect(text).toContain(`<input type="hidden" name="plan_${plan?.id}" value="no" />`);
   });
 
   it("nothing chosen, or a blank name, is sent back without joining anyone", async () => {
