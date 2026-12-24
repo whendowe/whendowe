@@ -20,8 +20,11 @@ export const SHOWN_MS = 24 * 60 * 60 * 1000;
 /** At most this many actions per pass; the rest wait for the next minute. */
 export const PASS_LIMIT = 20;
 
-/** rc54: `google_notice`, the tick's email about a change from Google (no thread, due at once). */
-export const heldKindSchema = z.enum(["vote_links", "choose", "google_notice"]);
+/**
+ * rc54: `google_notice`, the tick's email about a change from Google (no thread, due at once).
+ * rc73: `remind`, vote links again, for those who haven't answered; at most once a day (holdDaily).
+ */
+export const heldKindSchema = z.enum(["vote_links", "choose", "google_notice", "remind"]);
 export type HeldKind = z.infer<typeof heldKindSchema>;
 
 export interface HeldAction {
@@ -94,28 +97,50 @@ function parseArgs(text: string): unknown {
 
 const COLUMNS = "id, kind, thread_id, due_at, taken_at, outcome, args";
 
+interface ToHold {
+  readonly actorId: string;
+  readonly threadId: string | null;
+  readonly kind: HeldKind;
+  readonly args?: unknown;
+  readonly now: string;
+  readonly newId?: () => string;
+}
+
 /**
  * Hold an action for a minute. Pressing the same button again while one is waiting holds
  * nothing new: the waiting one is returned, so a double press can't mail people twice.
  */
-export async function holdAction(
+export async function holdAction(storage: StoragePort, input: ToHold): Promise<HeldAction> {
+  const held = await hold(storage, input, null);
+  if (held === null) throw new Error("a held action just written could not be read back");
+  return held;
+}
+
+/**
+ * rc73: the same, for what may happen once a day at most: null, and nothing held, when this
+ * person's last one here was taken less than a day ago. Its row, kept that day, is what says so.
+ */
+export async function holdDaily(storage: StoragePort, input: ToHold): Promise<HeldAction | null> {
+  return hold(storage, input, new Date(Date.parse(input.now) - SHOWN_MS).toISOString());
+}
+
+/** When a daily action taken at `takenAt` may be held again. */
+export const dailyAgain = (takenAt: string): string =>
+  new Date(Date.parse(takenAt) + SHOWN_MS).toISOString();
+
+/** Holds it unless one waits, or was taken after `since`; the one that waits, or null. */
+async function hold(
   storage: StoragePort,
-  input: {
-    readonly actorId: string;
-    readonly threadId: string | null;
-    readonly kind: HeldKind;
-    readonly args?: unknown;
-    readonly now: string;
-    readonly newId?: () => string;
-  },
-): Promise<HeldAction> {
+  input: ToHold,
+  since: string | null,
+): Promise<HeldAction | null> {
   const due = new Date(Date.parse(input.now) + HOLD_MS).toISOString();
   await storage.batch([
     stmt(
       `INSERT INTO held_action (id, actor_id, thread_id, kind, args, due_at, created_at)
        SELECT ?, ?, ?, ?, ?, ?, ?
        WHERE NOT EXISTS (SELECT 1 FROM held_action WHERE actor_id = ? AND kind = ?
-                           AND thread_id IS ? AND taken_at IS NULL)`,
+                           AND thread_id IS ? AND (taken_at IS NULL OR taken_at > ?))`,
       (input.newId ?? uuidv7)(),
       input.actorId,
       input.threadId,
@@ -126,6 +151,7 @@ export async function holdAction(
       input.actorId,
       input.kind,
       input.threadId,
+      since,
     ),
   ]);
   const [row] = await storage.query(
@@ -137,9 +163,7 @@ export async function holdAction(
       input.threadId,
     ),
   );
-  const held = toAction(row);
-  if (held === null) throw new Error("a held action just written could not be read back");
-  return held;
+  return toAction(row);
 }
 
 /** At most one notice a day per person per event (rc54). */

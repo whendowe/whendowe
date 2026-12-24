@@ -107,6 +107,7 @@ export function heldRunners(auth: AuthDeps): HeldRunners {
   return {
     vote_links: voteLinksRunner(deps),
     choose: chooseRunner(deps),
+    remind: voteLinksRunner(deps, true),
     google_notice: googleNoticeRunner(deps),
   };
 }
