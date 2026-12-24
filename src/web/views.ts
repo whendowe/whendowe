@@ -40,7 +40,8 @@ export const VIEWS_STYLE = html`<style>
 
 // rc65, rc72: with the script, the icons switch the view in place and this device remembers the
 // choice, per page (data-views names it; the answer page's is answerView); a view asked for by
-// the link (data-chosen) wins over what is remembered. A day of a calendar, tapped, lists its
+// the link (data-chosen) wins over what is remembered. A part may be in two views (data-view
+// names both). A day of a calendar, tapped, lists its
 // rows under it in place, and a form around it sends which (data-picked). A literal inside the
 // html tag, like the plan pages' scripts: no backtick, dollar-brace or backslash.
 const VIEW_SCRIPT = html`<script>
@@ -54,7 +55,7 @@ const VIEW_SCRIPT = html`<script>
     links.forEach(function (a) { names.push(a.getAttribute("data-show")); });
     function show(view) {
       box.querySelectorAll("[data-view]").forEach(function (el) {
-        el.hidden = el.getAttribute("data-view") !== view;
+        el.hidden = el.getAttribute("data-view").split(" ").indexOf(view) < 0;
       });
       links.forEach(function (a) {
         a.setAttribute("aria-current", String(a.getAttribute("data-show") === view));

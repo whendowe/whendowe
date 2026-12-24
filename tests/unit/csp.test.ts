@@ -6,6 +6,7 @@ import { bytesToBase64 } from "../../src/crypto/base64.js";
 import { createApp } from "../../src/web/app.js";
 import { askDragAssets } from "../../src/web/ask-drag.js";
 import { CONTENT_SECURITY_POLICY, SCRIPT_HASHES } from "../../src/web/csp.js";
+import { heldReloadAssets } from "../../src/web/held-reload.js";
 import { REGISTER_WORKER, SHARE_BUTTONS, ZONE_GUESS } from "../../src/web/layout.js";
 import { pickerAssets } from "../../src/web/picker.js";
 import { pictureShrinkAssets } from "../../src/web/picture-shrink.js";
@@ -28,6 +29,7 @@ const SHIPPED = [
   answerViewAssets().value,
   REGISTER_WORKER.value,
   pictureShrinkAssets().value,
+  heldReloadAssets().value,
 ];
 
 function bodyOf(assets: string): string {
