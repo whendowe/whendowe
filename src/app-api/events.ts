@@ -3,10 +3,11 @@ import { Temporal } from "temporal-polyfill";
 import { z } from "zod";
 import { type StoragePort, stmt } from "../db/port.js";
 import { canSee } from "../events/participation.js";
+import { LAST_YEAR } from "../events/range.js";
 import { feedEntries } from "../feeds/feed.js";
 import { BUSY_SUMMARY, type FeedEntry } from "../feeds/ics.js";
 import { formatRRule, parseRRule } from "../recurrence.js";
-import type { AppEvent, EventsResponse } from "./contract.js";
+import { type AppEvent, appEventSchema, type EventsResponse } from "./contract.js";
 import type { Phone } from "./device.js";
 
 // GET /api/app/events' answer (DESIGN §10 rc74): your own calendar feed's entries (rc34), at the
@@ -22,7 +23,8 @@ const instantOf = (local: string, zone: string) =>
  */
 export function phoneRule(rrule: string, tzid: string | null): string {
   const { until, ...rule } = parseRRule(rrule);
-  if (until === undefined) return formatRRule(rule);
+  // One past any year an event may have is no end, and its UTC year may need five digits.
+  if (until === undefined || Number(until.slice(0, 4)) > LAST_YEAR) return formatRRule(rule);
   const bare = (s: string) => s.replaceAll(/[-:]/g, "");
   const end =
     tzid === null
@@ -56,6 +58,22 @@ export function appEvent(e: FeedEntry): AppEvent {
   };
 }
 
+/**
+ * The entries as the phone's events. One stored with what no phone's calendar could hold is left
+ * out, so that it never costs the list; and as the app takes a list whole or not at all, each is
+ * checked by the schema the app will read it with.
+ */
+export function appEvents(entries: readonly FeedEntry[]): AppEvent[] {
+  return entries.flatMap((e) => {
+    try {
+      const sent = appEventSchema.safeParse(appEvent(e));
+      return sent.success ? sent.data : [];
+    } catch {
+      return [];
+    }
+  });
+}
+
 /** What this phone added that still stands: its saved event is there, and still its person's. */
 async function standing(storage: StoragePort, phone: Phone) {
   const rows = await storage.query(
@@ -76,7 +94,7 @@ export async function phoneEvents(
 ): Promise<EventsResponse> {
   const scope = { personId: phone.personId, groupId: null, ownCalendar: true };
   return {
-    events: (await feedEntries(storage, scope, input)).map(appEvent),
+    events: appEvents(await feedEntries(storage, scope, input)),
     saved: await standing(storage, phone),
   };
 }

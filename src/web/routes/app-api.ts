@@ -9,7 +9,7 @@ import {
   type Refusal,
   savedRequestSchema,
 } from "../../app-api/contract.js";
-import { exchangeCode, type Phone, phoneOf } from "../../app-api/device.js";
+import { accountMark, exchangeCode, type Phone, phoneOf } from "../../app-api/device.js";
 import { phoneEvents } from "../../app-api/events.js";
 import { saveFromPhone } from "../../app-api/saved.js";
 import type { StoragePort } from "../../db/port.js";
@@ -75,7 +75,9 @@ export function registerAppApiRoutes(app: Hono<AppEnv>, deps: AppApiDeps): void 
     const body = keyRequestSchema.safeParse(await jsonOf(c));
     if (!body.success) return refuse(c, 422, "body");
     const key = await exchangeCode(deps.storage, { ...body.data, now: deps.now() });
-    return key === null ? refuse(c, 400, "code") : c.json({ key });
+    const phone = key === null ? null : await phoneOf(deps.storage, key, deps.now());
+    if (phone === null) return refuse(c, 400, "code");
+    return c.json({ key, account: await accountMark(phone.personId) });
   });
 
   api.get(APP_EVENTS_PATH, withKey, async (c) => {
