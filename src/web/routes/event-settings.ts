@@ -17,7 +17,8 @@ import {
 } from "../../people/group.js";
 import { RETAIN_CHOICES } from "../../privacy/retention.js";
 import { EVENTS_PATH, type Html, html, ownAnswersForm, retentionSection } from "../layout.js";
-import { type AppEnv, page } from "../session.js";
+import type { AppEnv } from "../session.js";
+import { type Refused, type Section, settingsFrame } from "../settings-page.js";
 import { appearanceSection } from "./account.js";
 // A cycle (events.ts draws this page for the POSTs it holds), safe: read only inside functions.
 import {
@@ -56,7 +57,7 @@ export async function eventSettingsPage(
   deps: EventRouteDeps,
   access: EventAccess,
   csrf: string,
-  notice: { readonly at: SettingsSection; readonly text: string } | null = null,
+  notice: Refused<SettingsSection> | null = null,
 ): Promise<string> {
   const { event, participation } = access;
   const { personId } = participation;
@@ -64,7 +65,7 @@ export async function eventSettingsPage(
   const open = editing && TAKES_PEOPLE.has(event.status);
   const title = titleFor(event, participation);
   const days = await eventRetention(deps.storage, access);
-  const mine: readonly [SettingsSection, Html | string][] = [
+  const mine: readonly Section<SettingsSection>[] = [
     [
       "in-my-calendar",
       html`${participation.inCalendar ? calendarAsForm(access, event.groupId === null ? null : await groupDefaultFor(deps.storage, event.groupId, personId), csrf) : ""}${inCalendarForm(event.id, participation.inCalendar, csrf)}`,
@@ -94,7 +95,7 @@ export async function eventSettingsPage(
         : "",
     ],
   ];
-  const everyones: readonly [SettingsSection, Html | string][] = [
+  const everyones: readonly Section<SettingsSection>[] = [
     ["whos-coming", open ? peopleShownSection(event, csrf) : ""],
     ["bringing", open ? bringingSection(event, csrf) : ""],
     ["line", open ? busyLineSection(event, csrf) : ""],
@@ -125,30 +126,20 @@ export async function eventSettingsPage(
       }),
     ],
   ];
-  const said = notice === null ? "" : html`<p class="error">${notice.text}</p>`;
-  // Someone may be told why a form not shown to them was refused: then it is said at the top.
-  const placed = [...mine, ...everyones].some(([id, body]) => id === notice?.at && body !== "");
-  const draw = (sections: readonly [SettingsSection, Html | string][]) =>
-    sections.map(([id, body]) =>
-      body === ""
-        ? ""
-        : html`<section id="${id}">${id === notice?.at ? said : ""}${body}</section>
-`,
-    );
-  return page(
-    c,
-    `Settings · ${title}`,
-    html`<p><a href="${EVENTS_PATH}/${event.id}">← ${title}</a></p>
-<h1>Settings</h1>
-${placed ? "" : said}
-<h2>Yours</h2>
-<p class="muted">Each person on it has their own.</p>
-${draw(mine)}
-<h2>The event's</h2>
-<p class="muted">${editing ? "These are for everyone on it." : "These are for everyone on it. Its organizers set them."}</p>
-${draw(everyones)}
+  return settingsFrame(c, {
+    of: { href: `${EVENTS_PATH}/${event.id}`, name: title },
+    mine: { note: "Each person on it has their own.", sections: mine },
+    everyones: {
+      heading: html`The event's`,
+      note: editing
+        ? "These are for everyone on it."
+        : "These are for everyone on it. Its organizers set them.",
+      sections: everyones,
+    },
+    last: html`
 ${editing && event.verifiedAt === null ? html`<p class="muted"><a href="${EVENTS_PATH}/${event.id}/delete">Delete it for everyone</a></p>` : ""}`,
-  );
+    notice,
+  });
 }
 
 /** Bringing someone (DESIGN §10 rc69), for the event's editors. */
