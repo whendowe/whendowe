@@ -48,7 +48,9 @@ export async function addVoteNote(
     params: [access.thread.id, access.personId],
   });
   if (Number(count?.n ?? 0) >= FEEDBACK_PER_PERSON_PER_EVENT)
-    throw new PlanInputError("That's a lot of notes already — perhaps edit the plan instead.");
+    throw new PlanInputError(
+      "That's a lot of notes already — perhaps suggest something else instead.",
+    );
   const id = (input.newId ?? (() => uuidv7()))();
   await storage.batch([
     {
