@@ -219,12 +219,17 @@ it("a question's typed people: the adder sees them, and the event it becomes kee
       ?.shown;
   expect(await on(mara.id, ann.id)).toEqual({ name: "Ann", email: "ann@example.org" });
   expect(await on(bo.id, ann.id)).toEqual({ name: "Ann", email: null });
-  // A handle of their own in the question isn't carried (each place has its own, rc21),
-  // and nor is an adder's view it ended.
-  expect(await on(mara.id, bo.id)).toEqual({
-    name: expect.stringMatching(/^Guest \d{4}$/),
-    email: null,
-  });
+  // rc73: a handle of their own in the question comes along as their own, so the adder's view
+  // it ended stays ended.
+  expect(await on(mara.id, bo.id)).toEqual({ name: "Bobo", email: null });
+  const [row] = await b.storage.query(
+    stmt(
+      "SELECT handle, added_by FROM event_participation WHERE canonical_event_id = ? AND person_id = ?",
+      eventId ?? "",
+      bo.id,
+    ),
+  );
+  expect(row).toEqual({ handle: "Bobo", added_by: null });
 });
 
 it("when the adder's account goes, nobody sees the address; the name given stays", async () => {
