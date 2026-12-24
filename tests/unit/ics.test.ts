@@ -126,13 +126,15 @@ describe("an event in the feed", () => {
     expect(body.endsWith("END:VCALENDAR\r\n")).toBe(true);
   });
 
-  it("refuses a stored value that isn't the shape it must be, rather than write it", () => {
-    expect(() => feed([{ ...ENTRY, rrule: "FREQ=WEEKLY\r\nATTENDEE:x" }])).toThrow(/rrule/);
-    expect(() => feed([{ ...ENTRY, url: 'https://x/"\r\nX:y' }])).toThrow(/url/);
-    expect(() => feed([{ ...ENTRY, id: "a\nb" }])).toThrow(/id/);
-    expect(() => feed([{ ...ENTRY, rrule: "FREQ=DAILY", tzid: "Europe/Prague\nX" }])).toThrow(
-      /tzid/,
-    );
+  it("leaves out an entry with a stored value that isn't the shape it must be, and keeps the rest", () => {
+    const alone = feed([ENTRY]);
+    for (const over of [
+      { rrule: "FREQ=WEEKLY\r\nATTENDEE:x" },
+      { url: 'https://x/"\r\nX:y' },
+      { id: "a\nb" },
+      { rrule: "FREQ=DAILY", tzid: "Europe/Prague\nX" },
+    ])
+      expect(feed([{ ...ENTRY, ...over }, ENTRY]), JSON.stringify(over)).toBe(alone);
   });
 
   it("renders the same input to the same bytes, so an unchanged feed keeps its ETag", () => {
