@@ -134,6 +134,12 @@ export async function browser(
   return open();
 }
 
+/**
+ * A page's words with its times as they read: without the marks each carries for the reader's
+ * clock (rc73), which tests/unit/whose-clock.test.ts checks.
+ */
+export const written = (page: string): string => page.replace(/<\/?time\b[^>]*>/g, "");
+
 export const post = (fields: Record<string, string>): RequestInit => ({
   method: "POST",
   headers: { "content-type": "application/x-www-form-urlencoded" },

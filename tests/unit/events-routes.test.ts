@@ -14,6 +14,7 @@ import { EMAIL_AGAIN_PATH } from "../../src/web/routes/account.js";
 import { CONFIRM_PATH, SIGN_IN_PATH } from "../../src/web/routes/auth.js";
 import { GROUPS_PATH, INVITE_PATH } from "../../src/web/routes/groups.js";
 import { loadMigrationSql } from "../conftest.js";
+import { written } from "../property/one-browser.js";
 
 // Event pages end to end (in-memory SQLite, recording mail). The centrepiece is
 // DESIGN §9 visibility integrity: each tier is checked on the event page, the group
@@ -146,9 +147,10 @@ it("a member creates an event; it shows on its page and in the group", async () 
   const h = await harness();
   const { dm, group } = await setup(h);
   const event = await createVia(h, dm, group);
-  const page = await text(h, event, dm);
+  const page = written(await text(h, event, dm));
   expect(page).toContain("Session 12: the Sunken Keep");
-  expect(page).toContain("Thu 20 Oct, 19:00–23:00 · Europe/Prague");
+  expect(page).toContain("<p>Thu 20 Oct, 19:00–23:00</p>");
+  expect(page).toContain("Times are in Prague.");
   expect(page).toContain("SECRET-NOTE"); // the organizer sees FULL
   expect(page).toContain("created it");
   expect(await text(h, group, dm)).toContain("Session 12: the Sunken Keep");
@@ -986,7 +988,7 @@ it("the edit form never shows a field the tier can't see, and saving keeps it", 
   const id = proposalIdOf(await text(h, event, dm));
   await act(h, event, dm, "proposal", { proposal: id, decision: "accept" });
 
-  const page = await text(h, event, dm);
+  const page = written(await text(h, event, dm));
   expect(page).toContain("📍 Bob&#39;s place");
   expect(page).toContain("<p>Thu 20 Oct, 20:00");
   expect(page).toContain("SECRET-NOTE: Bob is anxious"); // the notes survived both saves
@@ -1021,11 +1023,9 @@ it("a weekly series: described in words, its next dates listed, editable as a wh
     repeat: "FREQ=WEEKLY",
     until: "2101-12-31",
   });
-  const page = await text(h, event, dm);
+  const page = written(await text(h, event, dm));
   expect(page).toContain("↻ Every week, until 31 Dec 2101");
-  expect(page).toMatch(
-    /Next:<\/p><ul><li>Thu 20 Oct, 19:00–23:00 · Europe\/Prague<\/li><li>Thu 27 Oct, 19:00/,
-  );
+  expect(page).toMatch(/Next:<\/p><ul><li>Thu 20 Oct, 19:00–23:00<\/li><li>Thu 27 Oct, 19:00/);
   expect(await text(h, group, dm)).toContain("↻ Every week, until 31 Dec 2101");
 
   const form = await text(h, `${event}/edit`, dm);
@@ -1036,7 +1036,7 @@ it("a weekly series: described in words, its next dates listed, editable as a wh
   expect(
     (await submitEdit(h, event, dm, { ...NIGHT, repeat: "FREQ=WEEKLY;INTERVAL=2" })).status,
   ).toBe(303);
-  const after = await text(h, event, dm);
+  const after = written(await text(h, event, dm));
   expect(after).toContain("↻ Every 2 weeks");
   expect(after).toContain("<li>Thu 3 Nov, 19:00");
   expect(after).not.toContain("<li>Thu 27 Oct, 19:00");
@@ -1055,7 +1055,7 @@ it("a series is time: BUSY sees when it repeats, never what it is", async () => 
   const gran = await join(h, dm, group, "gran@example.org", "view", "BUSY");
   const event = await createVia(h, dm, group, { ...NIGHT, repeat: "FREQ=MONTHLY" });
   await submitEdit(h, event, dm, { ...NIGHT, repeat: "FREQ=YEARLY" });
-  const page = await text(h, event, gran);
+  const page = written(await text(h, event, gran));
   expect(page).toContain("↻ Every year");
   expect(page).toContain("<li>Fri 20 Oct, 19:00");
   expect(page).toContain("changed how it repeats from every month to every year"); // in her history too

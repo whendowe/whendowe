@@ -5,7 +5,7 @@ import { findOrCreatePerson } from "../../src/people/person.js";
 import { castVote, createPollThread } from "../../src/plans/plan.js";
 import { findThreadForMember } from "../../src/plans/thread.js";
 import { GRID_MAX_PEOPLE, PLANS_PATH } from "../../src/web/routes/plans.js";
-import { addAccount, type Browser, browser } from "../property/one-browser.js";
+import { addAccount, type Browser, browser, written } from "../property/one-browser.js";
 
 // Where it stands (DESIGN §10 *Asking when*, rc46): on the thread page, people down and the
 // options on the table across, each cell its answer; how many can come under each; the
@@ -43,7 +43,7 @@ async function poll(b: Browser, names: readonly string[]) {
   };
   const answer = async (personId: string, planId: string, a: "yes" | "ifneedbe" | "no") =>
     castVote(b.storage, await as(personId), { planId, answer: a, now: NOW, arrival: SIGNED_IN });
-  const page = async () => (await b.request(`${PLANS_PATH}/${threadId}`)).text();
+  const page = async () => written(await (await b.request(`${PLANS_PATH}/${threadId}`)).text());
   return { mara: mara.id, people, threadId, planIds, answer, page };
 }
 

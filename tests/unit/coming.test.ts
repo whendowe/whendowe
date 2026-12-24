@@ -26,6 +26,7 @@ import {
   home,
   nameActive,
   post,
+  written,
 } from "../property/one-browser.js";
 
 // A yes to the chosen time is Going (DESIGN §10 rc73): on a vote link and a shared link's claimed
@@ -114,7 +115,8 @@ async function asked(
     planId,
     as,
     eventIds,
-    page: async (path: string, from: Browser = phone) => (await from.request(path)).text(),
+    page: async (path: string, from: Browser = phone) =>
+      written(await (await from.request(path)).text()),
     choose: async () =>
       b.request(
         `${PLANS_PATH}/${threadId}/p/${planId}/accept`,
