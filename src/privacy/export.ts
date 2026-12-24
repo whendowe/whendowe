@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { z } from "zod";
+import { listPhones } from "../app-api/device.js";
 import type { StoragePort } from "../db/port.js";
 import { canSee } from "../events/participation.js";
 import { listFeeds, listKeptLinks, TIER_WORDS } from "../feeds/feed.js";
@@ -337,6 +338,14 @@ export async function exportPerson(storage: StoragePort, personId: string, now: 
         [personId],
       )
     ).map((e) => ({ ...e, all_day: e.all_day === 1 })),
+    // rc74: the phones you connected, never their keys; what they added is among the saved
+    // events above, or an event of yours since.
+    phones_connected: (await listPhones(storage, personId, now)).map((p) => ({
+      name: p.name,
+      connected_at: p.createdAt,
+      last_used: p.usedOn,
+      events_added_on_it: p.added,
+    })),
     // rc71: the instance's directory — the calendars you added as their organizer, what you
     // asked for that still waits (a suggestion for a curator, or a code to be found), whether
     // you're named a curator, and the calendars you left out of your Around here. Never the
