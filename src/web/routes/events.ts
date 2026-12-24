@@ -1695,6 +1695,12 @@ async function eventPage(
       : participation.editTier === "propose" && event.status === "scheduled"
         ? "Propose a change"
         : null;
+  // rc75: on a wide screen the event beside its people, then its notes beside its history; one
+  // after another below that, and with nobody to show. The parts are plain blocks, in rc73's order.
+  const [two, part, end] =
+    people.length === 0
+      ? ["", "", ""]
+      : [html`<div class="wd-two wd-roomy"><div>`, html`</div><div>`, html`</div></div>`];
 
   return page(
     c,
@@ -1709,7 +1715,7 @@ ${
     ? ""
     : html`<p class="attn">${cancelledFrom} cancelled this. It's still yours: cancel or delete it if you're not going.</p>`
 }
-<p>${whenTime(event)}</p>${clockLine([event])}
+${two}<p>${whenTime(event)}</p>${clockLine([event])}
 ${seriesSection(event, deps.now())}
 ${see("location") && event.location !== null ? html`<p>📍 ${event.location}</p>` : ""}
 ${see("description") && event.description !== null ? html`<p style="white-space:pre-wrap">${event.description}</p>` : ""}
@@ -1717,21 +1723,21 @@ ${deps.noMail === true ? tellCancelled(access, see("participants") && everyoneOn
 ${asked}
 ${await proposalsSection(deps, access, csrf)}
 ${requestSection(access, requests, csrf)}
-${answers.coming}
+${answers.coming}${part}
 ${people.length === 0 ? "" : peopleSection(access, people, csrf, participation.editTier === "edit" ? (add ?? "") : "", stopped === null ? null : { who: stopped, url: new URL(`${EVENTS_PATH}/${event.id}`, deps.publicBaseUrl).toString() }, deps.noMail === true, copied, unnamed, told)}
 ${answers.sendLinks}
 ${await suggestionsSection(deps, access, everyoneOn, csrf)}
 ${participation.editTier === "edit" ? "" : (add ?? "")}
-${await tellSection(deps, access, people, csrf)}
+${await tellSection(deps, access, people, csrf)}${part}
 ${answers.notes}
 <div style="display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 16px">
 ${change === null ? "" : html`<a href="${EVENTS_PATH}/${event.id}/edit">${change}</a>`}
 ${organizer}
 <a href="${eventSettingsPath(event.id)}">Settings</a>
-</div>
+</div>${part}
 <h2>History</h2>
 <ul>${recent.shown.map((h) => html`<li>${h.entry}</li>`)}</ul>${recent.note}
-<p class="muted"><a href="${EVENTS_PATH}/${event.id}/leave">Leave this event</a></p>`,
+<p class="muted"><a href="${EVENTS_PATH}/${event.id}/leave">Leave this event</a></p>${end}`,
   );
 }
 
