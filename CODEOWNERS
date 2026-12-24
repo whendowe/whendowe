@@ -2,6 +2,7 @@
 # Changes to these paths require the owner's review; everything else merges on green CI.
 /tests/property/    @AdamSaleh
 /tests/browser/     @AdamSaleh
+/mobile/tests/property/ @AdamSaleh
 /vitest.config.ts   @AdamSaleh
 /.github/           @AdamSaleh
 /migrations/        @AdamSaleh
