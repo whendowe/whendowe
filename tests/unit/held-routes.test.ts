@@ -65,7 +65,7 @@ it("pressed, it waits with Undo and no button to press again; a minute on, Undo 
   const done = await f.page();
   expect(done).toContain("<strong>Emailing vote links:</strong> Sent to 2 people.");
   expect(done).not.toContain("/undo");
-  expect(done).toContain('/links"><input'); // the button is back
+  expect(done).not.toContain('/links"><input'); // the first time only (rc73): then a reminder
   expect(await b.pass()).toBe(0); // and it never runs twice
 });
 

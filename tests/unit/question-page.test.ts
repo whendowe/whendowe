@@ -117,7 +117,9 @@ it("people named and none sent a link yet: sending it is the main button; sent, 
   expect(await b.pass()).toBe(1);
   const sent = await f.page();
   expect(mains(sent)).toEqual([]);
-  expect(sent).toContain("Email vote links</button>");
+  // rc73: that was the first time; from an hour on, who hasn't answered can be reminded.
+  expect(sent).not.toContain("Email vote links</button>");
+  expect(sent).toContain("They got a link less than an hour ago.");
 });
 
 it("without email, copying their links is the main button: one person's, or everyone's", async () => {
