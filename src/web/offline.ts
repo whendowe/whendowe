@@ -495,7 +495,7 @@ function waitingOn(key, body, line) {
         });
       })).then(function (taps) {
         if (taps.length === 0) return body.replace(COPY_MARK, line);
-        // What was said before the tap no longer is: "Thanks — your vote is saved".
+        // What was said before the tap no longer is: "Thanks — your answer is saved".
         var shown = body.replace(new RegExp("<!--wd:said-->[^]*?<!--/wd:said-->", "g"), "");
         taps.forEach(function (tap) { shown = draw(shown, tap.plan, tap.answer); });
         shown = shown.replace("<!--wd:waiting-->", TABLE_LINE);

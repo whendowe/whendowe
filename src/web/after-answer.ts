@@ -71,7 +71,7 @@ ${input.problem === null ? "" : html`<p class="error">${input.problem}</p>`}
 ${said.length === 0 ? html`<p>Your note isn't sent yet: your name sends it.</p>` : html`<p>Your answer isn't sent yet: your name sends it.</p><ul>${said}</ul>${clockLine(times)}`}
 <form class="stack" method="post" action="${input.action}">
   ${input.hidden.map(([k, v]) => html`<input type="hidden" name="${k}" value="${v}" />`)}
-  <p><label>Your name <span class="muted">(everyone in it sees this)</span><br />
+  <p><label>Your name <span class="muted">(everyone asked sees this)</span><br />
   <input name="name" value="${input.name}" maxlength="40" autocomplete="off" required autofocus /></label></p>
   <p><button class="primary" type="submit">${said.length === 0 ? "Send my note" : "Send my answer"}</button> <a href="${input.back}">Back without sending</a></p>
 </form>`;

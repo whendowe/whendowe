@@ -58,6 +58,14 @@ export function questionStep(
 }
 
 /**
+ * What a question's options are called where people read them (DESIGN §10 rc73): times while
+ * each is one event, options once one has several.
+ */
+export function timesWord(options: readonly { readonly length: number }[]): "times" | "options" {
+  return options.some((events) => events.length > 1) ? "options" : "times";
+}
+
+/**
  * How many of a question's decided events have been deleted for everyone since (rc73), for
  * its links to say so. A member counts only those that were for them; null is a shared link.
  */
@@ -465,7 +473,7 @@ export function normalizeWho(access: ThreadAccess, who: readonly string[]): stri
   const members = new Set(access.members.map((m) => m.personId));
   const picked = [...new Set(who)];
   for (const id of picked)
-    if (!members.has(id)) throw new PlanInputError("Choose people from this plan's members.");
+    if (!members.has(id)) throw new PlanInputError("Choose only people who are asked here.");
   if (picked.length === members.size) return [];
   return picked.sort();
 }
@@ -1275,10 +1283,11 @@ export async function questionThreadStatements(
 }> {
   const newId = input.newId ?? (() => uuidv7());
   if (input.options.length === 0) throw new PollInputError("Offer a time.");
+  const word = timesWord(input.options);
   if (input.options.length > MAX_OPTIONS)
-    throw new PollInputError(`Offer at most ${MAX_OPTIONS} options.`);
+    throw new PollInputError(`Offer at most ${MAX_OPTIONS} ${word}.`);
   const options = input.options.map((events) => {
-    if (events.length === 0) throw new PollInputError("Each option needs a time.");
+    if (events.length === 0) throw new PollInputError("Each one needs a time.");
     if (events.length > MAX_OPTION_EVENTS)
       throw new PollInputError(`An option can have at most ${MAX_OPTION_EVENTS} events.`);
     const parsed = events.map((e) =>
@@ -1301,7 +1310,7 @@ export async function questionThreadStatements(
       .sort()
       .join(" ");
   if (new Set(options.map(key)).size !== options.length)
-    throw new PollInputError("Two of the options are the same.");
+    throw new PollInputError(`Two of the ${word} are the same.`);
   const [first] = options[0] ?? [];
   const [firstAsked] = input.options[0] ?? [];
   if (first === undefined || firstAsked === undefined) throw new PollInputError("Offer a time.");

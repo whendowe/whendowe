@@ -82,7 +82,7 @@ import {
   type Preview,
   renderPage,
 } from "../layout.js";
-import { busyAssets, busyAttrs, busyClash, PLAN_STYLE, statusLine } from "../plan-editor.js";
+import { askedLine, busyAssets, busyAttrs, busyClash, PLAN_STYLE } from "../plan-editor.js";
 import type { AppEnv } from "../session.js";
 import {
   CALENDAR_ICON,
@@ -204,7 +204,7 @@ export function oneTime(onTable: readonly Plan[]): PlanEvent | null {
 }
 
 export function questionPreview(name: string, onTable: readonly Plan[]): Preview {
-  if (onTable.length === 0) return { title: name, description: "Nothing to vote on any more." };
+  if (onTable.length === 0) return { title: name, description: "Nothing to answer any more." };
   const one = oneTime(onTable);
   if (one !== null) return { title: name, description: `Does this work for you? ${whenText(one)}` };
   const times = onTable.map((p) => {
@@ -288,7 +288,7 @@ function respondPage(
     question =
       participation.responseKind === "accept"
         ? html`<p><strong>It's settled.</strong> The time is ${whenTime(event)}.</p>`
-        : html`<p><strong>Voting has closed.</strong> The time is ${whenTime(event)}.</p>`;
+        : html`<p><strong>Answering has closed.</strong> The time is ${whenTime(event)}.</p>`;
   } else {
     question = html`<p><strong>There's nothing to answer here any more.</strong></p>`;
   }
@@ -890,6 +890,7 @@ async function votePage(
           hidden: { t: token },
           on: access.members.find((m) => m.personId === access.personId)?.ownAnswersOnly === true,
           where: "here",
+          noMail,
         })
       : "";
   const onTable = plans.filter((p) => p.status === "on_table");
@@ -920,14 +921,14 @@ async function votePage(
     onTable.length === 0
       ? html`${
           over ??
-          html`<p><strong>There's nothing to vote on any more.</strong> Whatever was agreed is in the calendars of everyone in it.</p>`
+          html`<p><strong>There's nothing to answer any more.</strong> What was decided is in the calendars of the people it's for.</p>`
         }${coming}`
       : html`<form class="stack" method="post" action="${VOTE_PATH}">
   <input type="hidden" name="t" value="${token}" />
   ${answerPart(
     { ...access, tzid: access.thread.tzid, consensus: decidesByConsensus(access), noMail },
     onTable,
-    html`<p><label>Anything to add? <span class="muted">(optional — everyone in it sees it, e.g. "Thursday's bad next week")</span><br />
+    html`<p><label>Anything to add? <span class="muted">(optional — everyone asked sees it, e.g. "Thursday's bad next week")</span><br />
   <textarea name="note" rows="2" maxlength="500" class="wide"></textarea></label></p>`,
     html`<button type="submit">Add the note</button>`,
     new Map(),
@@ -944,10 +945,10 @@ async function votePage(
   )}
 </form>`;
   return linkPage(
-    "Your vote",
+    "Your answer",
     // The plan pages' look (rc19), so a link page and a plan page answer alike.
     html`${PLAN_STYLE}<div class="pl"${busyAttrs(own ? access.thread.tzid : null)}>${notice}<h1>${access.thread.name}</h1>${threadVerifiedLine(access.thread)}
-${nothingOn(decided, gone) ? "" : statusLine(questionStep(plans, false))}
+${over === null ? askedLine(questionStep(plans, false)) : ""}
 ${whatComesNext({ onTable, personId: access.personId, organizerId: access.thread.organizerId, members: access.members, consensus: decidesByConsensus(access) })}
 ${clockLine(onTable.length === 0 ? decided : timesOf(onTable, access.thread.tzid))}
 ${body}
@@ -1486,7 +1487,7 @@ export function registerRespondRoutes(app: Hono<AppEnv>, deps: RespondRouteDeps)
     const { access } = link;
     const notice =
       c.req.query("saved") === "1"
-        ? html`<!--wd:said--><p><strong>Thanks — your vote is saved.</strong> You can change it any time with this link.</p><!--/wd:said-->`
+        ? html`<!--wd:said--><p><strong>Thanks — your answer is saved.</strong> You can change it any time with this link.</p><!--/wd:said-->`
         : "";
     return c.html(
       await votePage(
@@ -1648,7 +1649,7 @@ async function threadAgreePage(
               ? "Someone said no, so it stays as it is."
               : "Not everyone answered in time, so it stays as it is."
         }</p>`
-      : html`<p><strong>${name(request.askedById)}</strong> asks everyone in it to agree to <strong>stop verifying answers here</strong>. It happens only if everyone says yes; one "no" keeps it as it is.</p>
+      : html`<p><strong>${name(request.askedById)}</strong> asks all of you to agree to <strong>stop verifying answers here</strong>. It happens only if everyone says yes; one "no" keeps it as it is.</p>
 ${mine === undefined ? "" : html`<p class="muted">You said ${mine.answer}. You can change it until it's decided.</p>`}
 <form method="post" action="${AGREE_PATH}">
   <input type="hidden" name="t" value="${token}" />
