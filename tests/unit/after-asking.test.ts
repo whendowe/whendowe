@@ -21,6 +21,7 @@ import {
   home,
   nameActive,
   post,
+  written,
 } from "../property/one-browser.js";
 
 // After asking (DESIGN §10 rc73), around the question's page: the Ask page's count and what it
@@ -254,7 +255,7 @@ it("a tap before the name is kept: the page asks for the name, and giving it sen
   expect(asked.headers.get("cache-control")).toBe("no-store");
   expect(asked.headers.get("referrer-policy")).toBe("no-referrer");
   expect(phone.writes).toBe(before);
-  const step = await asked.text();
+  const step = written(await asked.text());
   expect(step).toContain("<h2>What's your name?</h2>");
   expect(step).toContain("<li><strong>yes</strong> to Sat 10 Dec, 19:00–21:00</li>");
   expect(step).not.toContain("<b>Late</b>");

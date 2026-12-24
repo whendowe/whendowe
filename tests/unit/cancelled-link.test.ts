@@ -9,7 +9,7 @@ import { findThreadForMember } from "../../src/plans/thread.js";
 import { issueVoteLinks } from "../../src/plans/vote-link.js";
 import { decidedLines, decidedPart, nothingOn, VOTE_PATH } from "../../src/web/routes/respond.js";
 import { SHARE_PATH } from "../../src/web/routes/share.js";
-import { addAccount, type Browser, browser, post } from "../property/one-browser.js";
+import { addAccount, type Browser, browser, post, written } from "../property/one-browser.js";
 
 // A cancelled event says so on every link (DESIGN §10 rc73): a vote link, a shared link and
 // the question's own page say Cancelled in place of Decided, at the tier each may see; deleted
@@ -56,8 +56,8 @@ async function question(b: Browser) {
   const q = (t: string) => `?t=${encodeURIComponent(t)}`;
   const vt = votes.links.find((l) => l.personId === david.id)?.token ?? "";
   const thread = `/plans/${threadId}`;
-  const get = async (path: string) => (await b.request(path)).text();
-  const guest = async (path: string) => (await b.another().request(path)).text();
+  const get = async (path: string) => written(await (await b.request(path)).text());
+  const guest = async (path: string) => written(await (await b.another().request(path)).text());
   const csrf = async () => /name="csrf" value="([^"]+)"/.exec(await get(thread))?.[1] ?? "";
   const event = `/events/${String(row?.id)}`;
   return {

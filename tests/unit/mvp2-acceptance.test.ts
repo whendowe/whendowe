@@ -7,6 +7,7 @@ import type { MailMessage } from "../../src/mail/port.js";
 import { createApp, heldRunners } from "../../src/web/app.js";
 import type { AuthDeps } from "../../src/web/routes/auth.js";
 import { loadMigrationSql } from "../conftest.js";
+import { written } from "../property/one-browser.js";
 
 // MVP-2's acceptance test (DESIGN §15): "when do we play?" is answered without anyone
 // installing anything. WORKFLOWS US-14, the D&D table, end to end over HTTP:
@@ -168,10 +169,11 @@ it("US-14: the D&D table finds a date and says who's coming — players never si
   for (const email of players)
     expect(sent.filter((m) => m.to === email && m.subject.startsWith("Agreed:"))).toHaveLength(1);
   const event = `/events/${/href="\/events\/([0-9a-f-]+)"/.exec(await dmGet(thread))?.[1] ?? "none"}`;
-  expect(await dmGet(event)).toContain("Tue 8 Nov, 18:00–22:00 · Europe/Prague");
+  expect(written(await dmGet(event))).toContain("<p>Tue 8 Nov, 18:00–22:00</p>");
+  expect(await dmGet(event)).toContain("Times are in Prague.");
   // A player's old link finds nothing left to vote on: it leads with what was decided (rc62).
   const late = lastLinkTo("ann@example.org", "/vote");
-  expect(await (await asPlayer(late)).text()).toContain(
+  expect(written(await (await asPlayer(late)).text())).toContain(
     "<strong>Decided:</strong> Tue 8 Nov, 18:00–22:00",
   );
 
