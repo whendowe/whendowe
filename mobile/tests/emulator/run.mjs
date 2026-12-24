@@ -98,6 +98,25 @@ function calendars() {
       ),
     );
 }
+/** Android's own list of what is in one calendar, a line for each. */
+const eventsIn = (calendar) =>
+  phone(
+    `content query --uri content://com.android.calendar/events --projection _id:title:eventLocation:dtstart:dtend:deleted --where calendar_id=${calendar}`,
+  ).trim();
+/**
+ * Add an event as another app does. `content` splits each value at its colons, takes a backslash
+ * for an escape, and says what it refuses on stdout with exit code 0: silence is the only yes.
+ */
+function insertEvent(values) {
+  const binds = Object.entries(values).map(([column, [type, value]]) => {
+    const escaped = String(value).replace(/[\\:]/g, "\\$&");
+    return `--bind '${column}:${type}:${escaped.replaceAll("'", "'\\''")}'`;
+  });
+  const said = phone(
+    `content insert --uri content://com.android.calendar/events ${binds.join(" ")} 2>&1`,
+  );
+  if (said.trim() !== "") throw new Error(`content insert: ${said.trim().split("\n").at(-1)}`);
+}
 const ours = () => calendars().filter((c) => c.calendar_displayName === "WhenDoWe");
 function must(holds, what) {
   if (!holds) throw new Error(what);
@@ -174,17 +193,20 @@ try {
 
   // Another app adds an event: the shell is one, and no sync adapter.
   const start = Math.floor(Date.now() / 3_600_000) * 3_600_000 + 7 * 86_400_000;
-  phone(
-    [
-      "content insert --uri content://com.android.calendar/events",
-      `--bind calendar_id:i:${calendar._id}`,
-      "--bind title:s:'Concert from another app'",
-      "--bind eventLocation:s:'Lucerna, Prague'",
-      "--bind description:s:https://example.org/concert",
-      `--bind dtstart:l:${start}`,
-      `--bind dtend:l:${start + 7_200_000}`,
-      "--bind eventTimezone:s:Europe/Prague",
-    ].join(" "),
+  insertEvent({
+    calendar_id: ["i", calendar._id],
+    title: ["s", "Concert from another app"],
+    eventLocation: ["s", "Lucerna, Prague"],
+    description: ["s", "https://example.org/concert"],
+    dtstart: ["l", start],
+    dtend: ["l", start + 7_200_000],
+    eventTimezone: ["s", "Europe/Prague"],
+  });
+  const inIt = eventsIn(calendar._id);
+  console.log(inIt);
+  must(
+    inIt.includes("title=Concert from another app"),
+    "Android has the event the other app added",
   );
   // Left and come back to, as someone does who added it in the other app.
   phone("input keyevent KEYCODE_HOME");
