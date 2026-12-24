@@ -11,6 +11,7 @@ import {
   PollInputError,
   validateCandidates,
 } from "../events/poll.js";
+import { endInRange, inRange } from "../events/range.js";
 import { type Arrival, arrivalOf } from "../events/response.js";
 import { uuidv7 } from "../ids.js";
 import type { GroupMembership } from "../people/group.js";
@@ -302,6 +303,13 @@ const PLAN_COLUMNS = `p.id, p.thread_id, p.author_id, p.name, p.message, p.answe
   p.question_id, p.status, p.replaced_by, p.decided_by, p.decided_at, p.sent_at, p.created_at,
   p.updated_at`;
 
+/**
+ * Whether a stored time is one an option may have. A question draws every week from its first
+ * day to its last, so one stored before events.ts refused such years is left out: it would cost
+ * the whole page, and accepting it would make an event nothing can show.
+ */
+const drawable = (e: PlanEventLike) => inRange(e.startLocal) && endInRange(e.endLocal);
+
 function toPlanEvent(row: z.infer<typeof eventRowSchema>): PlanEvent {
   return {
     sid: row.sid,
@@ -367,6 +375,7 @@ export async function listPlans(storage: StoragePort, access: ThreadAccess): Pro
     events: events
       .filter((e) => e.plan_id === p.id)
       .map(toPlanEvent)
+      .filter(drawable)
       .sort(byTime),
     votes: votes
       .filter((v) => v.plan_id === p.id)
@@ -427,6 +436,7 @@ export async function agreedEvents(
         who: whoSchema.parse(JSON.parse(r.who)),
       };
     })
+    .filter(drawable)
     .sort(byTime);
 }
 
@@ -934,7 +944,8 @@ async function accept(
   const plans = await listPlans(storage, access);
   const plan = plans.find((p) => p.id === planId);
   if (plan === undefined || plan.status === "draft") return { kind: "invalid" };
-  if (plan.status !== "on_table") return { kind: "closed" };
+  // Nothing left of it that can be drawn: there is nothing to accept.
+  if (plan.status !== "on_table" || plan.events.length === 0) return { kind: "closed" };
 
   const replaced = alternativesOf(
     plan,
