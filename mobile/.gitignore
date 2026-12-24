@@ -1,0 +1,11 @@
+node_modules/
+.expo/
+.hegel/
+# Made by `expo prebuild` from app.config.ts; never edited by hand, so never committed.
+android/
+ios/
+expo-env.d.ts
+*.apk
+*.aab
+*.keystore
+*.jks
