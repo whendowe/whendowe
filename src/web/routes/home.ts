@@ -33,6 +33,7 @@ import { type AskDraft, listAskDrafts } from "../../plans/ask.js";
 import { listPlans } from "../../plans/plan.js";
 import { decidesByConsensus, findThreadForMember, listThreadsFor } from "../../plans/thread.js";
 import { dayLabel } from "../../plans/weeks.js";
+import { ADD_ANCHOR, addToWhenDoWe } from "../bookmarklet.js";
 import { BUSY_PATH, DIRECTORY_PATH, EVENTS_PATH, type Html, html } from "../layout.js";
 import type { AppEnv, SignedIn } from "../session.js";
 import {
@@ -93,6 +94,8 @@ export function showOf(query: string | undefined): Show {
 export interface HomeDeps {
   readonly storage: StoragePort;
   readonly now: () => string;
+  /** rc61: the instance's own address, which Add to WhenDoWe opens. */
+  readonly publicBaseUrl: string;
 }
 
 /** Home's look; a group's page takes its day headings and rows from it (rc72 C3). */
@@ -385,9 +388,11 @@ async function whatsOnList(deps: HomeDeps, me: SignedIn, view: HomeView): Promis
     : html`<p data-clash-toggle="${hidden}"${hidden === 0 ? " hidden" : ""}><a href="${WHATS_ON_VIEW}&amp;clashes=1${known}${aroundQ}">Show what clashes</a> <span class="muted" data-clash-count>(${
         hidden === 1 ? "1 event overlaps" : `${hidden} events overlap`
       } something of yours)</span></p>`;
+  // rc61: under the list, for the events no calendar has.
+  const add = addToWhenDoWe(deps.publicBaseUrl);
   // Said only to who has saved something (rc61): the page is true either way.
   const saved = ahead.length > 0 || all.some((e) => e.calendarId === SAVED);
-  const intro = html`<p class="muted intro">From now to ${reach}, from the calendars you and your groups follow${saved ? " and the events you saved" : ""}, when you're free: what overlaps something of yours is left out. <a href="${FOLLOWING_PATH}">Calendars you follow</a></p>`;
+  const intro = html`<p class="muted intro">From now to ${reach}, from the calendars you and your groups follow${saved ? " and the events you saved" : ""}, when you're free: what overlaps something of yours is left out. <a href="${FOLLOWING_PATH}">Calendars you follow</a> · <a href="#${ADD_ANCHOR}">Add an event from a page</a></p>`;
   const noscript = google
     ? html`<noscript><p class="small muted">Without JavaScript, your Google busy times aren't counted.</p></noscript>`
     : "";
@@ -400,9 +405,9 @@ async function whatsOnList(deps: HomeDeps, me: SignedIn, view: HomeView): Promis
     ? html`<p class="around"><a href="${WHATS_ON_VIEW}${clashes}${known}${keep}">Hide what's around here</a> <span class="muted">· from <a href="${DIRECTORY_PATH}">the instance's directory</a></span></p>`
     : html`<p class="around"><a href="${WHATS_ON_VIEW}${clashes}${known}&amp;around=1${keep}">Show what's around here</a> <span class="muted">· public calendars this instance lists, that you don't follow</span></p>`;
   if (all.length === 0)
-    return html`${ahead.length === 0 ? "" : html`${FOLLOW_STYLE}${STYLE}`}${head(me, "on")}${intro}${noscript}${around}<p class="muted">Nothing on from now to ${reach} from the calendars you follow${saved ? " or the events you saved" : ""}${view.around ? " or around here" : ""}.</p>${aheadPart(ahead, now, ctx)}`;
+    return html`${ahead.length === 0 ? "" : html`${FOLLOW_STYLE}${STYLE}`}${head(me, "on")}${intro}${noscript}${around}<p class="muted">Nothing on from now to ${reach} from the calendars you follow${saved ? " or the events you saved" : ""}${view.around ? " or around here" : ""}.</p>${aheadPart(ahead, now, ctx)}${add}`;
   if (base.length === 0)
-    return html`${head(me, "on")}${intro}${people}${around}<p class="muted">Nobody whose answer you may read is going to anything from now to ${reach}.</p>`;
+    return html`${head(me, "on")}${intro}${people}${around}<p class="muted">Nobody whose answer you may read is going to anything from now to ${reach}.</p>${add}`;
   const range = busyRange(now, until);
   // rc72: the list, or the same rows as a calendar, under the same settings.
   const here = `${WHATS_ON_VIEW}${clashes}${known}${view.around ? "&around=1" : ""}`;
@@ -430,7 +435,7 @@ ${around}
     ahead.length === 0
       ? ""
       : html`<div data-view="list"${seen === "list" ? "" : " hidden"}>${aheadPart(ahead, now, ctx)}</div>`
-  }</div>${whatsOnBusyAssets()}${viewAssets()}`;
+  }</div>${add}${whatsOnBusyAssets()}${viewAssets()}`;
 }
 
 /**
@@ -721,7 +726,8 @@ export async function homeList(deps: HomeDeps, me: SignedIn, view: HomeView): Pr
       ? // rc62: an empty list offers the starts, Ask when being the page's one primary button.
         html`<p class="muted">Nothing planned yet. Events you create, or are added to, show up here.</p>
 <ul class="starts"><li><strong>Ask when</strong>, above: offer some dates and send one link, and everyone says which work.</li>
-<li><a href="${FOLLOWING_PATH}">Follow a calendar</a>: a dance school's classes or a venue's programme, beside your own.</li></ul>`
+<li><a href="${FOLLOWING_PATH}">Follow a calendar</a>: a dance school's classes or a venue's programme, beside your own.</li>
+<li><a href="${WHATS_ON_VIEW}#${ADD_ANCHOR}">Add to WhenDoWe</a>: a button for your browser that saves the event on the page you're reading.</li></ul>`
       : days.length === 0
         ? html`<p class="muted">Nothing in the next ${LIST_DAYS} days.</p>`
         : days.map(
