@@ -3046,6 +3046,11 @@ ${pollForm(`/groups/${membership.group.id}/polls`, csrf, values, error, html`${a
     const notices = outcomes.flatMap((o) => (o.notice === null ? [] : [o.notice]));
     if (notices.length === 0) return c.redirect(`${EVENTS_PATH}/${access.event.id}`, 303);
     const status = outcomes.find((o) => o.status !== 200)?.status ?? 200;
+    if (broughtLinks.length > 0) {
+      // Their links are on this page: keep it out of caches and Referer headers (rc36).
+      c.header("Cache-Control", "no-store");
+      c.header("Referrer-Policy", "no-referrer");
+    }
     return c.html(
       await eventPage(
         c,
