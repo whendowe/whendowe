@@ -173,3 +173,12 @@ it("with no email, whoever brought someone is shown their link once, to send the
   expect(page).toMatch(/\/respond\?t=[A-Za-z0-9_-]+/);
   expect(ann.sent).toEqual([]);
 });
+
+it("a page showing a brought person's link is kept out of caches and Referer headers", async () => {
+  const { b, eventId } = await setUp({ noMail: true });
+  await say(b("bea"), eventId, "going");
+  const res = await bring(b("bea"), eventId, "tom@example.org");
+  expect(await res.text()).toMatch(/\/respond\?t=[A-Za-z0-9_-]+/);
+  expect(res.headers.get("cache-control")).toBe("no-store");
+  expect(res.headers.get("referrer-policy")).toBe("no-referrer");
+});
