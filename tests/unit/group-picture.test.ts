@@ -19,7 +19,7 @@ import {
   post,
 } from "../property/one-browser.js";
 
-// rc68 R5 (DESIGN §10 *A different picture in a group*): on a group's page, "Your picture in
+// rc68 R5 (DESIGN §10 *A different picture in a group*): in a group's settings, "Your picture in
 // this group" — the account's, one of its own, or none. The group's choice holds in its members
 // and in the events and questions that belong to it; everywhere else, and in the header, the
 // account's picture is shown. Leaving the group takes its picture with the membership.
@@ -108,7 +108,7 @@ it("its own picture in one group, none in another; the account's everywhere else
   const at = (g: string) => `${GROUPS_PATH}/${g}/picture`;
   const res = await upload(f.lea, at(f.groups.table), photo(0x22));
   expect(res.status).toBe(303);
-  expect(res.headers.get("location")).toBe(`${GROUPS_PATH}/${f.groups.table}#picture`);
+  expect(res.headers.get("location")).toBe(`${GROUPS_PATH}/${f.groups.table}/settings#picture`);
   const none = await f.lea.request(
     `${at(f.groups.band)}/choice`,
     post({ csrf: (await home(f.lea)).csrf, choice: "none" }),
@@ -121,12 +121,12 @@ it("its own picture in one group, none in another; the account's everywhere else
   const table = now.table ?? "";
   expect((await f.mara.request(`/picture/${table}`)).status).toBe(200);
 
-  // Her group page says which she chose, with the upload for another.
-  const page = await (await f.lea.request(`${GROUPS_PATH}/${f.groups.table}`)).text();
-  expect(page).toContain('<h2 id="picture">Your picture in this group</h2>');
+  // Her settings there say which she chose, with the upload for another.
+  const page = await (await f.lea.request(`${GROUPS_PATH}/${f.groups.table}/settings`)).text();
+  expect(page).toContain("<h3>Your picture in this group</h3>");
   expect(page).toMatch(/value="own" checked \/> <img class="wd-namepic" src="\/picture\//);
   expect(page).toContain("Another picture for this group");
-  const bandPage = await (await f.lea.request(`${GROUPS_PATH}/${f.groups.band}`)).text();
+  const bandPage = await (await f.lea.request(`${GROUPS_PATH}/${f.groups.band}/settings`)).text();
   expect(bandPage).toContain('value="none" checked');
   expect(bandPage).not.toContain('value="own"');
 
@@ -230,7 +230,7 @@ it("an upload anywhere else, refused or from outside the group, changes nothing"
     const page = await res.text();
     const error = /<p class="error">([^<]*)<\/p>/.exec(page)?.[1] ?? "";
     expect(error.replaceAll("&#39;", "'")).toContain(says);
-    expect(page).toContain('<h2 id="picture">Your picture in this group</h2>');
+    expect(page).toContain("<h3>Your picture in this group</h3>");
   }
 
   // Someone not in the group: the group isn't there for them.
