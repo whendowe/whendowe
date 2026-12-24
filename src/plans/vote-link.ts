@@ -55,6 +55,8 @@ export async function issueVoteLinks(
      * working ("Make links for everyone without one"). A live link counts as throttled.
      */
     readonly missing?: boolean;
+    /** rc73: only for people who haven't answered every option on the table (a reminder). */
+    readonly unanswered?: boolean;
   },
 ): Promise<IssueVoteLinksResult> {
   if (access.thread.organizerId !== access.personId) return { kind: "forbidden" };
@@ -75,6 +77,9 @@ export async function issueVoteLinks(
               AND (? IS NULL OR m.person_id = ?)
               AND (? = 0 OR (m.own_answers_only = 0
                              AND (SELECT t.verified_at FROM plan_thread t WHERE t.id = m.thread_id) IS NULL))
+              AND (? = 0 OR EXISTS (SELECT 1 FROM plan q WHERE q.thread_id = m.thread_id AND q.status = 'on_table'
+                              AND NOT EXISTS (SELECT 1 FROM plan_vote v
+                                               WHERE v.plan_id = q.id AND v.person_id = m.person_id)))
             ORDER BY p.email`,
       params: [
         access.thread.id,
@@ -83,6 +88,7 @@ export async function issueVoteLinks(
         input.only ?? null,
         // rc42: nobody copies a link for someone who takes answers only from their own email.
         input.copy === true ? 1 : 0,
+        input.unanswered === true ? 1 : 0,
       ],
     })
   ).map((row) => recipientRowSchema.parse(row));
@@ -122,13 +128,36 @@ export async function issueVoteLinks(
   return { kind: "issued", links, throttled: recipients.length - links.length };
 }
 
-/** Whether anyone here was ever given a vote link, mailed or copied: the question went out. */
-export async function anyVoteLink(storage: StoragePort, access: ThreadAccess): Promise<boolean> {
+/** When a person's vote link was made, and until when it works. */
+export interface VoteLinkTimes {
+  readonly madeAt: string;
+  readonly until: string;
+}
+
+const linkRowSchema = z.object({
+  person_id: z.string(),
+  created_at: z.string(),
+  expires_at: z.string(),
+});
+
+/**
+ * Who here was ever given a vote link, mailed or copied, and when: with any, the question went
+ * out. The latest for each person, as a new one replaces the last.
+ */
+export async function voteLinkTimes(
+  storage: StoragePort,
+  access: ThreadAccess,
+): Promise<ReadonlyMap<string, VoteLinkTimes>> {
   const rows = await storage.query({
-    sql: "SELECT 1 AS ok FROM plan_vote_token WHERE thread_id = ? LIMIT 1",
+    sql: "SELECT person_id, created_at, expires_at FROM plan_vote_token WHERE thread_id = ?",
     params: [access.thread.id],
   });
-  return rows.length > 0;
+  return new Map(
+    rows.map((row) => {
+      const r = linkRowSchema.parse(row);
+      return [r.person_id, { madeAt: r.created_at, until: r.expires_at }];
+    }),
+  );
 }
 
 /**

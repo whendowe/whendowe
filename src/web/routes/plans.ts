@@ -11,10 +11,18 @@ import {
   UnreachableAddressError,
 } from "../../events/participation.js";
 import { type Answer, answerSchema } from "../../events/poll.js";
-import { SIGNED_IN } from "../../events/response.js";
+import { RESPONSE_RESEND_INTERVAL_MS, SIGNED_IN } from "../../events/response.js";
 import { decidedEntries } from "../../feeds/feed.js";
 import type { FeedEntry } from "../../feeds/ics.js";
-import { type HeldAction, type HeldRunner, heldOn, holdAction, undoHeld } from "../../held.js";
+import {
+  dailyAgain,
+  type HeldAction,
+  type HeldRunner,
+  heldOn,
+  holdAction,
+  holdDaily,
+  undoHeld,
+} from "../../held.js";
 import { MailCapReachedError } from "../../mail/capped.js";
 import type { MailPort } from "../../mail/port.js";
 import type { CapabilityConfig } from "../../people/capability.js";
@@ -68,15 +76,17 @@ import {
   setThreadVerified,
   type ThreadAccess,
   ThreadInputError,
+  type ThreadMember,
   type ThreadRequest,
   type UnsentThreadReceipt,
 } from "../../plans/thread.js";
 import {
-  anyVoteLink,
   issueVoteLinks,
   revokeUndeliveredVoteLink,
   setThreadOwnAnswersOnly,
   VOTE_LINK_TTL_MS,
+  type VoteLinkTimes,
+  voteLinkTimes,
 } from "../../plans/vote-link.js";
 import {
   addDays,
@@ -106,6 +116,7 @@ import {
   stoppedInPair,
   stoppedLine,
 } from "../../privacy/suppression.js";
+import { together } from "../change-words.js";
 import { heldWait } from "../held-reload.js";
 import {
   type CopiedLinks,
@@ -242,8 +253,8 @@ interface View {
   readonly noMail: boolean;
   /** rc62: vote links this very request made, shown once in their rows. */
   readonly copied: CopiedLinks;
-  /** rc73: someone here was given a vote link, so the question went out. */
-  readonly linked: boolean;
+  /** rc73: who here was given a vote link, and when; with any, the question went out. */
+  readonly linked: ReadonlyMap<string, VoteLinkTimes>;
   /** rc73: this page answers a POST, so it doesn't show itself anew. */
   readonly posted: boolean;
   /** rc73: once nothing is on the table, the decided events as the viewer may see them. */
@@ -308,7 +319,9 @@ async function load(deps: PlanRouteDeps, access: ThreadAccess, me: SignedIn): Pr
     copied: NO_COPIES,
     // Only the organizer's page asks: it says whether there is still something to send.
     linked:
-      access.thread.organizerId === access.personId && (await anyVoteLink(deps.storage, access)),
+      access.thread.organizerId === access.personId
+        ? await voteLinkTimes(deps.storage, access)
+        : new Map(),
     posted: false,
     decided,
     several: false,
@@ -632,7 +645,7 @@ function answersGrid(v: View, shows: Stands): Html | "" {
       : html`<p class="small muted">Not answered yet: ${waiting.map(memberName).join(", ")}</p>`
   }`;
   const section = (grid: Html) =>
-    html`<section class="stands">${answersPart(v, options, shows, grid)}${waitingLine}${chooseButton(v, options, lead)}</section>`;
+    html`<section class="stands">${answersPart(v, options, shows, grid)}${waitingLine}${nudgeSection(v)}${chooseButton(v, options, lead)}</section>`;
   if (people.length > GRID_MAX_PEOPLE) {
     const n = people.length;
     const pct = (k: number) => `${Math.round((k / n) * 100)}%`;
@@ -726,7 +739,7 @@ function mainOf(v: View): Main | null {
   if (members.every((m) => m.personId === me))
     return t.verifiedAt === null && v.shareUntil === null ? "share" : null;
   if (options.some((p) => p.votes.some((x) => x.personId !== me))) return "choose";
-  return v.linked || t.sharedAt !== null || v.stopped !== null ? null : "send";
+  return v.linked.size > 0 || t.sharedAt !== null || v.stopped !== null ? null : "send";
 }
 
 /** `class="primary"` on the main button, for a button's tag; nothing on any other. */
@@ -746,6 +759,82 @@ function chooseButton(v: View, options: readonly Plan[], lead: string | null): H
   return html`<form method="post" action="${planPath(t.id, p.id)}/accept"><input type="hidden" name="csrf" value="${v.csrf}" /><button${primary(v, "choose")} type="submit">Choose ${p.letter ?? ""} · ${optionLabel(p)}</button></form>
 <p class="small muted">${v.noMail ? "Everyone in it sees the result here." : "Choosing emails everyone in it the result."} You'll have a minute to undo it.</p>`;
 }
+
+/**
+ * rc73: what the organizer can do about who hasn't answered every option on the table. By
+ * email, a reminder to those of them whose last link is over an hour old, at most once a day;
+ * or from when, and why not now. With no email, a line to paste. Null when there is nobody to
+ * remind, or before the question went out (Email vote links, or their own links, do that).
+ */
+type Nudge =
+  | { readonly kind: "email"; readonly people: readonly ThreadMember[] }
+  | { readonly kind: "later"; readonly why: "reminded" | "linked"; readonly from: string }
+  | { readonly kind: "copy"; readonly text: string };
+
+function nudgeOf(v: View): Nudge | null {
+  const { thread: t, members, personId: me } = v.access;
+  const options = v.plans.filter((p) => p.status === "on_table");
+  if (t.organizerId !== me || options.length === 0 || v.stopped !== null) return null;
+  const waiting = members.filter(
+    (m) =>
+      m.personId !== me &&
+      !m.guest &&
+      options.some((p) => !p.votes.some((x) => x.personId === m.personId)),
+  );
+  if (v.noMail) {
+    // The line says there is a link further up, so only while there is one that works.
+    const works = [...v.linked.values()].some((l) => l.until > v.now);
+    if (v.shareUntil === null && (waiting.length === 0 || !works)) return null;
+    const whom = waiting.length === 0 ? "" : ` for ${together(waiting.map(memberName))}`;
+    return {
+      kind: "copy",
+      text: `“${t.name}”: still waiting${whom === "" ? " for some answers" : whom}. The link is further up.`,
+    };
+  }
+  if (v.linked.size === 0 || waiting.length === 0) return null;
+  const ran = v.held.find((h) => h.kind === "remind" && h.takenAt !== null)?.takenAt ?? null;
+  if (ran !== null) return { kind: "later", why: "reminded", from: dailyAgain(ran) };
+  // When their link is an hour old: before that no other goes out (issueVoteLinks).
+  const from = (m: ThreadMember) => {
+    const made = v.linked.get(m.personId)?.madeAt;
+    return made === undefined
+      ? v.now
+      : new Date(Date.parse(made) + RESPONSE_RESEND_INTERVAL_MS).toISOString();
+  };
+  const people = waiting.filter((m) => from(m) <= v.now);
+  return people.length > 0
+    ? { kind: "email", people }
+    : { kind: "later", why: "linked", from: waiting.map(from).sort()[0] ?? v.now };
+}
+
+/** A moment as the page writes it, never a minute too early. */
+const fromMinute = (v: View, at: string) =>
+  instant(v, new Date(Math.ceil(Date.parse(at) / 60_000) * 60_000).toISOString());
+
+/** Why a reminder can't go out now, and from when it can. */
+const notYet = (v: View, n: Extract<Nudge, { kind: "later" }>) =>
+  n.why === "reminded"
+    ? `A reminder goes out at most once a day: the next can from ${fromMinute(v, n.from)}.`
+    : `They got a link less than an hour ago. You can remind them from ${fromMinute(v, n.from)}.`;
+
+/** rc73: under who hasn't answered, the reminder, never the page's main button. */
+function nudgeSection(v: View): Html | "" {
+  const n = nudgeOf(v);
+  if (n === null) return "";
+  if (n.kind === "copy")
+    return html`<details class="nudge"><summary>Copy a reminder</summary>${shareBox("Reminder to paste", n.text)}</details>${
+      // Whatever shows a link below brings the same script, which wires this box too.
+      v.sharedUrl === null && v.copied.urls.size === 0 ? SHARE_BUTTONS : ""
+    }`;
+  if (v.held.some((h) => MAILS_LINKS.has(h.kind) && h.takenAt === null)) return "";
+  if (n.kind === "later") return html`<p class="small muted">${notYet(v, n)}</p>`;
+  const count = n.people.length;
+  return html`<form method="post" action="${threadPath(v.access.thread.id)}/remind"><input type="hidden" name="csrf" value="${v.csrf}" /><button type="submit">Remind ${count} ${count === 1 ? "person" : "people"} by email</button></form>
+<p class="small muted">${together(n.people.map(memberName))} ${count === 1 ? "hasn't" : "haven't"} answered everything. You'll have a minute to undo it, and can do it once a day.</p>`;
+}
+
+/** What is held that emails people here their vote links. */
+const MAILS_LINKS: ReadonlySet<HeldAction["kind"]> = new Set(["vote_links", "remind"]);
 
 function planRow(v: View, p: Plan): Html {
   const ans = baseOf(v, p);
@@ -991,6 +1080,8 @@ function heldWhat(v: View, h: HeldAction): string {
   switch (h.kind) {
     case "vote_links":
       return "Emailing vote links";
+    case "remind":
+      return "Emailing a reminder";
     case "choose": {
       const id = chooseArgs.safeParse(h.args).data?.planId;
       const p = v.plans.find((x) => x.id === id);
@@ -1105,6 +1196,8 @@ ${
       v.stopped === null &&
       // rc60: no email; each member's own link is copied below instead.
       !v.noMail &&
+      // rc73: for the first time; from then on, a reminder to who hasn't answered.
+      v.linked.size === 0 &&
       !v.held.some((h) => h.kind === "vote_links" && h.takenAt === null)
         ? html`<form method="post" action="${threadPath(t.id)}/links"><input type="hidden" name="csrf" value="${v.csrf}" /><button${primary(v, "send")} type="submit">Email vote links</button></form>`
         : ""
@@ -1943,6 +2036,31 @@ export function registerPlanRoutes(app: Hono<AppEnv>, deps: PlanRouteDeps): void
     return c.redirect(threadPath(r.access.thread.id), 303);
   });
 
+  // rc73: a reminder by email, to who hasn't answered: held like the links, once a day.
+  app.post(`${PLANS_PATH}/:thread/remind`, async (c) => {
+    const r = await posting(c);
+    if (r instanceof Response) return r;
+    const { access, me } = r;
+    const refuse = (message: string, status: 403 | 409 = 409) =>
+      renderThread(c, access, me, message, status);
+    if (access.thread.organizerId !== access.personId)
+      return refuse("Only the organizer sends reminders.", 403);
+    if (deps.noMail === true)
+      return refuse("This instance doesn't send email. Copy a reminder instead.");
+    const v = await load(deps, access, me);
+    const n = nudgeOf(v);
+    if (n === null || n.kind === "copy") return refuse("There's nobody to remind by email here.");
+    if (n.kind === "later") return refuse(notYet(v, n));
+    // Asked of the storage too, so two presses at once hold one.
+    await holdDaily(deps.storage, {
+      actorId: access.personId,
+      threadId: access.thread.id,
+      kind: "remind",
+      now: deps.now(),
+    });
+    return c.redirect(threadPath(access.thread.id), 303);
+  });
+
   // rc46: Undo, while no pass has taken it. Too late, the page says so beside what happened.
   app.post(`${PLANS_PATH}/:thread/held/:id/undo`, async (c) => {
     const r = await posting(c);
@@ -2564,17 +2682,20 @@ ${
 /**
  * rc46: emailing vote links, as the scheduled pass runs it a minute after the press. The
  * button's checks are made again — the person may have left, the plans may be decided — and
- * the line it returns is what the organizer reads on the thread.
+ * the line it returns is what the organizer reads on the thread. rc73: as a reminder, the same
+ * only to those who still haven't answered every option on the table.
  */
-export function voteLinksRunner(deps: PlanRouteDeps): HeldRunner {
+export function voteLinksRunner(deps: PlanRouteDeps, reminder = false): HeldRunner {
   return async ({ actorId, threadId, now }) => {
     const access =
       threadId === null ? null : await findThreadForMember(deps.storage, threadId, actorId);
     if (access === null) return "You're no longer in this plan, so nobody was emailed.";
-    const issued = await issueVoteLinks(deps.storage, access, { now });
+    const issued = await issueVoteLinks(deps.storage, access, { now, unanswered: reminder });
     if (issued.kind === "forbidden")
       return "You're no longer the organizer here, so nobody was emailed.";
     if (issued.kind === "closed") return "Nothing is on the table any more, so nobody was emailed.";
+    if (reminder && issued.links.length + issued.throttled === 0)
+      return "Everyone has answered meanwhile, so nobody was emailed.";
     const me = access.members.find((m) => m.personId === access.personId);
     const from = me === undefined ? "Someone" : memberName(me);
     const onTable = (await listPlans(deps.storage, access)).filter((p) => p.status === "on_table");
@@ -2610,6 +2731,7 @@ export function voteLinksRunner(deps: PlanRouteDeps): HeldRunner {
             from,
             publicBaseUrl: deps.publicBaseUrl,
             onTable,
+            reminder,
           });
           sent += 1;
           continue;
