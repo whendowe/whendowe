@@ -239,16 +239,10 @@ it("an event's Add people: a chosen person is added, named by handle, never by a
   const made = await b.request(EVENTS_PATH, post({ csrf: await csrf(b), ...NIGHT }));
   const event = made.headers.get("location") ?? "";
   const page = await (await b.request(event)).text();
-  expect(page).toContain(`value="pick:${lea}">+ lea</button>`);
-  const picked = await b.request(
-    `${event}/people`,
-    post({ csrf: await csrf(b), pp: `pick:${lea}` }),
-  );
-  expect(picked.status).toBe(200);
-  expect(await picked.text()).toContain(`name="pc_0" value="p:${lea}"`);
+  expect(page).toContain(`name="person" value="${lea}" /> <span>lea`);
   const added = await b.request(
     `${event}/people`,
-    post({ csrf: await csrf(b), pc_0: `p:${lea}`, pv_0: "DETAILS" }),
+    post({ csrf: await csrf(b), person: lea, visibility: "DETAILS" }),
   );
   expect([200, 303]).toContain(added.status);
   if (added.status === 200)
@@ -257,7 +251,7 @@ it("an event's Add people: a chosen person is added, named by handle, never by a
     ).not.toContain("lea@example.org");
   const after = await (await b.request(event)).text();
   expect(after).toMatch(/<li>lea/);
-  expect(after).not.toContain(`value="pick:${lea}"`); // taking part now
+  expect(after).not.toContain(`name="person" value="${lea}" /> <span>`); // taking part now
   // Two pasted at once are both added.
   const two = await b.request(
     `${event}/people`,
