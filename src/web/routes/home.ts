@@ -88,7 +88,8 @@ export interface HomeDeps {
   readonly now: () => string;
 }
 
-const STYLE = html`<style>
+/** Home's look; a group's page takes its day headings and rows from it (rc72 C3). */
+export const STYLE = html`<style>
   /* rc64 L4 (DESIGN §10 *One look*): a list of lines. A day is its numeral, big, over a firm
      rule; each row is a line with a hairline under it; a followed calendar's colour is a dot;
      an open question's option is dashed, with its letter as a sticker. Whole pixels throughout. */
@@ -489,7 +490,10 @@ function markOf(r: Row): Mark {
 }
 
 /** The month or weeks and the day a calendar's link asks for (rc72); nonsense is null. */
-function askedOf(view: HomeView): { readonly m: string | null; readonly day: string | null } {
+export function askedOf(view: Pick<HomeView, "m" | "day">): {
+  readonly m: string | null;
+  readonly day: string | null;
+} {
   const { m = null, day = null } = view;
   return {
     m: m !== null && shows(m) ? m : null,
@@ -498,7 +502,7 @@ function askedOf(view: HomeView): { readonly m: string | null; readonly day: str
 }
 
 /** Rows on their days, as a calendar draws them (rc72): each day's in order, with its marks. */
-function calendarDays<R extends Row>(
+export function calendarDays<R extends { readonly when: Dated }>(
   placed: readonly { readonly row: R; readonly days: readonly string[] }[],
   now: string,
   as: { readonly mark: (r: R) => Mark; readonly draw: (r: R, day: string) => Html },

@@ -507,6 +507,9 @@ pages["whats-on"] = WHATS_ON_VIEW;
 pages["home-calendar"] = "/?view=calendar";
 // rc72 C2: What's on as a calendar, asked for by its link.
 pages["whats-on-calendar"] = `${WHATS_ON_VIEW}&view=calendar`;
+// And a group's page: its events as a list, and by its link as a calendar.
+pages.group = group;
+pages["group-calendar"] = `${group}?view=calendar`;
 pages["whats-on-clashes"] = `${WHATS_ON_VIEW}&clashes=1`;
 pages["whats-on-sheet"] = sheetPath({ calendarId: lindyCalendar, uid: "social" });
 // Invite's step (rc62), from a row of What's on: it makes nothing until asked.
