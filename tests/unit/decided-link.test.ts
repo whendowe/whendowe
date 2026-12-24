@@ -101,7 +101,7 @@ it("a vote link leads with what was decided, at its own tier, and its .ics holds
   expect(b.writes).toBe(before);
 });
 
-it("at BUSY a vote link shows only the time; HIDDEN or cancelled, nothing decided is shown", async () => {
+it("at BUSY a vote link shows only the time; HIDDEN, nothing decided is shown; cancelled, not Decided", async () => {
   const b = await browser({ now: () => NOW });
   const f = await decidedPoll(b);
   const tier = (v: string) =>
@@ -127,13 +127,12 @@ it("at BUSY a vote link shows only the time; HIDDEN or cancelled, nothing decide
   expect(await (await b.request(f.vote)).text()).not.toContain("Decided:");
   const gone = await b.request(f.voteIcs);
   expect(gone.status).toBe(404);
-  expect(await gone.text()).toBe("Nothing here is decided, or this link no longer works.");
-  // The shared link, with nothing left to show, keeps its old line.
+  expect(await gone.text()).toBe("Nothing here is on, or this link no longer works.");
+  // The shared link says it was cancelled (rc73), not that it is decided.
   const share = await (await b.another().request(f.share)).text();
   expect(share).not.toContain("Decided:");
-  expect(share).toContain(
-    "<p><strong>This is decided.</strong> There's nothing to vote on any more.</p>",
-  );
+  expect(share).toContain("<strong>Cancelled:</strong> Sun 4 Dec, 19:00–21:00");
+  expect(share).not.toContain("This is decided.");
 });
 
 it("a shared link leads with what was decided at DETAILS, never above", async () => {
