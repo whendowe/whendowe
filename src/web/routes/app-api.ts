@@ -38,20 +38,21 @@ type ApiEnv = { Variables: { phone: Phone } };
 
 /** The longest body taken: 50 entries at their limits, every character three bytes or escaped. */
 const SAVED_BODY_LIMIT = 1024 * 1024;
-const KEY_BODY_LIMIT = 4 * 1024;
+/** A code and its verifier, with room to spare. */
+export const CODE_BODY_LIMIT = 4 * 1024;
 
 const BEARER = /^Bearer +([A-Za-z0-9_-]{43})$/i;
 
-function refuse(c: Context<ApiEnv>, status: 400 | 401 | 404 | 413 | 422, error: Refusal) {
+export function refuse(c: Context, status: 400 | 401 | 404 | 409 | 413 | 422, error: Refusal) {
   if (status === 401) c.header("WWW-Authenticate", "Bearer");
   return c.json({ error }, status);
 }
 
-const limited = (maxSize: number) =>
+export const limited = (maxSize: number) =>
   bodyLimit({ maxSize, onError: (c) => refuse(c, 413, "too_large") });
 
 /** The body as JSON; undefined, which no schema takes, when it isn't any. */
-const jsonOf = (c: Context<ApiEnv>): Promise<unknown> =>
+export const jsonOf = (c: Context): Promise<unknown> =>
   c.req.json<unknown>().catch(() => undefined);
 
 export function registerAppApiRoutes(app: Hono<AppEnv>, deps: AppApiDeps): void {
@@ -70,7 +71,7 @@ export function registerAppApiRoutes(app: Hono<AppEnv>, deps: AppApiDeps): void 
     return next();
   };
 
-  api.post(KEY_PATH, limited(KEY_BODY_LIMIT), async (c) => {
+  api.post(KEY_PATH, limited(CODE_BODY_LIMIT), async (c) => {
     const body = keyRequestSchema.safeParse(await jsonOf(c));
     if (!body.success) return refuse(c, 422, "body");
     const key = await exchangeCode(deps.storage, { ...body.data, now: deps.now() });

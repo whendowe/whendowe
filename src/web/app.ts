@@ -13,6 +13,7 @@ import { ACCOUNT_PATH, html } from "./layout.js";
 import { registerAccountRoutes } from "./routes/account.js";
 import { registerAppApiRoutes } from "./routes/app-api.js";
 import { registerAppConnectRoutes } from "./routes/app-connect.js";
+import { registerAppContinueRoutes } from "./routes/app-continue.js";
 import { keepCopy, registerAppShellRoutes } from "./routes/app-shell.js";
 import { registerAskRoutes } from "./routes/ask.js";
 import { type AuthDeps, registerAuthRoutes, SIGN_IN_PATH } from "./routes/auth.js";
@@ -209,6 +210,7 @@ ${account}`
         : { google: (me) => googleSection(oauth.storage, auth.capabilities, me) }),
     });
     registerAppConnectRoutes(app, auth);
+    registerAppContinueRoutes(app, auth);
     registerGroupRoutes(app, auth);
     registerEventRoutes(app, auth);
     registerHomeRoutes(app);
