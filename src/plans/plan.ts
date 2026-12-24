@@ -2,12 +2,7 @@
 import { z } from "zod";
 import { diff } from "../changelog.js";
 import type { SqlStatement, StoragePort } from "../db/port.js";
-import {
-  type EventFieldsInput,
-  eventFieldsSchema,
-  flatten,
-  isTimeZone,
-} from "../events/event.js";
+import { type EventFieldsInput, eventFieldsSchema, flatten, isTimeZone } from "../events/event.js";
 import { groupDefaults } from "../events/participation.js";
 import {
   type Answer,
