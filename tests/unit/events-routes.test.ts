@@ -1454,13 +1454,13 @@ it("a group's organizers choose its period; it applies to events made afterwards
   const h = await harness();
   const { dm, group } = await setup(h);
   const before = await createVia(h, dm, group);
-  expect(await text(h, group, dm)).toContain("kept for <strong>1 year</strong>");
+  expect(await text(h, `${group}/settings`, dm)).toContain("kept for <strong>1 year</strong>");
   const res = await h.app.request(
     `${group}/retention`,
     post({ csrf: dm.csrf, retain_days: "90" }, dm.cookie),
   );
   expect(res.status).toBe(303);
-  const page = await text(h, group, dm);
+  const page = await text(h, `${group}/settings`, dm);
   expect(page).toContain("kept for <strong>3 months</strong>");
   expect(page).toContain("events already made keep theirs");
   // The form opens on the period in force, so saving it unchanged changes nothing.
@@ -1476,7 +1476,7 @@ it("a member sees the group's period but can't change it", async () => {
   const h = await harness();
   const { dm, group } = await setup(h);
   const player = await join(h, dm, group, "player@example.org", "edit", "FULL");
-  const page = await text(h, group, player);
+  const page = await text(h, `${group}/settings`, player);
   expect(page).toContain("kept for <strong>1 year</strong>");
   expect(page).not.toContain("/retention");
   const res = await h.app.request(
@@ -1710,10 +1710,14 @@ it("only my own email (rc42): set from the group, a signed-in page or a mailed l
   const box =
     /<input type="checkbox" name="on" value="1"( checked)? \/> Only my own email answers for me on new events from this group/;
   expect(
-    box.exec(await (await h.app.request(group, { headers: { cookie: ann.cookie } })).text())?.[1],
+    box.exec(
+      await (await h.app.request(`${group}/settings`, { headers: { cookie: ann.cookie } })).text(),
+    )?.[1],
   ).toBe(" checked");
   expect(
-    box.exec(await (await h.app.request(group, { headers: { cookie: bob.cookie } })).text())?.[1],
+    box.exec(
+      await (await h.app.request(`${group}/settings`, { headers: { cookie: bob.cookie } })).text(),
+    )?.[1],
   ).toBeUndefined();
 
   // On the event made from it, the organizer sees why there's no copy for Ann.
@@ -1786,7 +1790,9 @@ it("only my own email (rc42): set from the group, a signed-in page or a mailed l
   expect(here.exec(await text(h, `${event}/settings`, bob))?.[1]).toBeUndefined();
   await h.app.request(`${group}/own-answers`, post({ csrf: ann.csrf }, ann.cookie));
   expect(
-    box.exec(await (await h.app.request(group, { headers: { cookie: ann.cookie } })).text())?.[1],
+    box.exec(
+      await (await h.app.request(`${group}/settings`, { headers: { cookie: ann.cookie } })).text(),
+    )?.[1],
   ).toBeUndefined();
 });
 
@@ -2258,11 +2264,11 @@ it("a group's organizers make its new events verified; a member sees that, and c
   const { dm, group } = await setup(h);
   const ann = await join(h, dm, group, "ann@example.org", "view", "FULL");
   const asAnn = async () =>
-    (await h.app.request(group, { headers: { cookie: ann.cookie } })).text();
+    (await h.app.request(`${group}/settings`, { headers: { cookie: ann.cookie } })).text();
   expect(await asAnn()).toContain(
     "New events in this group aren't verified unless whoever makes one says so.",
   );
-  expect(await asAnn()).not.toContain(`action="${group}/verified"`);
+  expect(await asAnn()).not.toContain(`action="${group}/verified`);
   const refused = await h.app.request(
     `${group}/verified`,
     post({ csrf: ann.csrf, on: "1" }, ann.cookie),
@@ -2277,7 +2283,9 @@ it("a group's organizers make its new events verified; a member sees that, and c
   const box =
     /<input type="checkbox" name="on" value="1"( checked)? \/> Verify answers on new events/;
   expect(
-    box.exec(await (await h.app.request(group, { headers: { cookie: dm.cookie } })).text())?.[1],
+    box.exec(
+      await (await h.app.request(`${group}/settings`, { headers: { cookie: dm.cookie } })).text(),
+    )?.[1],
   ).toBe(" checked");
   // The new-event form says so instead of asking; the event is verified however it's sent.
   const form = await (
@@ -2372,8 +2380,8 @@ it("without `verify`: every way to turn verifying on is disabled with its line, 
   expect(await text(h, event, dm)).not.toContain("Answers here are verified:");
 
   // The group default: disabled for an organizer without it, refused when posted.
-  const groupPage = await (await h.app.request(group, { headers: { cookie: dm.cookie } })).text();
-  expect(groupPage).toContain(
+  const settings = await text(h, `${group}/settings`, dm);
+  expect(settings).toContain(
     '<input type="checkbox" name="on" disabled /> Verify answers on new events',
   );
   expect(

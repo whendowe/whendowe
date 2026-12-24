@@ -156,20 +156,20 @@ it("your account page makes a link on POST, shows it again, and replaces it", as
   expect((await b.request(new URL(link ?? "").pathname)).status).toBe(404);
 });
 
-it("a group's page offers its feed to members; a stranger can't make one", async () => {
+it("a group's settings offer its feed to members; a stranger can't make one", async () => {
   const cipher = await createTokenCipher([{ id: 1, material: KEY }], 1);
   const b = await browser({ now: () => NOW, feedCipher: cipher });
   await addAccount(b, "ann@example.org");
   const res = await b.request(GROUPS_PATH, post({ csrf: (await home(b)).csrf, name: "Rope jam" }));
   const group = res.headers.get("location") ?? "";
-  const groupPage = await (await b.request(group)).text();
-  expect(groupPage).toContain(`action="${group}/feed"`);
-  expect(groupPage).toContain("These events in your calendar");
-  expect(groupPage).toContain("The events made in this group that you&#39;re in");
+  const settings = await (await b.request(`${group}/settings`)).text();
+  expect(settings).toContain(`action="${group}/feed#feed"`);
+  expect(settings).toContain("This group's calendar feed");
+  expect(settings).toContain("The events made in this group that you&#39;re in");
   expect((await b.request(`${group}/feed`, post({}))).status).toBe(403); // no CSRF
   const made = await b.request(`${group}/feed`, post({ csrf: (await home(b)).csrf }));
-  expect(made.headers.get("location")).toBe(`${group}#feed`);
-  const link = linkIn(await (await b.request(group)).text());
+  expect(made.headers.get("location")).toBe(`${group}/settings#feed`);
+  const link = linkIn(await (await b.request(`${group}/settings`)).text());
   const body = await (await b.request(new URL(link ?? "").pathname)).text();
   expect(body).toContain("X-WR-CALNAME:WhenDoWe · Rope jam");
 
@@ -422,11 +422,11 @@ const sharedLinkIn = (page: string) =>
 it("an organizer makes, replaces and stops calendar links; every member sees that they exist", async () => {
   const cipher = await createTokenCipher([{ id: 1, material: KEY }], 1);
   const { b, bob, group } = await groupWithMember(cipher);
-  const before = await (await b.request(group)).text();
+  const before = await (await b.request(`${group}/settings`)).text();
   expect(before).toContain("Shared with people outside the group");
   expect(before).toContain("Nobody outside the group can see its calendar.");
-  expect(before).toContain(`action="${group}/shared"`);
-  expect(await (await bob.request(group)).text()).toContain(
+  expect(before).toContain(`action="${group}/shared#shared"`);
+  expect(await (await bob.request(`${group}/settings`)).text()).toContain(
     "Nobody outside the group can see its calendar.",
   );
 
@@ -436,16 +436,16 @@ it("an organizer makes, replaces and stops calendar links; every member sees tha
     post({ csrf, label: "Grandparents", tier: "DETAILS" }),
   );
   expect(made.status).toBe(303);
-  expect(made.headers.get("location")).toBe(`${group}#shared`);
+  expect(made.headers.get("location")).toBe(`${group}/settings#shared`);
   await b.request(`${group}/shared`, post({ csrf, label: "Babysitter", tier: "BUSY" }));
-  const page = await (await b.request(group)).text();
+  const page = await (await b.request(`${group}/settings`)).text();
   expect(page).toContain("<strong>Grandparents</strong> · details");
   expect(page).toContain("<strong>Babysitter</strong> · busy only");
   expect(page).toMatch(
     /<strong>Grandparents<\/strong> · details <span class="muted">· 2101-10-01, made by ann<\/span>/,
   );
-  expect(page).toContain(`action="${group}/shared/replace"`);
-  expect(page).toContain(`action="${group}/shared/stop"`);
+  expect(page).toContain(`action="${group}/shared/replace#shared"`);
+  expect(page).toContain(`action="${group}/shared/stop#shared"`);
   expect(page).toMatch(/<button type="submit">New link<\/button>/);
   const link = sharedLinkIn(page);
   expect(link).not.toBeNull();
@@ -453,7 +453,7 @@ it("an organizer makes, replaces and stops calendar links; every member sees tha
   expect(page).toContain('aria-label="Link for Grandparents"');
 
   // Bob, a member, sees that they exist and who they're for, but not the links or the buttons.
-  const asBob = await (await bob.request(group)).text();
+  const asBob = await (await bob.request(`${group}/settings`)).text();
   expect(asBob).toContain("<strong>Grandparents</strong> · details");
   expect(sharedLinkIn(asBob)).toBeNull();
   expect(asBob).not.toContain("Link for");
@@ -469,7 +469,7 @@ it("an organizer makes, replaces and stops calendar links; every member sees tha
   ] as const) {
     const res = await bob.request(path, post({ csrf: bobCsrf, ...fields }));
     expect(res.status, path).toBe(403);
-    expect(await res.text()).toBe("Only the group's organizers share its calendar.");
+    expect(await res.text()).toContain("Only the group&#39;s organizers share its calendar.");
   }
   expect((await b.request(`${group}/shared`, post({ label: "x", tier: "DETAILS" }))).status).toBe(
     403,
@@ -479,7 +479,7 @@ it("an organizer makes, replaces and stops calendar links; every member sees tha
   const replaced = await b.request(`${group}/shared/replace`, post({ csrf, link: hash }));
   expect(replaced.status).toBe(303);
   expect((await b.request(new URL(link ?? "").pathname)).status).toBe(404);
-  const after = await (await b.request(group)).text();
+  const after = await (await b.request(`${group}/settings`)).text();
   const newHash = /name="link" value="([^"]+)"/.exec(after)?.[1] ?? "";
   expect(newHash).not.toBe(hash);
   expect((await b.request(`${group}/shared/stop`, post({ csrf, link: hash }))).status).toBe(409);
@@ -488,7 +488,7 @@ it("an organizer makes, replaces and stops calendar links; every member sees tha
     ...after.matchAll(/name="link" value="([^"]+)" \/>\s*<button type="submit">Stop sharing/g),
   ])
     await b.request(`${group}/shared/stop`, post({ csrf, link: h[1] ?? "" }));
-  expect(await (await b.request(group)).text()).toContain(
+  expect(await (await b.request(`${group}/settings`)).text()).toContain(
     "Nobody outside the group can see its calendar.",
   );
 });
@@ -503,7 +503,7 @@ it("refuses a link with no label or tier, and from someone outside the group", a
   ]) {
     const res = await b.request(`${group}/shared`, post({ csrf, ...fields }));
     expect(res.status).toBe(409);
-    expect(await res.text()).toBe("That link isn't this group's.");
+    expect(await res.text()).toContain("Say who the link is for, in up to 40 characters");
   }
   const eve = b.another();
   await addAccount(eve, "eve@example.org");
@@ -523,7 +523,7 @@ it("when the organizer leaves, the page says who made a link and who keeps it no
     post({ csrf: (await home(b)).csrf, label: "Grandparents", tier: "DETAILS" }),
   );
   await b.request(`${group}/leave`, post({ csrf: (await home(b)).csrf }));
-  const page = await (await bob.request(group)).text();
+  const page = await (await bob.request(`${group}/settings`)).text();
   // Ann has left: the group page names only its members, so she is a former member (rc21).
   expect(page).toContain("made by a former member, now kept by bob");
   expect(sharedLinkIn(page)).not.toBeNull(); // Bob is the organizer now: he sees it
@@ -531,8 +531,10 @@ it("when the organizer leaves, the page says who made a link and who keeps it no
 
 it("without a key: organizers are told links aren't set up; members see nothing", async () => {
   const { b, bob, group } = await groupWithMember();
-  expect(await (await b.request(group)).text()).toContain(
+  expect(await (await b.request(`${group}/settings`)).text()).toContain(
     "Calendar links aren't set up on this server.",
   );
-  expect(await (await bob.request(group)).text()).not.toContain("Shared with people outside");
+  expect(await (await bob.request(`${group}/settings`)).text()).not.toContain(
+    "Shared with people outside",
+  );
 });
