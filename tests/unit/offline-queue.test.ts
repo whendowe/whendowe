@@ -63,7 +63,7 @@ async function pageWith(b: Browser, token: string, plan: string, said: string): 
   return (await b.request(`${VOTE_PATH}?t=${encodeURIComponent(token)}&view=table`)).text();
 }
 
-/** Her buttons for the option in the list, and her cell for it in the table. */
+/** Her buttons for the option in the list and the calendar (rc72), and her cell in the table. */
 function hers(page: string, plan: string): string[] {
   const buttons = page.match(
     new RegExp(
@@ -87,13 +87,15 @@ it("an answer waiting is drawn as the page draws it saved, from any answer befor
     for (const after of SAID) {
       const drawn = draw(pages.get(before) ?? "", `plan_${plan}`, after);
       const saved = hers(pages.get(after) ?? "", plan);
-      expect(saved).toHaveLength(4);
+      expect(saved).toHaveLength(7);
       expect(saved.every((part) => part !== "")).toBe(true);
       expect(hers(drawn, plan)).toEqual(saved);
       // In place of "Saved", it says it waits.
       expect(drawn).toContain(
         `<!--wd:state ${plan}--><p class="small"><strong class="attn">Waiting to send:</strong>`,
       );
+      // Wherever the option is drawn: under its buttons in the list, and on its calendar day.
+      expect(drawn.match(/Waiting to send:/g)).toHaveLength(2);
     }
 });
 
@@ -117,6 +119,6 @@ it("answers wait in a cache of their own, which a new release doesn't drop", () 
   expect(text).toContain(
     'return name !== CACHE && name !== QUEUE && name.indexOf("whendowe-") === 0;',
   );
-  expect(text).toContain('var ANSWER_FIELDS = ["t","c","csrf","view"];');
+  expect(text).toContain('var ANSWER_FIELDS = ["t","c","csrf","view","weeks","on"];');
   expect(text).not.toMatch(/console\.|https?:\/\//);
 });
