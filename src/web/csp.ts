@@ -5,7 +5,7 @@ import { APP_LINKS, type AppBuild } from "../app-api/contract.js";
 // Security headers on every response (DESIGN §13 rc21).
 //
 // Scripts are allowed by HASH, never 'unsafe-inline': the pages' inline scripts are
-// fixed strings (picker.ts, plan-editor.ts, ask-drag.ts, whats-on-busy.ts, layout.ts ZONE_GUESS and SHARE_BUTTONS, views.ts's view switch, layout.ts REGISTER_WORKER, picture-shrink.ts), so their hashes are
+// fixed strings (picker.ts, plan-editor.ts, ask-drag.ts, whats-on-busy.ts, layout.ts ZONE_GUESS and SHARE_BUTTONS, views.ts's view switch, layout.ts REGISTER_WORKER, picture-shrink.ts, whose-clock.ts), so their hashes are
 // constants. An injected <script> — the day an escaping bug slips through — matches none
 // of them and does not run. tests/unit/csp.test.ts recomputes these from the shipped
 // scripts and fails, naming the new values, whenever a script changes.
@@ -22,6 +22,7 @@ export const SCRIPT_HASHES: readonly string[] = [
   "sha256-RsyfxSpfibAr+gCCiHGy4F4wN8oH+4s1QzlUvavxpnM=",
   "sha256-y4Y+OgjKB7yASnKVIWSZ1UH2EbBM0EDQOvMAXD2elPw=",
   "sha256-ahY4Ftwajdq+O+CUCUncJQB4cGlnWxc7wTTC42zvJPY=",
+  "sha256-62tJ95J+ekz9thuAwuLvrqFDCqe+eYlvCsvvjsZ/x2w=",
 ];
 
 /**

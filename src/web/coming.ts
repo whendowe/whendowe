@@ -17,8 +17,8 @@ import {
   setAttendance,
 } from "../events/response.js";
 import type { ThreadAccess } from "../plans/thread.js";
-import { whenText } from "../plans/weeks.js";
 import { type Html, html, namePicture } from "./layout.js";
+import { whenTime } from "./whose-clock.js";
 
 // Once a question is decided, its answers are its events' attendance (DESIGN §10 rc73 *A yes to
 // the chosen time is Going*). A vote link and a shared link's claimed name show it under what was
@@ -66,6 +66,8 @@ export async function comingPart(
      * one still on says here which it is, even when it is the only one left.
      */
     readonly several: boolean;
+    /** rc73: they are in several zones, so each says its own. */
+    readonly zoned: boolean;
     /** rc60: this instance sends no email. */
     readonly noMail: boolean;
   },
@@ -99,6 +101,7 @@ function eventPart(
     readonly action: string;
     readonly hidden: Readonly<Record<string, string>>;
     readonly several: boolean;
+    readonly zoned: boolean;
   },
 ): Html {
   const { event, participation } = access;
@@ -108,7 +111,7 @@ function eventPart(
       ? html`Are you coming? <strong class="attn small">Not answered</strong>`
       : html`${MINE[mine]}`;
   const heading = page.several
-    ? html`<h2>${titleFor(event, participation)}, ${whenText(event)}</h2><p><strong>${state}</strong></p>`
+    ? html`<h2>${titleFor(event, participation)}, ${whenTime(event, page.zoned)}</h2><p><strong>${state}</strong></p>`
     : html`<h2>${state}</h2>`;
   return html`<form class="stack coming" method="post" action="${page.action}">
   ${Object.entries(page.hidden).map(([k, v]) => html`<input type="hidden" name="${k}" value="${v}" />`)}<input type="hidden" name="event" value="${event.id}" />
