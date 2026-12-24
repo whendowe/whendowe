@@ -158,6 +158,51 @@ it("the list writes nothing but the day's first use, and answers 304 until it ch
   expect((await get({ "if-none-match": etag })).status).toBe(200);
 });
 
+it("a stored event no phone could hold is left out, and costs neither the list nor the rest", async () => {
+  const { b, get, personId } = await phone();
+  const make = (title: string) =>
+    createEvent(b.storage, {
+      creatorId: personId,
+      group: null,
+      fields: { ...GIG, title },
+      now: NOW,
+    });
+  await make("Gig");
+  const until = await make("Until 9999");
+  const odd = [
+    ["+012000-01-01T10:00:00", "+012000-01-01T11:00:00", "UTC", null],
+    ["+275760-09-13T23:00:00", "+275760-09-13T23:30:00", "America/New_York", null],
+    ["2027-01-05T10:00:00", "2027-01-05T11:00:00", "+05:00", null],
+    ["2027-01-05T10:00:00", "2027-01-05T11:00:00", "Mars/Base", null],
+    ["2027-01-05T10:00:00", "2027-01-05T11:00:00", "UTC", "FREQ=HOURLY"],
+  ] as const;
+  const set = (id: string, [start, end, tzid, rrule]: readonly (string | null)[]) =>
+    b.storage.batch([
+      stmt(
+        "UPDATE canonical_event SET start_local = ?, end_local = ?, tzid = ?, rrule = ? WHERE id = ?",
+        start ?? null,
+        end ?? null,
+        tzid ?? null,
+        rrule ?? null,
+        id,
+      ),
+    ]);
+  for (const times of odd) await set((await make("Odd")).id, times);
+  await set(until.id, [
+    "2101-01-01T10:00:00",
+    "2101-01-01T11:00:00",
+    "America/New_York",
+    "FREQ=YEARLY;UNTIL=99991231T235959",
+  ]);
+  const res = await get();
+  expect(res.status).toBe(200);
+  const { events } = eventsResponseSchema.parse(await res.json());
+  expect(events.map((e) => [e.title, e.rrule])).toEqual([
+    ["Gig", null],
+    ["Until 9999", "FREQ=YEARLY"],
+  ]);
+});
+
 it("what the phone added is in What's on, as text, and in the list as standing", async () => {
   const { b, get, send } = await phone();
   const title = `<script>alert("x")</script>`;

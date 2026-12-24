@@ -143,6 +143,13 @@ export async function phoneOf(
   return { id: r.id, personId: r.person_id };
 }
 
+/**
+ * An account as the app may know it (contract.ts `account`): a hash of its id, itself random, so
+ * it says nothing about whose it is and matches no id seen anywhere else.
+ */
+export const accountMark = (personId: string): Promise<string> =>
+  hashToken(`app-account:v1:${personId}`);
+
 /** A connected phone, for the account page and the export; never its key. */
 export interface ConnectedPhone {
   readonly id: string;
