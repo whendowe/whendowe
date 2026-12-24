@@ -9,6 +9,7 @@ import {
   ASK_DRAFT_KEEP_DAYS,
   type AskBody,
   askDraft,
+  askNow,
   discardAskDraft,
   EMPTY_ASK,
   findAskDraft,
@@ -134,6 +135,24 @@ export function runAskContract(makePort: () => Promise<StoragePort>): void {
       ).toBe(true);
       expect(await findAskDraft(port, { id: d.id, authorId: p.ann })).toBeNull();
       expect(await askDraft(port, { id: d.id, authorId: p.ann, now: T1 })).toBeNull(); // once
+    });
+
+    it("a timed option is in the zone given, whichever option comes first", async () => {
+      const port = await makePort();
+      const p = await people(port, "zone");
+      const zoneOf = async (tzid: string | null, options: AskBody["options"]) => {
+        const asked = await askNow(port, {
+          authorId: p.ann,
+          body: { ...BODY, tzid, options },
+          now: T0,
+        });
+        return (await findThreadForMember(port, asked.threadId, p.ann))?.thread.tzid;
+      };
+      // A weekend away, all-day, or a dinner at 19:00 in Prague.
+      expect(await zoneOf("Europe/Prague", BODY.options.slice(0, 2))).toBe("Europe/Prague");
+      expect(await zoneOf("Europe/Prague", BODY.options.slice(0, 1))).toBe("Europe/Prague");
+      expect(await zoneOf(null, BODY.options.slice(0, 1))).toBe("UTC");
+      expect(await zoneOf("Not/AZone", BODY.options.slice(0, 1))).toBe("UTC");
     });
 
     it("two asks at once make one thread; a refused one keeps the draft", async () => {

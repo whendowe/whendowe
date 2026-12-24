@@ -2,7 +2,12 @@
 import { z } from "zod";
 import { diff } from "../changelog.js";
 import type { SqlStatement, StoragePort } from "../db/port.js";
-import { type EventFieldsInput, eventFieldsSchema, flatten } from "../events/event.js";
+import {
+  type EventFieldsInput,
+  eventFieldsSchema,
+  flatten,
+  isTimeZone,
+} from "../events/event.js";
 import { groupDefaults } from "../events/participation.js";
 import {
   type Answer,
@@ -1297,9 +1302,13 @@ export async function questionThreadStatements(
       : (await groupDefaults(storage, input.group))
           .filter((d) => d.visibility === "FULL" || d.visibility === "DETAILS")
           .map((d) => d.personId);
+  // The zone given, whichever option comes first: an all-day event has none of its own, and
+  // the thread's is what its timed events are written in.
+  const { tzid: given } = input.fields;
+  const tzid = given !== null && isTimeZone(given) ? given : "UTC";
   const { thread, statements } = threadStatements({
     name,
-    tzid: first.tzid ?? "UTC",
+    tzid,
     creatorId: input.creatorId,
     memberIds: [...fromGroup, ...(input.people ?? [])],
     ...(input.typed === undefined ? {} : { typed: input.typed }),
