@@ -200,7 +200,8 @@ it("US-14: the D&D table finds a date and says who's coming — players never si
 
   // --- Done when: the DM sees attendance and feedback, attributed -------------------------
   const final = await dmGet(event);
-  expect(final).toContain("4 going · 1 maybe · 0 can't make it");
+  // rc73: the DM's own yes to Saturday counts too, without being asked again.
+  expect(final).toContain("5 going · 1 maybe · 0 can't make it");
   // Attributed: the same name on Dee's "maybe" and on her note — a guest name, as she
   // never chose one, and never her address (DESIGN §10 rc21).
   // Each says how it arrived (rc42): she was never signed in, so by her emailed link.
