@@ -184,7 +184,7 @@ it("one list of what is being decided: threads waiting for you, then the rest (r
   expect(finding.split("His").length).toBe(2); // once
   expect(text).not.toContain("Nothing planned yet");
   expect(text).not.toContain("<h2>Plans</h2>");
-  expect(text).not.toContain('<a href="/plans">Your plans</a>'); // rc62: a filter of home
+  expect(text).not.toContain('<a href="/plans">Your events</a>'); // rc62: a filter of home
   // rc50: Ask is the starting point; the plan form's link is retired, its route kept.
   expect(text).not.toContain('href="/plans/new"');
 });

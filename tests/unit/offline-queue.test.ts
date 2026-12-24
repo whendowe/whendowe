@@ -109,7 +109,7 @@ it("the answer pages carry the marks the worker draws at; what was said before i
     await b.request(`${VOTE_PATH}?t=${encodeURIComponent(token)}&saved=1`)
   ).text();
   expect(saved).toMatch(
-    /<!--wd:said--><p><strong>Thanks — your vote is saved\.<\/strong>[\s\S]*?<!--\/wd:said-->/,
+    /<!--wd:said--><p><strong>Thanks — your answer is saved\.<\/strong>[\s\S]*?<!--\/wd:said-->/,
   );
 });
 

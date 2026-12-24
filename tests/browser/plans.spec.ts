@@ -23,7 +23,7 @@ test("a plan that answers another says what it changes, in words", async ({ page
   const errors = await open(page, "plan-answer");
   const head = page.locator(".head");
   await expect(head).toContainText("answers A");
-  await expect(head).toContainText("on the table");
+  await expect(head).toContainText("asking");
   await head.getByText("2 changes from A").click();
   await expect(head.locator(".wl li")).toHaveText([
     "Session 16 moved Thu 19 Nov → Thu 26 Nov",
@@ -34,12 +34,12 @@ test("a plan that answers another says what it changes, in words", async ({ page
   await expect(page.locator("#w-2026-11-23 .rib.plan .badge")).toHaveText("moved");
   await expect(page.locator("#w-2026-11-02 .st")).toHaveText("same as A");
   // The organizer of a group of three accepts; the vote is three buttons.
-  await expect(page.getByRole("group", { name: "Your vote" }).getByRole("button")).toHaveText([
+  await expect(page.getByRole("group", { name: "Your answer" }).getByRole("button")).toHaveText([
     "Yes",
     "If need be",
     "No",
   ]);
-  await expect(page.getByRole("link", { name: "Accept…" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Choose…" })).toBeVisible();
   await head.getByText("2 changes from A").click();
   await expect(page).toHaveScreenshot("plan-answer.png");
   expect(errors).toEqual([]);
@@ -80,10 +80,10 @@ test("the thread: what waits for you, the plans, and their history", async ({ pa
   await expect(page.locator(".msg")).toHaveCount(2);
   // Both were sent at the pages' one fixed moment, so their order is a tie: check each.
   await expect(
-    page.locator(".list li", { hasText: "lea put “lea's changes to A” on the table" }),
+    page.locator(".list li", { hasText: "lea suggested “lea's changes to A”" }),
   ).toHaveCount(1);
   await expect(
-    page.locator(".list li", { hasText: "dm put “Every other Thursday” on the table" }),
+    page.locator(".list li", { hasText: "dm asked about “Every other Thursday”" }),
   ).toHaveCount(1);
   await expect(page).toHaveScreenshot("plan-thread.png");
   expect(errors).toEqual([]);

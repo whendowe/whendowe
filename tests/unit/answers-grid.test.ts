@@ -139,7 +139,7 @@ it(`more than ${GRID_MAX_PEOPLE} people fold to a bar per option, the counts sti
     /<li class="lead">.*?<span class="bar" role="img" aria-label="7 yes, 2 if need be, of 16"><span class="y" style="width:44%"><\/span><span class="m" style="width:13%"><\/span><\/span><span class="n">9<\/span><\/li>/,
   );
   expect(g).toContain('aria-label="1 yes, 0 if need be, of 16"');
-  expect(g).toContain("16 people. Each option's page has the names.");
+  expect(g).toContain("16 people. Each time's page has the names.");
   expect(fri).not.toBe("");
 });
 

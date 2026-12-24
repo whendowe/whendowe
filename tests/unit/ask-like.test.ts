@@ -186,7 +186,7 @@ it("asked, an option made like A keeps A's identities and is like A; names go on
   expect(bPage).toContain("like A · ");
   expect(bPage).toContain("1 change from A");
   const seeA = await (await b.request(`${thread}/p/${bb.id}?see=base`)).text();
-  expect(seeA).toContain("Showing the option this is like.");
+  expect(seeA).toContain("Showing the one this is like.");
   // rc50: asked, B waits for Lea's answer, so its header carries the attention mark for
   // her; showing A instead, the header is A's and doesn't.
   expect(bPage).toContain('<div class="head">'); // Mara answered as she asked
