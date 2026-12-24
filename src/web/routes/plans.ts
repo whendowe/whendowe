@@ -758,7 +758,7 @@ function threadRequestSection(v: View): Html | string {
   if (open !== undefined) {
     const mine = open.answers.find((a) => a.personId === v.access.personId);
     return html`<section class="wd-agree"><h3 class="group-h">Everyone agrees?</h3>
-<p><strong>${v.nameOf(open.askedById ?? "")}</strong> asks everyone in it to agree to <strong>stop verifying answers here</strong>. It happens only if everyone says yes; one "no", or not answering by ${open.expiresAt.slice(0, 10)}, keeps it as it is.</p>
+<p><strong>${v.nameOf(open.askedById ?? "")}</strong> asks everyone in it to agree to <strong>stop verifying answers here</strong>. It happens only if everyone says yes; one "no", or not answering by ${instant(v, open.expiresAt)}, keeps it as it is.</p>
 <p class="muted small">Yes so far: ${open.answers
       .filter((a) => a.answer === "yes")
       .map((a) => v.nameOf(a.personId))
@@ -1149,7 +1149,7 @@ ${shareBox("Message to paste", html`${t.name}: I've proposed “${p.name}” (${
     }</button>`;
   const agreesLine =
     theyAgreed && mine !== "yes"
-      ? html`<p class="small muted">Your yes agrees it, and emails you both.</p>`
+      ? html`<p class="small muted">Your yes agrees it${v.noMail ? "" : ", and emails you both"}.</p>`
       : "";
   const state =
     q.took !== null && mine === null

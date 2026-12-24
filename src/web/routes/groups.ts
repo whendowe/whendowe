@@ -310,7 +310,7 @@ export function registerGroupRoutes(app: Hono<AppEnv>, deps: GroupDeps): void {
 <h1>${membership.group.name}</h1>
 ${eventsSection(`${GROUPS_PATH}/${membership.group.id}`, events, asked, deps.now())}
 <form method="post" action="${ASK_PATH}" class="row wrap"><input type="hidden" name="csrf" value="${me.csrfToken}" /><input type="hidden" name="group" value="${membership.group.id}" /><button class="primary" type="submit">Ask ${membership.group.name} when</button></form>
-<p class="muted"><a href="${GROUPS_PATH}/${membership.group.id}/events/new">New repeating event</a></p>
+<p class="muted"><a href="${GROUPS_PATH}/${membership.group.id}/events/new">New event</a></p>
 <h2>People</h2>
 <ul>${members.map(
         (m) =>

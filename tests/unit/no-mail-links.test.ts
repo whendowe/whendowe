@@ -8,6 +8,9 @@ import { UNAVAILABLE, VERIFY_NEEDS_MAIL } from "../../src/people/capability.js";
 import { findGroupForMember, setGroupDefaultVerified } from "../../src/people/group.js";
 import { findOrCreatePerson } from "../../src/people/person.js";
 import { shellSignInLink } from "../../src/people/setup.js";
+import { createPollThread } from "../../src/plans/plan.js";
+import { findThreadForMember } from "../../src/plans/thread.js";
+import { issueVoteLinks } from "../../src/plans/vote-link.js";
 import { createApp, heldRunners } from "../../src/web/app.js";
 import { ASK_PATH } from "../../src/web/routes/ask.js";
 import { CONFIRM_PATH } from "../../src/web/routes/auth.js";
@@ -497,4 +500,50 @@ it("a cancelled event says nobody was told, with a line to paste; not with mail,
   const m = await eventWithAnn(mail);
   await cancel(m.event, m.mara, mail);
   expect(await text(mail, m.event, m.mara)).not.toContain("Nobody has been told");
+});
+
+it("no page promises an email: the new-event and poll forms, and a yes that agrees a time (rc73)", async () => {
+  for (const noMail of [true, false]) {
+    const h = await harness(noMail);
+    const { mara } = await eventWithAnn(h);
+    const lead = noMail ? "a link you copy for them" : "an emailed link";
+    expect(await text(h, `${EVENTS_PATH}/new`, mara)).toContain(
+      `They can answer from ${lead}, with no account.`,
+    );
+    expect(await text(h, "/polls/new", mara)).toContain(
+      `they vote from ${lead}, no account needed`,
+    );
+
+    // Two people: Mara's yes is in, so Ann's would agree it. Her page and her link say so.
+    const maraId = (await findOrCreatePerson(h.storage, "mara@example.org", { now: h.now() })).id;
+    const ann = await signIn(h, "ann@example.org");
+    const annId = (await findOrCreatePerson(h.storage, "ann@example.org", { now: h.now() })).id;
+    const { threadId, planIds } = await createPollThread(h.storage, {
+      creatorId: maraId,
+      group: null,
+      fields: {
+        title: "Climb",
+        location: null,
+        description: null,
+        allDay: false,
+        tzid: "Europe/Prague",
+      },
+      candidates: [
+        { startLocal: "2101-10-20T19:00", endLocal: "2101-10-20T21:00" },
+        { startLocal: "2101-10-21T19:00", endLocal: "2101-10-21T21:00" },
+      ],
+      people: [annId],
+      now: h.now(),
+    });
+    const access = await findThreadForMember(h.storage, threadId, maraId);
+    if (access === null) throw new Error("member");
+    const links = await issueVoteLinks(h.storage, access, { now: h.now() });
+    if (links.kind !== "issued") throw new Error(links.kind);
+    const token = links.links.find((l) => l.personId === annId)?.token ?? "";
+    const link = await (await h.app.request(`/vote?t=${encodeURIComponent(token)}`)).text();
+    const own = await text(h, `/plans/${threadId}/p/${planIds[0] ?? ""}`, ann);
+    const both = noMail ? "" : ", and emails you both";
+    for (const page of [link, own]) expect(page).toContain(`>Your yes agrees it${both}.</p>`);
+    expect(link).toContain(`"Agree" is your yes: it agrees the time${both}.`);
+  }
 });

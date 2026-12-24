@@ -68,6 +68,7 @@ import {
 import { dayLabel, spanText, whenText } from "../../plans/weeks.js";
 import { retainLabel } from "../../privacy/retention.js";
 import { isSuppressed, recordUnsentMail } from "../../privacy/suppression.js";
+import { stamp } from "../change-words.js";
 import {
   type Html,
   html,
@@ -141,6 +142,8 @@ export interface RespondRouteDeps {
   readonly mail: MailPort;
   /** Links are built from this, never the Host header. */
   readonly publicBaseUrl: string;
+  /** rc60: this instance sends no email (AuthDeps.noMail), so its pages promise none. */
+  readonly noMail?: boolean;
 }
 
 const tokenSchema = z.string().min(1).max(256);
@@ -343,6 +346,8 @@ export function noteList(
 type Voter = Pick<ThreadAccess, "members" | "personId"> & {
   /** Two people deciding together (rc26): a yes may agree it, and its button says so (rc46). */
   readonly consensus?: boolean;
+  /** rc60: this instance sends no email, so agreeing a time emails nobody. */
+  readonly noMail?: boolean;
 };
 
 /** A vote form's value: an answer, or null to take one back (rc46). */
@@ -523,7 +528,7 @@ function othersTable(
     (p) => html`<td${leads(p)}>${count(p, comes)}</td>`,
   )}</tr></tfoot></table></div>${undo}${
     onTable.some(agrees)
-      ? html`<p class="small muted">"Agree" is your yes: it agrees the time, and emails you both.</p>`
+      ? html`<p class="small muted">"Agree" is your yes: it agrees the time${voter.noMail === true ? "" : ", and emails you both"}.</p>`
       : ""
   }<!--wd:waiting--><p class="muted small">Each tap on your row moves your answer on, and is saved as you make it.</p>`;
 }
@@ -635,9 +640,10 @@ function answerState(
   mine: Answer | null,
   took: Answer | undefined,
   agrees: boolean,
+  noMail = false,
 ): Html {
   const line = agrees
-    ? html`<p class="small muted">Your yes agrees it, and emails you both.</p>`
+    ? html`<p class="small muted">Your yes agrees it${noMail ? "" : ", and emails you both"}.</p>`
     : "";
   // rc66 P3: the marks the service worker writes "Waiting to send" between, offline.
   return html`<!--wd:state ${p.id}-->${answerStateLine(p, mine, took)}<!--/wd:state-->${line}`;
@@ -672,7 +678,7 @@ export function answerPart(
   const [only] = onTable;
   const card = (p: Plan) => {
     const mine = mineOf(voter, p, chosen);
-    return html`${answerButtons(voter, p, mine)}${answerState(p, mine, took.get(p.id), agreesIt(voter, p, mine))}${othersSaid(voter, p, chosen)}`;
+    return html`${answerButtons(voter, p, mine)}${answerState(p, mine, took.get(p.id), agreesIt(voter, p, mine), voter.noMail)}${othersSaid(voter, p, chosen)}`;
   };
   const saved = html`<p class="muted small">Each tap is saved as you make it.</p>`;
   // One time: the note sits above the buttons, so it goes with the tap (rc33).
@@ -709,7 +715,7 @@ function ownLink(c: Context<AppEnv>, access: ThreadAccess): boolean {
 }
 
 async function votePage(
-  storage: StoragePort,
+  { storage, noMail = false }: Pick<RespondRouteDeps, "storage" | "noMail">,
   access: ThreadAccess,
   token: string,
   notice: Html | string,
@@ -753,7 +759,7 @@ async function votePage(
       : html`<form class="stack" method="post" action="${VOTE_PATH}">
   <input type="hidden" name="t" value="${token}" />
   ${answerPart(
-    { ...access, consensus: decidesByConsensus(access) },
+    { ...access, consensus: decidesByConsensus(access), noMail },
     onTable,
     html`<p><label>Anything to add? <span class="muted">(optional — everyone in it sees it, e.g. "Thursday's bad next week")</span><br />
   <textarea name="note" rows="2" maxlength="500" class="wide"></textarea></label></p>`,
@@ -1189,7 +1195,7 @@ export function registerRespondRoutes(app: Hono<AppEnv>, deps: RespondRouteDeps)
     if (saved === "forbidden")
       return c.html(
         await votePage(
-          deps.storage,
+          deps,
           link.access,
           token,
           html`<p class="error">Only a link sent to your own address can change that.</p>`,
@@ -1307,7 +1313,7 @@ export function registerRespondRoutes(app: Hono<AppEnv>, deps: RespondRouteDeps)
         : "";
     return c.html(
       await votePage(
-        deps.storage,
+        deps,
         access,
         token,
         notice,
@@ -1353,7 +1359,7 @@ export function registerRespondRoutes(app: Hono<AppEnv>, deps: RespondRouteDeps)
     const refuse = async (message: string, status: 400 | 409) =>
       c.html(
         await votePage(
-          deps.storage,
+          deps,
           access,
           token,
           html`<p class="error">${message}</p>`,
@@ -1414,7 +1420,7 @@ ${mine === undefined ? "" : html`<p class="muted">You said ${mine.answer}. You c
   <input type="hidden" name="t" value="${token}" />
   <p><button type="submit" name="answer" value="yes">Yes, I agree</button> <button type="submit" name="answer" value="no">No</button></p>
 </form>
-<p class="muted">Until ${request.expiresAt.slice(0, 10)}. Still waiting for: ${request.waitingFor.map((w) => w.shown.name).join(", ") || "nobody"}.</p>`;
+<p class="muted">Until ${stamp(request.expiresAt, access.event.tzid)}. Still waiting for: ${request.waitingFor.map((w) => w.shown.name).join(", ") || "nobody"}.</p>`;
   return linkPage(
     "Everyone agrees",
     html`${notice}${header(access)}
@@ -1455,7 +1461,7 @@ ${mine === undefined ? "" : html`<p class="muted">You said ${mine.answer}. You c
   <input type="hidden" name="t" value="${token}" />
   <p><button type="submit" name="answer" value="yes">Yes, I agree</button> <button type="submit" name="answer" value="no">No</button></p>
 </form>
-<p class="muted">Until ${request.expiresAt.slice(0, 10)}. Still waiting for: ${request.waitingFor.map(name).join(", ") || "nobody"}.</p>`;
+<p class="muted">Until ${stamp(request.expiresAt, access.thread.tzid)}. Still waiting for: ${request.waitingFor.map(name).join(", ") || "nobody"}.</p>`;
   return linkPage(
     "Everyone agrees",
     html`${notice}<h1>${access.thread.name}</h1>${threadVerifiedLine(access.thread)}
