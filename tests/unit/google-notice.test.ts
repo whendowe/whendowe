@@ -132,7 +132,7 @@ it("put back: it wasn't kept, and how to suggest something; a BUSY copy never na
     now: T0,
   });
   const [mail] = t.sent;
-  const when = "an event on 2101-11-21 18:00 – 19:00 · Europe/Prague";
+  const when = "an event on Mon 21 Nov, 18:00–19:00 · Europe/Prague";
   expect(mail?.subject).toBe(`Your change to ${when} wasn't kept`);
   expect(mail?.text).toBe(
     `You moved ${when} in Google, but only the people who can edit it change it, so your calendar shows it as it was again.\n\nTo suggest something, leave a note on it: ${BASE}/events/${busy.id}`,

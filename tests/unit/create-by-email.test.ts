@@ -204,7 +204,7 @@ it("home starts with Ask when, the event form a quieter link, with no group need
   await addAccount(b, "ann@example.org");
   const text = (await home(b)).text;
   expect(text).toContain(">Ask when</button>");
-  expect(text).toContain(`<a href="${EVENTS_PATH}/new">New repeating event</a>`);
+  expect(text).toContain(`<a href="${EVENTS_PATH}/new">New event</a>`);
   // The poll form is retired from home; its route stays for links already out.
   expect(text).not.toContain(`href="${POLLS_PATH}/new"`);
 });

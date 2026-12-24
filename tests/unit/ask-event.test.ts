@@ -208,9 +208,7 @@ it("home, a group's page and the plans page start with Ask; the event form is a 
   const g = await group(b, []);
   const page = await (await b.request(`/groups/${g}`)).text();
   expect(page).toContain(">Ask Table when</button>");
-  expect(page).toContain(
-    `<p class="muted"><a href="/groups/${g}/events/new">New repeating event</a></p>`,
-  );
+  expect(page).toContain(`<p class="muted"><a href="/groups/${g}/events/new">New event</a></p>`);
   expect(page).not.toContain("/polls/new");
   const plans = await (await b.request(PLANS_PATH)).text();
   expect(plans).not.toContain(`${PLANS_PATH}/new`);

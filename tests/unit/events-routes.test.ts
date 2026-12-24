@@ -148,7 +148,7 @@ it("a member creates an event; it shows on its page and in the group", async () 
   const event = await createVia(h, dm, group);
   const page = await text(h, event, dm);
   expect(page).toContain("Session 12: the Sunken Keep");
-  expect(page).toContain("2101-10-20 19:00 – 23:00 · Europe/Prague");
+  expect(page).toContain("Thu 20 Oct, 19:00–23:00 · Europe/Prague");
   expect(page).toContain("SECRET-NOTE"); // the organizer sees FULL
   expect(page).toContain("created it");
   expect(await text(h, group, dm)).toContain("Session 12: the Sunken Keep");
@@ -176,7 +176,7 @@ it("stores all-day events with an exclusive end but shows the last day inclusive
     start: "2101-10-24T00:00",
     end: "2101-10-25T00:00",
   });
-  expect(await text(h, event, dm)).toContain("2101-10-24 – 2101-10-25 (all day)");
+  expect(await text(h, event, dm)).toContain("<p>Mon 24 Oct – Tue 25 Oct</p>");
 });
 
 // --- visibility integrity (DESIGN §9, WORKFLOWS US-6) --------------------------------
@@ -212,7 +212,7 @@ it("DETAILS sees title, time and place — never notes, people, or notes in the 
   expect(page).not.toContain("SECRET-NOTE"); // neither the old notes nor the new ones…
   expect(page).not.toContain("Taking part"); // …nor the participant list
   // …yet the place change IS in her history: filtered, not suppressed wholesale.
-  expect(page).toMatch(/location: Ann&#39;s place → Bob&#39;s place/);
+  expect(page).toMatch(/dm changed the place from Ann&#39;s place to Bob&#39;s place/);
 });
 
 it("BUSY sees only that the time is taken — on the page and in the group list", async () => {
@@ -222,7 +222,7 @@ it("BUSY sees only that the time is taken — on the page and in the group list"
   const event = await createVia(h, dm, group);
   const [page, list] = [await text(h, event, grandma), await text(h, group, grandma)];
   // The event's page keeps its zone; a list shows the day as every list does.
-  expect(page).toContain("2101-10-20 19:00");
+  expect(page).toContain("Thu 20 Oct, 19:00");
   expect(list).toContain("Thu 20 Oct, 19:00");
   // The event itself is named Busy: its page's heading, and its row in the list (rc69: every
   // group page now also offers "Busy" as a choice for your own calendar, so the word alone
@@ -273,8 +273,8 @@ it("an editor's change is saved and attributed in the history", async () => {
   );
   expect(res.status).toBe(303);
   const page = await text(h, event, dm);
-  expect(page).toContain("dm changed");
-  expect(page).toContain("startLocal: 2101-10-20T19:00:00 → 2101-10-20T20:00:00");
+  expect(page).toContain("dm moved it from Thu 20 Oct, 19:00–23:00 to 20:00–23:00");
+  expect(page).not.toContain("startLocal");
 });
 
 it("someone with view tier gets no edit link and is refused if they try", async () => {
@@ -479,12 +479,12 @@ it("an organizer emails answer links: everyone but themself, and no title in a B
   const grandma = mails.find((m) => m.to === "grandma@example.org");
   expect(ann?.subject).toBe('Are you coming to "Session 13"?');
   expect(ann?.text).toContain(
-    'dm would like to know whether you\'re coming to "Session 13" (2101-10-20 19:00 – 23:00 · Europe/Prague).',
+    'dm would like to know whether you\'re coming to "Session 13" (Thu 20 Oct, 19:00–23:00 · Europe/Prague).',
   );
   expect(`${grandma?.subject} ${grandma?.text}`).not.toContain("Session 13");
-  expect(grandma?.subject).toBe("Are you coming? (2101-10-20 19:00 – 23:00 · Europe/Prague)");
+  expect(grandma?.subject).toBe("Are you coming? (Thu 20 Oct, 19:00–23:00 · Europe/Prague)");
   expect(grandma?.text).toContain(
-    "dm would like to know whether you're coming (2101-10-20 19:00 – 23:00 · Europe/Prague).",
+    "dm would like to know whether you're coming (Thu 20 Oct, 19:00–23:00 · Europe/Prague).",
   );
   // It came through the group, so its opt-out link can stop the group's mail (rc24).
   const t =
@@ -712,7 +712,7 @@ it("asking someone to agree: only the parties see it until they do, then everyon
   const after = await text(h, event, mara);
   expect(after).not.toContain("waiting for agreement");
   expect(after).toContain("david: must agree — agreed ✓");
-  expect(after).toContain("status: proposed → scheduled");
+  expect(after).toContain("david agreed, so it&#39;s on");
 });
 
 it("one decline turns it down; the creator sees who and can no longer withdraw", async () => {
@@ -723,7 +723,7 @@ it("one decline turns it down; the creator sees who and can no longer withdraw",
   expect((await act(h, event, david, "answer", { answer: "decline" })).status).toBe(303);
   const page = await text(h, event, mara);
   expect(page).toContain("(declined)");
-  expect(page).toMatch(/david changed<ul><li>status: proposed → declined/);
+  expect(page).toMatch(/david didn&#39;t agree, so it&#39;s off/);
   expect(page).not.toContain("Withdraw");
   expect((await act(h, event, mara, "withdraw")).status).toBe(409);
 });
@@ -748,7 +748,7 @@ it("an acknowledgment request: scheduled at once, 'seen ✓' with a time, asked 
   expect((await act(h, event, david, "acknowledge")).status).toBe(303);
   expect(await text(h, "/", david)).not.toContain("Needs you");
   expect(await text(h, event, mara)).toMatch(
-    /david: please acknowledge — seen ✓ <span class="muted">\d{4}-/,
+    /david: please acknowledge — seen ✓ <span class="muted">\w{3} \d+ \w{3} \d\d:\d\d</,
   );
   expect((await act(h, event, david, "acknowledge")).status).toBe(400); // nothing left to acknowledge
 
@@ -805,7 +805,7 @@ it("editors cancel and restore; others don't get the buttons and are refused", a
   expect(await text(h, group, david)).toContain("(cancelled)");
   expect((await act(h, event, mara, "restore")).status).toBe(303);
   const page = await text(h, event, mara);
-  expect(page).toContain("status: cancelled → scheduled");
+  expect(page).toContain("dm restored it");
   expect(page).toContain("Cancel the event");
 });
 
@@ -819,7 +819,7 @@ it("by emailed link: David agrees with no account; acknowledgment by link too", 
     ["david@example.org", 'dm asks you to agree: "Session 12: the Sunken Keep"'],
   ]);
   expect(h.sent.at(-1)?.text).toContain(
-    'dm proposes "Session 12: the Sunken Keep" (2101-10-20 19:00 – 23:00 · Europe/Prague) and asks whether you agree.',
+    'dm proposes "Session 12: the Sunken Keep" (Thu 20 Oct, 19:00–23:00 · Europe/Prague) and asks whether you agree.',
   );
   const link = linkFor(h, "david@example.org");
   expect(await (await h.app.request(link)).text()).toContain("Do you agree?");
@@ -892,7 +892,7 @@ it("a propose-tier change waits for an editor; accepted, history names both", as
   const before = await text(h, event, dm);
   expect(before).toContain("📍 Ann&#39;s place"); // nothing changed yet
   expect(before).toContain("<strong>ann</strong> proposes:");
-  expect(before).toContain("location: Ann&#39;s place → Bob&#39;s place");
+  expect(before).toContain("<li>change the place from Ann&#39;s place to Bob&#39;s place</li>");
   expect(await text(h, event, ann)).toContain("You proposed a change — waiting");
   expect(await text(h, event, petra)).not.toContain("Proposed changes");
 
@@ -988,9 +988,9 @@ it("the edit form never shows a field the tier can't see, and saving keeps it", 
 
   const page = await text(h, event, dm);
   expect(page).toContain("📍 Bob&#39;s place");
-  expect(page).toContain("2101-10-20 20:00");
+  expect(page).toContain("<p>Thu 20 Oct, 20:00");
   expect(page).toContain("SECRET-NOTE: Bob is anxious"); // the notes survived both saves
-  expect(page).not.toMatch(/description:/);
+  expect(page).not.toContain("the notes");
 });
 
 it("a pending proposal is shown at the editor's own tier", async () => {
@@ -1007,7 +1007,7 @@ it("a pending proposal is shown at the editor's own tier", async () => {
   });
   expect(await text(h, event, dm)).toContain("SECRET-NOTE-3"); // FULL sees the whole proposal
   const page = await text(h, event, carl);
-  expect(page).toContain("location: Ann&#39;s place → Park");
+  expect(page).toContain("<li>change the place from Ann&#39;s place to Park</li>");
   expect(page).not.toContain("SECRET-NOTE");
 });
 
@@ -1022,11 +1022,11 @@ it("a weekly series: described in words, its next dates listed, editable as a wh
     until: "2101-12-31",
   });
   const page = await text(h, event, dm);
-  expect(page).toContain("↻ Every week, until 2101-12-31");
+  expect(page).toContain("↻ Every week, until 31 Dec 2101");
   expect(page).toMatch(
-    /Next:<\/p><ul><li>2101-10-20 19:00 – 23:00 · Europe\/Prague<\/li><li>2101-10-27 19:00/,
+    /Next:<\/p><ul><li>Thu 20 Oct, 19:00–23:00 · Europe\/Prague<\/li><li>Thu 27 Oct, 19:00/,
   );
-  expect(await text(h, group, dm)).toContain("↻ Every week, until 2101-12-31");
+  expect(await text(h, group, dm)).toContain("↻ Every week, until 31 Dec 2101");
 
   const form = await text(h, `${event}/edit`, dm);
   expect(form).toContain('<option value="FREQ=WEEKLY" selected>');
@@ -1038,13 +1038,15 @@ it("a weekly series: described in words, its next dates listed, editable as a wh
   ).toBe(303);
   const after = await text(h, event, dm);
   expect(after).toContain("↻ Every 2 weeks");
-  expect(after).toContain("2101-11-03 19:00");
-  expect(after).not.toContain("2101-10-27 19:00");
-  expect(after).toContain("rrule: Every week, until 2101-12-31 → Every 2 weeks");
+  expect(after).toContain("<li>Thu 3 Nov, 19:00");
+  expect(after).not.toContain("<li>Thu 27 Oct, 19:00");
+  expect(after).toContain(
+    "changed how it repeats from every week, until 31 Dec 2101 to every 2 weeks",
+  );
   expect((await submitEdit(h, event, dm, { ...NIGHT, repeat: "" })).status).toBe(303);
   const single = await text(h, event, dm);
   expect(single).not.toContain("↻");
-  expect(single).toContain("rrule: Every 2 weeks → doesn&#39;t repeat");
+  expect(single).toContain("stopped it repeating (it was every 2 weeks)");
 });
 
 it("a series is time: BUSY sees when it repeats, never what it is", async () => {
@@ -1055,8 +1057,8 @@ it("a series is time: BUSY sees when it repeats, never what it is", async () => 
   await submitEdit(h, event, dm, { ...NIGHT, repeat: "FREQ=YEARLY" });
   const page = await text(h, event, gran);
   expect(page).toContain("↻ Every year");
-  expect(page).toContain("2102-10-20 19:00");
-  expect(page).toContain("rrule: Every month → Every year"); // in her history too
+  expect(page).toContain("<li>Fri 20 Oct, 19:00");
+  expect(page).toContain("changed how it repeats from every month to every year"); // in her history too
   expect(page).not.toContain("Sunken Keep");
 });
 
@@ -1500,7 +1502,9 @@ it("an event's editors change its period without editing it; others can't", asyn
   // Not a change to the event: same revision, same updated_at, no history line.
   expect(now?.revision).toBe(was?.revision);
   expect(now?.updated_at).toBe(was?.updated_at);
-  expect(await text(h, event, dm)).not.toContain("dm changed");
+  const trail = /<h2>History<\/h2>\s*<ul>(.*?)<\/ul>/s.exec(await text(h, event, dm))?.[1] ?? "";
+  expect(trail.match(/<li>/g)).toHaveLength(1);
+  expect(trail).toContain("dm created it");
   expect(await text(h, event, dm)).toContain("kept for <strong>2 years</strong>");
   for (const who of [viewer, proposer]) {
     const page = await text(h, event, who);
@@ -1822,11 +1826,11 @@ it("verified (rc42): made so at creation or by an editor; every page says so; no
   // Every page says so: the event's, for each tier that sees it, and the answer link's.
   const page = await text(h, event, ann);
   expect(page).toContain(LINE);
-  expect(page).toMatch(/verified: not verified → verified/);
+  expect(page).toMatch(/dm@example\.org<\/span> turned on verified answers/);
   // Even someone who sees only busy time is told, and by whom, as with a status.
   const busy = await text(h, event, grandma);
   expect(busy).toContain(LINE);
-  expect(busy).toMatch(/verified: not verified → verified/);
+  expect(busy).toMatch(/dm(@example\.org)?(<\/span>)? turned on verified answers/);
   const answerPage = await (await h.app.request(mailed)).text();
   expect(answerPage).toContain(LINE);
   expect(answerPage).not.toContain("Only my own email answers for me here");
@@ -2187,7 +2191,7 @@ it("everyone agrees (rc42): anyone on it asks; each is emailed a link; the page 
   expect(after).toMatch(/asked everyone to agree to stop verifying answers here/);
   // The asker's own yes is the asking: it isn't listed again.
   expect(after.match(/ said yes to stop verifying/g)).toHaveLength(2);
-  expect(after).toContain("verified: verified → not verified");
+  expect(after).toContain("turned off verified answers");
 });
 
 it("everyone agrees (rc42): one no keeps it; removing for good needs everyone, then it's gone", async () => {

@@ -172,7 +172,7 @@ it("only its organizers: a guest sees the organizers, herself and a count — ne
   // The count is everyone's.
   expect(page).toContain("1 going · 0 maybe");
   // The change is in the history, for everyone on it.
-  expect(page).toContain("guestList: everyone on it → only its organizers");
+  expect(page).toContain("changed who sees who&#39;s coming to: only its organizers");
   // Both organizers still see everyone.
   for (const organizer of ["ann", "dan"]) {
     const theirs = await pageOf(b(organizer), eventId);

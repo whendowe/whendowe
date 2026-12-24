@@ -128,9 +128,11 @@ it("the line is an edit: one revision and a history entry for those who see the 
   await setLine(ann, eventId, LINE);
   expect(await revision()).toBe(2);
   expect(ann.writes - before).toBe(0);
-  expect(await eventPage(ann, eventId)).toContain(`<li>line: — → ${LINE}</li>`);
+  expect(await eventPage(ann, eventId)).toContain(
+    `added the line shown instead of Busy: “${LINE}”`,
+  );
   // Bea sees the line as the title, never its changes (partOfField: the line is the title's).
-  expect(await eventPage(bea, eventId)).not.toContain(`<li>line: `);
+  expect(await eventPage(bea, eventId)).not.toContain("the line shown instead of Busy");
   // Emptied, it's Busy again.
   await setLine(ann, eventId, "  ");
   expect(await eventPage(bea, eventId)).toContain("<h1>Busy");
