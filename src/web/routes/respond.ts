@@ -641,6 +641,8 @@ export interface Views {
   readonly asked: Asked;
   readonly today: string;
   readonly href: (asked: Asked) => string;
+  /** rc75: a member's own page, whose calendar uses a wide screen; a guest's page doesn't. */
+  readonly roomy?: boolean;
 }
 
 /** rc72: the calendar's icon, beside the others wherever several options are offered. */
@@ -686,6 +688,14 @@ function opensOn(days: readonly string[], today: string): string {
   return near >= start.toString() && near <= end.toString() ? today : near;
 }
 
+/** An option on one of its days, in a few words (rc75): its time, or of several, that day's event. */
+function optionOn(p: Plan, day: string): string {
+  const e = p.events.find((x) => dayKeys(x).includes(day));
+  if (e === undefined) return p.name;
+  if (p.events.length > 1) return e.title;
+  return e.allDay ? "all day" : `${e.startLocal.slice(11, 16)}–${e.endLocal.slice(11, 16)}`;
+}
+
 /**
  * The options as a calendar (DESIGN §10 rc72): each one's letter on its days; a day, tapped,
  * lists its options under it with the list's answer buttons. An answer is a submit button here
@@ -704,11 +714,16 @@ export function optionsCalendar(
     for (const d of new Set(p.events.flatMap(dayKeys)))
       onDays.set(d, [...(onDays.get(d) ?? []), p]);
   const letter = (p: Plan) => p.letter ?? letterFor(onTable.indexOf(p));
+  const roomy = views.roomy === true;
   const days = new Map<string, CalendarDay>();
   for (const [d, plans] of onDays)
     days.set(d, {
-      marks: plans.map((p) => ({ kind: "letter", letter: letter(p) })),
-      label: `${dayLabel(d)}: ${plans.map(letter).join(", ")}`,
+      marks: plans.map((p) => ({
+        kind: "letter",
+        letter: letter(p),
+        ...(roomy ? { name: optionOn(p, d) } : {}),
+      })),
+      label: `${dayLabel(d)}: ${plans.map((p) => (roomy ? `${letter(p)} ${optionOn(p, d)}` : letter(p))).join(", ")}`,
       heading: html`${dayLabel(d)}`,
       rows: plans.map(
         (p) =>
@@ -725,6 +740,7 @@ export function optionsCalendar(
       days,
       picked,
       href: (to, day) => views.href({ view: "calendar", weeks: to, on: day }),
+      roomy,
     },
   )}${SAVED_AS_TAPPED}`;
 }

@@ -264,6 +264,11 @@ export function titleAt(access: EventAccess): string {
   return titleFor(access.event, access.participation);
 }
 
+/** Its name on a day of a calendar (rc75), saying when it isn't on, as its row does. */
+export function nameOnDay(access: EventAccess): string {
+  return `${titleAt(access)} ${statusText(access)}`.trim();
+}
+
 /** One of your scheduled events in the days, by name, as a busy time (rc62). */
 export interface NamedBusy {
   readonly name: string;
@@ -348,7 +353,7 @@ export function formatWhen(
 }
 
 /** "(cancelled)", "(waiting for agreement)", … — empty for an ordinary scheduled event. */
-export function statusBadge(access: EventAccess): Html | string {
+function statusText(access: EventAccess): string {
   const label: Record<string, string> = {
     cancelled: "cancelled",
     declined: "declined",
@@ -356,7 +361,12 @@ export function statusBadge(access: EventAccess): Html | string {
     proposed: "waiting for agreement",
   };
   const text = label[access.event.status] ?? "";
-  return text === "" ? "" : html` <span class="muted">(${text})</span>`;
+  return text === "" ? "" : `(${text})`;
+}
+
+export function statusBadge(access: EventAccess): Html | string {
+  const text = statusText(access);
+  return text === "" ? "" : html` <span class="muted">${text}</span>`;
 }
 
 // --- Series (slice 2E-3) ---------------------------------------------------------------
