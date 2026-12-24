@@ -7,6 +7,7 @@ import {
   HOLD_MS,
   heldOn,
   holdAction,
+  holdDaily,
   PASS_LIMIT,
   runDueHeld,
   undoHeld,
@@ -66,6 +67,10 @@ async function setUp(makePort: () => Promise<StoragePort>, tag: string) {
       ran.push(a.id);
       return Promise.resolve(`told ${a.id}`);
     },
+    remind: (a) => {
+      ran.push(a.id);
+      return Promise.resolve(`reminded ${a.id}`);
+    },
   };
   const hold = (actorId = ann.id) =>
     holdAction(port, { actorId, threadId: thread.id, kind: "vote_links", now: T0 });
@@ -96,6 +101,31 @@ export function runHeldContract(makePort: () => Promise<StoragePort>): void {
       expect(t.ran).toEqual([]);
       // D1 shares one database across a file's tests: leave nothing due for the next one.
       expect(await undoHeld(t.port, { id: first.id, actorId: t.ann })).toBe("undone");
+      await t.port.batch([
+        stmt("DELETE FROM held_action WHERE thread_id = ? AND taken_at IS NULL", t.thread),
+      ]);
+    });
+
+    it("once a day (rc73): nothing more is held for a day after one is taken; undone, it is free", async () => {
+      const t = await setUp(makePort, "daily");
+      const daily = (ms: number, actorId = t.ann) =>
+        holdDaily(t.port, { actorId, threadId: t.thread, kind: "remind", now: at(ms) });
+      const first = await daily(0);
+      expect(first?.kind).toBe("remind");
+      expect((await daily(1))?.id).toBe(first?.id); // still waiting: a double press
+      expect(await undoHeld(t.port, { id: first?.id ?? "", actorId: t.ann })).toBe("undone");
+      const again = await daily(2);
+      expect(again).not.toBeNull();
+      expect(await runDueHeld(t.port, t.runners, at(HOLD_MS + 2))).toBe(1);
+      expect(await daily(HOLD_MS + 3)).toBeNull();
+      expect(await daily(HOLD_MS + 1 + DAY)).toBeNull();
+      expect(await t.count()).toBe(1);
+      // Another kind here, and someone else's, are their own.
+      expect((await t.hold()).kind).toBe("vote_links");
+      expect(await daily(HOLD_MS + 3, t.bob)).not.toBeNull();
+      const next = await daily(HOLD_MS + 2 + DAY);
+      expect(next).not.toBeNull();
+      expect(next?.id).not.toBe(again?.id);
       await t.port.batch([
         stmt("DELETE FROM held_action WHERE thread_id = ? AND taken_at IS NULL", t.thread),
       ]);
@@ -156,6 +186,7 @@ export function runHeldContract(makePort: () => Promise<StoragePort>): void {
         vote_links: () => Promise.reject(new Error("Dinner at Ann's, token abc")),
         choose: () => Promise.reject(new Error("never")),
         google_notice: () => Promise.reject(new Error("never")),
+        remind: () => Promise.reject(new Error("never")),
       };
       expect(await runDueHeld(t.port, failing, at(HOLD_MS))).toBe(1);
       const [shown] = await heldOn(t.port, {
