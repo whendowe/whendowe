@@ -1472,3 +1472,43 @@ export const savedEvent = sqliteTable(
       .where(sql`${t.url} IS NOT NULL`),
   ],
 );
+
+// rc74 (DESIGN §10 *An app for the phone*): a phone let in to the calendar part of the app. Its
+// key and its one-time code are kept only as hashes; `code_hash`, `challenge` and `code_until`
+// are set while it is being connected and cleared once the code is exchanged for the key.
+export const appDevice = sqliteTable(
+  "app_device",
+  {
+    id: text("id").primaryKey(),
+    personId: text("person_id")
+      .notNull()
+      .references(() => person.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    keyHash: text("key_hash").unique(),
+    codeHash: text("code_hash").unique(),
+    challenge: text("challenge"),
+    codeUntil: text("code_until"),
+    createdAt: text("created_at").notNull(),
+    // The day it was last used, so that using it writes at most once a day.
+    usedOn: text("used_on"),
+  },
+  (t) => [index("app_device_person_idx").on(t.personId)],
+);
+
+// rc74: what a phone added, and the saved event it became. Null once that was gone to, removed
+// or over, so the same entry sent again brings nothing back.
+export const appEntry = sqliteTable(
+  "app_entry",
+  {
+    deviceId: text("device_id")
+      .notNull()
+      .references(() => appDevice.id, { onDelete: "cascade" }),
+    entryId: text("entry_id").notNull(),
+    savedId: text("saved_id").references(() => savedEvent.id, { onDelete: "set null" }),
+  },
+  // Every saved event that goes looks its entries up here, to clear them.
+  (t) => [
+    primaryKey({ columns: [t.deviceId, t.entryId] }),
+    index("app_entry_saved_idx").on(t.savedId),
+  ],
+);

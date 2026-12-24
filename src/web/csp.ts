@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { MiddlewareHandler } from "hono";
+import { APP_LINKS } from "../app-api/contract.js";
 
 // Security headers on every response (DESIGN §13 rc21).
 //
@@ -22,13 +23,18 @@ export const SCRIPT_HASHES: readonly string[] = [
   "sha256-y4Y+OgjKB7yASnKVIWSZ1UH2EbBM0EDQOvMAXD2elPw=",
 ];
 
+/** The phone app's own schemes (rc74), "whendowe: whendowe-dev:". */
+const APP_SCHEMES = Object.values(APP_LINKS)
+  .map((link) => new URL(link).protocol)
+  .join(" ");
+
 /**
  * The policy. Styles stay inline (`<style>` blocks and `style=` attributes are used
  * throughout, and style injection is not script execution). Forms may post only here —
  * and to Google, because the sign-in and connect POSTs answer with a redirect there,
  * which browsers check against form-action too.
  */
-function policy(withFrameAncestors: boolean): string {
+function policy(withFrameAncestors: boolean, toApp = false): string {
   return [
     "default-src 'none'",
     `script-src ${SCRIPT_HASHES.map((h) => `'${h}'`).join(" ")}`,
@@ -40,7 +46,7 @@ function policy(withFrameAncestors: boolean): string {
     // rc66: the service worker and the manifest, only ever from this instance.
     "worker-src 'self'",
     "manifest-src 'self'",
-    "form-action 'self' https://accounts.google.com",
+    `form-action 'self' https://accounts.google.com${toApp ? ` ${APP_SCHEMES}` : ""}`,
     "base-uri 'none'",
     ...(withFrameAncestors ? ["frame-ancestors 'none'"] : []),
   ].join("; ");
@@ -53,6 +59,13 @@ export const CONTENT_SECURITY_POLICY = policy(true);
  * browser tier's fixtures — run their scripts under it too. frame-ancestors is header-only.
  */
 export const META_CONTENT_SECURITY_POLICY = policy(false);
+
+/**
+ * rc74: the two again for the one page whose form is answered with a redirect into the phone app
+ * (routes/app-connect.ts), which browsers check against form-action as they do Google's.
+ */
+export const CONNECT_CONTENT_SECURITY_POLICY = policy(true, true);
+export const META_CONNECT_CONTENT_SECURITY_POLICY = policy(false, true);
 
 const HEADERS: Readonly<Record<string, string>> = {
   "Content-Security-Policy": CONTENT_SECURITY_POLICY,

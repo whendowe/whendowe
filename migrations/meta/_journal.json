@@ -414,6 +414,13 @@
       "when": 1798063347837,
       "tag": "0058_saved_event",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "6",
+      "when": 1798148488920,
+      "tag": "0059_app_device",
+      "breakpoints": true
     }
   ]
 }
