@@ -100,6 +100,10 @@ export const configSchema = z.object({
   // unset, it says to ask whoever runs the instance.
   INSTANCE_CONTACT: z.union([z.email(), httpUrlSchema]).optional(),
 
+  // rc74: whether test builds of the phone app (whendowe-dev:) may be connected and signed in.
+  // Off by default: any app on a phone can claim that link, and only testers need it.
+  APP_TEST_BUILDS: z.enum(["off", "on"]).default("off"),
+
   // rc60, Node only. Without TOKEN_ENCRYPTION_KEY, the key is generated into this file on first
   // start and read from it after (deploy/node/key-file.ts): keep it in a volume of its own.
   KEY_FILE: z.string().min(1).default("/keys/token-key"),

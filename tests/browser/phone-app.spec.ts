@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { CONNECT_CONTENT_SECURITY_POLICY, CONTENT_SECURITY_POLICY } from "../../src/web/csp.js";
+import { CONTENT_SECURITY_POLICY, toAppPolicy } from "../../src/web/csp.js";
 import { expect, type Page, test } from "./fixtures.js";
 
 // The phone app's pages (DESIGN §10 rc74) in a real browser: Connect this phone, Continue in the
@@ -47,8 +47,8 @@ test("the policy lets the form's answer lead into the app, which the ordinary on
   const html = readFileSync(file("app-connect"), "utf8");
   // The page as it is, and as it would be under every other page's policy.
   const kinds = {
-    app: { html, policy: CONNECT_CONTENT_SECURITY_POLICY },
-    other: { html: html.replace(" whendowe: whendowe-dev:", ""), policy: CONTENT_SECURITY_POLICY },
+    app: { html, policy: toAppPolicy(["release"]).header },
+    other: { html: html.replace(" whendowe:;", ";"), policy: CONTENT_SECURITY_POLICY },
   };
   expect(kinds.other.html).not.toBe(html);
   let kind: keyof typeof kinds = "other";
