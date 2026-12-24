@@ -70,6 +70,7 @@ import {
 import { dayKeys, dayLabel, spanText, whenText } from "../../plans/weeks.js";
 import { retainLabel } from "../../privacy/retention.js";
 import { isSuppressed, recordUnsentMail } from "../../privacy/suppression.js";
+import { whatComesNext } from "../after-answer.js";
 import { stamp } from "../change-words.js";
 import { answerComing, comingPart } from "../coming.js";
 import {
@@ -936,6 +937,7 @@ async function votePage(
     // The plan pages' look (rc19), so a link page and a plan page answer alike.
     html`${PLAN_STYLE}<div class="pl"${busyAttrs(own ? access.thread.tzid : null)}>${notice}<h1>${access.thread.name}</h1>${threadVerifiedLine(access.thread)}
 ${nothingOn(decided, gone) ? "" : statusLine(questionStep(plans, false))}
+${whatComesNext({ onTable, personId: access.personId, organizerId: access.thread.organizerId, members: access.members, consensus: decidesByConsensus(access) })}
 ${body}
 ${notes === "" ? "" : html`<h2>Notes</h2>${notes}`}
 ${ownSwitch}

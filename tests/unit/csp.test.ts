@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { expect, it } from "vitest";
 import { bytesToBase64 } from "../../src/crypto/base64.js";
 import { createApp } from "../../src/web/app.js";
+import { askCountAssets } from "../../src/web/ask-count.js";
 import { askDragAssets } from "../../src/web/ask-drag.js";
 import { CONTENT_SECURITY_POLICY, SCRIPT_HASHES } from "../../src/web/csp.js";
 import { heldReloadAssets } from "../../src/web/held-reload.js";
@@ -30,6 +31,7 @@ const SHIPPED = [
   REGISTER_WORKER.value,
   pictureShrinkAssets().value,
   heldReloadAssets().value,
+  askCountAssets().value,
 ];
 
 function bodyOf(assets: string): string {
