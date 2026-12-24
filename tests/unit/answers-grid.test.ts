@@ -47,7 +47,9 @@ async function poll(b: Browser, names: readonly string[]) {
   return { mara: mara.id, people, threadId, planIds, answer, page };
 }
 
-const grid = (page: string) => /<section class="stands">[\s\S]*?<\/section>/.exec(page)?.[0] ?? "";
+// To its own end, a line's: a day of the options' calendar (rc72) is a section inside it.
+const grid = (page: string) =>
+  /<section class="stands">[\s\S]*?<\/section>\n/.exec(page)?.[0] ?? "";
 
 it("people down, options across, each cell its answer; you first; who hasn't answered", async () => {
   const b = await browser({ now: () => NOW });
