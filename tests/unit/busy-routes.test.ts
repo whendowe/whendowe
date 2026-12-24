@@ -261,7 +261,7 @@ const text = async (b: Browser, path: string) => {
 };
 
 describe("plans and voting ask too", () => {
-  it("a plan's page, its day sheet and your draft: in the thread's zone; the thread page doesn't", async () => {
+  it("a plan's page, its day sheet and your draft: in the thread's zone; the thread page once it is answered there", async () => {
     const f = await poll();
     const [first] = f.planIds;
     const plan = await text(f.b, `${PLANS_PATH}/${f.threadId}/p/${first}`);
@@ -286,8 +286,10 @@ describe("plans and voting ask too", () => {
     expect(draft).toContain(SCRIPT);
 
     const thread = await text(f.b, `${PLANS_PATH}/${f.threadId}`);
-    expect(thread).not.toContain("data-busy");
-    expect(thread).not.toContain(SCRIPT);
+    // rc73: a member answers on the thread page, so it marks the options you're busy for.
+    expect(thread).toContain(`<div data-views="threadView" ${ON}>`);
+    expect(thread).toContain('data-busy-spans="t:2101-11-21T18:00/2101-11-21T20:00"');
+    expect(thread).toContain(SCRIPT);
   });
 
   it("a vote link: only when the one signed in is the one it's for", async () => {
