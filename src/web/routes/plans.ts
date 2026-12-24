@@ -918,6 +918,11 @@ ${others.map((m) => {
 
 const chooseArgs = z.object({ planId: z.string() });
 
+/** The option a held choice is for, or null for anything else held. */
+export function chosenPlan(h: HeldAction): string | null {
+  return h.kind === "choose" ? (chooseArgs.safeParse(h.args).data?.planId ?? null) : null;
+}
+
 /** Where the question stands for this viewer (rc50): Decided only for their own waiting choice. */
 function stepLine(v: View): Html {
   return statusLine(

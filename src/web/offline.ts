@@ -379,7 +379,7 @@ function wait(url, fields) {
     if (plan === null && /^plan_[0-9a-f-]{1,64}$/.test(name) && ANSWERS.indexOf(text) !== -1) plan = name;
     else if (ANSWER_FIELDS.indexOf(name) !== -1) return;
     else if (name === "note") note = note || text.trim() !== "";
-    else if (!(name === "name" && text.trim() === "")) ok = false;
+    else ok = false;
   });
   return caches.open(CACHE).then(function (cache) {
     if (!ok || plan === null) return offline(cache);

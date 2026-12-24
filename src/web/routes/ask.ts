@@ -23,6 +23,7 @@ import {
 import type { PlanEventLike } from "../../plans/diff.js";
 import { MAX_OPTION_EVENTS, MAX_OPTIONS, madeLike } from "../../plans/plan.js";
 import { addDays, colourKey, compareModel, dayLabel, weekBlocks } from "../../plans/weeks.js";
+import { askCountAssets } from "../ask-count.js";
 import { askDragAssets } from "../ask-drag.js";
 import { type Html, html, ZONE_GUESS } from "../layout.js";
 import {
@@ -432,10 +433,10 @@ function readBack(
   // rc50: one time and nobody to ask is an event, made at once; the button keeps its name.
   if (makes)
     return title === ""
-      ? html`<p class="readback">Nobody to ask, so this makes it an event now and tells nobody.</p>`
-      : html`<p class="readback">Nobody to ask, so this makes “${title}” an event now and tells nobody.</p>`;
+      ? html`<p class="readback" data-nobody>Nobody to ask, so this makes it an event now and tells nobody.</p>`
+      : html`<p class="readback" data-nobody>Nobody to ask, so this makes “${title}” an event now and tells nobody.</p>`;
   if (asked.length === 0)
-    return html`<p class="readback">Nobody to ask yet: add people below, or a group.</p>`;
+    return html`<p class="readback" data-nobody>Nobody added. You can ask, then share one link in your group chat.</p>`;
   const who = namesLine(asked);
   const letters = [...LETTERS.slice(0, n)];
   const question =
@@ -954,13 +955,15 @@ ${peoplePicker({
 })}
 ${noteField(b.note ?? "")}
 ${readBack(draft, input.asked, input.makesEvent, input.noMail)}
-<div class="row wrap"><button class="primary" type="submit" name="act" value="ask">${
+<p class="small muted" data-typed hidden>The addresses typed above are asked too.</p>
+<noscript><p class="small muted">Addresses typed above and not added yet are asked too.</p></noscript>
+<div class="row wrap"><button class="primary" type="submit" name="act" value="ask" data-asked="${String(input.asked.length)}" data-by="${input.noMail ? "" : " by email"}">${
     input.asked.length === 0
       ? "Ask"
       : `Ask ${input.asked.length} ${input.asked.length === 1 ? "person" : "people"}${input.noMail ? "" : " by email"}`
   }</button><button type="submit" name="act" value="save">Save</button></div>
 <p class="discard"><button type="submit" name="act" value="discard">Throw this question away</button></p>
-</form></div>${askDragAssets()}${input.editing === null ? "" : editorScript()}`;
+</form></div>${askDragAssets()}${askCountAssets()}${input.editing === null ? "" : editorScript()}`;
 }
 
 /** rc49: which option made like A is showing A, if that is still one. */

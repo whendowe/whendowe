@@ -25,6 +25,7 @@ import {
   ThreadInputError,
   type ThreadMember,
 } from "../../plans/thread.js";
+import { nameStep, whatComesNext } from "../after-answer.js";
 import { answerComing, comingPart } from "../coming.js";
 import { type Html, html, PLANS_PATH } from "../layout.js";
 import { busyAssets, busyAttrs, PLAN_STYLE, statusLine } from "../plan-editor.js";
@@ -249,7 +250,7 @@ async function sharePage(
   ${
     who.kind === "guest"
       ? html`<p><label>Your name <span class="muted">(everyone in it sees this)</span><br />
-  <input name="name" value="${typed.name}" maxlength="40" autocomplete="off" required /></label></p>`
+  <input name="name" value="${typed.name}" maxlength="40" autocomplete="off" /></label></p>`
       : ""
   }
   ${answerPart(
@@ -296,6 +297,7 @@ async function sharePage(
   const busy = who.kind === "account" && q.open ? q.thread.tzid : null;
   const content = html`${PLAN_STYLE}<div class="pl"${busyAttrs(busy)}>${notice}<h1>${q.thread.name}</h1>
 ${!q.open && nothingOn(decided, s.gone) ? "" : statusLine(s.step)}
+${q.open && access !== null ? whatComesNext({ onTable: s.onTable, personId: access.personId, organizerId: q.thread.organizerId, members: s.members, consensus: false }) : ""}
 ${move}${body}
 ${keep}
 ${s.notes === "" ? "" : html`<h2>Notes</h2>${s.notes}`}
@@ -304,6 +306,43 @@ ${q.open ? html`<p class="muted">Anyone with this link can answer${who.kind === 
   return who.kind === "account"
     ? page(c, q.thread.name, content)
     : linkPage(q.thread.name, content, questionPreview(q.thread.name, q.open ? s.onTable : []));
+}
+
+/** rc73: a tap or a note before the name is kept, and this page asks for the name. */
+async function namePage(
+  deps: ShareRouteDeps,
+  q: SharedQuestion,
+  form: Record<string, unknown>,
+  input: {
+    readonly token: string;
+    readonly answers: Answers;
+    readonly name: string;
+    readonly problem: string | null;
+  },
+): Promise<string> {
+  const { token, answers } = input;
+  const s = await shown(deps.storage, q);
+  const asked = readAsked(form);
+  const view = new URLSearchParams();
+  setAsked(view, asked);
+  return linkPage(
+    "Your name",
+    html`${PLAN_STYLE}<div class="pl"><h1>${q.thread.name}</h1>
+${nameStep({
+  action: SHARE_PATH,
+  hidden: [
+    ["t", token],
+    ...[...answers.votes].map(([id, a]) => [`plan_${id}`, a ?? "none"] as const),
+    ["note", answers.note],
+    ...view,
+  ],
+  answers: answers.votes,
+  onTable: s.onTable,
+  name: input.name,
+  problem: input.problem,
+  back: viewHref(token, null, asked),
+})}</div>`,
+  );
 }
 
 /** Who answers on this browser: the active account first, then this question's claim. */
@@ -488,15 +527,22 @@ export function registerShareRoutes(app: Hono<AppEnv>, deps: ShareRouteDeps): vo
       if (joined.kind === "gone") return again("This was decided meanwhile.", 409);
       access = joined.access;
     } else {
+      const askName = async (problem: string | null, status: 400 | 409) =>
+        c.html(await namePage(deps, q, form, { token, answers, name, problem }), status);
+      if (name.trim() === "")
+        // Nothing to keep: a tap that only takes back, from someone who has given nothing.
+        return answers.note.trim() === "" && [...answers.votes.values()].every((a) => a === null)
+          ? again("Tap an answer, or write a note first.", 400)
+          : askName(null, 400);
       let claimed: Awaited<ReturnType<typeof claimName>>;
       try {
         claimed = await claimName(deps.storage, q, { name, now });
       } catch (err) {
-        if (err instanceof ThreadInputError) return again(err.message, 400);
+        if (err instanceof ThreadInputError) return askName(err.message, 400);
         throw err;
       }
       if (claimed.kind === "taken")
-        return again("Someone in this plan already goes by that name — pick another.", 409);
+        return askName("Someone in this plan already goes by that name — pick another.", 409);
       if (claimed.kind === "busy")
         return again("A lot of people joined today. Please try again tomorrow.", 429);
       if (claimed.kind === "gone") return again("This was decided meanwhile.", 409);
