@@ -769,6 +769,21 @@ const pizzaAccess = await findThreadForMember(
 );
 if (pizzaAccess === null) throw new Error("the DM isn't in the pizza question");
 const [pizzaPlan] = await listPlans(storage, pizzaAccess);
+// Robin claims a name and says yes first (rc73), so once decided Robin's phone says "You're
+// going"; a phone that only opens the link shows none of it.
+const robin = await app.request(
+  pizzaUrl.pathname,
+  asPost(
+    {
+      t: pizzaUrl.searchParams.get("t") ?? "",
+      name: "Robin",
+      [`plan_${must(pizzaPlan?.id, "pizza plan")}`]: "yes",
+    },
+    "",
+  ),
+);
+if (robin.status !== 200) throw new Error(`Robin's answer to pizza: ${robin.status}`);
+const robinCookie = must(robin.headers.get("set-cookie")?.split(";")[0], "Robin's cookie");
 const pizzaAccepted = await acceptPlan(storage, pizzaAccess, {
   planId: must(pizzaPlan?.id, "pizza plan"),
   now: NOW,
@@ -778,6 +793,12 @@ const pizzaDecided = await app.request(`${pizzaUrl.pathname}${pizzaUrl.search}`)
 if (pizzaDecided.status !== 200)
   throw new Error(`the decided link answered ${pizzaDecided.status}`);
 writeFileSync(new URL("share-decided.html", OUT), await pizzaDecided.text());
+const robinDecided = await app.request(`${pizzaUrl.pathname}${pizzaUrl.search}`, {
+  headers: { cookie: robinCookie },
+});
+if (robinDecided.status !== 200)
+  throw new Error(`the decided link as Robin answered ${robinDecided.status}`);
+writeFileSync(new URL("share-coming.html", OUT), await robinDecided.text());
 
 // The question's own page once chosen (rc73): it leads with what was decided, the choice just
 // run is said under it, and the option that lost can still be planned. Made and answered in a

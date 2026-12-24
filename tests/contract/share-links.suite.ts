@@ -529,6 +529,51 @@ export function runShareLinksContract(makePort: () => Promise<StoragePort>): voi
       expect(await exists(port, wren.access.personId)).toBe(false);
     });
 
+    it("moved after deciding (rc73): the later attendance is kept, unless only their own email counts", async () => {
+      const port = await makePort();
+      const run = async (tag: string, guarded: boolean, david: "none" | "later") => {
+        const f = await poll(port, tag);
+        const { q } = await shared(port, f);
+        const [p0 = ""] = f.planIds;
+        const r = await claimed(port, q, "Kestrel");
+        await castVote(port, r.access, {
+          planId: p0,
+          answer: "yes",
+          now: T0,
+          arrival: SHARED_LINK,
+        });
+        if (david === "later")
+          await castVote(port, await f.as(f.david.id), {
+            planId: p0,
+            answer: "no",
+            now: LATER,
+            arrival: SIGNED_IN,
+          });
+        await acceptPlan(port, await f.as(f.mara.id), { planId: p0, now: LATER });
+        if (guarded)
+          await port.batch([
+            {
+              sql: "UPDATE event_participation SET own_answers_only = 1 WHERE person_id = ?",
+              params: [f.david.id],
+            },
+          ]);
+        await moveGuest(port, { guestId: r.access.personId, personId: f.david.id });
+        return port.query({
+          sql: "SELECT attendance, responded_at, attendance_via FROM event_participation WHERE person_id = ?",
+          params: [f.david.id],
+        });
+      };
+      expect(await run("mv1", false, "none")).toEqual([
+        { attendance: "going", responded_at: T0, attendance_via: "shared" },
+      ]);
+      expect(await run("mv2", false, "later")).toEqual([
+        { attendance: "not_going", responded_at: LATER, attendance_via: "session" },
+      ]);
+      expect(await run("mv3", true, "none")).toEqual([
+        { attendance: null, responded_at: null, attendance_via: null },
+      ]);
+    });
+
     it("a sign-in link can carry a guest, and loses it when the guest goes", async () => {
       const port = await makePort();
       const f = await poll(port, "s");

@@ -21,6 +21,7 @@ import {
   answerProposal,
   attendanceSchema,
   type IssuedLink,
+  MAILED_LINK,
   needsAcknowledgment,
   RESPONSE_TOKEN_TTL_MS,
   type ReceiptUnsent,
@@ -69,6 +70,7 @@ import { dayLabel, spanText, whenText } from "../../plans/weeks.js";
 import { retainLabel } from "../../privacy/retention.js";
 import { isSuppressed, recordUnsentMail } from "../../privacy/suppression.js";
 import { stamp } from "../change-words.js";
+import { answerComing, comingPart } from "../coming.js";
 import {
   type Html,
   html,
@@ -752,10 +754,23 @@ async function votePage(
     onTable.length === 0
       ? decidedPart(questionStep(plans, false), decided, icsHref(VOTE_PATH, token), gone)
       : null;
+  // rc73: whether they're coming to what was decided, changed from the same link.
+  const coming =
+    onTable.length === 0
+      ? await comingPart(storage, access, {
+          action: VOTE_PATH,
+          hidden: { t: token },
+          arrival: mailed ? MAILED_LINK : null,
+          several: decided.length + gone > 1,
+          noMail,
+        })
+      : "";
   const body =
     onTable.length === 0
-      ? (over ??
-        html`<p><strong>There's nothing to vote on any more.</strong> Whatever was agreed is in the calendars of everyone in it.</p>`)
+      ? html`${
+          over ??
+          html`<p><strong>There's nothing to vote on any more.</strong> Whatever was agreed is in the calendars of everyone in it.</p>`
+        }${coming}`
       : html`<form class="stack" method="post" action="${VOTE_PATH}">
   <input type="hidden" name="t" value="${token}" />
   ${answerPart(
@@ -1371,6 +1386,21 @@ export function registerRespondRoutes(app: Hono<AppEnv>, deps: RespondRouteDeps)
         ),
         status,
       );
+    // rc73: an answer to what was decided, from the same page and link.
+    const coming = await answerComing(deps.storage, access, form, {
+      arrival: link.arrival,
+      now,
+      noMail: deps.noMail === true,
+    });
+    if (coming?.kind === "refused") return refuse(coming.message, coming.status);
+    if (coming !== null) {
+      await sendEventReceipt(deps, coming.access, {
+        answered: [coming.attendance],
+        arrival: link.arrival,
+        now,
+      });
+      return c.redirect(`${VOTE_PATH}?t=${encodeURIComponent(token)}`, 303);
+    }
     if (answers === null) return refuse("Tap an answer, or write a note first.", 400);
     const { refused, recorded, agreed } = await applyAnswers(
       deps.storage,
