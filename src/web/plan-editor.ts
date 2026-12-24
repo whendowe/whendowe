@@ -43,6 +43,14 @@ export const PLAN_STYLE = html`<style>
   /* rc65: the same list, inside the list view of an answer page with a list/table switch. */
   .pl [data-view=list] > ul.stack { gap: 0; }
   .pl [data-view=list] > ul.stack > li { padding-top: 12px; padding-bottom: 12px; border-top: 1px solid var(--rule); }
+  /* rc72: a day's options under the calendar, as the list has them; the weekday row isn't .head. */
+  .pl [data-view=calendar] .one { list-style: none; margin: 0; padding: 0; }
+  .pl [data-view=calendar] .one > li { padding-top: 12px; padding-bottom: 12px; border-top: 1px solid var(--rule); }
+  .pl [data-view=calendar] .day { margin: 12px 0 8px; }
+  /* A picked day's rows land below the thread page's sticky head, not under it. */
+  .pl #cal-day { scroll-margin-top: 7rem; }
+  .pl .cal .wkrow.head { position: static; padding: 0; border: 0; }
+  .pl .opt { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; align-items: start; margin-bottom: 8px; }
   .pl .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   .pl .spread { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
   .pl .notice { padding: 8px 10px; border-radius: 8px; background: var(--tile); }
