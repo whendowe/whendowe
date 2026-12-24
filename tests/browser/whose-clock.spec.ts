@@ -23,7 +23,8 @@ let vote = "";
 async function question(): Promise<string> {
   const now = new Date().toISOString();
   const person = (n: string) => findOrCreatePerson(b.storage, `${n}@example.org`, { now });
-  const [mara, lea] = [await person("mara"), await person("lea")];
+  // Three, so Mara decides: in a pair her yes would make Lea's button "Yes, and agree it".
+  const [mara, lea, cat] = [await person("mara"), await person("lea"), await person("cat")];
   const { threadId } = await createPollThread(b.storage, {
     creatorId: mara.id,
     group: null,
@@ -38,14 +39,15 @@ async function question(): Promise<string> {
       { startLocal: "2101-11-02T19:00", endLocal: "2101-11-02T21:00" },
       { startLocal: "2101-12-17T02:00", endLocal: "2101-12-17T04:00" },
     ],
-    people: [lea.id],
+    people: [lea.id, cat.id],
     now,
   });
   const access = await findThreadForMember(b.storage, threadId, mara.id);
   if (access === null) throw new Error("member");
   const issued = await issueVoteLinks(b.storage, access, { now });
   if (issued.kind !== "issued") throw new Error(issued.kind);
-  return `${VOTE_PATH}?t=${encodeURIComponent(issued.links[0]?.token ?? "")}`;
+  const token = issued.links.find((l) => l.personId === lea.id)?.token ?? "";
+  return `${VOTE_PATH}?t=${encodeURIComponent(token)}`;
 }
 
 test.beforeAll(async () => {
