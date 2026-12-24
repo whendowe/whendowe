@@ -11,6 +11,8 @@ import { reconnectMailPass } from "../reconcile/tick.js";
 import { securityHeaders } from "./csp.js";
 import { ACCOUNT_PATH, html } from "./layout.js";
 import { registerAccountRoutes } from "./routes/account.js";
+import { registerAppApiRoutes } from "./routes/app-api.js";
+import { registerAppConnectRoutes } from "./routes/app-connect.js";
 import { keepCopy, registerAppShellRoutes } from "./routes/app-shell.js";
 import { registerAskRoutes } from "./routes/ask.js";
 import { type AuthDeps, registerAuthRoutes, SIGN_IN_PATH } from "./routes/auth.js";
@@ -136,6 +138,8 @@ export function createApp(options: AppOptions = {}): Hono<AppEnv> {
 
   // rc68: pictures by their random id, ahead of the session too: one read, no cookie.
   if (auth !== undefined) registerPictureRoutes(app, auth.storage);
+  // rc74: the phone app's own part, ahead of the session too: a key of its own, never a cookie.
+  if (auth !== undefined) registerAppApiRoutes(app, auth);
 
   if (auth === undefined) {
     app.use(async (c, next) => {
@@ -202,6 +206,7 @@ ${account}`
         ? {}
         : { google: (me) => googleSection(oauth.storage, auth.capabilities, me) }),
     });
+    registerAppConnectRoutes(app, auth);
     registerGroupRoutes(app, auth);
     registerEventRoutes(app, auth);
     registerHomeRoutes(app);

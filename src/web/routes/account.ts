@@ -2,6 +2,7 @@
 import type { Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { ZodError, z } from "zod";
+import { listPhones } from "../../app-api/device.js";
 import type { StoragePort } from "../../db/port.js";
 import { signOutActive } from "../../people/accounts.js";
 import {
@@ -67,6 +68,7 @@ import {
   verifyFormCsrf,
   writeAccountsCookie,
 } from "../session.js";
+import { phonesSection } from "./app-connect.js";
 import { type AuthDeps, CONFIRM_PATH } from "./auth.js";
 import { feedSection } from "./feeds.js";
 import { PICTURES_FULL, receivedPicture, UPLOAD_BODY_LIMIT } from "./picture.js";
@@ -694,7 +696,8 @@ ${button("delete", "Delete everything about this address")}`
 
   const signedInSections = async (me: SignedIn) =>
     html`${deviceSection(me.csrfToken)}
-${sessionsSection(await listSessions(deps.storage, me.personId, deps.now()), me.sessionId)}`;
+${sessionsSection(await listSessions(deps.storage, me.personId, deps.now()), me.sessionId)}
+${phonesSection(me.csrfToken, await listPhones(deps.storage, me.personId, deps.now()))}`;
 
   /** The account page, with what went wrong in the name or the picture, if anything. */
   const accountPage = async (
