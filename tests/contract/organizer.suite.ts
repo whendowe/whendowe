@@ -33,6 +33,7 @@ import { retentionPass } from "../../src/privacy/purge.js";
 
 const T0 = "2026-12-20T12:00:00.000Z";
 const T1 = "2026-12-20T18:00:00.000Z";
+const T2 = "2026-12-20T18:01:00.000Z";
 const FIELDS: ListingFields = { name: "Swing school", area: "Brno", topics: ["dance"] };
 const CODE = "whendowe-7KQ2-M9XD";
 const OTHER = "whendowe-2345-6789";
@@ -261,7 +262,7 @@ export function runOrganizerContract(makePort: () => Promise<StoragePort>): void
         ["Swing Brno", null, ["swing", "dance"]],
       ]);
       expect(
-        await removeOwnListing(port, { calendarId: c.calendarId, organizerId: ann, now: T1 }),
+        await removeOwnListing(port, { calendarId: c.calendarId, organizerId: ann, now: T2 }),
       ).toBe("removed");
       expect(own(await listings(port), "own")).toEqual([]);
       // Nobody follows it: it goes.
