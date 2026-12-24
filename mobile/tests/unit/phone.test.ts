@@ -170,12 +170,17 @@ describe("its entries", () => {
         startDate: "2027-01-02T10:00:00.000Z",
         endDate: "2027-01-02T11:00:00.000Z",
       },
-      { id: "3", title: "No time", startDate: "?", endDate: "?" },
     ]);
     expect(list.map((e) => [e.id, e.title, e.place])).toEqual([
       ["1", "A", "B"],
       ["2", "Untitled", ""],
     ]);
+  });
+
+  test("one that can't be read is an error, not a shorter list", () => {
+    expect(() =>
+      entriesOf([{ id: "3", title: "No time", startDate: "?", endDate: "?" }]),
+    ).toThrow();
   });
 
   test("say when, in the phone's zone; all day by its own dates", () => {
