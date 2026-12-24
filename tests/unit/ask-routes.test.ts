@@ -67,7 +67,7 @@ it("a new question: one time to fill in, the status line, a read-back; GET write
   expect(page).toContain('name="o0e0day"');
   expect(page).not.toContain('name="o1e0day"');
   expect(page).toContain(
-    '<p class="readback">Nobody to ask yet: add people below, or a group.</p>',
+    '<p class="readback" data-nobody>Nobody added. You can ask, then share one link in your group chat.</p>',
   );
   expect(page).toContain(">Ask</button>");
 });
