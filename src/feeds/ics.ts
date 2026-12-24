@@ -218,13 +218,31 @@ function vevent(e: FeedEntry, host: string): string[] {
   return lines;
 }
 
+/**
+ * An entry's lines; none for one that can't be written — a stored value no calendar can hold — so
+ * that one event never costs its reader the feed.
+ */
+function written(e: FeedEntry, host: string): string[] {
+  try {
+    // Its zone is one the platform knows, so that vtimezone can describe it.
+    if (!e.allDay && e.tzid !== null)
+      Temporal.PlainDateTime.from(e.startLocal).toZonedDateTime(e.tzid);
+    return vevent(e, host);
+  } catch {
+    return [];
+  }
+}
+
 /** The whole feed: zones the repeating events need, then the events, CRLF throughout. */
 export function serializeFeed(feed: Feed): string {
   const host = checked("host", feed.host);
   const nowYear = Temporal.Instant.from(feed.now).toZonedDateTimeISO("UTC").year;
   // A zone is described from the earliest repeating start in it; one-off events are UTC.
   const zones = new Map<string, number>();
-  for (const e of feed.entries) {
+  const kept = feed.entries
+    .map((e) => ({ e, lines: written(e, host) }))
+    .filter((k) => k.lines.length > 0);
+  for (const { e } of kept) {
     if (e.allDay || e.rrule === null || e.tzid === null) continue;
     const year = Temporal.PlainDateTime.from(e.startLocal).year;
     zones.set(e.tzid, Math.min(zones.get(e.tzid) ?? year, year));
@@ -243,7 +261,7 @@ export function serializeFeed(feed: Feed): string {
       const from = zones.get(tzid) ?? nowYear;
       return vtimezone(tzid, from, Math.max(from, nowYear) + TZ_YEARS_AHEAD);
     }),
-    ...feed.entries.flatMap((e) => vevent(e, host)),
+    ...kept.flatMap((k) => k.lines),
     "END:VCALENDAR",
   ];
   return lines.map(foldLine).join(CRLF) + CRLF;

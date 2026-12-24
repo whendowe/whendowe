@@ -2,6 +2,7 @@
 import { z } from "zod";
 import type { TokenCipher } from "../crypto/tokens.js";
 import type { StoragePort } from "../db/port.js";
+import { readable } from "../events/range.js";
 import type { RandomBytes } from "../ids.js";
 import { type CalendarAs, calendarAsSchema, visibilitySchema } from "../people/group.js";
 import { hashToken, issueToken } from "../people/tokens.js";
@@ -177,8 +178,9 @@ export async function feedEntries(
       scope.ownCalendar === true ? 1 : 0,
     ],
   });
-  return rows.map((raw) => {
+  return rows.flatMap((raw) => {
     const entry = toEntry(raw, input.eventUrl);
+    if (!readable(entry)) return [];
     if (scope.ownCalendar !== true) return entry;
     const own = ownRowSchema.parse(raw);
     return asInOwnCalendar(entry, {
@@ -268,7 +270,7 @@ export async function decidedEntries(
           ORDER BY e.start_local, e.id`,
     params: [input.personId, input.personId, input.threadId, input.personId],
   });
-  return rows.map((raw) => toEntry(raw, null));
+  return rows.map((raw) => toEntry(raw, null)).filter(readable);
 }
 
 /** Which feeds a person has, for their export (§10 rc34): never the tokens. */
