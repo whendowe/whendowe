@@ -31,13 +31,15 @@ export interface Entry {
   readonly allDay: boolean;
 }
 
-/** The entries, each once: Android lists a repeating one again for every date, soonest first. */
+/**
+ * The entries, each once: Android lists a repeating one again for every date, soonest first. One
+ * that can't be read is an error, never left out: a list that is short looks like a deletion.
+ */
 export function entriesOf(listed: readonly unknown[]): Entry[] {
   const byId = new Map<string, Entry>();
   for (const one of listed) {
-    const read = entrySchema.safeParse(one);
-    if (!read.success || byId.has(read.data.id)) continue;
-    const e = read.data;
+    const e = entrySchema.parse(one);
+    if (byId.has(e.id)) continue;
     byId.set(e.id, {
       id: e.id,
       title: e.title?.trim() || "Untitled",
