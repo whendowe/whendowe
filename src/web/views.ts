@@ -173,10 +173,14 @@ export function shownOf(m: string): Shown {
   };
 }
 
-/** What a day of a calendar carries (rc72): a dot in a colour, or an option's letter. */
-export type Mark =
+/**
+ * What a day of a calendar carries (rc72): a dot in a colour, or an option's letter; and its
+ * name, shown beside it where there is room (rc75).
+ */
+export type Mark = { readonly name?: string } & (
   | { readonly kind: "dot"; readonly colour: string | null; readonly dim?: boolean }
-  | { readonly kind: "letter"; readonly letter: string };
+  | { readonly kind: "letter"; readonly letter: string }
+);
 
 /** A day with something on it: its marks, its heading and what it is called, and its rows. */
 export interface CalendarDay {
@@ -190,9 +194,21 @@ export interface CalendarDay {
 const MAX_MARKS = 3;
 
 function mark(m: Mark): Html {
+  const name = m.name === undefined ? "" : html`<span class="nm">${m.name}</span>`;
   return m.kind === "dot"
-    ? html`<i class="dot${m.colour === null ? "" : ` fc-${m.colour}`}${m.dim === true ? " dim" : ""}"></i>`
-    : html`<i class="lt">${m.letter}</i>`;
+    ? html`<i class="dot${m.colour === null ? "" : ` fc-${m.colour}`}${m.dim === true ? " dim" : ""}"></i>${name}`
+    : html`<i class="lt">${m.letter}</i>${name}`;
+}
+
+/**
+ * What a day is called with its names (rc75), at every width: "Friday 30 October: Session 14,
+ * Social and 2 more" — those its marks show. What's on's script writes it again the same way.
+ */
+export function dayCalled(date: string, marks: readonly Mark[]): string {
+  const names = marks.slice(0, MAX_MARKS).flatMap((m) => (m.name === undefined ? [] : [m.name]));
+  const more = marks.length - MAX_MARKS;
+  if (names.length === 0) return date;
+  return `${date}: ${names.join(", ")}${more > 0 ? ` and ${String(more)} more` : ""}`;
 }
 
 /**
@@ -200,6 +216,7 @@ function mark(m: Mark): Html {
  * ‹ › as links. A day with something on it is a link to the page with that day picked, whose
  * rows are listed under the calendar; the script lists them in place. Days gone are muted.
  * With `reach`, the first and last day the page can show, ‹ › go no further than those.
+ * With `roomy`, a wide screen has names on the days and the day picked beside the month (rc75).
  */
 export function monthCalendar(input: {
   readonly m: string;
@@ -208,6 +225,7 @@ export function monthCalendar(input: {
   readonly picked: string | null;
   readonly href: (m: string, day: string | null) => string;
   readonly reach?: { readonly first: string; readonly last: string };
+  readonly roomy?: boolean;
 }): Html {
   const shown = shownOf(input.m);
   const { reach } = input;
@@ -241,10 +259,11 @@ export function monthCalendar(input: {
   const picked = input.picked !== null && input.days.has(input.picked);
   const later = shown.month === null ? "Later weeks" : "Later month";
   const earlier = shown.month === null ? "Earlier weeks" : "Earlier month";
-  return html`<div class="cal"><p class="calnav">${before ? html`<a href="${input.href(shown.prev, null)}" aria-label="${earlier}">‹</a>` : html`<span></span>`}<strong>${shown.title}</strong>${after ? html`<a href="${input.href(shown.next, null)}" aria-label="${later}">›</a>` : html`<span></span>`}</p>
+  const drawn = html`<div class="cal"><p class="calnav">${before ? html`<a href="${input.href(shown.prev, null)}" aria-label="${earlier}">‹</a>` : html`<span></span>`}<strong>${shown.title}</strong>${after ? html`<a href="${input.href(shown.next, null)}" aria-label="${later}">›</a>` : html`<span></span>`}</p>
 <div class="wkrow head">${["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"].map((x) => html`<span>${x}</span>`)}</div>
 ${weeks}</div>
 <div id="cal-day"><p class="muted" data-rows=""${picked ? html` hidden` : ""}>Tap a day to see what's on it.</p>${listed}</div>`;
+  return input.roomy === true ? html`<div class="calbox">${drawn}</div>` : drawn;
 }
 
 /** The calendar's look (rc72): the Ask calendar's grid (rc46), its days as links. */
@@ -271,4 +290,27 @@ export const CALENDAR_STYLE = html`<style>
   .cal .more { font-size: 10px; color: var(--muted); }
   #cal-day { scroll-margin-top: 4rem; }
   #cal-day > p { margin: 16px 0 0; }
+  .cal .nm { display: none; }
+  /* rc75 (DESIGN §10 *Room on a wide screen*): the calendar grows out of its page's column, the
+     same to both sides, so nothing else on the page moves; the day picked, a column as wide as a
+     phone's page, is beside the month; and a day's marks have their names. */
+  @media (width >= 60rem) {
+    .calbox { display: grid; grid-template-columns: minmax(0, 1fr) 22rem; gap: 32px; align-items: start;
+      margin: 16px calc((100% - min(68rem, 100vw - 2.5rem)) / 2); }
+    .calbox #cal-day { overflow-wrap: anywhere; }
+    .calbox #cal-day h2.day { margin-top: 12px; }
+    .calbox .wkrow.head span { text-align: left; padding-left: 6px; }
+    .calbox .d { align-items: stretch; min-height: 92px; padding: 6px; }
+    .calbox .d b { align-self: flex-start; }
+    .calbox .marks { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 2px 4px; line-height: 16px; }
+    .calbox .marks .dot { margin-top: 4px; }
+    .calbox .marks .lt { margin-top: 1px; }
+    .calbox .nm { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden;
+      overflow-wrap: break-word; font-size: 12px; }
+    .calbox .dot.dim + .nm { color: var(--muted); }
+    .calbox .more { grid-column: 1 / -1; font-size: 12px; }
+    /* The question's page has a heading that stays at the top: nothing shows past its sides. */
+    .pl:has(.calbox) > .head::before { content: ""; position: absolute; inset: 0; pointer-events: none;
+      box-shadow: 0 0 0 100vmax var(--paper); clip-path: inset(0 -100vmax); }
+  }
 </style>`;
