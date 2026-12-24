@@ -98,7 +98,7 @@ import {
   type ViewLink,
   viewAssets,
 } from "../views.js";
-import { clockLine, whenTime, type Zoned, zonesOf } from "../whose-clock.js";
+import { clockLine, whenTime, type Zoned, zonePlace, zonesOf } from "../whose-clock.js";
 import { keepCopy } from "./app-shell.js";
 import { describeRRule, EVENTS_PATH, formatWhen, verifiedLine } from "./events.js";
 
@@ -1208,7 +1208,7 @@ export async function sendThreadReceipt(
   )
     return unsent("suppressed");
   const plans = await listPlans(deps.storage, access);
-  const nameOf = (id: string) => plans.find((p) => p.id === id)?.name ?? "a plan";
+  const nameOf = (id: string) => plans.find((p) => p.id === id)?.name ?? "one of them";
   const how =
     input.arrival?.via === "session" ? "signed in as you" : "with the link emailed to you";
   try {
@@ -1219,7 +1219,7 @@ export async function sendThreadReceipt(
         kind: "from",
         senderId: person.id,
         groupId: thread.groupId,
-        why: "an answer was given for you in a plan whose answers are verified",
+        why: "an answer was given for you in a question whose answers are verified",
       },
       text: [
         `An answer was given for you in "${thread.name}":`,
@@ -1239,7 +1239,7 @@ export async function sendThreadReceipt(
         "",
         "If this wasn't you, someone who can read your email, or a device still signed in as you, answered for you. Sign in, change the answer, and sign out everywhere from your account page.",
         "",
-        "Answers in this plan are verified, so every answer sends a receipt like this one.",
+        "Answers in this question are verified, so every answer sends a receipt like this one.",
       ].join("\n"),
     });
   } catch (error) {
@@ -1684,7 +1684,7 @@ export async function sendThreadRequestLink(
       kind: "from",
       senderId: input.access.personId,
       groupId: input.access.thread.groupId,
-      why: `${input.from} asked everyone in a plan you're in to agree`,
+      why: `${input.from} asked everyone in a question you're part of to agree`,
       about: { kind: "thread", id: input.access.thread.id, what: "request" },
     },
     text: [
@@ -2007,13 +2007,17 @@ export async function sendResultMail(
           kind: "from",
           senderId: access.personId,
           groupId: access.thread.groupId,
-          why: `${decider} decided a plan you are in on WhenDoWe`,
+          why: `${decider} decided a question you're part of on WhenDoWe`,
           about: { kind: "thread", id: access.thread.id, what: "result" },
         },
         text: [
           lead,
           "",
           ...lines,
+          // rc73: the zone, once, unless every one of them is all day.
+          ...(events.every((e) => e.all_day === 1)
+            ? []
+            : [`Times are in ${zonePlace(access.thread.tzid)}.`]),
           "",
           "It is in your WhenDoWe events, and in your calendar if you have added your WhenDoWe feed or connected Google Calendar.",
           ...link,
@@ -2060,19 +2064,19 @@ export async function sendVoteLink(
       kind: "from",
       senderId: access.personId,
       groupId: access.thread.groupId,
-      why: `${from} added this address to a plan on WhenDoWe`,
+      why: `${from} added this address to a question on WhenDoWe`,
       about: { kind: "thread", id: access.thread.id, what: "vote_link" },
     },
     text: [
       ...(reminder ? [`${from} is still waiting for your answer.`, ""] : []),
       one === null
         ? `${from} is finding a time for "${name}" and would like to know which times work for you.`
-        : `${from} would like to know whether you can make "${name}" on ${whenText(one)}.`,
+        : `${from} would like to know whether you can make "${name}" on ${whenText(one)}${one.allDay ? "" : ` (${zonePlace(access.thread.tzid)} time)`}.`,
       "",
-      "Vote here — no account, nothing to install:",
+      "Answer here — no account, nothing to install:",
       url.toString(),
       "",
-      `This link is just for you and works for ${days} days; you can change your vote with it any time.${reminder ? " It takes the place of any you had before." : ""}`,
+      `This link is just for you and works for ${days} days; you can change your answer with it any time.${reminder ? " It takes the place of any you had before." : ""}`,
     ].join("\n"),
   });
 }

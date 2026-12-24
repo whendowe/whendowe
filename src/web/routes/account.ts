@@ -243,7 +243,7 @@ function accountForm(
   signedIn: Html,
 ) {
   return html`<h1>Your name</h1>
-<p class="muted">This is the name people see in your groups, events and plans. Nobody sees your email address unless you choose to show it, one group, event or plan at a time.</p>
+<p class="muted">This is the name people see in your groups, events and questions. Nobody sees your email address unless you choose to show it, one group, event or question at a time.</p>
 ${error === null ? "" : html`<p class="error">${error}</p>`}
 <form method="post" action="${ACCOUNT_PATH}">
   <input type="hidden" name="csrf" value="${csrf}" />
@@ -255,7 +255,7 @@ ${feed}
 ${google}
 ${signedIn}
 <h2>Your data</h2>
-<p><a href="${EXPORT_PATH}">Download everything about you</a> <span class="muted">(one file: your groups, events, plans and what you said in them)</span></p>
+<p><a href="${EXPORT_PATH}">Download everything about you</a> <span class="muted">(one file: your groups, events, questions and what you said in them)</span></p>
 <p><a href="${DELETE_ACCOUNT_PATH}">Delete your account</a></p>
 ${optOutSection(csrf, optOuts)}`;
 }
@@ -362,15 +362,15 @@ export function registerAccountRoutes(
       );
     if (p.threadsDeleted > 0)
       loses.push(
-        `${p.threadsDeleted} ${p.threadsDeleted === 1 ? "plan" : "plans"} with nobody else in will be deleted`,
+        `${p.threadsDeleted} ${p.threadsDeleted === 1 ? "question" : "questions"} with nobody else in will be deleted`,
       );
     return c.html(
       page(
         c,
         "Delete your account",
         html`<h1>Delete your account?</h1>
-<p>Everything that is yours goes: your name, your address, your answers, votes and notes, your drafts and your calendar connections. You're signed out of it everywhere.</p>
-<p>In other people's events and plans, what you changed stays, but it says <strong>${FORMER_MEMBER}</strong> — a different one in each, so nobody can tell they were all you.</p>
+<p>Everything that is yours goes: your name, your address, your answers and notes, your drafts and your calendar connections. You're signed out of it everywhere.</p>
+<p>In other people's events and questions, what you changed stays, but it says <strong>${FORMER_MEMBER}</strong> — a different one in each, so nobody can tell they were all you.</p>
 ${loses.length === 0 ? "" : html`<p class="error">${loses.join(". ")}. To keep them for the others, make someone else an editor, or leave them to someone, first.</p>`}
 <p>It happens ${WAIT_DAYS} days after you confirm. You're signed out everywhere straight away, ${deps.noMail === true ? "and to keep the account you sign in again before then" : "and we email you a link to keep the account, or to delete it at once"}. Nothing is kept to bring it back afterwards: <a href="${EXPORT_PATH}">download your data</a> first if you want it.</p>
 <p class="muted">Copies in our backups are gone within 35 days after that.</p>
@@ -581,8 +581,8 @@ ${
   pair.warn
     ? html`<p class="attn">${
         pair.sender && names.sender !== null
-          ? `${names.sender.charAt(0).toUpperCase()}${names.sender.slice(1)} will see in the history of a verified plan you share with only them that you stopped these emails, and when.`
-          : "In a verified plan with only one other person, they'll see in its history that you stopped these emails, and when."
+          ? `${names.sender.charAt(0).toUpperCase()}${names.sender.slice(1)} will see in the history of a verified question you share with only them that you stopped these emails, and when.`
+          : "In a verified question with only one other person, they'll see in its history that you stopped these emails, and when."
       }</p>`
     : ""
 }
@@ -590,7 +590,7 @@ ${offered}
 ${
   link.neverSignedIn
     ? html`<h2>Or delete everything</h2>
-<p>This address has never signed in. Deleting removes it from every group, event and plan it was added to, at once, and stops all email to it. This can't be undone.</p>
+<p>This address has never signed in. Deleting removes it from every group, event and question it was added to, at once, and stops all email to it. This can't be undone.</p>
 ${button("delete", "Delete everything about this address")}`
     : html`<p class="muted">This address has an account: to delete it, sign in and choose <a href="${DELETE_ACCOUNT_PATH}">Delete your account</a>.</p>`
 }`,

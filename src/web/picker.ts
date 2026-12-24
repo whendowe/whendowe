@@ -640,7 +640,7 @@ const PICKER_SCRIPT = html`<script>
             bars.append(bar);
           });
           btn.append(bars);
-          btn.setAttribute("aria-label", dayLabel(key) + ", in option " + covering.map(function (c) { return letter(c.i); }).join(" and "));
+          btn.setAttribute("aria-label", dayLabel(key) + ", in " + covering.map(function (c) { return letter(c.i); }).join(" and "));
         }
         if (pending === key) btn.classList.add("wd-pending");
         btn.setAttribute("aria-pressed", String(pending === key));
@@ -730,7 +730,7 @@ const PICKER_SCRIPT = html`<script>
 
     function renderList() {
       var opts = options();
-      count.textContent = opts.length === 1 ? "1 option" : opts.length + " options";
+      count.textContent = opts.length === 1 ? "1 time" : opts.length + " times";
       again.disabled = opts.length === 0;
       list.textContent = "";
       if (opts.length === 0) {
@@ -768,7 +768,7 @@ const PICKER_SCRIPT = html`<script>
           t.type = "time";
           t.step = "900";
           t.value = startOf(o);
-          t.setAttribute("aria-label", "Start time of option " + letter(i));
+          t.setAttribute("aria-label", "Start time of " + letter(i));
           t.addEventListener("change", function () {
             if (!t.value) return;
             o.own = t.value === poll.start ? null : t.value;
@@ -778,7 +778,7 @@ const PICKER_SCRIPT = html`<script>
         }
         var x = el("button", "wd-x", "×");
         x.type = "button";
-        x.setAttribute("aria-label", "Remove option " + letter(i));
+        x.setAttribute("aria-label", "Remove " + letter(i));
         x.addEventListener("click", function () {
           if (poll.kind === DAYS) poll.days = poll.days.filter(function (d) { return d !== o; });
           else poll.times = poll.times.filter(function (d) { return d !== o; });
@@ -796,11 +796,11 @@ const PICKER_SCRIPT = html`<script>
       var merged = keepOnce();
       canAdd();
       hint.textContent = merged > 0
-        ? "That is already an option, so it is listed once."
+        ? "That is already there, so it is listed once."
         : full
-        ? "That is the most options a poll can offer (" + max + "). Remove one to add another."
+        ? "That is the most one question can offer (" + max + "). Remove one to add another."
         : poll.kind === DAYS
-          ? (pending ? "Starts " + dayLabel(pending) + ". Now tap the last day of this option." : "Tap the first day of an option, then its last day. Options may overlap.")
+          ? (pending ? "Starts " + dayLabel(pending) + ". Now tap its last day." : "Tap a first day, then its last day. They may overlap.")
           : "Tap the days that could work. Each gets the shared time; tap a day with several times to choose which to remove.";
       cal.draw();
       renderChooser();

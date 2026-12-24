@@ -226,7 +226,7 @@ export function chipProblem(chip: Chip, known: readonly KnownPerson[]): string |
   if (chip.kind === "person")
     return known.some((k) => k.personId === chip.value)
       ? null
-      : "no longer someone you share a group, event or thread with";
+      : "no longer someone you share a group, event or question with";
   return isAddress(chip.value) ? null : "not an email address";
 }
 
@@ -247,7 +247,7 @@ export function chipsRefusal(chips: readonly Chip[], known: readonly KnownPerson
   const gone = bad.some((c) => c.kind === "person");
   return [
     typed.length === 0 ? "" : `Not an email address: ${typed.join(", ")}.`,
-    gone ? "Someone chosen is no longer someone you share a group, event or thread with." : "",
+    gone ? "Someone chosen is no longer someone you share a group, event or question with." : "",
     "Fix or remove the marked people first.",
   ]
     .filter((t) => t !== "")
@@ -512,7 +512,7 @@ export function addingRefusal(
   const empty = a.groups.some((g) => !known.some((k) => inGroup(k, g)));
   const why = [
     typed.length === 0 ? "" : `Not an email address: ${typed.join(", ")}.`,
-    gone ? "Someone ticked is no longer someone you share a group, event or thread with." : "",
+    gone ? "Someone ticked is no longer someone you share a group, event or question with." : "",
     empty ? "A group ticked no longer has anyone you share it with." : "",
     chips.length > max ? `That's ${chips.length} people, and at most ${max} go at once.` : "",
   ].filter((t) => t !== "");
