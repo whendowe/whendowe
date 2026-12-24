@@ -109,6 +109,10 @@ async function tap(b: Browser, text: string, button: string, typed: Record<strin
   return b.request(action, post(sent));
 }
 
+/** The thread page from its calendar's form on: the same buttons are in its list, before it. */
+const fromCalendar = (text: string) =>
+  text.slice(text.lastIndexOf("<form", text.indexOf('data-view="calendar"')));
+
 /** An option's answer button in a piece of a page. */
 const answerButton = (part: string, plan: string, answer: string) =>
   new RegExp(`<button type="submit" data-answer="${answer}" name="plan_${plan}"[^>]*>`).exec(
@@ -337,32 +341,41 @@ it("signed out, a shared link's calendar moves, picks and answers; its links car
   expect(inView(elsewhere, "calendar")).toContain(`&amp;c=${claim}&amp;view=calendar&amp;weeks=`);
 });
 
-it("on the thread page: the grid, or the calendar, whose tap answers and comes back to its day", async () => {
+it("on the thread page: the list and the grid, or the calendar, whose tap answers and comes back to its day", async () => {
   const b = await browser({ now: () => NOW });
   const f = await question(b);
   const before = b.writes;
   const text = await get(b, f.thread);
-  expect(text).toContain('<div data-views="threadView"><div class="said-head"><h3>Where it stands');
+  expect(text).toMatch(
+    /<div data-views="threadView"[^>]*><div class="said-head"><h3>Which of these work for you\?/,
+  );
   expect(
     [...text.matchAll(/data-show="(\w+)" aria-current="(\w+)"/g)].map((m) => m.slice(1)),
   ).toEqual([
-    ["table", "true"],
+    ["list", "true"],
+    ["table", "false"],
     ["calendar", "false"],
   ]);
-  expect(text).toMatch(/<div data-view="table"><div class="scroll"><table class="answers">/);
+  expect(text).toMatch(
+    /<div data-view="list table"><h3>Where it stands<\/h3><div class="scroll"><table class="answers">/,
+  );
   const calendar = await get(b, `${f.thread}?view=calendar&on=2101-11-20`);
-  expect(calendar).toContain('<div data-view="table" hidden>');
+  expect(calendar).toContain('<div data-view="list table" hidden>');
   expect(b.writes).toBe(before);
 
   // Mara's yes to both came with the poll; B becomes a no, A stays.
-  const no = await tap(b, calendar, answerButton(day(calendar, "2101-11-20"), f.b, "no"));
+  const no = await tap(
+    b,
+    fromCalendar(calendar),
+    answerButton(day(calendar, "2101-11-20"), f.b, "no"),
+  );
   expect(no.status).toBe(303);
   const back = no.headers.get("location") ?? "";
   expect(back).toBe(`${f.thread}?view=calendar&weeks=2101-11-20&on=2101-11-20`);
   expect(await f.answers(f.mara)).toEqual(["yes", "no"]);
   // Tapped again: taken back, with its Undo on the same day.
   const again = await get(b, back);
-  const took = await tap(b, again, answerButton(day(again, "2101-11-20"), f.b, "no"));
+  const took = await tap(b, fromCalendar(again), answerButton(day(again, "2101-11-20"), f.b, "no"));
   expect(await f.answers(f.mara)).toEqual(["yes", null]);
   expect(day(await get(b, took.headers.get("location") ?? ""), "2101-11-20")).toContain(
     "Took back your no.",
@@ -377,7 +390,7 @@ it("who has answered shows under the grid and under the calendar alike (rc73)", 
     const text = await get(b, `${f.thread}?view=${view}`);
     // Beside the two views, in neither: hiding one hides nothing of it.
     expect(text).toMatch(
-      /<\/form><\/div><\/div><script>[\s\S]*?<\/script><p class="small muted">1 answered so far<\/p><p class="small muted">Not answered yet: /,
+      /<\/form><\/div><script>[\s\S]*?<\/script><p class="small muted">1 answered so far<\/p><p class="small muted">Not answered yet: /,
     );
   }
 });
@@ -424,7 +437,7 @@ it("in a pair, a yes in the thread's calendar that would agree it says so, and a
   const text = await get(david, `${f.thread}?view=calendar&on=2101-11-20`);
   const sunday = day(text, "2101-11-20");
   expect(sunday).toContain("Yes, and agree it");
-  const agreed = await tap(david, text, answerButton(sunday, f.b, "yes"));
+  const agreed = await tap(david, fromCalendar(text), answerButton(sunday, f.b, "yes"));
   expect(agreed.status).toBe(303);
   const plans = await listPlans(b.storage, f.access);
   expect(plans.find((p) => p.id === f.b)?.status).toBe("accepted");

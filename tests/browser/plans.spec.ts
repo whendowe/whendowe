@@ -76,7 +76,7 @@ test("a stretch across a week boundary is one event, and its ends carry grips", 
 
 test("the thread: what waits for you, the plans, and their history", async ({ page }) => {
   const errors = await open(page, "plan-thread");
-  await expect(page.getByRole("heading", { name: "Waiting for your vote" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Which of these work for you?" })).toBeVisible();
   await expect(page.locator(".msg")).toHaveCount(2);
   // Both were sent at the pages' one fixed moment, so their order is a tie: check each.
   await expect(
