@@ -44,6 +44,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       ],
     },
     plugins: [
+      ["expo-secure-store", { configureAndroidBackup: false }],
       "expo-calendar",
       ["expo-font", { fonts: ["./assets/fonts/SpaceGrotesk-Bold.ttf"] }],
       [
