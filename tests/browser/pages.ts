@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+
 import { mkdirSync, writeFileSync } from "node:fs";
 import { crc32, deflateSync } from "node:zlib";
 import { createClient } from "@libsql/client";
+import { CONNECT_PATH, CONTINUE_PATH, KEY_PATH } from "../../src/app-api/contract.js";
 import { createTokenCipher } from "../../src/crypto/tokens.js";
 import { sqliteStoragePort } from "../../src/db/sqlite.js";
 import { approve, nameCurator } from "../../src/following/directory.js";
@@ -9,6 +11,7 @@ import type { PublicResponse } from "../../src/following/fetch.js";
 import { claimFound } from "../../src/following/organizer.js";
 import { HOLD_MS, runDueHeld } from "../../src/held.js";
 import type { MailMessage } from "../../src/mail/port.js";
+import { createPkcePair } from "../../src/oauth/pkce.js";
 import { acceptInvite } from "../../src/people/invite.js";
 import { findOrCreatePerson } from "../../src/people/person.js";
 import { acceptPlan, createPollThread, listPlans } from "../../src/plans/plan.js";
@@ -619,6 +622,31 @@ if (jam.status !== 303) throw new Error(`Saving answered ${jam.status}`);
 for (const [name, path] of [
   ["saved-sheet", jam.headers.get("location") ?? ""],
   ["whats-on-saved", WHATS_ON_VIEW],
+] as const) {
+  const res = await app.request(path, { headers: { cookie } });
+  if (res.status !== 200) throw new Error(`${path} answered ${res.status}`);
+  writeFileSync(new URL(`${name}.html`, OUT), await res.text());
+}
+
+// The phone app (rc74): the pages that connect a phone and that sign the app in, and the account
+// page with a phone connected. Its account page is drawn here, so the ones above have none.
+const phone = await createPkcePair();
+const connect = `${CONNECT_PATH}?${new URLSearchParams({ challenge: phone.challenge, name: "Pixel 9" })}`;
+const connected = await app.request(
+  CONNECT_PATH,
+  asPost({ csrf: await csrfOf(cookie), challenge: phone.challenge, name: "Pixel 9" }, cookie),
+);
+const phoneCode = new URL(connected.headers.get("location") ?? "").searchParams.get("code");
+const phoneKey = await app.request(KEY_PATH, {
+  method: "POST",
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify({ code: phoneCode, verifier: phone.verifier }),
+});
+if (phoneKey.status !== 200) throw new Error(`${KEY_PATH} answered ${phoneKey.status}`);
+for (const [name, path] of [
+  ["app-connect", connect],
+  ["app-continue", `${CONTINUE_PATH}?challenge=${phone.challenge}`],
+  ["account-phones", ACCOUNT_PATH],
 ] as const) {
   const res = await app.request(path, { headers: { cookie } });
   if (res.status !== 200) throw new Error(`${path} answered ${res.status}`);
