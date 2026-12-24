@@ -26,7 +26,8 @@ export const APP_SAVED_PATH = "/api/app/saved";
 
 /**
  * The app's links the code comes back on, by build: `<link>?code=<code>`. The request names the
- * build, never the link, so a code can't be sent anywhere else.
+ * build, never the link, so a code can't be sent anywhere else. `dev` is for test builds, and is
+ * answered 400 by an instance that doesn't let them in (APP_TEST_BUILDS, off unless set).
  */
 export const APP_LINKS = {
   release: "whendowe://connected",
@@ -62,7 +63,15 @@ export const keyRequestSchema = z.object({
   code: token,
   verifier: z.string().regex(/^[A-Za-z0-9\-._~]{43,128}$/),
 });
-export const keyResponseSchema = z.object({ key: token });
+export const keyResponseSchema = z.object({
+  key: token,
+  /**
+   * Whose account it is, as a mark that says nothing about them: the same each time the same
+   * account is connected on the same instance, and otherwise another. So the app can tell
+   * connecting again from connecting somebody else, and keep or drop what it remembers.
+   */
+  account: token,
+});
 
 // --- Signing the app in ------------------------------------------------------------------
 //
@@ -99,6 +108,7 @@ export const sessionResponseSchema = z.object({ signedIn: z.literal(true) });
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const wallClock = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/);
+const instant = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
 
 /**
  * One of your events as your own calendar feed has it (rc34), at the tier you see it and with
@@ -132,11 +142,19 @@ export const appEventSchema = z.object({
   startLocal: z.union([day, wallClock]),
   endLocal: z.union([day, wallClock]),
   /** An IANA zone, "Europe/Prague"; null for all day. */
-  tzid: z.string().nullable(),
+  tzid: z
+    .string()
+    .regex(/^[A-Za-z][A-Za-z0-9_+\-/]{0,63}$/)
+    .nullable(),
   /** The same two as instants in UTC, so no app has to work out a zone; null for all day. */
-  startUtc: z.string().nullable(),
-  endUtc: z.string().nullable(),
-  rrule: z.string().nullable(),
+  startUtc: instant.nullable(),
+  endUtc: instant.nullable(),
+  rrule: z
+    .string()
+    .regex(
+      /^FREQ=(DAILY|WEEKLY|MONTHLY|YEARLY)(;INTERVAL=\d+)?(;BYDAY=[-,0-9A-Z]+)?(;COUNT=\d+|;UNTIL=\d{8}(T\d{6}Z)?)?$/,
+    )
+    .nullable(),
   removed: z.array(z.union([day, wallClock])),
 });
 export type AppEvent = z.infer<typeof appEventSchema>;
@@ -196,7 +214,7 @@ export const savedRequestSchema = z.object({
  *   gone     it was saved before and has since been gone to, removed or is over: it stays so,
  *            and nothing was changed
  *   refused  nothing was changed. `over`: it has ended. `invalid`: it isn't an event as above.
- *            `full`: this phone has added as many as one may (connecting it again starts over)
+ *            `full`: this account's phones have added as many as they may, between them
  */
 export const savedResultSchema = z.discriminatedUnion("result", [
   z.object({ entryId: entryIdSchema, result: z.literal("saved") }),
