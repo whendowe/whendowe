@@ -18,7 +18,6 @@ import {
   removeAccountPicture,
 } from "../../people/picture.js";
 import { PICTURE_REFUSALS } from "../../people/picture-file.js";
-import { listSessions, type SessionSummary, type SessionVia } from "../../people/session.js";
 import { deviceSignInLink } from "../../people/setup.js";
 import {
   type CalendarGrants,
@@ -70,6 +69,7 @@ import {
 import { type AuthDeps, CONFIRM_PATH } from "./auth.js";
 import { feedSection } from "./feeds.js";
 import { PICTURES_FULL, receivedPicture, UPLOAD_BODY_LIMIT } from "./picture.js";
+import { sessionsSection } from "./sessions.js";
 
 // Your account (DESIGN §10 rc21 *Privacy basics*): the handle others see by default,
 // your data, and deleting the account.
@@ -187,25 +187,6 @@ function optOutSection(csrf: string, optOuts: readonly OptOutView[]): Html | str
 
 /** rc60: Sign in on another device. A POST, so a page that shows the link can't be made by looking. */
 export const DEVICE_SIGN_IN_PATH = "/account/device";
-
-/** How each session was made (rc42, rc60), as the account page's list says it. */
-const MADE_BY: Record<SessionVia, string> = {
-  magic: "by an emailed sign-in link",
-  google: "with Google",
-  invite: "by a group invite",
-  setup: "by the setup link",
-  console: "by a sign-in link from whoever runs this instance",
-  device: "by Sign in on another device",
-};
-
-/** Where you're signed in (rc60): when each began and how, this browser marked. */
-function sessionsSection(sessions: readonly SessionSummary[], thisOne: string): Html {
-  return html`<h2>Where you're signed in</h2>
-<ul>${sessions.map(
-    (s) =>
-      html`<li>Since ${s.createdAt.slice(0, 16).replace("T", " ")} UTC, ${s.via === null ? "how isn't recorded" : MADE_BY[s.via]}${s.id === thisOne ? html` <strong>· this browser</strong>` : ""}</li>`,
-  )}</ul>`;
-}
 
 function deviceSection(csrf: string): Html {
   return html`<h2>Sign in on another device</h2>
@@ -694,7 +675,7 @@ ${button("delete", "Delete everything about this address")}`
 
   const signedInSections = async (me: SignedIn) =>
     html`${deviceSection(me.csrfToken)}
-${sessionsSection(await listSessions(deps.storage, me.personId, deps.now()), me.sessionId)}`;
+${await sessionsSection(deps, me)}`;
 
   /** The account page, with what went wrong in the name or the picture, if anything. */
   const accountPage = async (
