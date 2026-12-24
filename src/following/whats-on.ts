@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { StoragePort } from "../db/port.js";
 import { stmt } from "../db/port.js";
 import { listUntil } from "../events/day-list.js";
+import { readable } from "../events/range.js";
 import { type ToldOpenEvent, toldGoingTo, toldOpenEvents } from "../events/tell.js";
 import { type Busy, ownBusy } from "../feeds/busy.js";
 import { listKnownPeople } from "../people/known.js";
@@ -319,6 +320,7 @@ export async function whatsOn(
   const events: OnEvent[] = [];
   for (const { row, from: source } of rows) {
     const r = rowSchema.parse(row);
+    if (!readable({ startLocal: r.start_local, endLocal: r.end_local })) continue;
     const calendar =
       source === "saved"
         ? savedCalendar(r.url)
@@ -369,10 +371,9 @@ export async function savedAhead(
   const end = Temporal.Instant.from(until);
   const from = end.toZonedDateTimeISO("UTC").toPlainDate().subtract({ days: 2 }).toString();
   return (await savedFrom(storage, personId, from))
-    .map((row) => {
-      const r = rowSchema.parse(row);
-      return onEvent(r, savedCalendar(r.url), [], null);
-    })
+    .map((row) => rowSchema.parse(row))
+    .filter((r) => readable({ startLocal: r.start_local, endLocal: r.end_local }))
+    .map((r) => onEvent(r, savedCalendar(r.url), [], null))
     .filter((e) => startsAfter(e, end))
     .sort((a, b) => order(a).localeCompare(order(b)));
 }

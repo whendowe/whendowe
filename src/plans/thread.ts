@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { z } from "zod";
 import type { SqlStatement, StoragePort } from "../db/port.js";
+import { isTimeZone } from "../events/range.js";
 import { uuidv7 } from "../ids.js";
 import { type Shown, shownAs, shownRowSchema, type Typed } from "../people/person.js";
 import { THREAD_MEMBER_PICTURE_ID } from "../people/picture.js";
@@ -89,15 +90,6 @@ export function normalizeThreadName(raw: string): string {
   if (name.length > MAX_THREAD_NAME)
     throw new ThreadInputError(`Keep the name under ${MAX_THREAD_NAME} characters.`);
   return name;
-}
-
-function isTimeZone(tzid: string): boolean {
-  try {
-    new Intl.DateTimeFormat("en", { timeZone: tzid });
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 /**

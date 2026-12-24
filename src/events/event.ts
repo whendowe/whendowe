@@ -24,6 +24,7 @@ import {
   shownEmailSql,
   toParticipation,
 } from "./participation.js";
+import { FIRST_YEAR, inRange, isTimeZone, LAST_YEAR } from "./range.js";
 
 // Canonical events (MVP-2, DESIGN §10/§11). Every accepted change bumps `revision`
 // and appends a change_log row IN THE SAME BATCH — the attribution feed and the
@@ -44,16 +45,6 @@ const statusSchema = z.enum([
 export type EventStatus = z.infer<typeof statusSchema>;
 /** The lifecycle values, derived from the schema rather than asserted with a cast. */
 export const EVENT_STATUSES = statusSchema.options;
-
-export function isTimeZone(tzid: string): boolean {
-  try {
-    // Throws RangeError for an unknown zone, identically on Node and workerd.
-    new Intl.DateTimeFormat("en", { timeZone: tzid });
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 /**
  * What a person can set on an event. Times are RFC 5545 wall clock (§10): a timed
@@ -100,10 +91,14 @@ export const eventFieldsSchema = z
     } catch {
       return fail("That isn't a valid date or time.");
     }
+    const years = `Choose a year from ${FIRST_YEAR} to ${LAST_YEAR}.`;
+    if (!inRange(times.startLocal) || !inRange(times.endLocal)) return fail(years);
     let rrule: string | null = null;
     if (v.rrule !== null && v.rrule !== "") {
       try {
-        rrule = formatRRule(parseRRule(v.rrule));
+        const rule = parseRRule(v.rrule);
+        if (rule.until !== undefined && !inRange(rule.until)) return fail(years);
+        rrule = formatRRule(rule);
       } catch {
         return fail("That repeat rule isn't supported.");
       }

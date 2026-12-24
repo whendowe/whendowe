@@ -2,7 +2,7 @@
 import { Temporal } from "temporal-polyfill";
 import { z } from "zod";
 import type { StoragePort } from "../db/port.js";
-import { isTimeZone } from "../events/event.js";
+import { inRange, isTimeZone } from "../events/range.js";
 import { MAX_OCCURRENCES, upcomingOccurrences } from "../recurrence.js";
 import { feedEntries } from "./feed.js";
 
@@ -24,7 +24,7 @@ export type Busy =
 
 const isoDate = z.string().refine((s) => {
   try {
-    return Temporal.PlainDate.from(s, { overflow: "reject" }).toString() === s;
+    return Temporal.PlainDate.from(s, { overflow: "reject" }).toString() === s && inRange(s);
   } catch {
     return false;
   }

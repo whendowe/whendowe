@@ -20,6 +20,7 @@ import {
 } from "../../events/day-list.js";
 import { type EventAccess, listEventsFor } from "../../events/event.js";
 import type { Answer } from "../../events/poll.js";
+import { readable } from "../../events/range.js";
 import { goingFields, undoable } from "../../following/going.js";
 import { SAVED } from "../../following/saved.js";
 import {
@@ -695,7 +696,7 @@ export async function homeList(deps: HomeDeps, me: SignedIn, view: HomeView): Pr
     .map((e) => onRow(e, yours));
   const soon: Row[] = [
     ...split.soon.map((s): Row => ({ kind: "event", ...s })),
-    ...options.filter((o) => placeOf(o.when, now) === "soon"),
+    ...options.filter((o) => readable(o.when) && placeOf(o.when, now) === "soon"),
     ...on,
   ];
   const days = byDay(soon, now);

@@ -3,6 +3,7 @@ import { Temporal } from "temporal-polyfill";
 import type { Busy } from "../feeds/busy.js";
 import { upcomingOccurrences } from "../recurrence.js";
 import type { EventAccess } from "./event.js";
+import { readable } from "./range.js";
 import { needsAcknowledgment } from "./response.js";
 
 // Home's one list (DESIGN §10 rc62): what needs you, then the next 14 days by day — your
@@ -145,6 +146,7 @@ export function splitEvents(
   const from = Temporal.Instant.from(now);
   for (const access of events) {
     const e = access.event;
+    if (!readable(e)) continue;
     if (e.rrule === null) {
       const when = dated(e.allDay, e.tzid, e.startLocal, e.endLocal);
       const place = placeOf(when, now, until);
@@ -184,6 +186,7 @@ export function eventsBetween(
   const before = `${Temporal.PlainDate.from(last).add({ days: 1 }).toString()}T00:00`;
   for (const access of events) {
     const e = access.event;
+    if (!readable(e)) continue;
     if (e.rrule === null) {
       const when = dated(e.allDay, e.tzid, e.startLocal, e.endLocal);
       if (daysOf(when, first, last).length > 0) out.push({ access, when });
