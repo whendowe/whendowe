@@ -1,0 +1,131 @@
+# The app for the phone (DESIGN §10 *An app for the phone*, rc74): its types and tests, a test
+# build, and that build on an emulated phone against an instance started beside it. Nothing here
+# is signed with a real key or published: the APK is an artifact of the run, signed with the
+# project template's debug key, which is public and the same each time, so one test build
+# installs over another.
+name: Mobile
+
+on:
+  pull_request:
+    paths:
+      - "mobile/**"
+      - "src/app-api/contract.ts"
+      - ".github/workflows/mobile.yml"
+  # TEMPORARY, until this file is on main, where workflow_dispatch needs it to be. Remove before
+  # the release.
+  push:
+    branches: ["feat/rc74-**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - run: npm ci
+      - run: npm run check
+
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      # Read by app.config.ts, at prebuild and again by Gradle. No APP_BUILD: a test build.
+      APP_VERSION_CODE: ${{ github.run_number }}
+      EXPO_NO_TELEMETRY: "1"
+      # Metro serves nothing here; without this it would wait for changes.
+      CI: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      # Gradle's downloads, not its outputs: every build is made from the sources.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('mobile/package-lock.json') }}
+      - run: npm ci
+        working-directory: mobile
+      - name: Make the Android project
+        run: npm run prebuild:android
+        working-directory: mobile
+      # The runner has the Android SDK, and Gradle fetches what is missing of it. For a phone
+      # (arm64) and the emulator (x86_64) only: each kind adds its own copy of the native code.
+      - name: Build
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          ./gradlew --no-daemon app:assembleRelease \
+            -PreactNativeArchitectures=arm64-v8a,x86_64 \
+            -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g"
+          mkdir -p "$RUNNER_TEMP/apk"
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/apk/whendowe-test.apk"
+        working-directory: mobile/android
+      - name: Say what is in it
+        run: |
+          aapt2=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
+          "$aapt2" dump badging "$RUNNER_TEMP/apk/whendowe-test.apk" | grep -E "^(package|application-label:|uses-permission|native-code|minSdk|targetSdk)"
+          ls -l "$RUNNER_TEMP/apk"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: whendowe-test-apk
+          path: ${{ runner.temp }}/apk/whendowe-test.apk
+          retention-days: 14
+
+  phone:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+      # The instance's packages, at the root: the emulated phone opens a real one.
+      - run: npm ci
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: whendowe-test-apk
+          path: ${{ runner.temp }}/apk
+      - name: Let the emulator use the machine's own virtualisation
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      # google_apis for its newer WebView, which the website's colours need; the app uses nothing
+      # of Google's.
+      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 4096M
+          disable-animations: true
+          script: node mobile/tests/emulator/run.mjs "$RUNNER_TEMP/apk/whendowe-test.apk" "$RUNNER_TEMP/shots"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: phone-screenshots
+          path: ${{ runner.temp }}/shots
+          retention-days: 14
+          if-no-files-found: ignore
