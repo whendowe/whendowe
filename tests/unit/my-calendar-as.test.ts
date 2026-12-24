@@ -167,12 +167,13 @@ it("a group's default line goes into your own feed for its events, with no place
   for (const hidden of ["Rope jam", "Brno", "SECRET-NOTE", "URL:"])
     expect(body).not.toContain(hidden);
   // The event's own form offers the group's choice first, and it is the one in use.
-  const page = await (await ann.request(`${EVENTS_PATH}/${eventId}`)).text();
+  const page = await (await ann.request(`${EVENTS_PATH}/${eventId}/settings`)).text();
   expect(page).toMatch(
     /<input type="radio" name="as" value="" checked \/> As for the group: “Rehearsal”/,
   );
   // On the site Ann still sees the event as it is.
-  expect(page).toContain("<h1>Rope jam");
+  const event = await (await ann.request(`${EVENTS_PATH}/${eventId}`)).text();
+  expect(event).toContain("<h1>Rope jam");
 });
 
 it("an event says otherwise: as it is, Busy, or a line of your own; empty follows the group again", async () => {

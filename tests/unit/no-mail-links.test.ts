@@ -393,7 +393,7 @@ it("verifying is unavailable everywhere it is turned on, and its POSTs are refus
   const h = await harness();
   const { mara, event } = await eventWithAnn(h);
   const disabled = `<button type="button" disabled>Verify answers here</button> <span class="muted">${esc(VERIFY_NEEDS_MAIL)}</span>`;
-  expect(await text(h, event, mara)).toContain(disabled);
+  expect(await text(h, `${event}/settings`, mara)).toContain(disabled);
   const verify = await h.app.request(`${event}/verify`, post({ csrf: mara.csrf }, mara.cookie));
   expect(verify.status).toBe(403);
   expect(await verify.text()).toContain(esc(VERIFY_NEEDS_MAIL));
@@ -450,7 +450,9 @@ it("verifying is unavailable everywhere it is turned on, and its POSTs are refus
 it("with mail, verifying is offered as before", async () => {
   const h = await harness(false);
   const { mara, event } = await eventWithAnn(h);
-  expect(await text(h, event, mara)).toContain("<summary>Verify answers here</summary>");
+  expect(await text(h, `${event}/settings`, mara)).toContain(
+    "<summary>Verify answers here</summary>",
+  );
   expect(await text(h, `${EVENTS_PATH}/new`, mara)).toContain(
     '<input type="checkbox" name="verified" /> Verified',
   );
