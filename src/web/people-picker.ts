@@ -11,7 +11,8 @@ import { handleSchema, normalizeEmail } from "../people/person.js";
 import { type Html, html } from "./layout.js";
 
 // The people picker (DESIGN §10 *Asking when*, rc48): one component wherever people are named —
-// the Ask page, a new event or poll, an event's "Add people", a group's invites. Each chosen
+// the Ask page, a new event or poll, a group's invites (an event already made has one Add
+// instead, at the end of this file, rc73). Each chosen
 // person is a chip, and a chip is plain fields in the page's own form, so it works without
 // JavaScript: adding or removing one is a button that posts the form (`pp`), and the page comes
 // back with its chips — saved on the Ask page, where every button saves, and not saved anywhere
@@ -226,11 +227,15 @@ export function chipProblem(chip: Chip, known: readonly KnownPerson[]): string |
     return known.some((k) => k.personId === chip.value)
       ? null
       : "no longer someone you share a group, event or thread with";
+  return isAddress(chip.value) ? null : "not an email address";
+}
+
+function isAddress(value: string): boolean {
   try {
-    normalizeEmail(chip.value);
-    return null;
+    normalizeEmail(value);
+    return true;
   } catch {
-    return "not an email address";
+    return false;
   }
 }
 
@@ -318,6 +323,8 @@ const PICKER_STYLE = html`<style>
   .people .chip details > :not(summary) { margin: .4em 0; }
   .people .known { list-style: none; padding: 0; }
   .people .known li { margin: .25em 0; }
+  .people .known label { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+  .people textarea[aria-invalid] { border: 2px dashed var(--bad); }
 </style>`;
 
 /** The picker: chips, the field to paste into, and suggestions from people you know. */
@@ -406,4 +413,161 @@ ${suggestions}
 export function carriedFilter(form: Record<string, unknown>): string | null {
   const f = field(form, "pp_filter").slice(0, 64);
   return f === "" ? null : f;
+}
+
+// --- One Add on an event already made (DESIGN §10 *After the first answer*, rc73) --------------
+//
+// There, one button adds the addresses typed and the people ticked, on the terms beside it.
+// Nothing waits as a chip, since no later step would send it, so no other button on the page can
+// lose it. Fields: `email`, `newName`, `editTier` and `visibility` as above, and `person` and
+// `group`, the id of each person and each whole group ticked. Who a group stands for is worked
+// out when the form is sent, not when it was drawn. A refused form comes back as it was filled in.
+
+export interface Adding {
+  /** The addresses as typed, whatever is between them. */
+  readonly typed: string;
+  readonly name: string;
+  readonly ticked: readonly string[];
+  /** Groups ticked whole. */
+  readonly groups: readonly string[];
+  readonly editTier: EditTier;
+  readonly visibility: Visibility;
+}
+
+export const ADDING_NOBODY: Adding = {
+  typed: "",
+  name: "",
+  ticked: [],
+  groups: [],
+  editTier: "view",
+  visibility: "FULL",
+};
+
+/** What a one-Add form was sent with; `all` is the same form, with every value of each field. */
+export function readAdding(form: Record<string, unknown>, all: Record<string, unknown>): Adding {
+  const tier = editTierSchema.safeParse(form.editTier);
+  const vis = visibilitySchema.safeParse(form.visibility);
+  const ids = (key: string) => {
+    const v = all[key];
+    return (Array.isArray(v) ? v : [v]).filter(
+      (id): id is string => typeof id === "string" && id !== "",
+    );
+  };
+  return {
+    typed: field(form, "email"),
+    name: field(form, "newName"),
+    ticked: ids("person"),
+    groups: ids("group"),
+    editTier: tier.success ? tier.data : ADDING_NOBODY.editTier,
+    visibility: vis.success ? vis.data : ADDING_NOBODY.visibility,
+  };
+}
+
+/**
+ * Everyone it names, each once, on its terms: the addresses, the people ticked, and whoever is
+ * now in a group ticked — as far as you know them through it, and leaving out who is `on` already.
+ */
+export function addingChips(
+  a: Adding,
+  known: readonly KnownPerson[],
+  on: ReadonlySet<string>,
+): Chip[] {
+  const typed = splitAddresses(a.typed);
+  const chip = (kind: Chip["kind"], value: string, name = ""): Chip => ({
+    kind,
+    value: value.slice(0, 320),
+    editTier: a.editTier,
+    visibility: a.visibility,
+    ask: "",
+    from: null,
+    name,
+  });
+  return uniqueChips([
+    ...typed.map((t) => chip("email", t, typed.length === 1 ? givenName(a.name) : "")),
+    ...a.ticked.map((id) => chip("person", id)),
+    ...a.groups.flatMap((g) =>
+      known
+        .filter((k) => inGroup(k, g) && !on.has(k.personId))
+        .map((k) => chip("person", k.personId)),
+    ),
+  ]);
+}
+
+/** What was typed that isn't an address. */
+export function unreadable(a: Adding): string[] {
+  return splitAddresses(a.typed).filter((value) => !isAddress(value));
+}
+
+/** Why none of them is added (or suggested: `done`), or null when every one can be. */
+export function addingRefusal(
+  a: Adding,
+  chips: readonly Chip[],
+  known: readonly KnownPerson[],
+  max: number,
+  done: "added" | "suggested",
+): string | null {
+  const typed = unreadable(a);
+  const gone = chips.some((c) => c.kind === "person" && chipProblem(c, known) !== null);
+  // Left since it was drawn, or nobody but you is in it now.
+  const empty = a.groups.some((g) => !known.some((k) => inGroup(k, g)));
+  const why = [
+    typed.length === 0 ? "" : `Not an email address: ${typed.join(", ")}.`,
+    gone ? "Someone ticked is no longer someone you share a group, event or thread with." : "",
+    empty ? "A group ticked no longer has anyone you share it with." : "",
+    chips.length > max ? `That's ${chips.length} people, and at most ${max} go at once.` : "",
+  ].filter((t) => t !== "");
+  if (why.length > 0) return `${why.join(" ")} Nobody was ${done}.`;
+  if (chips.length > 0) return null;
+  if (a.groups.length > 0) return "Everyone in the groups ticked is on it already.";
+  return known.length === 0
+    ? "Type an email address first."
+    : "Type an email address, or tick someone you know.";
+}
+
+/** People you know, unfolded, up to this many; past it, a tap away. */
+const KNOWN_SHOWN = 8;
+
+/** The form's fields and its one button. The caller's form carries the rest. */
+export function oneAdd(v: {
+  readonly adding: Adding;
+  readonly known: readonly KnownPerson[];
+  /** On it already: never offered. */
+  readonly exclude: ReadonlySet<string>;
+  /** What they may change and see: an editor's to choose. */
+  readonly terms: boolean;
+  readonly lead: string;
+  readonly button: string;
+  readonly note: string;
+  /** Some address in it can't be read: the field is marked. */
+  readonly marked: boolean;
+}): Html {
+  const { adding } = v;
+  const ticked = new Set(adding.ticked);
+  const offered = v.known.filter((k) => !v.exclude.has(k.personId));
+  const groups = new Map<string, { readonly name: string; readonly count: number }>();
+  for (const k of offered)
+    for (const p of k.places)
+      if (p.kind === "group")
+        groups.set(p.id, { name: p.name, count: (groups.get(p.id)?.count ?? 0) + 1 });
+  return html`${PICKER_STYLE}<fieldset class="people"><legend>People</legend>
+<p class="muted">${v.lead}</p>
+<p><label>By email <span class="muted">(several at once: spaces, commas or new lines between them)</span><br /><textarea name="email" rows="2" style="width:100%"${v.marked ? html` aria-invalid="true"` : ""}>${adding.typed}</textarea></label></p>
+<p><label>Their name <span class="muted">(optional, for one address: the others see it instead of the address)</span><br /><input type="text" name="newName" maxlength="40" value="${adding.name}" autocomplete="off" /></label></p>
+${
+  offered.length === 0
+    ? ""
+    : html`<details${offered.length <= KNOWN_SHOWN || ticked.size + adding.groups.length > 0 ? html` open` : ""}><summary>People you know</summary>
+<ul class="known">${[...groups].map(
+        ([id, g]) =>
+          html`<li><label><input type="checkbox" name="group" value="${id}"${adding.groups.includes(id) ? html` checked` : ""} /> <span>Everyone in ${g.name} (${g.count})</span></label></li>`,
+      )}${offered.map(
+        (k) =>
+          html`<li><label><input type="checkbox" name="person" value="${k.personId}"${ticked.has(k.personId) ? html` checked` : ""} /> <span>${k.shown.name}${
+            k.shown.email === null ? "" : html` <span class="muted">${k.shown.email}</span>`
+          } <span class="muted small">· ${k.places.map((p) => p.name).join(", ")}</span></span></label></li>`,
+      )}</ul></details>`
+}
+${v.terms ? html`<p>${select("editTier", "Can change it", TIERS, adding.editTier)} ${select("visibility", "Sees", SEES, adding.visibility)}</p>` : ""}
+<p><button type="submit">${v.button}</button>${v.note === "" ? "" : html` <span class="muted">${v.note}</span>`}</p>
+</fieldset>`;
 }
