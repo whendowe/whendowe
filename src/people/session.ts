@@ -167,6 +167,22 @@ export async function revokeSession(
   ]);
 }
 
+/** Sign out one of a person's own sessions, wherever it is; anyone else's is left alone. */
+export async function revokeSessionById(
+  storage: StoragePort,
+  personId: string,
+  sessionId: string,
+  now: string,
+): Promise<void> {
+  await storage.batch([
+    {
+      sql: `UPDATE session SET revoked_at = ?
+            WHERE id = ? AND person_id = ? AND revoked_at IS NULL`,
+      params: [now, sessionId, personId],
+    },
+  ]);
+}
+
 /** Sign out everywhere — the escape hatch for a lost or shared device. */
 export async function revokeAllSessions(
   storage: StoragePort,

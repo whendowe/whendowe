@@ -35,6 +35,7 @@ import { registerPictureRoutes } from "./routes/picture.js";
 import { chooseRunner, registerPlanRoutes, voteLinksRunner } from "./routes/plans.js";
 import { registerRespondRoutes, VOTE_PATH, waitingMarkup } from "./routes/respond.js";
 import { registerSaveRoutes } from "./routes/save.js";
+import { registerSessionRoutes } from "./routes/sessions.js";
 import { ownerNotice, registerSetupRoutes } from "./routes/setup.js";
 import { registerShareRoutes, SHARE_PATH } from "./routes/share.js";
 import { registerWhatsOnRoutes } from "./routes/whats-on.js";
@@ -196,6 +197,7 @@ ${account}`
       ...(noOwner === undefined ? {} : { ownerNotice: noOwner }),
     });
     registerSetupRoutes(app, auth);
+    registerSessionRoutes(app, auth);
     registerAccountRoutes(app, auth, {
       calendars: calendarGrants(oauth),
       ...(oauth === undefined
