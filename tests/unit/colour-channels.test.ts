@@ -106,16 +106,23 @@ it("what waits for you carries the attention mark, and what doesn't, doesn't", a
   expect(maraHome).not.toContain('class="attn"');
   const maraThread = await f.text(f.thread);
   expect(maraThread).not.toContain('class="attn"');
-  expect(maraThread).not.toContain('class="btn waits"');
+  expect(maraThread).not.toContain('class="waits"');
   expect(headOf(await f.text(`${f.thread}/p/${f.second}`))).toBe('<div class="head">');
 
   await addAccount(b, "lea@example.org");
   // Home and the plans list: the question waits for Lea's vote.
   expect(await f.text("/")).toContain('<strong class="attn">1 waiting for your vote</strong>');
   const thread = await f.text(f.thread);
-  // The thread: B waits, on its card and in the answers grid; A, answered, doesn't.
-  expect(thread).toContain(`<a class="btn waits" href="${f.thread}/p/${f.second}">`);
-  expect(thread).not.toContain(`<a class="btn waits" href="${f.thread}/p/${f.a}">`);
+  // The thread: B waits, in the list she answers in (rc73) and in the answers grid; A, answered,
+  // doesn't. The calendar draws each again by day.
+  const answers = thread.slice(
+    thread.indexOf('data-view="list"'),
+    thread.indexOf("Where it stands"),
+  );
+  expect(answers.match(/<li class="waits">/g)).toHaveLength(1);
+  const waitsHere = answers.slice(answers.indexOf('<li class="waits">'));
+  expect(waitsHere).toContain(`plan_${f.second}`);
+  expect(waitsHere).not.toContain(`plan_${f.a}`);
   expect(thread).toMatch(
     new RegExp(
       `href="${f.thread}/p/${f.second}"><span class="letter">B</span> <span class="attn">`,
