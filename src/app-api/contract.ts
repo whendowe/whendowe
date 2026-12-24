@@ -10,8 +10,11 @@ import { z } from "zod";
 //   POST /api/app/key        the code and the secret behind its challenge, for the key
 //   GET  /api/app/events     your events, and which of what this phone added still stand
 //   POST /api/app/saved      what was added on the phone, saved
+//   GET  /app/continue       a page: Continue in the app; continueQuerySchema
+//   POST /app/continue       the page's own form; hands a one-time code to the app, by its link
+//   POST /app/session        the code and the secret behind its challenge, for a session's cookie
 //
-// The last two take `Authorization: Bearer <key>` and never a cookie. An object may gain a field
+// The two under Your events take `Authorization: Bearer <key>` and never a cookie. An object may gain a field
 // later, which an older app leaves alone (zod drops it); none is renamed or removed.
 
 export const CONNECT_PATH = "/app/connect";
@@ -60,6 +63,37 @@ export const keyRequestSchema = z.object({
   verifier: z.string().regex(/^[A-Za-z0-9\-._~]{43,128}$/),
 });
 export const keyResponseSchema = z.object({ key: token });
+
+// --- Signing the app in ------------------------------------------------------------------
+//
+// Google refuses to sign anyone in on a page inside an app, so that happens in the phone's
+// browser, which comes back signed in. The app makes a new verifier and opens GET /app/continue
+// in the browser; signed out, it asks to sign in first, Google included. Its button hands a code
+// to the app by a link of its own, which is never a code for a calendar key, nor the other way.
+//
+// The app then sends POST /app/session FROM A PAGE OF THE INSTANCE in its web view, or by a
+// client that shares the web view's cookies: the answer signs that cookie jar in, beside the
+// accounts already in it. The session is in the cookie alone (HttpOnly), never in the body.
+
+export const CONTINUE_PATH = "/app/continue";
+export const SESSION_PATH = "/app/session";
+
+/** The app's links this code comes back on, by build: `<link>?code=<code>` (connectedSchema). */
+export const APP_SIGN_IN_LINKS = {
+  release: "whendowe://signed-in",
+  dev: "whendowe-dev://signed-in",
+} as const;
+
+/** GET /app/continue's query: as connecting's, and no name, as a session has none. */
+export const continueQuerySchema = connectQuerySchema.omit({ name: true });
+
+/**
+ * POST /app/session, as `Content-Type: application/json` and nothing else. 200 with the cookie;
+ * 400 `code`; 409 `full` when four accounts are signed in there already, the most a cookie holds:
+ * the code is still good, so signing out of one and sending it again works.
+ */
+export const sessionRequestSchema = keyRequestSchema;
+export const sessionResponseSchema = z.object({ signedIn: z.literal(true) });
 
 // --- Your events --------------------------------------------------------------------------
 
@@ -179,15 +213,16 @@ export const savedResponseSchema = z.object({ results: z.array(savedResultSchema
 // --- Refusals -----------------------------------------------------------------------------
 
 /**
- * Every refusal under /api/app/ has this body and nothing more:
+ * Every refusal under /api/app/, and of POST /app/session, has this body and nothing more:
  *   400 code       the code is unknown, used or too old, or the verifier isn't its
  *   401 key        no key, or one that has ended (Disconnect, 180 days unused, the account's
  *                  deletion asked for): connect again
  *   404 not_found  no such address, or not by that method
+ *   409 full       /app/session: four accounts are signed in there already
  *   413 too_large  the body is longer than any that would be taken
  *   422 body       the body isn't what is described above
  */
 export const refusalSchema = z.object({
-  error: z.enum(["code", "key", "not_found", "too_large", "body"]),
+  error: z.enum(["code", "key", "not_found", "full", "too_large", "body"]),
 });
 export type Refusal = z.infer<typeof refusalSchema>["error"];

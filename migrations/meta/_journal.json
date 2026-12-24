@@ -421,6 +421,13 @@
       "when": 1798148488920,
       "tag": "0059_app_device",
       "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "6",
+      "when": 1798149584939,
+      "tag": "0060_app_sign_in",
+      "breakpoints": true
     }
   ]
 }

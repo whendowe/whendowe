@@ -463,6 +463,11 @@ async function expired(storage: StoragePort, now: string): Promise<number> {
     { flag: "saved", stmt: stmt(`DELETE FROM saved_event WHERE ${SAVED_OVER}`, now) },
     // rc74: a phone not used for 180 days, or that never finished connecting.
     ...phonesOverStatements(now).map((s) => ({ flag: "phone", stmt: s })),
+    // rc74: a code for Continue in the app that nobody used.
+    {
+      flag: "signin",
+      stmt: { sql: "DELETE FROM app_sign_in WHERE code_until < ?", params: [dayAgo] },
+    },
   ];
   const [flags] = await storage.query({
     sql: `SELECT
@@ -484,7 +489,8 @@ async function expired(storage: StoragePort, now: string): Promise<number> {
             EXISTS (SELECT 1 FROM followed_calendar WHERE id NOT IN (${WANTED_CALENDARS}))
               AS followed,
             EXISTS (SELECT 1 FROM saved_event WHERE ${SAVED_OVER}) AS saved,
-            EXISTS (SELECT 1 FROM app_device WHERE ${PHONES_OVER}) AS phone`,
+            EXISTS (SELECT 1 FROM app_device WHERE ${PHONES_OVER}) AS phone,
+            EXISTS (SELECT 1 FROM app_sign_in WHERE code_until < ?) AS signin`,
     params: [
       dayAgo,
       dayAgo,
@@ -504,6 +510,7 @@ async function expired(storage: StoragePort, now: string): Promise<number> {
       cutoff(now, DIRECTORY_LOG_DAYS),
       now,
       ...phonesOverParams(now),
+      dayAgo,
     ],
   });
   // A code going may leave its calendar unwanted: the calendars' sweep runs after it too.
