@@ -72,6 +72,7 @@ import {
   type UnsentThreadReceipt,
 } from "../../plans/thread.js";
 import {
+  anyVoteLink,
   issueVoteLinks,
   revokeUndeliveredVoteLink,
   setThreadOwnAnswersOnly,
@@ -105,6 +106,7 @@ import {
   stoppedInPair,
   stoppedLine,
 } from "../../privacy/suppression.js";
+import { heldWait } from "../held-reload.js";
 import {
   type CopiedLinks,
   cappedText,
@@ -138,7 +140,7 @@ import {
   type SignedIn,
   verifyFormCsrf,
 } from "../session.js";
-import { TABLE_ICON, viewAssets, viewSwitch } from "../views.js";
+import { viewAssets } from "../views.js";
 import { appearanceSection, saveAppearance } from "./account.js";
 import { keepCopy } from "./app-shell.js";
 import {
@@ -150,16 +152,17 @@ import {
   visibleHistory,
 } from "./events.js";
 import {
+  type AnswerView,
   type Asked,
+  answerSwitch,
   applyAnswers,
-  calendarLink,
   decidedLines,
   leadingOf,
-  NOT_ASKED,
   noteList,
   nothingOn,
   oneTime,
   optionsCalendar,
+  optionsList,
   readAnswers,
   readAsked,
   readTook,
@@ -237,6 +240,10 @@ interface View {
   readonly noMail: boolean;
   /** rc62: vote links this very request made, shown once in their rows. */
   readonly copied: CopiedLinks;
+  /** rc73: someone here was given a vote link, so the question went out. */
+  readonly linked: boolean;
+  /** rc73: this page answers a POST, so it doesn't show itself anew. */
+  readonly posted: boolean;
   /** rc73: once nothing is on the table, the decided events as the viewer may see them. */
   readonly decided: readonly FeedEntry[];
 }
@@ -288,6 +295,10 @@ async function load(deps: PlanRouteDeps, access: ThreadAccess, me: SignedIn): Pr
         : null,
     sharedUrl: null,
     copied: NO_COPIES,
+    // Only the organizer's page asks: it says whether there is still something to send.
+    linked:
+      access.thread.organizerId === access.personId && (await anyVoteLink(deps.storage, access)),
+    posted: false,
     decided:
       questionStep(plans, false) === "in_calendars"
         ? await decidedEntries(deps.storage, {
@@ -543,7 +554,7 @@ const CELL: Readonly<Record<Answer, string>> = { yes: "Yes", ifneedbe: "If need 
  * come under each and the leading option outlined. Everyone in the thread already sees every
  * vote by name (the plan pages), so this shows nothing new, only all of it at once. With more
  * than GRID_MAX_PEOPLE it folds to a bar per option; the names are on each option's page.
- * rc72: with several options, icons beside the heading switch it to their calendar.
+ * rc73: above it, the options to answer (answersPart).
  */
 function answersGrid(v: View, shows: Stands): Html | "" {
   const options = v.plans.filter((p) => p.status === "on_table");
@@ -572,12 +583,8 @@ function answersGrid(v: View, shows: Stands): Html | "" {
       ? ""
       : html`<p class="small muted">Not answered yet: ${waiting.map(memberName).join(", ")}</p>`
   }`;
-  const heading = html`<h3>Where it stands</h3>`;
-  const after = html`${waitingLine}${chooseButton(v, options, lead)}`;
   const section = (grid: Html) =>
-    options.length === 1
-      ? html`<section class="stands">${heading}${grid}${after}</section>`
-      : html`<section class="stands">${withCalendar(v, options, shows, heading, grid)}${after}</section>`;
+    html`<section class="stands">${answersPart(v, options, shows, grid)}${waitingLine}${chooseButton(v, options, lead)}</section>`;
   if (people.length > GRID_MAX_PEOPLE) {
     const n = people.length;
     const pct = (k: number) => `${Math.round((k / n) * 100)}%`;
@@ -623,40 +630,54 @@ function standsHref(threadId: string, asked: Asked, took: string | null = null):
 }
 
 /**
- * Where it stands with a toggle (rc72): the grid, as it was, or the options' calendar, whose
- * answer buttons are the answer pages' (rc46), each a submit that saves at once.
+ * rc73: a member answers here as a guest does on their link — the answer pages' list (rc46,
+ * rc65), each tap saved, above where it stands. With several options, icons beside the heading
+ * show the list with the grid under it, the grid alone, or the options' calendar (rc72): one of
+ * each. Every answer is a submit button of its own form, so a tap sends itself and nothing else.
  */
-function withCalendar(
-  v: View,
-  options: readonly Plan[],
-  shows: Stands,
-  heading: Html,
-  grid: Html,
-): Html {
-  const id = v.access.thread.id;
-  const calendar = shows.asked.view === "calendar";
-  const views: Views = {
-    asked: shows.asked,
-    today: v.today,
-    href: (to) => standsHref(id, to),
-  };
-  const table = {
-    view: "table",
-    name: "Table",
-    icon: TABLE_ICON,
-    href: views.href({ ...NOT_ASKED, view: "table" }),
-    current: !calendar,
-  };
-  const voter = {
-    ...v.access,
-    consensus: decidesByConsensus(v.access),
-    busy: false,
-    noMail: v.noMail,
-  };
-  return html`<div data-views="threadView"${shows.asked.view === null ? "" : html` data-chosen`}><div class="said-head">${heading}${viewSwitch([table, calendarLink(views, calendar)])}</div>
-<div data-view="table"${calendar ? html` hidden` : ""}>${grid}</div>
-<div data-view="calendar"${calendar ? "" : html` hidden`}><form method="post" action="${threadPath(id)}/answers"><input type="hidden" name="csrf" value="${v.csrf}" /><input type="hidden" name="view" value="calendar" />${optionsCalendar(voter, options, new Map(), shows.took, views)}</form></div></div>${viewAssets()}`;
+function answersPart(v: View, options: readonly Plan[], shows: Stands, grid: Html): Html {
+  const t = v.access.thread;
+  const several = options.length > 1;
+  const { asked } = shows;
+  const view = several ? (asked.view ?? "list") : "list";
+  const views: Views = { asked, today: v.today, href: (to) => standsHref(t.id, to) };
+  const voter = { ...v.access, consensus: decidesByConsensus(v.access), noMail: v.noMail };
+  const out = (...on: AnswerView[]) => (on.includes(view) ? "" : html` hidden`);
+  const form = (back: AnswerView, body: Html) =>
+    html`<form method="post" action="${threadPath(t.id)}/answers" data-view="${back}"${out(back)}><input type="hidden" name="csrf" value="${v.csrf}" /><input type="hidden" name="view" value="${back}" />${body}</form>`;
+  const list = form("list", optionsList(voter, options, new Map(), shows.took));
+  const stands = html`<h3>Where it stands</h3>${grid}`;
+  if (!several)
+    return html`<div${busyAttrs(t.tzid)}><h3>Does this work for you?</h3>${list}${stands}</div>${busyAssets()}`;
+  const calendar = form("calendar", optionsCalendar(voter, options, new Map(), shows.took, views));
+  return html`<div data-views="threadView"${asked.view === null ? "" : html` data-chosen`}${busyAttrs(t.tzid)}><div class="said-head"><h3>Which of these work for you?</h3>${answerSwitch(views, view, several)}</div>
+${list}
+<div data-view="list table"${out("list", "table")}>${stands}</div>
+${calendar}</div>${viewAssets()}${busyAssets()}`;
 }
+
+/** What the page's one main button is (rc73), or null when nothing here waits for a press. */
+type Main = "propose" | "share" | "send" | "choose";
+
+/**
+ * One main button at a time (rc73): to propose something while there is nothing to answer; then
+ * to get the question out — Share a link while nobody but the organizer is in it, or, to people
+ * named, their vote links while none has gone out; and once someone else's answer is in, Choose.
+ * In between there is nothing to press, and a member who isn't the organizer has only answers.
+ */
+function mainOf(v: View): Main | null {
+  const { thread: t, members, personId: me } = v.access;
+  const options = v.plans.filter((p) => p.status === "on_table");
+  if (options.length === 0) return v.agreed.length === 0 ? "propose" : null;
+  if (t.organizerId !== me) return null;
+  if (members.every((m) => m.personId === me))
+    return t.verifiedAt === null && v.shareUntil === null ? "share" : null;
+  if (options.some((p) => p.votes.some((x) => x.personId !== me))) return "choose";
+  return v.linked || t.sharedAt !== null || v.stopped !== null ? null : "send";
+}
+
+/** `class="primary"` on the main button, for a button's tag; nothing on any other. */
+const primary = (v: View, what: Main) => (mainOf(v) === what ? html` class="primary"` : "");
 
 /**
  * rc46: the one main button under where it stands — the organizer chooses the leading option.
@@ -669,7 +690,7 @@ function chooseButton(v: View, options: readonly Plan[], lead: string | null): H
   if (p === undefined || decidesByConsensus(v.access) || t.organizerId !== v.access.personId)
     return "";
   if (v.held.some((h) => h.kind === "choose" && h.takenAt === null)) return "";
-  return html`<form method="post" action="${planPath(t.id, p.id)}/accept"><input type="hidden" name="csrf" value="${v.csrf}" /><button class="primary" type="submit">Choose ${p.letter ?? ""} · ${optionLabel(p)}</button></form>
+  return html`<form method="post" action="${planPath(t.id, p.id)}/accept"><input type="hidden" name="csrf" value="${v.csrf}" /><button${primary(v, "choose")} type="submit">Choose ${p.letter ?? ""} · ${optionLabel(p)}</button></form>
 <p class="small muted">${v.noMail ? "Everyone in it sees the result here." : "Choosing emails everyone in it the result."} You'll have a minute to undo it.</p>`;
 }
 
@@ -757,13 +778,13 @@ function history(v: View): Html {
 function startForm(
   v: View,
   label: string,
-  opts: { from?: string; rest?: boolean; primary?: boolean },
+  opts: { from?: string; rest?: boolean; primary?: boolean; quiet?: boolean },
 ): Html {
   return html`<form method="post" action="${threadPath(v.access.thread.id)}/drafts">
 <input type="hidden" name="csrf" value="${v.csrf}" />
 ${opts.from === undefined ? "" : html`<input type="hidden" name="from" value="${opts.from}" />`}
 ${opts.rest ? html`<input type="hidden" name="rest" value="1" />` : ""}
-<button type="submit"${opts.primary ? html` class="primary"` : ""}>${label}</button></form>`;
+<button type="submit"${opts.primary ? html` class="primary"` : opts.quiet ? html` class="link"` : ""}>${label}</button></form>`;
 }
 
 /**
@@ -793,7 +814,7 @@ ${shareBox("Message to paste", pasteMessage(v, v.sharedUrl))}${SHARE_BUTTONS}
   const live =
     v.shareUntil === null
       ? html`<p class="muted small">One link for the whole chat: anyone with it can vote, signed in or not. Once you share it, you decide which time it is.</p>
-<form method="post" action="${here}">${csrf}<button type="submit">Share a link</button></form>`
+<form method="post" action="${here}">${csrf}<button${primary(v, "share")} type="submit">Share a link</button></form>`
       : html`<p class="muted small">Anyone with the link can vote until ${dayLabel(v.shareUntil.slice(0, 10))}, or until you decide.</p>
 <div class="row"><form method="post" action="${here}">${csrf}<button type="submit">New link</button></form><form method="post" action="${here}/off">${csrf}<button class="link" type="submit">Turn the link off</button></form></div>`;
   const alone =
@@ -873,8 +894,11 @@ function ownLinksSection(v: View): Html | string {
   const others = v.access.members.filter((m) => !m.guest && m.personId !== v.access.personId);
   const open = v.plans.some((p) => p.status === "on_table");
   if (!open || others.length === 0 || t.organizerId !== v.access.personId) return "";
+  // rc73: with no email, copying is how the question gets out: one person's link, or everyone's.
+  const copyable = others.filter((m) => !m.ownAnswersOnly);
+  const out = v.noMail && mainOf(v) === "send" ? (copyable.length > 1 ? "copy-all" : "copy") : null;
   const copyForm = (path: string, person: string | null, label: Html | string) =>
-    html`<form method="post" action="${threadPath(t.id)}/links/${path}#links"><input type="hidden" name="csrf" value="${v.csrf}" />${person === null ? "" : html`<input type="hidden" name="person" value="${person}" />`}<button class="link" type="submit">${label}</button></form>`;
+    html`<form method="post" action="${threadPath(t.id)}/links/${path}#links"><input type="hidden" name="csrf" value="${v.csrf}" />${person === null ? "" : html`<input type="hidden" name="person" value="${person}" />`}<button class="${path === out ? "primary" : "link"}" type="submit">${label}</button></form>`;
   return html`<section class="links" id="links"><h3 class="group-h">Their own links</h3>
 <p class="muted small">Each answers as that person. ${v.noMail ? "This instance doesn't send email: copy each one and send it to them." : "Copy one to send in a chat instead of by email."}</p>
 ${others.map((m) => {
@@ -886,7 +910,7 @@ ${others.map((m) => {
     url === undefined ? "" : copiedLink(name, url, VOTE_LINK_TTL_MS / (24 * 60 * 60 * 1000))
   }`;
 })}${v.copied.note === null ? "" : html`<p class="notice">${v.copied.note}</p>`}${
-  others.filter((m) => !m.ownAnswersOnly).length > 1
+  copyable.length > 1
     ? html`<p>${copyForm("copy-all", null, "Make links for everyone without one")} <span class="muted small">A link already made keeps working.</span></p>`
     : ""
 }${v.copied.urls.size > 0 ? SHARE_BUTTONS : ""}</section>`;
@@ -957,9 +981,7 @@ function threadPage(
   notice: string | null = null,
 ): Html {
   const t = v.access.thread;
-  const waiting = v.plans.filter(
-    (p) => p.status === "on_table" && !p.votes.some((x) => x.personId === v.access.personId),
-  );
+  const main = mainOf(v);
   const mineReplaced = v.plans.filter(
     (p) =>
       p.status === "replaced" &&
@@ -1001,14 +1023,6 @@ ${plainLinkBox(v.nameOf(v.stopped.who.personId), v.stopped.url)}${SHARE_BUTTONS}
 }
 ${answersGrid(v, shows)}
 ${
-  waiting.length > 0
-    ? html`<h3>Waiting for your vote</h3><div class="choose">${waiting.map(
-        (p) =>
-          html`<a class="btn waits" href="${planPath(t.id, p.id)}">${chip(p)}<span><strong>${p.name}</strong> <span class="muted small">${v.nameOf(p.authorId)}, ${spanText(p.events)}</span></span></a>`,
-      )}</div>`
-    : ""
-}
-${
   mineReplaced.length > 0
     ? html`<h3>Yours, replaced</h3><div class="choose">${mineReplaced.map((p) =>
         startForm(v, `Plan the rest of “${p.name}”`, { from: p.id, rest: true }),
@@ -1016,9 +1030,12 @@ ${
     : ""
 }
 <div class="row">${
+      // rc73: beside a question that is out or decided, a quiet way to suggest something else.
       v.draft === null
-        ? startForm(v, "Propose a plan", { primary: true })
-        : html`<a class="btn primary" href="${draftPath(t.id)}">Back to your draft</a>`
+        ? main === "propose"
+          ? startForm(v, "Propose a plan", { primary: true })
+          : startForm(v, "Suggest something else", { quiet: true })
+        : html`<a${main === "propose" ? html` class="btn primary"` : ""} href="${draftPath(t.id)}">Back to your draft</a>`
     }${
       onTable.length > 0 &&
       t.organizerId === v.access.personId &&
@@ -1028,11 +1045,11 @@ ${
       // rc60: no email; each member's own link is copied below instead.
       !v.noMail &&
       !v.held.some((h) => h.kind === "vote_links" && h.takenAt === null)
-        ? html`<form method="post" action="${threadPath(t.id)}/links"><input type="hidden" name="csrf" value="${v.csrf}" /><button type="submit">Email vote links</button></form>`
+        ? html`<form method="post" action="${threadPath(t.id)}/links"><input type="hidden" name="csrf" value="${v.csrf}" /><button${primary(v, "send")} type="submit">Email vote links</button></form>`
         : ""
     }</div>
 ${notice === null ? "" : html`<p class="notice">${notice}</p>`}
-${heldSection(v)}
+${heldSection(v)}${heldWait({ held: v.held, now: v.now, href: threadPath(t.id), posted: v.posted })}
 ${threadVerifiedLine(t)}
 ${t.verifiedAt === null && onTable.length > 0 && t.organizerId === v.access.personId ? shareSection(v) : ""}
 ${guestsSection(v)}
@@ -1731,7 +1748,8 @@ export function registerPlanRoutes(app: Hono<AppEnv>, deps: PlanRouteDeps): void
     /** rc72: how it shows its options; a refused answer comes back where it was tapped. */
     asked: Asked = readAsked(c.req.query()),
   ) => {
-    const v = { ...(await load(deps, access, me)), sharedUrl, copied };
+    const posted = c.req.method !== "GET";
+    const v = { ...(await load(deps, access, me)), sharedUrl, copied, posted };
     const day = c.req.query("day") ?? "";
     const id = access.thread.id;
     const appearance = await appearanceSection(
@@ -1771,8 +1789,8 @@ export function registerPlanRoutes(app: Hono<AppEnv>, deps: PlanRouteDeps): void
     return renderThread(c, access, me);
   });
 
-  // An answer from the thread page's calendar (rc72): saved as a tap on the answer pages is
-  // (rc46), and back to the same weeks and day.
+  // An answer from the thread page (rc72, rc73), its list or its calendar: saved as
+  // a tap on the answer pages is (rc46), and back to the same view.
   app.post(`${PLANS_PATH}/:thread/answers`, async (c) => {
     const r = await posting(c);
     if (r instanceof Response) return r;

@@ -122,6 +122,15 @@ export async function issueVoteLinks(
   return { kind: "issued", links, throttled: recipients.length - links.length };
 }
 
+/** Whether anyone here was ever given a vote link, mailed or copied: the question went out. */
+export async function anyVoteLink(storage: StoragePort, access: ThreadAccess): Promise<boolean> {
+  const rows = await storage.query({
+    sql: "SELECT 1 AS ok FROM plan_vote_token WHERE thread_id = ? LIMIT 1",
+    params: [access.thread.id],
+  });
+  return rows.length > 0;
+}
+
 /**
  * Withdraw a link that couldn't be delivered, so a retry isn't throttled for someone who
  * never got it. Matches on the hash: it can only remove that undelivered link.
