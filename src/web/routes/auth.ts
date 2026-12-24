@@ -2,6 +2,7 @@
 
 import type { Context, Hono } from "hono";
 import { z } from "zod";
+import { dropSignInCodes } from "../../app-api/sign-in.js";
 import type { TokenCipher } from "../../crypto/tokens.js";
 import type { StoragePort } from "../../db/port.js";
 import { MailCapReachedError } from "../../mail/capped.js";
@@ -391,7 +392,10 @@ export function registerAuthRoutes(
     const form = await c.req.parseBody();
     if (!(await verifyFormCsrf(signedIn, form))) return rejectedPage(c, form);
     const { accounts, signedOut } = signOutActive(c.get("accounts"));
-    if (signedOut !== null) await revokeSession(deps.storage, signedOut.token, deps.now());
+    if (signedOut !== null) {
+      await revokeSession(deps.storage, signedOut.token, deps.now());
+      await dropSignInCodes(deps.storage, [signedOut.personId]);
+    }
     writeAccountsCookie(c, accounts, deps.secureCookies);
     // rc66: nothing the app kept on this device outlives signing out of it.
     clearThisDevice(c);
@@ -405,6 +409,10 @@ export function registerAuthRoutes(
     if (!(await verifyFormCsrf(signedIn, form))) return rejectedPage(c, form);
     const now = deps.now();
     for (const a of c.get("accounts")) await revokeSession(deps.storage, a.token, now);
+    await dropSignInCodes(
+      deps.storage,
+      c.get("accounts").map((a) => a.personId),
+    );
     writeAccountsCookie(c, [], deps.secureCookies);
     clearThisDevice(c);
     return c.redirect("/", 303);
