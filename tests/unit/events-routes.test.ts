@@ -1251,7 +1251,9 @@ it("in an event: your name there, and your address only if you show it (§10 rc2
   const ann = await join(h, dm, group, "ann@example.org", "view", "FULL");
   const event = await createVia(h, dm, group);
   expect(await text(h, event, dm)).not.toContain("ann@example.org");
-  expect(await text(h, event, ann)).toContain("You appear here as <strong>ann</strong>");
+  expect(await text(h, `${event}/settings`, ann)).toContain(
+    "You appear here as <strong>ann</strong>",
+  );
 
   expect((await act(h, event, ann, "me", { handle: "Annie", show_email: "1" })).status).toBe(303);
   const page = await text(h, event, dm);
@@ -1290,7 +1292,7 @@ it("leaving and deleting: a page that says what will happen, then a POST that do
   expect(await text(h, event, mara)).toContain("david left");
 
   // Deleting: only editors, and not while it's still ahead and on.
-  expect(await text(h, event, mara)).toContain("Delete it for everyone");
+  expect(await text(h, `${event}/settings`, mara)).toContain("Delete it for everyone");
   const ahead = await get(h, `${event}/delete`, mara);
   expect(ahead.status).toBe(409);
   expect(await ahead.text()).toContain("Cancel it first");
@@ -1505,9 +1507,9 @@ it("an event's editors change its period without editing it; others can't", asyn
   const trail = /<h2>History<\/h2>\s*<ul>(.*?)<\/ul>/s.exec(await text(h, event, dm))?.[1] ?? "";
   expect(trail.match(/<li>/g)).toHaveLength(1);
   expect(trail).toContain("dm created it");
-  expect(await text(h, event, dm)).toContain("kept for <strong>2 years</strong>");
+  expect(await text(h, `${event}/settings`, dm)).toContain("kept for <strong>2 years</strong>");
   for (const who of [viewer, proposer]) {
-    const page = await text(h, event, who);
+    const page = await text(h, `${event}/settings`, who);
     expect(page).toContain("kept for <strong>2 years</strong>");
     expect(page).not.toContain("/retention");
     const refused = await h.app.request(
@@ -1754,12 +1756,12 @@ it("only my own email (rc42): set from the group, a signed-in page or a mailed l
   // Signed in, he turns it on: the copied link dies, and the DM sees why.
   const here =
     /<input type="checkbox" name="on" value="1"( checked)? \/> Only my own email answers for me here/;
-  expect(here.exec(await text(h, event, bob))?.[1]).toBeUndefined();
+  expect(here.exec(await text(h, `${event}/settings`, bob))?.[1]).toBeUndefined();
   expect(
     (await h.app.request(`${event}/own-answers`, post({ csrf: "x", on: "1" }, bob.cookie))).status,
   ).toBe(403);
   await h.app.request(`${event}/own-answers`, post({ csrf: bob.csrf, on: "1" }, bob.cookie));
-  expect(here.exec(await text(h, event, bob))?.[1]).toBe(" checked");
+  expect(here.exec(await text(h, `${event}/settings`, bob))?.[1]).toBe(" checked");
   expect((await h.app.request(copiedLink)).status).toBe(404);
   expect((await text(h, event, dm)).match(/takes answers only from their own email/g)).toHaveLength(
     2,
@@ -1781,7 +1783,7 @@ it("only my own email (rc42): set from the group, a signed-in page or a mailed l
 
   // Signed in, Bob turns his off again; Ann turns her group default off.
   await h.app.request(`${event}/own-answers`, post({ csrf: bob.csrf }, bob.cookie));
-  expect(here.exec(await text(h, event, bob))?.[1]).toBeUndefined();
+  expect(here.exec(await text(h, `${event}/settings`, bob))?.[1]).toBeUndefined();
   await h.app.request(`${group}/own-answers`, post({ csrf: ann.csrf }, ann.cookie));
   expect(
     box.exec(await (await h.app.request(group, { headers: { cookie: ann.cookie } })).text())?.[1],
@@ -1805,13 +1807,14 @@ it("verified (rc42): made so at creation or by an editor; every page says so; no
   const bornPage = await text(h, born, dm);
   expect(bornPage).toContain(LINE);
   expect(bornPage).not.toContain(">Copy their link<");
-  expect(bornPage).not.toContain("Only my own email answers for me here");
-  expect(bornPage).not.toContain("Verify answers here");
+  const bornSettings = await text(h, `${born}/settings`, dm);
+  expect(bornSettings).not.toContain("Only my own email answers for me here");
+  expect(bornSettings).not.toContain("Verify answers here");
 
   // An ordinary one: its editor may verify it, a viewer may not.
   const event = await createVia(h, dm, group);
-  expect(await text(h, event, dm)).toContain("Verify answers here");
-  expect(await text(h, event, ann)).not.toContain("Verify answers here");
+  expect(await text(h, `${event}/settings`, dm)).toContain("Verify answers here");
+  expect(await text(h, `${event}/settings`, ann)).not.toContain("Verify answers here");
   expect(await text(h, event, ann)).not.toContain(LINE);
   const asViewer = await h.app.request(`${event}/verify`, post({ csrf: ann.csrf }, ann.cookie));
   expect(asViewer.status).toBe(403);
@@ -1821,7 +1824,7 @@ it("verified (rc42): made so at creation or by an editor; every page says so; no
   const mailed = linkFor(h, "ann@example.org");
   const done = await h.app.request(`${event}/verify`, post({ csrf: dm.csrf }, dm.cookie));
   expect(done.status).toBe(303);
-  expect(done.headers.get("location")).toBe(event);
+  expect(done.headers.get("location")).toBe(`${event}/settings#verifying`);
 
   // Every page says so: the event's, for each tier that sees it, and the answer link's.
   const page = await text(h, event, ann);
@@ -1838,7 +1841,7 @@ it("verified (rc42): made so at creation or by an editor; every page says so; no
   // No copy button, and a copy attempt is refused.
   const asDm = await text(h, event, dm);
   expect(asDm).not.toContain(">Copy their link<");
-  expect(asDm).not.toContain("Verify answers here");
+  expect(await text(h, `${event}/settings`, dm)).not.toContain("Verify answers here");
   const annId =
     /name="person" value="([^"]+)" \/><button type="submit">Remove/.exec(
       asDm.split("ann")[1] ?? "",
@@ -1865,7 +1868,7 @@ it("verified (rc42): addresses shown, nobody removed, not deleted or shortened; 
   const before = await text(h, event, ann);
   expect(before).not.toContain("dm@example.org");
   expect(await text(h, event, dm)).toContain(">Remove</button>");
-  expect(await text(h, event, dm)).toContain("Delete it for everyone");
+  expect(await text(h, `${event}/settings`, dm)).toContain("Delete it for everyone");
   const annId =
     /name="person" value="([^"]+)" \/><button type="submit">Remove/.exec(
       (await text(h, event, dm)).split("ann")[1] ?? "",
@@ -1884,8 +1887,9 @@ it("verified (rc42): addresses shown, nobody removed, not deleted or shortened; 
   // No remove buttons, and a remove is refused; no delete link, and deleting is refused.
   const asDm = await text(h, event, dm);
   expect(asDm).not.toContain(">Remove</button>");
-  expect(asDm).not.toContain("Delete it for everyone");
-  expect(asDm).toContain("Answers here are verified: it can be kept longer, not shorter.");
+  const settings = await text(h, `${event}/settings`, dm);
+  expect(settings).not.toContain("Delete it for everyone");
+  expect(settings).toContain("Answers here are verified: it can be kept longer, not shorter.");
   const remove = await h.app.request(
     `${event}/people/remove`,
     post({ csrf: dm.csrf, person: annId }, dm.cookie),
@@ -2102,9 +2106,9 @@ it("everyone agrees (rc42): anyone on it asks; each is emailed a link; the page 
   const ann = await join(h, dm, group, "ann@example.org", "view", "FULL");
   await join(h, dm, group, "grandma@example.org", "view", "BUSY");
   const plain = await createVia(h, dm, group);
-  expect(await text(h, plain, ann)).not.toContain("Ask everyone to agree");
+  expect(await text(h, `${plain}/settings`, ann)).not.toContain("Ask everyone to agree");
   const event = await createVia(h, dm, group, { ...NIGHT, verified: "on" });
-  const page = await text(h, event, ann);
+  const page = await text(h, `${event}/settings`, ann);
   expect(page).toContain("Ask everyone to agree");
   expect(page).toContain(">Stop verifying answers<");
   expect(page).toContain(">Remove it for good<");
@@ -2183,7 +2187,7 @@ it("everyone agrees (rc42): anyone on it asks; each is emailed a link; the page 
   );
   const after = await text(h, event, dm);
   expect(after).not.toContain("Answers here are verified:");
-  expect(after).not.toContain("Ask everyone to agree");
+  expect(await text(h, `${event}/settings`, dm)).not.toContain("Ask everyone to agree");
   expect(after).toContain("Everyone agreed to stop verifying answers here.");
   expect(after).toMatch(
     /grandma said yes to stop verifying answers here <span class="muted">· by their emailed link/,
@@ -2360,7 +2364,7 @@ it("without `verify`: every way to turn verifying on is disabled with its line, 
 
   // An event made without it: its editor sees the button disabled; a POST is refused.
   const event = await createVia(h, dm, group);
-  const page = await text(h, event, dm);
+  const page = await text(h, `${event}/settings`, dm);
   expect(page).toContain('<button type="button" disabled>Verify answers here</button>');
   expect(page).toContain(OFF);
   const verify = await h.app.request(`${event}/verify`, post({ csrf: dm.csrf }, dm.cookie));

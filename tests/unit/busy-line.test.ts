@@ -88,6 +88,8 @@ const showLine = async (b: Browser, eventId: string, person: string, shows: "0" 
   );
 const eventPage = async (b: Browser, eventId: string) =>
   (await b.request(`${EVENTS_PATH}/${eventId}`)).text();
+const settingsPage = async (b: Browser, eventId: string) =>
+  (await b.request(`${EVENTS_PATH}/${eventId}/settings`)).text();
 const summary = async (b: Browser, path: string) =>
   /SUMMARY:([^\r]*)\r\n/.exec(await (await b.request(path)).text())?.[1];
 
@@ -97,8 +99,10 @@ it("an editor's line replaces Busy for someone at BUSY: on the page, at home and
   expect(await eventPage(bea, eventId)).toContain("<h1>Busy");
   expect(await summary(bea, beasFeed)).toBe("Busy");
   // Only an editor sees the form.
-  expect(await eventPage(ann, eventId)).toContain(`action="${EVENTS_PATH}/${eventId}/line#line"`);
-  expect(await eventPage(bea, eventId)).not.toContain(`/line#line"`);
+  expect(await settingsPage(ann, eventId)).toContain(
+    `action="${EVENTS_PATH}/${eventId}/line#line"`,
+  );
+  expect(await settingsPage(bea, eventId)).not.toContain(`/line#line"`);
 
   const res = await setLine(ann, eventId, `  ${LINE}  `);
   expect(res.status).toBe(303);
@@ -110,7 +114,7 @@ it("an editor's line replaces Busy for someone at BUSY: on the page, at home and
   // The editor still sees the title, and the line in its field.
   const annSees = await eventPage(ann, eventId);
   expect(annSees).toContain("<h1>Rope jam");
-  expect(annSees).toContain(`value="${LINE}"`);
+  expect(await settingsPage(ann, eventId)).toContain(`value="${LINE}"`);
 });
 
 it("the line is an edit: one revision and a history entry for those who see the title; the same line again writes nothing", async () => {

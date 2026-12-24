@@ -43,10 +43,11 @@ async function dinner() {
   return { b, ann, id: event.id, path, feed, set };
 }
 
-it("the event's page keeps it out of your calendar and puts it back; your feed follows", async () => {
+it("the event's settings keep it out of your calendar and put it back; your feed follows", async () => {
   const f = await dinner();
-  const page = await (await f.b.request(f.path)).text();
-  expect(page).toContain(`action="${f.path}/in-calendar"`);
+  const settings = `${f.path}/settings`;
+  const page = await (await f.b.request(settings)).text();
+  expect(page).toContain(`action="${f.path}/in-calendar#in-my-calendar"`);
   expect(page).toContain('<input type="hidden" name="in" value="0" />');
   expect(page).toContain(KEEP_OUT);
   expect(page).toContain("Only for you: it leaves your calendar feeds and your Google Calendar.");
@@ -54,8 +55,8 @@ it("the event's page keeps it out of your calendar and puts it back; your feed f
 
   const out = await f.set("0");
   expect(out.status).toBe(303);
-  expect(out.headers.get("location")).toBe(f.path);
-  const hidden = await (await f.b.request(f.path)).text();
+  expect(out.headers.get("location")).toBe(`${settings}#in-my-calendar`);
+  const hidden = await (await f.b.request(settings)).text();
   expect(hidden).toContain("<strong>Not in your calendar.</strong>");
   expect(hidden).toContain('<input type="hidden" name="in" value="1" />');
   expect(hidden).toContain(PUT_BACK);
@@ -63,14 +64,14 @@ it("the event's page keeps it out of your calendar and puts it back; your feed f
   expect(await f.feed()).not.toContain("SUMMARY:Dinner");
 
   expect((await f.set("1")).status).toBe(303);
-  expect(await (await f.b.request(f.path)).text()).toContain(KEEP_OUT);
+  expect(await (await f.b.request(settings)).text()).toContain(KEEP_OUT);
   expect(await f.feed()).toContain("SUMMARY:Dinner");
 });
 
 it("only 0 or 1; the page writes nothing; someone not in the event can't", async () => {
   const f = await dinner();
   const writes = f.b.writes;
-  await f.b.request(f.path);
+  await f.b.request(`${f.path}/settings`);
   expect(f.b.writes).toBe(writes);
   const bad = await f.set("maybe");
   expect(bad.status).toBe(400);
