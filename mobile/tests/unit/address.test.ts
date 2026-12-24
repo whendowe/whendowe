@@ -1,0 +1,56 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { describe, expect, test } from "vitest";
+import { parseAddress, placeOf, shortAddress } from "../../src/address";
+
+describe("the instance's address", () => {
+  test.each([
+    ["whendowe.example.org", "https://whendowe.example.org"],
+    ["  https://WhenDoWe.example.org/events/1?x=y#z ", "https://whendowe.example.org"],
+    ["whendowe.example.org:8443", "https://whendowe.example.org:8443"],
+    ["https://whendowe.example.org:443/", "https://whendowe.example.org"],
+  ])("%s", (typed, origin) => {
+    expect(parseAddress(typed, false)).toEqual({ ok: true, origin });
+  });
+
+  test.each([
+    ["", "empty"],
+    ["two words", "not-an-address"],
+    ["ftp://whendowe.example.org", "not-an-address"],
+    ["https://me:secret@whendowe.example.org", "not-an-address"],
+    ["http://whendowe.example.org", "not-https"],
+  ])("refuses %j", (typed, why) => {
+    expect(parseAddress(typed, false)).toEqual({ ok: false, why });
+  });
+
+  test("http only in a test build", () => {
+    expect(parseAddress("http://10.0.2.2:8080/", true)).toEqual({
+      ok: true,
+      origin: "http://10.0.2.2:8080",
+    });
+  });
+
+  test("is shown without https, and with http", () => {
+    expect(shortAddress("https://a.example")).toBe("a.example");
+    expect(shortAddress("http://a.example")).toBe("http://a.example");
+  });
+});
+
+describe("where a link goes", () => {
+  const origin = "https://whendowe.example";
+  test.each([
+    ["https://whendowe.example/account", "here"],
+    ["about:blank", "here"],
+    ["https://whendowe.example.evil.test/", "outside"],
+    ["https://whendowe.example@evil.test/", "outside"],
+    ["https://whendowe.example:8443/", "outside"],
+    ["http://whendowe.example/", "outside"],
+    ["webcal://whendowe.example/feed/x.ics", "outside"],
+    ["mailto:a@example.org", "outside"],
+    ["javascript:alert(1)", "nowhere"],
+    ["file:///etc/hosts", "nowhere"],
+    ["intent://x#Intent;scheme=http;end", "nowhere"],
+    ["not a link", "nowhere"],
+  ])("%s: %s", (link, place) => {
+    expect(placeOf(link, origin)).toBe(place);
+  });
+});
