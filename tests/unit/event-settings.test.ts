@@ -66,6 +66,23 @@ const inOrder = (page: string, parts: readonly string[]) => {
   expect(at).toEqual([...at].sort((a, b) => a - b));
 };
 
+it("on a wide screen the event is beside its people; with nobody to show, one column (rc75)", async () => {
+  const { b, path } = await setUp();
+  const columns = '<div class="wd-two wd-roomy">';
+  const ann = await text(b("ann"), path);
+  // The same page in the same order: its parts are plain blocks around what was there.
+  inOrder(ann, [
+    "<h1>Party",
+    columns,
+    "<h2>Are you coming?</h2>",
+    '</div><div>\n<h2 id="people">Taking part</h2>',
+    "</div><div>\n<h2>Notes</h2>",
+    "</div><div>\n<h2>History</h2>",
+    "Leave this event</a></p></div></div>",
+  ]);
+  expect(await text(b("cid"), path)).not.toContain(columns);
+});
+
 it("a name on a calendar's day says what its row does: Busy, and cancelled (rc75)", async () => {
   const { b, path } = await setUp();
   const month = "/?show=mine&view=calendar&m=2101-11";
