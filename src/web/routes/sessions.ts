@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { Hono } from "hono";
+import { dropSignInCodes } from "../../app-api/sign-in.js";
 import {
   listSessions,
   revokeSessionById,
@@ -34,6 +35,7 @@ const MADE_BY: Record<SessionVia, string> = {
   setup: "by the setup link",
   console: "by a sign-in link from whoever runs this instance",
   device: "by Sign in on another device",
+  app: "in the WhenDoWe app, by Continue in the app",
 };
 
 /** Where you're signed in: when each began and how, this browser marked. */
@@ -59,8 +61,10 @@ export function registerSessionRoutes(app: Hono<AppEnv>, deps: SessionDeps): voi
     if (!(await verifyFormCsrf(me, form))) return rejectedPage(c, form);
     // Never this one: its own button is the header's Sign out. One already over, or somebody
     // else's, changes nothing, and the list says so.
-    if (typeof form.session === "string" && form.session !== me.sessionId)
+    if (typeof form.session === "string" && form.session !== me.sessionId) {
       await revokeSessionById(deps.storage, me.personId, form.session, deps.now());
+      await dropSignInCodes(deps.storage, [me.personId]);
+    }
     return c.redirect(`${ACCOUNT_PATH}#signed-in`, 303);
   });
 }

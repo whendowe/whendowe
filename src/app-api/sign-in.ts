@@ -70,6 +70,17 @@ export async function takeSignIn(storage: StoragePort, shown: Shown): Promise<st
   return row === undefined ? null : z.string().parse(row.person_id);
 }
 
+/**
+ * Signing out, anywhere, also ends a code still waiting for these people: somebody ending what is
+ * signed in as them doesn't mean the app to be let in after it.
+ */
+export async function dropSignInCodes(
+  storage: StoragePort,
+  personIds: readonly string[],
+): Promise<void> {
+  await storage.batch(personIds.map(dropSignInStatement));
+}
+
 /** A person's code that is still waiting goes: with their account, or its asked-for deletion. */
 export const dropSignInStatement = (personId: string): SqlStatement =>
   stmt("DELETE FROM app_sign_in WHERE person_id = ?", personId);

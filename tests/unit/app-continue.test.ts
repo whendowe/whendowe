@@ -7,7 +7,13 @@ import { eraseAccount, requestDeletion } from "../../src/privacy/erasure.js";
 import { retentionPass } from "../../src/privacy/purge.js";
 import { CONNECT_CONTENT_SECURITY_POLICY } from "../../src/web/csp.js";
 import { ACCOUNT_PATH } from "../../src/web/layout.js";
-import { CONFIRM_PATH, SIGN_IN_PATH, SIGN_OUT_PATH } from "../../src/web/routes/auth.js";
+import {
+  CONFIRM_PATH,
+  SIGN_IN_PATH,
+  SIGN_OUT_ALL_PATH,
+  SIGN_OUT_PATH,
+} from "../../src/web/routes/auth.js";
+import { SIGN_OUT_ELSEWHERE_PATH } from "../../src/web/routes/sessions.js";
 import { addAccount, type Browser, browser, home, post } from "../property/one-browser.js";
 
 // Continue in the app (DESIGN §10 rc74): signed in in the phone's browser, a page hands the app
@@ -111,8 +117,10 @@ it("the app that asked gets a session of its own, once; the browser keeps its ow
   for (const part of ["HttpOnly", "Secure", "SameSite=Lax"]) expect(set).toContain(part);
   expect((await home(app)).active).toBe("ann@example.org");
   expect(app.cookie).not.toBe(b.cookie);
-  expect(await sessions(b)).toEqual(["magic", "device"]);
-  expect(await (await b.request(ACCOUNT_PATH)).text()).toContain("by Sign in on another device");
+  expect(await sessions(b)).toEqual(["magic", "app"]);
+  expect(await (await b.request(ACCOUNT_PATH)).text()).toContain(
+    "in the WhenDoWe app, by Continue",
+  );
 
   const again = b.another();
   expect(await answer(await again.request("/app/session", json({ code, verifier })))).toEqual(BAD);
@@ -147,7 +155,7 @@ it("is useless to another app, too late, replaced, or in two hands at once", asy
   const last = await ask(b, csrf);
   const both = await Promise.all([1, 2].map(() => b.another().request("/app/session", json(last))));
   expect(both.map((r) => r.status).sort()).toEqual([200, 400]);
-  expect(await sessions(b)).toEqual(["magic", "device"]);
+  expect(await sessions(b)).toEqual(["magic", "app"]);
 });
 
 it("a code for the calendar gives no session, and a code for a session no key", async () => {
@@ -222,4 +230,31 @@ it("a waiting code goes when the account's deletion is asked for, with it, and w
   await ask(b, (await home(b)).csrf);
   await eraseAccount(b.storage, personId, { now: NOW });
   expect(await codes(b)).toEqual([]);
+});
+
+it("the account page ends the app's session from the browser", async () => {
+  const { b, csrf } = await signedIn();
+  const app = b.another();
+  await app.request("/app/session", json(await ask(b, csrf)));
+  expect((await home(app)).active).toBe("ann@example.org");
+  const page = await (await b.request(ACCOUNT_PATH)).text();
+  const row = /<li>[^<]*in the WhenDoWe app[\s\S]*?<\/li>/.exec(page)?.[0] ?? "";
+  const session = /name="session" value="([^"]+)"/.exec(row)?.[1] ?? "";
+  await b.request(SIGN_OUT_ELSEWHERE_PATH, post({ csrf, session }));
+  expect((await home(app)).active).toBeNull();
+  expect((await home(b)).active).toBe("ann@example.org");
+});
+
+it("any signing out ends a code still waiting, for whoever signed out and nobody else", async () => {
+  for (const path of [SIGN_OUT_PATH, SIGN_OUT_ALL_PATH, SIGN_OUT_ELSEWHERE_PATH]) {
+    const { b, csrf } = await signedIn();
+    const bob = b.another();
+    await addAccount(bob, "bob@example.org");
+    const mine = await ask(b, csrf);
+    const bobs = await ask(bob, (await home(bob)).csrf);
+    await b.request(path, post({ csrf, session: "some-other-session" }));
+    const app = b.another();
+    expect(await answer(await app.request("/app/session", json(mine))), path).toEqual(BAD);
+    expect((await app.request("/app/session", json(bobs))).status, path).toBe(200);
+  }
 });
