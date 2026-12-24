@@ -33,8 +33,17 @@ export interface ResolvedSession {
  * address that had never signed in. A record for the history and the account page, never a gate.
  * rc60: `setup`, the setup link that made the instance's first owner; `console`, a sign-in link
  * a shell in the container printed; `device`, one the account made where it was signed in.
+ * rc74: `app`, the phone app, let in by Continue in the app.
  */
-export const sessionViaSchema = z.enum(["magic", "google", "invite", "setup", "console", "device"]);
+export const sessionViaSchema = z.enum([
+  "magic",
+  "google",
+  "invite",
+  "setup",
+  "console",
+  "device",
+  "app",
+]);
 export type SessionVia = z.infer<typeof sessionViaSchema>;
 
 export async function createSession(
