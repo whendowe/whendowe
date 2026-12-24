@@ -400,7 +400,24 @@ export async function moveGuest(
       sql: `UPDATE plan_thread SET organizer_id = ? WHERE organizer_id = ? AND ${guard}`,
       params: [a, g, ...both],
     },
-    // An event the thread agreed: the account's own participation kept where it has one.
+    // An event the thread agreed. rc73: where both are on it, the later answer is kept there
+    // too, unless the account's own email alone counts on it (rc42).
+    {
+      sql: `UPDATE event_participation
+            SET (attendance, responded_at, attendance_via, attendance_via_by) =
+              (SELECT gp.attendance, gp.responded_at, gp.attendance_via, gp.attendance_via_by
+               FROM event_participation gp WHERE gp.person_id = ?
+                 AND gp.canonical_event_id = event_participation.canonical_event_id)
+            WHERE person_id = ? AND ${guard} AND own_answers_only = 0
+              AND (SELECT e.verified_at FROM canonical_event e
+                   WHERE e.id = event_participation.canonical_event_id) IS NULL
+              AND EXISTS (SELECT 1 FROM event_participation gp WHERE gp.person_id = ?
+                            AND gp.canonical_event_id = event_participation.canonical_event_id
+                            AND gp.attendance IS NOT NULL
+                            AND gp.responded_at >= coalesce(event_participation.responded_at, ''))`,
+      params: [g, a, ...both, g],
+    },
+    // Then the account's own participation is kept where it has one.
     {
       sql: `UPDATE event_participation SET person_id = ? WHERE person_id = ? AND ${guard}
               AND canonical_event_id NOT IN

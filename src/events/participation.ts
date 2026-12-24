@@ -211,18 +211,30 @@ export async function listParticipants(
   eventId: string,
   viewerId: string | null,
 ): Promise<ParticipantView[]> {
+  return listParticipantsOn(storage, [eventId], viewerId);
+}
+
+/** The same for several events in one read, each row saying which event it is of (`eventId`). */
+export async function listParticipantsOn(
+  storage: StoragePort,
+  eventIds: readonly string[],
+  viewerId: string | null,
+): Promise<ParticipantView[]> {
   const rows = await storage.query({
     sql: `SELECT ${PARTICIPATION_COLUMNS},
                  p.email, p.display_name, ep.handle, ${shownEmailSql("ep")} AS show_email, ep.added_by,
                  ${PARTICIPANT_PICTURE_ID} AS picture_id
           FROM event_participation ep JOIN person p ON p.id = ep.person_id
-          WHERE ep.canonical_event_id = ?
+          WHERE ep.canonical_event_id IN (SELECT value FROM json_each(?))
           ORDER BY ep.edit_tier = 'edit' DESC, ep.created_at, ep.person_id`,
-    params: [eventId],
+    params: [JSON.stringify(eventIds)],
   });
   return rows.map((row) => {
     const r = participantRowSchema.parse(row);
-    return { ...toParticipation(row), shown: shownAs(r.person_id, r, eventId, viewerId) };
+    return {
+      ...toParticipation(row),
+      shown: shownAs(r.person_id, r, r.canonical_event_id, viewerId),
+    };
   });
 }
 

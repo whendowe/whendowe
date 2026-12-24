@@ -2,9 +2,15 @@
 
 import { describe, expect, it } from "vitest";
 import type { StoragePort } from "../../src/db/port.js";
-import { findEventForParticipant, listEventsFor } from "../../src/events/event.js";
+import { editEvent, findEventForParticipant, listEventsFor } from "../../src/events/event.js";
 import { listParticipants } from "../../src/events/participation.js";
-import { SHARED_LINK, SIGNED_IN } from "../../src/events/response.js";
+import {
+  type Arrival,
+  listResponses,
+  MAILED_LINK,
+  SHARED_LINK,
+  SIGNED_IN,
+} from "../../src/events/response.js";
 import { findOrCreatePerson } from "../../src/people/person.js";
 import { diffPlans } from "../../src/plans/diff.js";
 import {
@@ -54,6 +60,27 @@ async function sentPlan(port: StoragePort, access: ThreadAccess, id: string): Pr
   const plan = (await listPlans(port, access)).find((p) => p.id === id);
   if (plan === undefined) throw new Error("expected the plan");
   return plan;
+}
+
+/** What became of an accepted plan's events (rc73): by title, each person's attendance. */
+async function attendanceOf(port: StoragePort, planId: string) {
+  const rows = await port.query({
+    sql: `SELECT e.title, ep.person_id, ep.attendance, ep.responded_at, ep.attendance_via, ep.attendance_via_by
+          FROM plan_event pe JOIN canonical_event e ON e.id = pe.canonical_event_id
+            JOIN event_participation ep ON ep.canonical_event_id = e.id
+          WHERE pe.plan_id = ?`,
+    params: [planId],
+  });
+  const out: Record<string, Record<string, unknown>> = {};
+  for (const r of rows)
+    out[String(r.title)] = {
+      ...out[String(r.title)],
+      [String(r.person_id)]:
+        r.attendance === null && r.responded_at === null && r.attendance_via === null
+          ? null
+          : [r.attendance, r.responded_at, r.attendance_via, r.attendance_via_by],
+    };
+  return out;
 }
 
 export function runPlansContract(makePort: () => Promise<StoragePort>): void {
@@ -350,6 +377,193 @@ export function runPlansContract(makePort: () => Promise<StoragePort>): void {
         kind: "closed",
       });
       expect(await answers()).toHaveLength(2);
+    });
+
+    it("chosen (rc73): each answer becomes attendance, as and when it was given; an event that names people takes theirs", async () => {
+      const port = await makePort();
+      const [ann, bob, cat, dan, eve] = await people(port, "going", [
+        "ann",
+        "bob",
+        "cat",
+        "dan",
+        "eve",
+      ]);
+      if (!ann || !bob || !cat || !dan || !eve) throw new Error();
+      const thread = await createThread(port, {
+        name: "Climbing",
+        tzid: "Europe/Prague",
+        creatorId: ann.id,
+        memberIds: [bob.id, cat.id, dan.id, eve.id],
+        now: T0,
+      });
+      const a = await gate(port, thread.id, ann.id);
+      await startDraft(port, a, { fromId: null, rest: false, replace: false, now: T0 });
+      await addDraftEvent(port, a, week("All", "2101-11-07", "2101-11-08", []));
+      await addDraftEvent(port, a, week("Two", "2101-11-09", "2101-11-10", [bob.id, dan.id]));
+      const sent = await sendDraft(port, a, { now: T0 });
+      if (sent.kind !== "sent") throw new Error(sent.kind);
+      const { planId } = sent;
+      const say = async (id: string, answer: "yes" | "ifneedbe" | "no", arrival: Arrival | null) =>
+        castVote(port, await gate(port, thread.id, id), { planId, answer, now: T1, arrival });
+      await say(bob.id, "ifneedbe", { via: "copied", by: ann.id });
+      await say(cat.id, "no", MAILED_LINK);
+      await say(dan.id, "yes", null); // a link from before rc42
+
+      expect((await acceptPlan(port, a, { planId, now: T2 })).kind).toBe("accepted");
+      const after = {
+        All: {
+          [ann.id]: ["going", T0, "session", null],
+          [bob.id]: ["maybe", T1, "copied", ann.id],
+          [cat.id]: ["not_going", T1, "mailed", null],
+          [dan.id]: ["going", T1, null, null],
+          [eve.id]: null, // never answered
+        },
+        Two: {
+          [ann.id]: null, // not one of the two it names
+          [bob.id]: ["maybe", T1, "copied", ann.id],
+          [cat.id]: null,
+          [dan.id]: ["going", T1, null, null],
+          [eve.id]: null,
+        },
+      };
+      expect(await attendanceOf(port, planId)).toEqual(after);
+
+      // Accepted again, or answered late: nothing is written, and there are still two events.
+      expect((await acceptPlan(port, a, { planId, now: T2 })).kind).toBe("closed");
+      expect((await say(cat.id, "yes", SIGNED_IN)).kind).toBe("closed");
+      expect(await attendanceOf(port, planId)).toEqual(after);
+      expect(await agreedEvents(port, a)).toHaveLength(2);
+
+      // Moved later, nobody's attendance changes, nor what it says of itself.
+      const [first] = await agreedEvents(port, a);
+      const access = await findEventForParticipant(port, first?.eventId ?? "", ann.id);
+      if (access === null) throw new Error("access");
+      const moved = await editEvent(port, access, {
+        fields: { ...access.event, startLocal: "2101-11-08", endLocal: "2101-11-09" },
+        actorId: ann.id,
+        now: T2,
+      });
+      expect(moved.kind).toBe("updated");
+      expect(await attendanceOf(port, planId)).toEqual(after);
+      const bobs = (await listResponses(port, access)).attendance.find(
+        (r) => r.personId === bob.id,
+      );
+      expect(bobs).toMatchObject({ at: T1, arrival: { via: "copied", by: ann.id } });
+    });
+
+    it("chosen (rc73): two accepts at once write one set of events, each with its answers", async () => {
+      const port = await makePort();
+      const [ann, bob, cat] = await people(port, "race", ["ann", "bob", "cat"]);
+      if (!ann || !bob || !cat) throw new Error();
+      const thread = await createThread(port, {
+        name: "Race",
+        tzid: "Europe/Prague",
+        creatorId: ann.id,
+        memberIds: [bob.id, cat.id],
+        now: T0,
+      });
+      const a = await gate(port, thread.id, ann.id);
+      await startDraft(port, a, { fromId: null, rest: false, replace: false, now: T0 });
+      await addDraftEvent(port, a, week("W", "2101-11-07", "2101-11-08", []));
+      const sent = await sendDraft(port, a, { now: T0 });
+      if (sent.kind !== "sent") throw new Error(sent.kind);
+      const both = await Promise.all([
+        acceptPlan(port, a, { planId: sent.planId, now: T1 }),
+        acceptPlan(port, a, { planId: sent.planId, now: T2 }),
+      ]);
+      expect(both.map((r) => r.kind).sort()).toEqual(["accepted", "closed"]);
+      const rows = await port.query({
+        sql: `SELECT ep.attendance FROM event_participation ep
+                JOIN canonical_event e ON e.id = ep.canonical_event_id
+              WHERE e.owner_id = ? AND ep.person_id = ?`,
+        params: [ann.id, ann.id],
+      });
+      expect(rows).toEqual([{ attendance: "going" }]);
+    });
+
+    it("agreed by two (rc73): both are going, each by the way they said so", async () => {
+      const port = await makePort();
+      const [ann, bob] = await people(port, "agree", ["ann", "bob"]);
+      if (!ann || !bob) throw new Error();
+      const thread = await createThread(port, {
+        name: "Coffee",
+        tzid: "Europe/Prague",
+        creatorId: ann.id,
+        memberIds: [bob.id],
+        now: T0,
+      });
+      const a = await gate(port, thread.id, ann.id);
+      await startDraft(port, a, { fromId: null, rest: false, replace: false, now: T0 });
+      await addDraftEvent(port, a, week("Coffee", "2101-11-07", "2101-11-08", []));
+      const sent = await sendDraft(port, a, { now: T0 });
+      if (sent.kind !== "sent") throw new Error(sent.kind);
+      const agreed = await castVote(port, await gate(port, thread.id, bob.id), {
+        planId: sent.planId,
+        answer: "yes",
+        now: T1,
+        arrival: MAILED_LINK,
+      });
+      expect(agreed.kind).toBe("accepted");
+      expect(await attendanceOf(port, sent.planId)).toEqual({
+        Coffee: {
+          [ann.id]: ["going", T0, "session", null],
+          [bob.id]: ["going", T1, "mailed", null],
+        },
+      });
+    });
+
+    it("where only their own email counts (rc42), an answer that came another way isn't carried (rc73)", async () => {
+      const port = await makePort();
+      for (const guard of ["switch", "verified"] as const) {
+        const [ann, bob, cat] = await people(port, `own-${guard}`, ["ann", "bob", "cat"]);
+        if (!ann || !bob || !cat) throw new Error();
+        const thread = await createThread(port, {
+          name: "Own",
+          tzid: "Europe/Prague",
+          creatorId: ann.id,
+          memberIds: [bob.id, cat.id],
+          now: T0,
+        });
+        const a = await gate(port, thread.id, ann.id);
+        await startDraft(port, a, { fromId: null, rest: false, replace: false, now: T0 });
+        await addDraftEvent(port, a, week("W", "2101-11-07", "2101-11-08", []));
+        const sent = await sendDraft(port, a, { now: T0 });
+        if (sent.kind !== "sent") throw new Error(sent.kind);
+        const { planId } = sent;
+        const say = async (id: string, arrival: Arrival) =>
+          castVote(port, await gate(port, thread.id, id), {
+            planId,
+            answer: "yes",
+            now: T1,
+            arrival,
+          });
+        await say(bob.id, { via: "copied", by: ann.id });
+        await say(cat.id, MAILED_LINK);
+        // Turned on after they answered: an answer already given stays in the question.
+        await port.batch(
+          guard === "switch"
+            ? [
+                {
+                  sql: "UPDATE plan_thread_member SET own_answers_only = 1 WHERE thread_id = ?",
+                  params: [thread.id],
+                },
+              ]
+            : [
+                {
+                  sql: "UPDATE plan_thread SET verified_at = ? WHERE id = ?",
+                  params: [T1, thread.id],
+                },
+              ],
+        );
+        await acceptPlan(port, await gate(port, thread.id, ann.id), { planId, now: T2 });
+        expect(await attendanceOf(port, planId)).toEqual({
+          W: {
+            [ann.id]: ["going", T0, "session", null],
+            [bob.id]: null,
+            [cat.id]: ["going", T1, "mailed", null],
+          },
+        });
+      }
     });
 
     it("plan the rest: a replaced plan's events that overlap nothing agreed", async () => {

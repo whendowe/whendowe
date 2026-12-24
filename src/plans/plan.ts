@@ -914,10 +914,10 @@ export async function acceptPlan(
 
 /**
  * Accept: flip the plan, replace its alternatives, and write each of its events as a
- * scheduled canonical event for every member, with participation and a history row —
- * ONE batch. Every statement after the first is guarded by this accept's own
- * decision_id, so an accept that lost a race (the plan was no longer on the table)
- * writes nothing at all, and the read-back says which one won.
+ * scheduled canonical event for every member, with participation (rc73: what they answered
+ * the option as their attendance) and a history row — ONE batch. Every statement after the
+ * first is guarded by this accept's own decision_id, so an accept that lost a race (the plan
+ * was no longer on the table) writes nothing at all, and the read-back says which one won.
  */
 async function accept(
   storage: StoragePort,
@@ -962,6 +962,7 @@ async function accept(
   for (const e of plan.events) {
     const eventId = newId();
     const tzid = e.allDay ? null : access.thread.tzid;
+    const who = JSON.stringify(e.who);
     const fields = {
       title: e.title,
       description: e.description,
@@ -1004,17 +1005,28 @@ async function accept(
         ],
       },
       {
-        // rc42: each member's switch for their own answers comes with them. rc62: and an
-        // address typed, who typed it and the name they gave; a handle of their own stays here.
+        // rc42: each member's switch for their own answers comes with them. rc62, rc73: and the
+        // name the question showed, with who typed it — null when the name is their own.
+        // rc73: their answer to this option is their attendance, as and when they gave it: an
+        // event that names people takes only theirs. Where only a person's own email counts
+        // (rc42), an answer that came another way isn't carried, and they stay unanswered.
         sql: `INSERT INTO event_participation
                 (canonical_event_id, person_id, edit_tier, visibility, response_kind, created_at,
-                 own_answers_only, handle, added_by)
+                 own_answers_only, handle, added_by,
+                 attendance, responded_at, attendance_via, attendance_via_by)
               SELECT ?, m.person_id,
                 CASE WHEN m.person_id IN (SELECT value FROM json_each(?)) THEN 'edit' ELSE 'view' END,
-                'FULL', 'none', ?, m.own_answers_only,
-                CASE WHEN m.added_by IS NULL THEN NULL ELSE m.handle END, m.added_by
-              FROM plan_thread_member m WHERE m.thread_id = ? AND ${guard}`,
-        params: [eventId, editors, input.now, access.thread.id, ...g],
+                'FULL', 'none', ?, m.own_answers_only, m.handle, m.added_by,
+                CASE v.answer WHEN 'yes' THEN 'going' WHEN 'ifneedbe' THEN 'maybe'
+                  WHEN 'no' THEN 'not_going' END,
+                v.responded_at, v.answered_via, v.answered_via_by
+              FROM plan_thread_member m
+                LEFT JOIN plan_vote v ON v.plan_id = ? AND v.person_id = m.person_id
+                  AND (? = '[]' OR m.person_id IN (SELECT value FROM json_each(?)))
+                  AND (v.answered_via IN ('session', 'mailed') OR (m.own_answers_only = 0
+                    AND (SELECT t.verified_at FROM plan_thread t WHERE t.id = m.thread_id) IS NULL))
+              WHERE m.thread_id = ? AND ${guard}`,
+        params: [eventId, editors, input.now, plan.id, who, who, access.thread.id, ...g],
       },
       // The group's members who see only busy time weren't asked; they get the result,
       // at their usual terms — those in it when the thread started, never later (rc27).

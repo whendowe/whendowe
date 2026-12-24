@@ -48,6 +48,7 @@ export interface Arrival {
   readonly by: string | null;
 }
 export const SIGNED_IN: Arrival = { via: "session", by: null };
+export const MAILED_LINK: Arrival = { via: "mailed", by: null };
 
 /**
  * Whether an answer that arrived this way counts here (rc42): any way, unless the event is

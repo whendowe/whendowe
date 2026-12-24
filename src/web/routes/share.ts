@@ -25,6 +25,7 @@ import {
   ThreadInputError,
   type ThreadMember,
 } from "../../plans/thread.js";
+import { answerComing, comingPart } from "../coming.js";
 import { type Html, html, PLANS_PATH } from "../layout.js";
 import { busyAssets, busyAttrs, PLAN_STYLE, statusLine } from "../plan-editor.js";
 import { type AppEnv, page, rejectedPage, type SignedIn, verifyFormCsrf } from "../session.js";
@@ -48,6 +49,7 @@ import {
   readToken,
   readTook,
   readView,
+  sendEventReceipt,
   sensitive,
   tookParam,
   type VoteValue,
@@ -179,6 +181,9 @@ function accessOf(who: Answering): ThreadAccess | null {
   return who.kind === "guest" ? null : who.access;
 }
 
+/** Signed in, an answer is the account's own; otherwise a guest's, by the shared link (rc42). */
+const arrivalFor = (who: Answering) => (who.kind === "account" ? SIGNED_IN : SHARED_LINK);
+
 async function sharePage(
   c: Context<AppEnv>,
   deps: ShareRouteDeps,
@@ -215,8 +220,26 @@ async function sharePage(
     ? []
     : await decidedEntries(deps.storage, { threadId: q.thread.id, personId: null });
   const over = q.open ? null : decidedPart(s.step, decided, icsHref(SHARE_PATH, token), s.gone);
+  // rc73: whether they're coming to what was decided — for whoever this browser or link is in
+  // the question, never for someone who only opened it.
+  const coming =
+    q.open || access === null
+      ? ""
+      : await comingPart(deps.storage, access, {
+          action: SHARE_PATH,
+          hidden: {
+            t: token,
+            ...(held?.token === undefined ? {} : { c: held.token }),
+            ...(who.kind === "account" ? { csrf: who.me.csrfToken } : {}),
+          },
+          arrival: arrivalFor(who),
+          several: decided.length + s.gone > 1,
+          noMail: deps.noMail === true,
+        });
   const body = !q.open
-    ? (over ?? html`<p><strong>This is decided.</strong> There's nothing to vote on any more.</p>`)
+    ? html`${over ?? html`<p><strong>This is decided.</strong> There's nothing to vote on any more.</p>`}${
+        coming === "" ? "" : html`${lead}${coming}`
+      }`
     : html`${lead}<form class="stack" method="post" action="${SHARE_PATH}">
   <input type="hidden" name="t" value="${token}" />${claimField}
   ${who.kind === "account" ? html`<input type="hidden" name="csrf" value="${who.me.csrfToken}" />` : ""}
@@ -426,6 +449,29 @@ export function registerShareRoutes(app: Hono<AppEnv>, deps: ShareRouteDeps): vo
         ),
         status,
       );
+    // rc73: an answer to what was decided, from whoever this browser or link is here.
+    const known = accessOf(who);
+    if (typeof form.event === "string") {
+      if (known === null)
+        return again("This link doesn't know who you are here, so nothing was saved.", 409);
+      const arrival = arrivalFor(who);
+      const coming = await answerComing(deps.storage, known, form, {
+        arrival,
+        now,
+        noMail: deps.noMail === true,
+      });
+      if (coming?.kind === "refused") return again(coming.message, coming.status);
+      if (coming !== null) {
+        if (who.kind === "claim" && who.token !== undefined)
+          remember(c, deps, { threadId: q.thread.id, token: who.token });
+        await sendEventReceipt(deps, coming.access, {
+          answered: [coming.attendance],
+          arrival,
+          now,
+        });
+        return c.redirect(`${SHARE_PATH}?t=${encodeURIComponent(token)}`, 303);
+      }
+    }
     if (!q.open) return again("This was decided meanwhile.", 409);
     if (answers === null) return again("Tap an answer, or write a note first.", 400);
 
@@ -460,8 +506,7 @@ export function registerShareRoutes(app: Hono<AppEnv>, deps: ShareRouteDeps): vo
       access,
       answers satisfies Answers,
       now,
-      // Signed in, it is the account's own answer; otherwise a guest's, by the shared link (rc42).
-      who.kind === "account" ? SIGNED_IN : SHARED_LINK,
+      arrivalFor(who),
     );
     if (refused !== null) {
       // Joined or claimed even so: the page now answers as that person.
