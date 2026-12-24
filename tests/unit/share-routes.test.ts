@@ -67,7 +67,7 @@ async function share(
   const text = await res.text();
   expect(text).toContain("Paste this into your group chat");
   // The page that made the link already knows the thread is shared: Mara decides (rc29).
-  expect(text).toContain("You decide, after the votes are in");
+  expect(text).toContain("You decide, once the answers are in");
   // A message for a chat may go to the phone's share sheet, where there is one (L3b).
   expect(text).toContain('<button type="button" data-share-sheet hidden>Share…</button>');
   // The link ends the message to paste (rc25): "Picnic: which of these work for you? <link>".
@@ -117,10 +117,10 @@ describe("the shared link's page (rc25, rc29)", () => {
     const after = await (await b.request(`${PLANS_PATH}/${f.threadId}`)).text();
     expect(after).not.toContain(`${SHARE_PATH}?t=`);
     expect(after).not.toContain("Paste this");
-    expect(after).toMatch(/can vote until \w{3} 1 Dec/);
-    expect(after).toContain("Anyone with the link can vote until");
+    expect(after).toMatch(/can answer until \w{3} 1 Dec/);
+    expect(after).toContain("Anyone with the link can answer until");
     // Once shared, Mara decides, though there are only two of them (rc29).
-    expect(after).toContain("You decide, after the votes are in");
+    expect(after).toContain("You decide, once the answers are in");
   });
 
   it("a guest names themselves and votes in one form; GET wrote nothing", async () => {

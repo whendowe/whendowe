@@ -7,7 +7,7 @@ import { findThreadForMember, leaveThread } from "../../src/plans/thread.js";
 import { PLANS_PATH } from "../../src/web/routes/plans.js";
 import { addAccount, type Browser, browser, home, post } from "../property/one-browser.js";
 
-// "Email vote links" waits a minute (DESIGN §10 *Asking when*, rc46): the page offers Undo
+// "Email answer links" waits a minute (DESIGN §10 *Asking when*, rc46): the page offers Undo
 // exactly while undoing is possible, then says it is sending, then what happened. The pass
 // makes the button's checks again, so a minute's changes are respected.
 
@@ -52,7 +52,7 @@ it("pressed, it waits with Undo and no button to press again; a minute on, Undo 
   expect(pressed.headers.get("location")).toBe(f.thread);
   expect(linkMail(b)).toEqual([]); // nothing sent yet
   const waiting = await f.page();
-  expect(waiting).toContain("<strong>Emailing vote links</strong> — in about a minute");
+  expect(waiting).toContain("<strong>Emailing answer links</strong> — in about a minute");
   expect(waiting).toMatch(/\/held\/[^"]+\/undo"><input type="hidden" name="csrf"/);
   expect(waiting).not.toContain('/links"><input'); // pressing again is not offered
 
@@ -63,7 +63,7 @@ it("pressed, it waits with Undo and no button to press again; a minute on, Undo 
       .sort(),
   ).toEqual(["ana@example.org", "david@example.org"]);
   const done = await f.page();
-  expect(done).toContain("<strong>Emailing vote links:</strong> Sent to 2 people.");
+  expect(done).toContain("<strong>Emailing answer links:</strong> Sent to 2 people.");
   expect(done).not.toContain("/undo");
   expect(done).not.toContain('/links"><input'); // the first time only (rc73): then a reminder
   expect(await b.pass()).toBe(0); // and it never runs twice
@@ -77,7 +77,7 @@ it("Undo before the pass: nothing is emailed, ever; after it: too late, with wha
   expect(undo.status).toBe(200);
   const undone = await undo.text();
   expect(undone).toContain("Undone. Nobody was emailed.");
-  expect(undone).not.toContain("Emailing vote links");
+  expect(undone).not.toContain("Emailing answer links");
   expect(await b.pass()).toBe(0);
   expect(linkMail(b)).toEqual([]);
 
@@ -88,7 +88,7 @@ it("Undo before the pass: nothing is emailed, ever; after it: too late, with wha
   expect(late.status).toBe(409);
   const text = await late.text();
   expect(text).toContain("Too late — it was already sent.");
-  expect(text).toContain("<strong>Emailing vote links:</strong> Sent to 2 people.");
+  expect(text).toContain("<strong>Emailing answer links:</strong> Sent to 2 people.");
 });
 
 it("Undo needs the form's CSRF token and is only its presser's", async () => {
@@ -112,7 +112,7 @@ it("the minute's changes count: decided meanwhile, or the organizer gone, and no
   await b.pass();
   expect(linkMail(b)).toEqual([]);
   expect(await f.page()).toContain(
-    "<strong>Emailing vote links:</strong> Nothing is on the table any more, so nobody was emailed.",
+    "<strong>Emailing answer links:</strong> Nothing is being asked any more, so nobody was emailed.",
   );
 
   const c = await browser({ now: () => NOW });
@@ -133,7 +133,7 @@ it("while a pass is running it, the page says sending, with no Undo", async () =
     { sql: "UPDATE held_action SET taken_at = ? WHERE thread_id = ?", params: [NOW, f.threadId] },
   ]);
   const page = await f.page();
-  expect(page).toContain("<strong>Emailing vote links</strong> — sending…");
+  expect(page).toContain("<strong>Emailing answer links</strong> — sending…");
   expect(page).not.toContain("/undo");
 });
 
@@ -146,7 +146,7 @@ it("someone who opted out is counted apart, not as sent, and their link is withd
   await b.pass();
   expect(linkMail(b).map((m) => m.to)).toEqual(["david@example.org"]);
   expect(await f.page()).toMatch(
-    /<strong>Emailing vote links:<\/strong> Sent to 1 person\. 1 opted out of email from here, so wasn(&#39;|')t sent one\./,
+    /<strong>Emailing answer links:<\/strong> Sent to 1 person\. 1 opted out of email from here, so wasn(&#39;|')t sent one\./,
   );
   const tokens = await b.storage.query({
     sql: "SELECT p.email FROM plan_vote_token t JOIN person p ON p.id = t.person_id WHERE t.thread_id = ?",

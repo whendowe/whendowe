@@ -259,7 +259,7 @@ it("Share in a group chat makes the question and lands on its share step", async
   expect(await count(b, "ask_draft")).toBe(0);
   const thread = await text(await b.request(location.replace("#share", "")));
   expect(thread).toContain(
-    `<section class="share" id="share"><h3 class="group-h">Share in a group chat</h3><p><strong>Nobody's in this yet.</strong>`,
+    `<section class="share" id="share"><h3 class="group-h">Share in a group chat</h3><p><strong>Nobody has been asked yet.</strong>`,
   );
 
   // Someone you know, picked from the suggestions, is asked too, and their email held.

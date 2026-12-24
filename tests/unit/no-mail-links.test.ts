@@ -280,8 +280,8 @@ it("asking holds nothing to send and lands on each person's link to copy", async
   expect(await h.rows("held_action")).toBe(0);
 
   const tpage = await text(h, thread, mara);
-  expect(tpage).not.toContain("Email vote links");
-  expect(tpage).not.toContain("Emailing vote links");
+  expect(tpage).not.toContain("Email answer links");
+  expect(tpage).not.toContain("Emailing answer links");
   expect(tpage).toContain(
     esc(
       "Each answers as that person. This instance doesn't send email: copy each one and send it to them.",
@@ -290,7 +290,7 @@ it("asking holds nothing to send and lands on each person's link to copy", async
   const annId = (await findOrCreatePerson(h.storage, "ann@example.org", { now: h.now() })).id;
   const name = memberShown(tpage, annId);
   expect(tpage).toContain(`Copy ${name}'s link`);
-  expect(tpage).toContain("Everyone in it sees the result here. You'll have a minute to undo it.");
+  expect(tpage).toContain("Everyone asked sees the result here. You'll have a minute to undo it.");
   expect(tpage).not.toContain("Choosing emails");
 
   const links = await h.app.request(`${thread}/links`, post({ csrf: mara.csrf }, mara.cookie));
@@ -326,9 +326,9 @@ it("asking holds nothing to send and lands on each person's link to copy", async
   const plan = /href="(\/plans\/[^"/]+\/p\/[^"]+)"/.exec(tpage)?.[1] ?? "";
   const confirm = await text(h, `${plan}?confirm=1`, mara);
   expect(confirm).toContain(
-    "Everyone in it sees the result here. You'll have a minute to undo it.",
+    "Everyone asked sees the result here. You'll have a minute to undo it.",
   );
-  expect(confirm).toContain('<button class="primary" type="submit">Yes, accept it</button>');
+  expect(confirm).toContain('<button class="primary" type="submit">Yes, choose it</button>');
   expect(h.sent).toEqual([]);
 });
 
@@ -345,7 +345,7 @@ it("choosing says where the result is, not that it emailed anyone; with mail, as
     const after = await text(h, thread, mara);
     const said = /<strong>Choosing A[^<]*:<\/strong> ([^<]*)</.exec(after)?.[1];
     if (noMail) {
-      expect(said).toBe("Chosen. Everyone in it sees the result here.");
+      expect(said).toBe("Chosen. Everyone asked sees the result here.");
       expect(h.sent).toEqual([]);
     } else {
       expect(said).toBe("Chosen. Emailed 3 people the result.");
@@ -364,11 +364,11 @@ it("with mail, asking holds the vote links and the thread offers to email them",
   expect(await h.rows("held_action")).toBe(1);
   const tpage = await text(h, thread, mara);
   expect(tpage).toContain("Copy one to send in a chat instead of by email.");
-  expect(tpage).toContain("Choosing emails everyone in it the result.");
+  expect(tpage).toContain("Choosing emails everyone asked the result.");
   const plan = /href="(\/plans\/[^"/]+\/p\/[^"]+)"/.exec(tpage)?.[1] ?? "";
   const confirm = await text(h, `${plan}?confirm=1`, mara);
-  expect(confirm).toContain("Accepting emails everyone in it the result.");
-  expect(confirm).toContain("Yes, accept and email everyone");
+  expect(confirm).toContain("Choosing emails everyone asked the result.");
+  expect(confirm).toContain("Yes, choose it and email everyone");
 
   const annId = (await findOrCreatePerson(h.storage, "ann@example.org", { now: h.now() })).id;
   const name = memberShown(tpage, annId);

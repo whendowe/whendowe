@@ -72,7 +72,7 @@ it("the organizer's main button chooses the leader; it waits with Undo, then eve
   const before = await f.page();
   expect(before).toContain(`action="${f.thread}/p/${thu}/accept"`);
   expect(before).toContain(">Choose A · Sat 17 Dec, 19:00–21:00</button>");
-  expect(before).toContain("Choosing emails everyone in it the result.");
+  expect(before).toContain("Choosing emails everyone asked the result.");
 
   const res = await b.request(`${f.thread}/p/${thu}/accept`, post({ csrf: (await home(b)).csrf }));
   expect(res.status).toBe(303);
@@ -135,7 +135,7 @@ it("withdrawn in the minute, nothing is chosen; only the organizer may press; a 
   await b.request(`${f.thread}/p/${thu}/accept`, post({ csrf: (await home(b)).csrf }));
   await withdrawPlan(b.storage, await f.as(f.mara), { planId: thu, now: NOW });
   await b.pass();
-  expect(await f.page()).toContain("That option is no longer on the table, so nothing was chosen.");
+  expect(await f.page()).toContain("That isn&#39;t being asked any more, so nothing was chosen.");
   expect(result(b)).toEqual([]);
 
   // Lea is not the organizer: no button, and the route refuses.
@@ -247,7 +247,7 @@ it("the route refuses what can't be chosen, and says why", async () => {
   await acceptPlan(b.storage, await f.as(f.mara), { planId: thu, now: NOW });
   const late = await b.request(`${f.thread}/p/${fri}/accept`, post({ csrf: await csrf() }));
   expect(late.status).toBe(409);
-  expect(await late.text()).toContain("This plan is no longer on the table.");
+  expect(await late.text()).toContain("This isn&#39;t being asked any more.");
   expect(await b.pass()).toBe(0);
 
   const c = await browser({ now: () => NOW });
@@ -258,7 +258,7 @@ it("the route refuses what can't be chosen, and says why", async () => {
     post({ csrf: (await home(c)).csrf }),
   );
   expect(theirs.status).toBe(403);
-  expect(await theirs.text()).toContain("Only the organizer accepts a plan here.");
+  expect(await theirs.text()).toContain("Only the organizer chooses here.");
 });
 
 it("waiting vote links don't hide the Choose button; a waiting choice of a plan gone just says Choosing", async () => {
@@ -266,7 +266,7 @@ it("waiting vote links don't hide the Choose button; a waiting choice of a plan 
   const f = await poll(b);
   await b.request(`${f.thread}/links`, post({ csrf: (await home(b)).csrf }));
   const page = await f.page();
-  expect(page).toContain("<strong>Emailing vote links</strong> — in about a minute");
+  expect(page).toContain("<strong>Emailing answer links</strong> — in about a minute");
   expect(page).toContain(">Choose A ·");
   await b.storage.batch([
     {
@@ -312,7 +312,7 @@ it("the runner refuses what it can't act on; one told is a person; a failed send
     params: [],
   });
   expect(new Set(outcomes.map((o) => o.outcome))).toEqual(
-    new Set(["You're no longer in this plan, so nothing was chosen."]),
+    new Set(["You're no longer in this question, so nothing was chosen."]),
   );
   expect(result(b)).toEqual([]);
 

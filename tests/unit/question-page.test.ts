@@ -110,7 +110,7 @@ it("people named and none sent a link yet: sending it is the main button; sent, 
   let now = NOW;
   const b = await browser({ now: () => now });
   const f = await ask(b, ["lea", "cat"]);
-  expect(mains(await f.page())).toEqual(["Email vote links"]);
+  expect(mains(await f.page())).toEqual(["Email answer links"]);
   await press(b, `${f.thread}/links`);
   expect(mains(await f.page())).toEqual([]);
   now = new Date(Date.parse(now) + HOLD_MS + 1000).toISOString();
@@ -118,7 +118,7 @@ it("people named and none sent a link yet: sending it is the main button; sent, 
   const sent = await f.page();
   expect(mains(sent)).toEqual([]);
   // rc73: that was the first time; from an hour on, who hasn't answered can be reminded.
-  expect(sent).not.toContain("Email vote links</button>");
+  expect(sent).not.toContain("Email answer links</button>");
   expect(sent).toContain("They got a link less than an hour ago.");
 });
 
@@ -163,10 +163,10 @@ it("a member who isn't the organizer has answers and no main button", async () =
   expect(page).toContain('<button type="submit" class="link">Suggest something else</button>');
 });
 
-it("Suggest something else is a quiet link; a draft in progress takes its place; with nothing out, Propose a plan", async () => {
+it("Suggest something else is a quiet link; a draft in progress takes its place; with nothing out, Suggest a plan", async () => {
   const b = await browser({ now: () => NOW });
   const f = await ask(b, ["lea", "cat"]);
-  expect(await f.page()).not.toContain("Propose a plan");
+  expect(await f.page()).not.toContain("Suggest a plan");
   await press(b, `${f.thread}/drafts`);
   const drafting = await f.page();
   expect(drafting).toContain(`<a href="${f.thread}/draft">Back to your draft</a>`);
@@ -182,7 +182,7 @@ it("Suggest something else is a quiet link; a draft in progress takes its place;
   const g = await ask(c, ["lea", "cat"]);
   for (const planId of [g.a, g.b])
     await withdrawPlan(c.storage, await g.as(g.mara), { planId, now: NOW });
-  expect(mains(await g.page())).toEqual(["Propose a plan"]);
+  expect(mains(await g.page())).toEqual(["Suggest a plan"]);
 });
 
 /** The page's one form of a view, or "". */

@@ -124,11 +124,11 @@ test("tapped offline, an answer waits on its page, the last tap counts, and it i
   await page.goto(`${origin}/`);
   expect(await onInstance()).toContain("Saved: no.");
   await page.goto(`${origin}${f.vote}`);
-  await expect(page.getByText("Thanks — your vote is saved.")).toBeVisible();
+  await expect(page.getByText("Thanks — your answer is saved.")).toBeVisible();
   await expect(list.getByText("Saved: no.").first()).toBeVisible();
   await page.goto(`${origin}${f.vote}`);
   await expect(list.getByText("Saved: no.").first()).toBeVisible();
-  await expect(page.getByText("Thanks — your vote is saved.")).toHaveCount(0);
+  await expect(page.getByText("Thanks — your answer is saved.")).toHaveCount(0);
   await expect(page.getByText("Waiting to send")).toHaveCount(0);
 });
 
@@ -143,7 +143,7 @@ test("in the table, a tap offline moves your answer on and waits", async ({ page
   await expect(table.getByText("Waiting to send.")).toBeVisible();
   await context.setOffline(false);
   await page.goto(`${origin}${f.vote}`);
-  await expect(page.getByText("Thanks — your vote is saved.")).toBeVisible();
+  await expect(page.getByText("Thanks — your answer is saved.")).toBeVisible();
   expect(await onInstance()).toContain("Saved: yes.");
 });
 
