@@ -5,9 +5,10 @@
 // with a booted emulator on adb and the root's packages installed:
 //   node mobile/tests/emulator/run.mjs <apk> <folder for screenshots>
 import { execFileSync, spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { createClient } from "@libsql/client";
 
 const [apk, shots] = process.argv.slice(2);
 if (apk === undefined || shots === undefined) throw new Error("usage: run.mjs <apk> <shots>");
@@ -64,11 +65,17 @@ const isKind = (kind) => (node) => node.drawn && node.kind === kind;
 async function see(what, { match = says(what), seconds = 60, scroll = false } = {}) {
   const until = Date.now() + seconds * 1000;
   let last = [];
+  let looks = 0;
   while (Date.now() < until) {
     last = nodes();
     const found = last.find(match);
     if (found !== undefined) return found;
-    if (scroll) phone("input swipe 500 1300 500 800 300");
+    // Down the screen for a while, then back up it: what is looked for may be either way.
+    if (scroll) {
+      const down = Math.floor(looks / 6) % 2 === 0;
+      phone(down ? "input swipe 500 1300 500 800 300" : "input swipe 500 800 500 1300 300");
+    }
+    looks += 1;
     await sleep(1000);
   }
   screenshot("not-found");
@@ -133,6 +140,8 @@ const env = {
   PUBLIC_BASE_URL: INSTANCE,
   MAIL_PROVIDER: "disabled",
 };
+/** Whether this branch's server can be connected to: the app's M2 can be on one before it is. */
+const withApi = existsSync("src/app-api/contract.ts");
 const node = ["--import", "tsx"];
 execFileSync("node", [...node, "deploy/node/migrate.ts"], { env, stdio: "inherit" });
 const server = spawn("node", [...node, "deploy/node/server.ts"], { env, stdio: "inherit" });
@@ -164,12 +173,29 @@ try {
   // Typed over: all of it selected first.
   await tap("the address field", { match: isKind("android.widget.EditText") });
   phone("input keycombination 113 29");
-  phone(`input text ${INSTANCE}`);
+  // The link that makes the first account, where the instance has the app's part (rc74 M1):
+  // pasted as somebody pastes the sign-in link they were sent.
+  const setup = withApi
+    ? execFileSync("node", [...node, "deploy/node/cli.ts", "setup-link"], { env, encoding: "utf8" })
+    : "";
+  phone(`input text '${/https?:\/\/\S+/.exec(setup)?.[0] ?? INSTANCE}'`);
   phone("input keyevent KEYCODE_ENTER");
   await see("App settings", { seconds: 90 });
   // The page's own words, which reach here only through the WebView.
   const page = (await (await fetch(`http://localhost:${PORT}/`)).text()).match(/<h1[^>]*>([^<]+)</);
-  if (page?.[1] !== undefined) await see(page[1].trim(), { seconds: 90 });
+  if (withApi) {
+    await see("Make this instance yours", { seconds: 90 });
+    const fields = nodes().filter(isKind("android.widget.EditText"));
+    for (const [i, text] of ["Ada", "ada@example.org"].entries()) {
+      const field = fields[i];
+      if (field === undefined) throw new Error("the setup form has two fields");
+      phone(`input tap ${field.x} ${field.y}`);
+      await sleep(1000);
+      phone(`input text ${text}`);
+    }
+    phone("input keyevent KEYCODE_ENTER");
+    await sleep(3000);
+  } else if (page?.[1] !== undefined) await see(page[1].trim(), { seconds: 90 });
   await sleep(3000);
   screenshot("pages");
 
@@ -215,6 +241,40 @@ try {
   await see("Concert from another app", { scroll: true });
   await see("Lucerna, Prague");
   screenshot("settings-with-an-event");
+
+  if (withApi) {
+    // --- connecting, and what was added is saved ---
+    await tap("Connect", { scroll: true });
+    await see("Connect this phone?", { seconds: 90 });
+    screenshot("connect-page");
+    await tap("Connect", { scroll: true });
+    await see(/^Last synced/, { seconds: 90, scroll: true });
+    screenshot("connected");
+    await see("Saved to What's on", { scroll: true });
+    must(eventsIn(calendar._id) === inIt, "what the other app added is still as it was");
+
+    // --- an event of the instance's comes to the phone's calendar ---
+    const db = createClient({ url: env.DATABASE_URL });
+    const saved = await db.execute("SELECT title, location, url FROM saved_event");
+    must(saved.rows.length === 1, "the instance has it, once");
+    must(saved.rows[0]?.title === "Concert from another app", "by its title");
+    must(saved.rows[0]?.url === "https://example.org/concert", "with the link from its notes");
+
+    // --- synced again, nothing is written ---
+    const before = eventsIn(calendar._id);
+    await tap("Sync now", { scroll: true });
+    await sleep(5000);
+    must(eventsIn(calendar._id) === before, "a second sync changes nothing in the calendar");
+
+    // --- disconnected on the website ---
+    await db.execute("DELETE FROM app_entry");
+    await db.execute("DELETE FROM app_device");
+    db.close();
+    await tap("Sync now", { scroll: true });
+    await see("Connect again", { scroll: true });
+    screenshot("connect-again");
+    must(eventsIn(calendar._id) === before, "nothing is removed when the phone is disconnected");
+  }
 
   // --- back, and a restart ---
   phone("input keyevent KEYCODE_BACK");
