@@ -1,0 +1,152 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  Alert,
+  BackHandler,
+  KeyboardAvoidingView,
+  Linking,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { WebView, type WebViewNavigation } from "react-native-webview";
+import { placeOf, shortAddress } from "../address";
+import { useColors } from "../theme";
+import { Button, Line, Screen, Title } from "./ui";
+
+/** Android's word for a certificate that can't be trusted (WebViewClient.ERROR_FAILED_SSL_HANDSHAKE). */
+const BAD_CERTIFICATE = -11;
+
+function openOutside(link: string): void {
+  Linking.openURL(link).catch(() => Alert.alert("Nothing on this phone opens that link."));
+}
+
+/** The instance's own pages (DESIGN §10 rc74), and below them which instance it is and the settings. */
+export function Pages({
+  origin,
+  covered,
+  onSettings,
+  onAddress,
+}: {
+  readonly origin: string;
+  /** The settings are over the pages, which stay as they were beneath. */
+  readonly covered: boolean;
+  readonly onSettings: () => void;
+  readonly onAddress: () => void;
+}) {
+  const c = useColors();
+  const inset = useSafeAreaInsets();
+  const web = useRef<WebView<object>>(null);
+  const [canGoBack, setCanGoBack] = useState(false);
+  // A new key is a new WebView, for when Android has stopped the one there was to save memory.
+  const [run, setRun] = useState(0);
+
+  useEffect(() => {
+    if (covered || !canGoBack) return;
+    const back = BackHandler.addEventListener("hardwareBackPress", () => {
+      web.current?.goBack();
+      return true;
+    });
+    return () => back.remove();
+  }, [covered, canGoBack]);
+
+  const mayLoad = useCallback(
+    ({ url }: { readonly url: string }) => {
+      const place = placeOf(url, origin);
+      if (place === "outside") openOutside(url);
+      return place === "here";
+    },
+    [origin],
+  );
+
+  // Android asks `mayLoad` before a page loads, but not always: not when the app is slow to
+  // answer. So a page that isn't the instance's is also stopped as it starts.
+  const stopped = useRef<string | null>(null);
+  const moved = (page: WebViewNavigation) => {
+    setCanGoBack(page.canGoBack);
+    if (placeOf(page.url, origin) !== "outside") {
+      stopped.current = null;
+      return;
+    }
+    // Android tells of one page several times over; it is opened outside once.
+    if (stopped.current === page.url) return;
+    stopped.current = page.url;
+    web.current?.stopLoading();
+    if (page.canGoBack) web.current?.goBack();
+    openOutside(page.url);
+  };
+
+  return (
+    <KeyboardAvoidingView
+      behavior="padding"
+      style={[styles.all, { backgroundColor: c.paper, paddingTop: inset.top }]}
+      importantForAccessibility={covered ? "no-hide-descendants" : "auto"}
+    >
+      <WebView<object>
+        key={run}
+        ref={web}
+        source={{ uri: `${origin}/` }}
+        style={{ backgroundColor: c.paper }}
+        // Every link is judged by mayLoad: this list compares only how an address begins.
+        originWhitelist={["*"]}
+        onShouldStartLoadWithRequest={mayLoad}
+        onNavigationStateChange={moved}
+        // A link meant for a new tab opens like any other, rather than in a window nobody sees.
+        setSupportMultipleWindows={false}
+        thirdPartyCookiesEnabled={false}
+        setBuiltInZoomControls={false}
+        onRenderProcessGone={() => setRun((n) => n + 1)}
+        startInLoadingState
+        renderLoading={() => (
+          <View style={[StyleSheet.absoluteFill, { backgroundColor: c.paper }]} />
+        )}
+        renderError={(_domain, code) => (
+          <View style={[StyleSheet.absoluteFill, { backgroundColor: c.paper }]}>
+            <Screen>
+              <Title>
+                {code === BAD_CERTIFICATE ? "This connection isn't safe" : "Can't open WhenDoWe"}
+              </Title>
+              <Line>
+                {code === BAD_CERTIFICATE
+                  ? `${shortAddress(origin)} answered, but couldn't prove that it is who it says.`
+                  : `${shortAddress(origin)} didn't answer. You may be offline, or its address may have changed.`}
+              </Line>
+              <Button primary label="Try again" onPress={() => web.current?.reload()} />
+              <Button label="Change the address" onPress={onAddress} />
+            </Screen>
+          </View>
+        )}
+      />
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="App settings"
+        onPress={onSettings}
+        style={({ pressed }) => [
+          styles.foot,
+          {
+            borderTopColor: c.line,
+            backgroundColor: pressed ? c.line : c.paper,
+            paddingLeft: inset.left + 20,
+            paddingRight: inset.right + 20,
+            paddingBottom: inset.bottom,
+            minHeight: 44 + inset.bottom,
+          },
+        ]}
+      >
+        <Text numberOfLines={1} style={[styles.where, { color: c.muted }]}>
+          {shortAddress(origin)}
+        </Text>
+        <Text style={[styles.settings, { color: c.fg }]}>App settings</Text>
+      </Pressable>
+    </KeyboardAvoidingView>
+  );
+}
+
+const styles = StyleSheet.create({
+  all: { flex: 1 },
+  foot: { flexDirection: "row", alignItems: "center", gap: 12, borderTopWidth: 1 },
+  where: { flex: 1, fontSize: 14 },
+  settings: { fontSize: 14, fontWeight: "600" },
+});
