@@ -106,7 +106,7 @@ it("the worker keeps the offline page, the font and the icons, and asks only thi
   for (const path of [OFFLINE_PATH, SPACE_GROTESK_URL, ...ICONS.map(iconUrl)])
     expect(source).toContain(JSON.stringify(path));
   expect(source).toContain('var KEEP = "whendowe-keep";');
-  expect(source).toContain('var PASSING = ["took","view","saved"];');
+  expect(source).toContain('var PASSING = ["took","view","weeks","on","saved"];');
   expect(source).toContain("if (url.origin !== self.location.origin) return;");
   expect(source).not.toMatch(/console\.|https?:\/\//);
 });

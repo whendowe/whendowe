@@ -130,8 +130,9 @@ it("what waits for you carries the attention mark, and what doesn't, doesn't", a
   expect(b2).toContain('<strong class="attn">Not answered</strong>');
   expect(headOf(await f.text(`${f.thread}/p/${f.a}`))).toBe('<div class="head">');
 
-  // Lea's vote link: B's card waits, A's doesn't.
-  const vote = await f.text(f.vote);
+  // Lea's vote link: B's card waits, A's doesn't. The calendar (rc72) draws each again by day.
+  const both = await f.text(f.vote);
+  const vote = both.slice(0, both.indexOf('data-view="calendar"'));
   expect(vote.match(/<li class="waits">/g)?.length).toBe(1);
   const waiting = vote.slice(vote.indexOf('<li class="waits">'));
   expect(waiting.slice(0, waiting.indexOf("</li>"))).toContain(`plan_${f.second}`);
