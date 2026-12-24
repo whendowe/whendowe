@@ -43,6 +43,7 @@ import {
   CALENDAR_STYLE,
   type CalendarDay,
   DAY,
+  dayCalled,
   LIST_ICON,
   type Mark,
   monthCalendar,
@@ -61,6 +62,7 @@ import {
   eventSummary,
   type NamedBusy,
   namedBusy,
+  nameOnDay,
   statusBadge,
   titleAt,
 } from "./events.js";
@@ -486,7 +488,7 @@ function onCalendar(input: {
     m,
     today,
     days: calendarDays(placed, now, {
-      mark: (r) => ({ kind: "dot", colour: r.on.colour, dim: r.on.clashes }),
+      mark: (r) => ({ kind: "dot", colour: r.on.colour, dim: r.on.clashes, name: r.on.title }),
       draw: (r, d) =>
         row(r, {
           ...input.ctx,
@@ -497,6 +499,7 @@ function onCalendar(input: {
     picked,
     href: (to, on) => `${input.here}${calendarQuery(to, on)}`,
     reach,
+    roomy: true,
   });
 }
 
@@ -537,9 +540,9 @@ export function homeShowsOf(value: string | undefined): HomeShows | null {
 
 /** The marks a row puts on its days (rc72): your event a dot, an option its letter. */
 function markOf(r: Row): Mark {
-  if (r.kind === "option") return { kind: "letter", letter: r.letter };
-  if (r.kind === "on") return { kind: "dot", colour: r.on.colour };
-  return { kind: "dot", colour: null };
+  if (r.kind === "option") return { kind: "letter", letter: r.letter, name: r.name };
+  if (r.kind === "on") return { kind: "dot", colour: r.on.colour, name: r.on.title };
+  return { kind: "dot", colour: null, name: nameOnDay(r.access) };
 }
 
 /** The month or weeks and the day a calendar's link asks for (rc72); nonsense is null. */
@@ -566,9 +569,10 @@ export function calendarDays<R extends { readonly when: Dated }>(
   const days = new Map<string, CalendarDay>();
   for (const [d, rs] of onDays) {
     const ordered = inDayOrder(rs);
+    const marks = ordered.map(as.mark);
     days.set(d, {
-      marks: ordered.map(as.mark),
-      label: dayHeading(d, null, now),
+      marks,
+      label: dayCalled(dayHeading(d, null, now), marks),
       heading: dayTitle(d, null, now),
       rows: ordered.map((r) => as.draw(r, d)),
     });
@@ -613,6 +617,7 @@ function calendarOf(input: {
     days,
     picked: day ?? (asked === null ? today : null),
     href: (to, picked) => `${base}view=calendar&m=${to}${picked === null ? "" : `&day=${picked}`}`,
+    roomy: true,
   });
 }
 

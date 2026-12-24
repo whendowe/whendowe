@@ -703,7 +703,7 @@ function answersPart(v: View, options: readonly Plan[], shows: Stands, grid: Htm
   const several = options.length > 1;
   const { asked } = shows;
   const view = several ? (asked.view ?? "list") : "list";
-  const views: Views = { asked, today: v.today, href: (to) => standsHref(t.id, to) };
+  const views: Views = { asked, today: v.today, href: (to) => standsHref(t.id, to), roomy: true };
   const voter = {
     ...v.access,
     tzid: t.tzid,
