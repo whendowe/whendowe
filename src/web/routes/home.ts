@@ -29,8 +29,9 @@ import {
   whatsOn,
   whatsOnUntil,
 } from "../../following/whats-on.js";
+import { type HeldAction, heldOn } from "../../held.js";
 import { type AskDraft, listAskDrafts } from "../../plans/ask.js";
-import { listPlans } from "../../plans/plan.js";
+import { listPlans, type Plan } from "../../plans/plan.js";
 import { decidesByConsensus, findThreadForMember, listThreadsFor } from "../../plans/thread.js";
 import { dayLabel } from "../../plans/weeks.js";
 import { ADD_ANCHOR, addToWhenDoWe } from "../bookmarklet.js";
@@ -63,7 +64,7 @@ import {
   titleAt,
 } from "./events.js";
 import { FOLLOW_STYLE, FOLLOWING_PATH } from "./following.js";
-import { PLANS_PATH } from "./plans.js";
+import { chosenPlan, PLANS_PATH } from "./plans.js";
 import {
   calendarQuery,
   dayHeading,
@@ -325,6 +326,13 @@ export function started(d: AskDraft): boolean {
 /** rc73: a question shared by a link, once all who are in it have answered, you included. */
 const soFarText = (answered: number) =>
   answered < 2 ? "only you have answered so far" : `${answered} answered so far: choose`;
+
+/** rc73: the organizer's choice while it waits its minute, in place of "choose". */
+function choosingText(h: HeldAction, onTable: readonly Plan[]): string {
+  const letter = onTable.find((p) => p.id === chosenPlan(h))?.letter ?? "";
+  // Once a pass has taken it, Undo is gone.
+  return `Choosing ${letter}`.trim() + (h.takenAt === null ? " · Undo is on its page" : "");
+}
 
 /** Its title, else its first option's day as a question: "Fri 4 Dec?". */
 export function draftName(d: AskDraft): string {
@@ -650,7 +658,15 @@ export async function homeList(deps: HomeDeps, me: SignedIn, view: HomeView): Pr
       onTable: onTable.map((p) => ({ voterIds: p.votes.map((v) => v.personId) })),
     });
     const link = html`<a href="${PLANS_PATH}/${t.id}">${t.name}</a>`;
-    if (need === "vote")
+    const choosing =
+      t.organizerId === me.personId
+        ? (await heldOn(deps.storage, { actorId: me.personId, threadId: t.id, now })).find(
+            (h) => h.kind === "choose" && h.outcome === null,
+          )
+        : undefined;
+    if (choosing !== undefined)
+      needs.push(html`${link} <span class="muted">· ${choosingText(choosing, onTable)}</span>`);
+    else if (need === "vote")
       needs.push(html`${link} · <strong class="attn">${t.waiting} waiting for your vote</strong>`);
     else if (need === "choose")
       needs.push(html`${link} · <strong class="attn">everyone answered: choose</strong>`);
@@ -695,7 +711,11 @@ export async function homeList(deps: HomeDeps, me: SignedIn, view: HomeView): Pr
     .map((e) => onRow(e, yours));
   const soon: Row[] = [
     ...split.soon.map((s): Row => ({ kind: "event", ...s })),
-    ...options.filter((o) => placeOf(o.when, now) === "soon"),
+    // rc73: an option that waits for you shows however far it is, after the days' own rows.
+    ...options.filter((o) => {
+      const place = placeOf(o.when, now);
+      return place === "soon" || (place === "later" && o.answer === null);
+    }),
     ...on,
   ];
   const days = byDay(soon, now);
