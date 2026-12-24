@@ -53,6 +53,7 @@ import {
   setDraftDetails,
   startDraft,
   suggestTime,
+  timesWord,
   updateDraftEvent,
   withdrawPlan,
 } from "../../plans/plan.js";
@@ -134,6 +135,7 @@ import {
   ZONE_GUESS,
 } from "../layout.js";
 import {
+  askedLine,
   busyAssets,
   busyAttrs,
   busyClash,
@@ -365,8 +367,8 @@ function problem(err: unknown): string | null {
 
 const STATUS_WORD: Record<Plan["status"], string> = {
   draft: "not sent",
-  on_table: "on the table",
-  accepted: "accepted",
+  on_table: "asking",
+  accepted: "chosen",
   replaced: "replaced",
   withdrawn: "withdrawn",
 };
@@ -433,7 +435,7 @@ const ANSWER_WORD: Record<Answer, string> = { yes: "yes", ifneedbe: "if need be"
 function tally(v: View, p: Plan): string {
   const n = (a: Answer) => p.votes.filter((x) => x.answer === a).length;
   const missing = v.access.members.length - p.votes.length;
-  return `${n("yes")} yes, ${n("ifneedbe")} if need be, ${n("no")} no${missing > 0 ? `, ${missing} not voted` : ""}`;
+  return `${n("yes")} yes, ${n("ifneedbe")} if need be, ${n("no")} no${missing > 0 ? `, ${missing} not answered` : ""}`;
 }
 
 function votesLine(v: View, p: Plan): Html {
@@ -445,9 +447,9 @@ function votesLine(v: View, p: Plan): Html {
 }
 
 function decideHint(v: View): string {
-  if (decidesByConsensus(v.access)) return "Accepted when both say yes";
+  if (decidesByConsensus(v.access)) return "Decided when both say yes";
   return v.access.thread.organizerId === v.access.personId
-    ? "You decide, after the votes are in"
+    ? "You decide, once the answers are in"
     : `${v.nameOf(v.access.thread.organizerId)} decides`;
 }
 
@@ -652,7 +654,7 @@ function answersGrid(v: View, shows: Stands): Html | "" {
         const yes = p.votes.filter((x) => x.answer === "yes").length;
         const maybe = p.votes.filter((x) => x.answer === "ifneedbe").length;
         return html`<li${p.id === lead ? html` class="lead"` : ""}>${head(p)}<span class="bar" role="img" aria-label="${yes} yes, ${maybe} if need be, of ${n}"><span class="y" style="width:${pct(yes)}"></span><span class="m" style="width:${pct(maybe)}"></span></span><span class="n">${canCome(p)}</span></li>`;
-      })}</ul><p class="small muted">${n} people. Each option's page has the names.</p>`,
+      })}</ul><p class="small muted">${n} people. Each ${timesWord(options.map((p) => p.events)) === "times" ? "time" : "option"}'s page has the names.</p>`,
     );
   }
   return section(
@@ -755,14 +757,14 @@ function chooseButton(v: View, options: readonly Plan[], lead: string | null): H
     return "";
   if (v.held.some((h) => h.kind === "choose" && h.takenAt === null)) return "";
   return html`<form method="post" action="${planPath(t.id, p.id)}/accept"><input type="hidden" name="csrf" value="${v.csrf}" /><button${primary(v, "choose")} type="submit">Choose ${p.letter ?? ""} · ${optionLabel(p)}</button></form>
-<p class="small muted">${v.noMail ? "Everyone in it sees the result here." : "Choosing emails everyone in it the result."} You'll have a minute to undo it.</p>`;
+<p class="small muted">${v.noMail ? "Everyone asked sees the result here." : "Choosing emails everyone asked the result."} You'll have a minute to undo it.</p>`;
 }
 
 /**
  * rc73: what the organizer can do about who hasn't answered every option on the table. By
  * email, a reminder to those of them whose last link is over an hour old, at most once a day;
  * or from when, and why not now. With no email, a line to paste. Null when there is nobody to
- * remind, or before the question went out (Email vote links, or their own links, do that).
+ * remind, or before the question went out (Email answer links, or their own links, do that).
  */
 type Nudge =
   | { readonly kind: "email"; readonly people: readonly ThreadMember[] }
@@ -855,7 +857,7 @@ function history(v: View): Html {
     const ans = baseOf(v, p);
     entries.push({
       at: p.sentAt,
-      text: `${v.nameOf(p.authorId)} put “${p.name}” on the table${ans === null ? "" : `, answering “${ans.name}”`}.`,
+      text: `${v.nameOf(p.authorId)} ${ans === null ? `asked about “${p.name}”` : `suggested “${p.name}”, answering “${ans.name}”`}.`,
     });
     if (p.decidedAt === null) continue;
     if (p.status === "accepted")
@@ -864,13 +866,13 @@ function history(v: View): Html {
         text:
           p.decidedBy === null
             ? `Both said yes to “${p.name}”: ${p.events.length} event${p.events.length > 1 ? "s" : ""} now agreed.`
-            : `${v.nameOf(p.decidedBy)} accepted “${p.name}”: ${p.events.length} event${p.events.length > 1 ? "s" : ""} now agreed.`,
+            : `${v.nameOf(p.decidedBy)} chose “${p.name}”: ${p.events.length} event${p.events.length > 1 ? "s" : ""} now agreed.`,
       });
     if (p.status === "replaced") {
       const by = v.plans.find((x) => x.id === p.replacedBy);
       entries.push({
         at: p.decidedAt,
-        text: `“${p.name}” was replaced: “${by?.name ?? "another plan"}” settled the same time.`,
+        text: `“${p.name}” was replaced: “${by?.name ?? "another one"}” settled the same time.`,
       });
     }
     if (p.status === "withdrawn")
@@ -953,13 +955,13 @@ ${shareBox("Message to paste", pasteMessage(v, v.sharedUrl))}${SHARE_BUTTONS}
 <p class="muted small">It's shown only now. Lost it? Make a new one — the old one then stops working.</p>`;
   const live =
     v.shareUntil === null
-      ? html`<p class="muted small">One link for the whole chat: anyone with it can vote, signed in or not. Once you share it, you decide which time it is.</p>
+      ? html`<p class="muted small">One link for the whole chat: anyone with it can answer, signed in or not. Once you share it, you decide which time it is.</p>
 <form method="post" action="${here}">${csrf}<button${primary(v, "share")} type="submit">Share a link</button></form>`
-      : html`<p class="muted small">Anyone with the link can vote until ${dayLabel(v.shareUntil.slice(0, 10))}, or until you decide.</p>
+      : html`<p class="muted small">Anyone with the link can answer until ${dayLabel(v.shareUntil.slice(0, 10))}, or until you decide.</p>
 <div class="row"><form method="post" action="${here}">${csrf}<button type="submit">New link</button></form><form method="post" action="${here}/off">${csrf}<button class="link" type="submit">Turn the link off</button></form></div>`;
   const alone =
     v.access.members.length === 1
-      ? html`<p><strong>Nobody's in this yet.</strong> Share a link in your group chat: whoever opens it can vote.</p>`
+      ? html`<p><strong>Nobody has been asked yet.</strong> Share a link in your group chat: whoever opens it can answer.</p>`
       : "";
   return html`<section class="share" id="share"><h3 class="group-h">Share in a group chat</h3>${alone}${fresh}${live}</section>`;
 }
@@ -975,8 +977,8 @@ function verifyThreadForm(v: View): Html {
   return html`<details class="wd-verify"><summary>Verify answers here</summary>
 <form method="post" action="${threadPath(v.access.thread.id)}/verify">
   <input type="hidden" name="csrf" value="${v.csrf}" />
-  <p>From then on a vote counts only from a link sent to that person's own address, or signed in. Nobody can copy a vote link, links already copied stop working, and the shared link is turned off: anyone who joined by it stays listed and can't answer any more.</p>
-  <p>Everyone in it then sees each person's email address, not only their name, and nobody removes anyone else. What it agrees is verified too. Turning it off again will need everyone in it to agree.</p>
+  <p>From then on an answer counts only from a link sent to that person's own address, or signed in. Nobody can copy an answer link, links already copied stop working, and the shared link is turned off: anyone who joined by it stays listed and can't answer any more.</p>
+  <p>Everyone asked then sees each person's email address, not only their name, and nobody removes anyone else. What is decided here is verified too. Turning it off again will need everyone asked to agree.</p>
   <p><button type="submit">Verify answers here</button></p>
 </form></details>`;
 }
@@ -990,7 +992,7 @@ function threadRequestSection(v: View): Html | string {
   if (open !== undefined) {
     const mine = open.answers.find((a) => a.personId === v.access.personId);
     return html`<section class="wd-agree"><h3 class="group-h">Everyone agrees?</h3>
-<p><strong>${v.nameOf(open.askedById ?? "")}</strong> asks everyone in it to agree to <strong>stop verifying answers here</strong>. It happens only if everyone says yes; one "no", or not answering by ${instant(v, open.expiresAt)}, keeps it as it is.</p>
+<p><strong>${v.nameOf(open.askedById ?? "")}</strong> asks all of you to agree to <strong>stop verifying answers here</strong>. It happens only if everyone says yes; one "no", or not answering by ${instant(v, open.expiresAt)}, keeps it as it is.</p>
 <p class="muted small">Yes so far: ${open.answers
       .filter((a) => a.answer === "yes")
       .map((a) => v.nameOf(a.personId))
@@ -1004,7 +1006,7 @@ ${
   }
   if (t.verifiedAt === null) return "";
   return html`<details class="wd-agree"><summary>Ask everyone to agree</summary>
-<p class="small">Answers here are verified, so turning that off needs everyone in it to say yes, by their own email or signed in. Each is asked by email and has 14 days.</p>
+<p class="small">Answers here are verified, so turning that off needs everyone asked to say yes, by their own email or signed in. Each is asked by email and has 14 days.</p>
 <form method="post" action="${threadPath(t.id)}/ask"><input type="hidden" name="csrf" value="${v.csrf}" /><button type="submit">Stop verifying answers</button></form>
 </details>`;
 }
@@ -1063,21 +1065,31 @@ export function chosenPlan(h: HeldAction): string | null {
   return h.kind === "choose" ? (chooseArgs.safeParse(h.args).data?.planId ?? null) : null;
 }
 
-/** Where the question stands for this viewer (rc50): Decided only for their own waiting choice. */
-function stepLine(v: View): Html {
-  return statusLine(
-    questionStep(
-      v.plans,
-      v.held.some((h) => h.kind === "choose" && h.outcome === null),
-    ),
+/**
+ * Where the question stands for this viewer (rc50): Decided only for their own waiting choice.
+ * The steps are the organizer's (rc73), and In calendars is said only while something decided
+ * (`entries`, theirs) is on for them.
+ */
+function stepLine(
+  v: View,
+  entries: readonly FeedEntry[] = v.decided,
+  gone: number = goneSince(v.plans, v.access.personId),
+): Html {
+  const organizes = v.access.thread.organizerId === v.access.personId;
+  const step = questionStep(
+    v.plans,
+    v.held.some((h) => h.kind === "choose" && h.outcome === null),
   );
+  if (step === "in_calendars" && nothingOn(entries, gone)) return askedLine("cancelled");
+  const theirs = step !== "in_calendars" || entries.some((e) => e.status === "scheduled");
+  return organizes && theirs ? statusLine(step) : askedLine(step);
 }
 
 /** What a held action is called on the page, as "<what> — in about a minute". */
 function heldWhat(v: View, h: HeldAction): string {
   switch (h.kind) {
     case "vote_links":
-      return "Emailing vote links";
+      return "Emailing answer links";
     case "remind":
       return "Emailing a reminder";
     case "choose": {
@@ -1118,7 +1130,12 @@ function decidedLead(v: View): Html | null {
   const ids = new Set(last.events.map((e) => e.canonicalEventId));
   const entries = v.decided.filter((e) => ids.has(e.id));
   const gone = goneSince([last], v.access.personId);
-  return html`${nothingOn(entries, gone) ? "" : stepLine(v)}${decidedLines(entries, gone, (id) => `${EVENTS_PATH}/${id}`, v.several) ?? ""}`;
+  const lines = decidedLines(entries, gone, (id) => `${EVENTS_PATH}/${id}`, v.several);
+  // The lead says Decided, or Cancelled, itself: only the organizer's step is said beside it.
+  const said =
+    lines !== null &&
+    (nothingOn(entries, gone) || v.access.thread.organizerId !== v.access.personId);
+  return html`${said ? "" : stepLine(v, entries, gone)}${lines ?? ""}`;
 }
 
 function threadPage(
@@ -1151,8 +1168,11 @@ function threadPage(
   const times = [...v.decided, ...timesOf(onTable, t.tzid), ...drawn(v, model, blocks)];
   const shown = showing(v, times);
   const groups: [string, Plan[]][] = [
-    ["On the table", onTable.slice().reverse()],
-    ["Accepted", v.plans.filter((p) => p.status === "accepted").reverse()],
+    [
+      timesWord(onTable.map((p) => p.events)) === "times" ? "Times" : "Options",
+      onTable.slice().reverse(),
+    ],
+    ["Chosen", v.plans.filter((p) => p.status === "accepted").reverse()],
     [
       "Replaced or withdrawn",
       v.plans.filter((p) => p.status === "replaced" || p.status === "withdrawn").reverse(),
@@ -1183,7 +1203,7 @@ ${
       // rc73: beside a question that is out or decided, a quiet way to suggest something else.
       v.draft === null
         ? main === "propose"
-          ? startForm(v, "Propose a plan", { primary: true })
+          ? startForm(v, "Suggest a plan", { primary: true })
           : startForm(v, "Suggest something else", { quiet: true })
         : html`<a${main === "propose" ? html` class="btn primary"` : ""} href="${draftPath(t.id)}">Back to your draft</a>`
     }${
@@ -1197,7 +1217,7 @@ ${
       // rc73: for the first time; from then on, a reminder to who hasn't answered.
       v.linked.size === 0 &&
       !v.held.some((h) => h.kind === "vote_links" && h.takenAt === null)
-        ? html`<form method="post" action="${threadPath(t.id)}/links"><input type="hidden" name="csrf" value="${v.csrf}" /><button${primary(v, "send")} type="submit">Email vote links</button></form>`
+        ? html`<form method="post" action="${threadPath(t.id)}/links"><input type="hidden" name="csrf" value="${v.csrf}" /><button${primary(v, "send")} type="submit">Email answer links</button></form>`
         : ""
     }</div>
 ${notice === null ? "" : html`<p class="notice">${notice}</p>`}
@@ -1212,7 +1232,7 @@ ${groups.map(([title, ps]) =>
   ps.length === 0 ? "" : html`<h3 class="group-h">${title}</h3>${ps.map((p) => planRow(v, p))}`,
 )}
 <h3 class="group-h">What is agreed</h3>
-${v.agreed.length === 0 ? html`<p class="muted small">Nothing yet. A plan's events land here once it is accepted, and in everyone's events.</p>` : ""}
+${v.agreed.length === 0 ? html`<p class="muted small">Nothing yet. What is decided shows here, and in everyone's events.</p>` : ""}
 ${
   v.agreed.length === 0
     ? ""
@@ -1288,7 +1308,7 @@ function header(
   const like = !isDraft && base !== null && likeBase(focus, base);
   const word = isDraft ? (focus.restOf ? "the rest of" : "changes to") : like ? "like" : "answers";
   const l2 = opts.seeing
-    ? html`<span>${like ? "Showing the option this is like." : "Showing the plan this answers."}</span> <a href="${opts.here}">Back to ${isDraft ? "your draft" : focus.letter}</a>`
+    ? html`<span>${like ? "Showing the one this is like." : "Showing the one this answers."}</span> <a href="${opts.here}">Back to ${isDraft ? "your draft" : focus.letter}</a>`
     : html`<span>${base === null ? "compared with what is agreed" : `${word} ${base.letter} · ${v.nameOf(base.authorId)}: ${base.name}`}</span>${statusBadge(focus)}`;
   const all = model.lines.filter((l) => l.kind !== "warn" && l.primary);
   const settled = model.settled > 0 ? ", apart from what is agreed since" : "";
@@ -1333,7 +1353,7 @@ function suggestForm(v: View, p: Plan): Html | string {
 <form method="post" action="${planPath(v.access.thread.id, p.id)}/suggest"><input type="hidden" name="csrf" value="${v.csrf}" />
 <p><label>${e.allDay ? "From" : "Starts"} <input type="${kind}" name="start" required value="${e.startLocal}" /></label>
 <label>${e.allDay ? "To (the last day)" : "Ends"} <input type="${kind}" name="end" required value="${end}" /></label></p>
-<p><button type="submit">Suggest it</button> <span class="small muted">It goes on the table next to this one, with your yes.</span></p></form></details>`;
+<p><button type="submit">Suggest it</button> <span class="small muted">It's asked next to this one, with your yes.</span></p></form></details>`;
 }
 
 function planSheet(
@@ -1356,33 +1376,33 @@ function planSheet(
   const sent = q.sent
     ? html`<div class="notice"><p>Sent, with your yes. ${
         decidesByConsensus(v.access)
-          ? "It is accepted once both say yes."
+          ? "It's decided once you both say yes."
           : t.organizerId === v.access.personId
-            ? "You decide once everyone has voted."
-            : `${v.nameOf(t.organizerId)} decides once everyone has voted.`
+            ? "You decide once everyone has answered."
+            : `${v.nameOf(t.organizerId)} decides once everyone has answered.`
       }</p><p class="small">To let them know, paste this where you usually talk:</p>
-${shareBox("Message to paste", html`${t.name}: I've proposed “${p.name}” (${spanText(p.events)}). Have a look: ${link}`, 3)}${SHARE_BUTTONS}</div>`
+${shareBox("Message to paste", html`${t.name}: I've suggested “${p.name}” (${spanText(p.events)}). Have a look: ${link}`, 3)}${SHARE_BUTTONS}</div>`
     : "";
   if (p.status === "accepted")
-    return html`${about}<p class="small muted">${p.decidedBy === null ? "Both said yes to it" : `${v.nameOf(p.decidedBy)} accepted it`}, ${instant(v, p.decidedAt)}. Its events are in everyone's events.</p>`;
+    return html`${about}<p class="small muted">${p.decidedBy === null ? "Both said yes to it" : `${v.nameOf(p.decidedBy)} chose it`}, ${instant(v, p.decidedAt)}. Its events are in everyone's events.</p>`;
   if (p.status === "replaced" || p.status === "withdrawn") {
     const by = v.plans.find((x) => x.id === p.replacedBy);
     return html`${about}<p class="small muted">${
       p.status === "withdrawn"
         ? `Withdrawn by ${v.nameOf(p.authorId)}.`
-        : `Replaced by “${by?.name ?? "another plan"}”, which settled the same time.`
+        : `Replaced by “${by?.name ?? "another one"}”, which settled the same time.`
     }</p>${p.status === "replaced" ? html`<div class="row">${startForm(v, "Plan the rest…", { from: p.id, rest: true, primary: true })}</div>` : ""}`;
   }
   const organizer = !decidesByConsensus(v.access) && t.organizerId === v.access.personId;
   if (q.confirm && organizer) {
-    const notVoted = v.access.members.filter(
+    const notAnswered = v.access.members.filter(
       (m) => !p.votes.some((x) => x.personId === m.personId),
     );
-    return html`${about}<div class="confirm"><p><strong>Accept “${p.name}” as a whole?</strong> ${tally(v, p)}${
-      notVoted.length > 0 ? ` (not yet: ${notVoted.map(memberName).join(", ")})` : ""
-    }. Other plans for the same time are replaced by it.</p>
-<p class="small">${v.noMail ? "Everyone in it sees the result here." : "Accepting emails everyone in it the result."} You'll have a minute to undo it.</p>
-<div class="row"><form method="post" action="${here}/accept">${csrf}<button class="primary" type="submit">${v.noMail ? "Yes, accept it" : "Yes, accept and email everyone"}</button></form><a class="btn" href="${here}">Cancel</a></div></div>`;
+    return html`${about}<div class="confirm"><p><strong>Choose “${p.name}”${p.events.length > 1 ? " as a whole" : ""}?</strong> ${tally(v, p)}${
+      notAnswered.length > 0 ? ` (not yet: ${notAnswered.map(memberName).join(", ")})` : ""
+    }. Anything else asked for the same time is replaced by it.</p>
+<p class="small">${v.noMail ? "Everyone asked sees the result here." : "Choosing emails everyone asked the result."} You'll have a minute to undo it.</p>
+<div class="row"><form method="post" action="${here}/accept">${csrf}<button class="primary" type="submit">${v.noMail ? "Yes, choose it" : "Yes, choose it and email everyone"}</button></form><a class="btn" href="${here}">Cancel</a></div></div>`;
   }
   // rc46: each tap is saved; your answer tapped again takes it back. In a pair, a yes the
   // other has given already agrees the time, and the button says so.
@@ -1404,12 +1424,12 @@ ${shareBox("Message to paste", html`${t.name}: I've proposed “${p.name}” (${
         ? html`<p class="small"><strong class="attn">Not answered</strong></p>`
         : html`<p class="small muted">Saved: ${ANSWER_WORD[mine]}. Tap it again to take it back.</p>`;
   return html`${sent}${about}${busyClash(p.events, true)}
-<form method="post" action="${here}/vote">${csrf}<div class="seg answer" role="group" aria-label="Your vote">${voteButton("yes", "Yes")}${voteButton("ifneedbe", "If need be")}${voteButton("no", "No")}</div>${state}${agreesLine}</form>
+<form method="post" action="${here}/vote">${csrf}<div class="seg answer" role="group" aria-label="Your answer">${voteButton("yes", "Yes")}${voteButton("ifneedbe", "If need be")}${voteButton("no", "No")}</div>${state}${agreesLine}</form>
 <details class="suggest"><summary>Add a note</summary><form method="post" action="${threadPath(t.id)}/notes">${csrf}<input type="hidden" name="back" value="${p.id}" />
 <p><textarea name="note" rows="2" maxlength="500" class="wide" aria-label="Note" placeholder="Thursday's bad next week"></textarea></p>
-<p><button type="submit">Add it</button> <span class="small muted">Everyone in it sees it, on the days on the table.</span></p></form></details>
+<p><button type="submit">Add it</button> <span class="small muted">Everyone asked sees it, on the days asked about.</span></p></form></details>
 ${suggestForm(v, p)}
-<div class="spread"><div class="row">${organizer ? html`<a class="btn primary" href="${here}?confirm=1">Accept…</a>` : ""}${startForm(
+<div class="spread"><div class="row">${organizer ? html`<a class="btn primary" href="${here}?confirm=1">Choose…</a>` : ""}${startForm(
     v,
     p.authorId === v.access.personId ? "Change it…" : "Suggest changes…",
     { from: p.id },
@@ -1640,7 +1660,7 @@ ${on(v.agreed).map(
 <a class="btn" href="${here}?add=${day}&kind=days"><span>+</span><span>Whole days from here</span></a></div>`;
   }
   return html`${err}<p class="small muted">Tap a day to add an event there; tap an event to change it.${
-    base === null ? "" : ` “See ${base.letter}” shows the plan you are answering.`
+    base === null ? "" : ` “See ${base.letter}” shows the one you are answering.`
   }</p>
 <form method="post" action="${here}/details" class="ed">${csrf}
 <input class="wide" name="name" value="${d.name}" placeholder="Name it (optional), e.g. First week only" aria-label="Name of the plan" maxlength="120" />
@@ -1719,7 +1739,7 @@ async function newThreadForm(
 ): Promise<Html> {
   const groups = await listGroupsFor(deps.storage, me.personId);
   return html`${PLAN_STYLE}<div class="pl"><h1>Start planning</h1>
-<p class="muted">Name what you are planning, and who plans it with you. With two of you, a plan is accepted when you both say yes; with more, you decide after everyone has voted.</p>
+<p class="muted">Name what you are planning, and who plans it with you. With two of you, a plan is decided when you both say yes; with more, you decide after everyone has answered.</p>
 ${error === null ? "" : html`<p class="error">${error}</p>`}
 <form method="post" action="${PLANS_PATH}" class="ed">
 <input type="hidden" name="csrf" value="${me.csrfToken}" />
@@ -1788,7 +1808,7 @@ function readEvent(form: Record<string, unknown>): PlanEventInput {
 export function registerPlanRoutes(app: Hono<AppEnv>, deps: PlanRouteDeps): void {
   const notFound = (c: Context<AppEnv>) =>
     c.html(
-      page(c, "Not found", html`<h1>Not found</h1><p><a href="${PLANS_PATH}">Your plans</a></p>`),
+      page(c, "Not found", html`<h1>Not found</h1><p><a href="${PLANS_PATH}">Your events</a></p>`),
       404,
     );
 
@@ -1920,7 +1940,7 @@ export function registerPlanRoutes(app: Hono<AppEnv>, deps: PlanRouteDeps): void
       { kind: "thread", id },
       me,
       `${threadPath(id)}/me`,
-      "plan",
+      "question",
     );
     const own =
       access.thread.verifiedAt !== null
@@ -1930,13 +1950,14 @@ export function registerPlanRoutes(app: Hono<AppEnv>, deps: PlanRouteDeps): void
             hidden: { csrf: me.csrfToken },
             on: access.members.find((m) => m.personId === access.personId)?.ownAnswersOnly === true,
             where: "here",
+            noMail: deps.noMail === true,
           });
     return c.html(
       page(
         c,
         access.thread.name,
         html`${threadPage(v, DAY.test(day) ? day : null, { asked, took: readTook(c.req.query("took")) }, notice)}${appearance}${own}
-<p class="muted"><a href="${threadPath(id)}/leave">Leave this plan</a></p>`,
+<p class="muted"><a href="${threadPath(id)}/leave">Leave this question</a></p>`,
       ),
       status,
     );
@@ -1995,7 +2016,7 @@ export function registerPlanRoutes(app: Hono<AppEnv>, deps: PlanRouteDeps): void
         body: str(r.form, "note"),
         now: deps.now(),
       });
-      if (added.kind === "closed") return again("Nothing is on the table to note against.", 409);
+      if (added.kind === "closed") return again("There's nothing to add a note to right now.", 409);
     } catch (err) {
       const message = problem(err);
       if (message === null) throw err;
@@ -2010,7 +2031,7 @@ export function registerPlanRoutes(app: Hono<AppEnv>, deps: PlanRouteDeps): void
     const r = await posting(c);
     if (r instanceof Response) return r;
     if (r.access.thread.organizerId !== r.access.personId)
-      return renderThread(c, r.access, r.me, "Only the organizer sends vote links.", 403);
+      return renderThread(c, r.access, r.me, "Only the organizer sends answer links.", 403);
     // rc60: the button isn't offered; a POST anyway holds nothing.
     if (deps.noMail === true)
       return renderThread(
@@ -2024,7 +2045,7 @@ export function registerPlanRoutes(app: Hono<AppEnv>, deps: PlanRouteDeps): void
       (p) => p.status === "on_table",
     );
     if (onTable.length === 0)
-      return renderThread(c, r.access, r.me, "Nothing is on the table to vote on.", 409);
+      return renderThread(c, r.access, r.me, "There's nothing to answer here right now.", 409);
     await holdAction(deps.storage, {
       actorId: r.access.personId,
       threadId: r.access.thread.id,
@@ -2088,7 +2109,7 @@ export function registerPlanRoutes(app: Hono<AppEnv>, deps: PlanRouteDeps): void
     if (issued.kind === "forbidden")
       return renderThread(c, r.access, r.me, "Only the organizer shares a link.", 403);
     if (issued.kind === "closed")
-      return renderThread(c, r.access, r.me, "Nothing is on the table to vote on.", 409);
+      return renderThread(c, r.access, r.me, "There's nothing to answer here right now.", 409);
     if (issued.kind === "verified")
       return renderThread(
         c,
@@ -2137,9 +2158,9 @@ export function registerPlanRoutes(app: Hono<AppEnv>, deps: PlanRouteDeps): void
       copy: true,
     });
     if (issued.kind === "forbidden")
-      return renderThread(c, r.access, r.me, "Only the organizer copies vote links.", 403);
+      return renderThread(c, r.access, r.me, "Only the organizer copies answer links.", 403);
     if (issued.kind === "closed")
-      return renderThread(c, r.access, r.me, "Nothing is on the table to vote on.", 409);
+      return renderThread(c, r.access, r.me, "There's nothing to answer here right now.", 409);
     const link = issued.links.find((l) => l.personId === personId);
     const member = r.access.members.find((m) => m.personId === personId);
     if (link === undefined || member === undefined)
@@ -2169,9 +2190,9 @@ export function registerPlanRoutes(app: Hono<AppEnv>, deps: PlanRouteDeps): void
       missing: true,
     });
     if (issued.kind === "forbidden")
-      return renderThread(c, r.access, r.me, "Only the organizer copies vote links.", 403);
+      return renderThread(c, r.access, r.me, "Only the organizer copies answer links.", 403);
     if (issued.kind === "closed")
-      return renderThread(c, r.access, r.me, "Nothing is on the table to vote on.", 409);
+      return renderThread(c, r.access, r.me, "There's nothing to answer here right now.", 409);
     sensitive(c);
     return renderThread(c, r.access, r.me, null, 200, null, {
       urls: new Map(
@@ -2220,12 +2241,12 @@ export function registerPlanRoutes(app: Hono<AppEnv>, deps: PlanRouteDeps): void
         c,
         "Leave",
         html`<h1>Leave “${access.thread.name}”?</h1>
-<p>Your drafts, votes and notes here go, and plans of yours still on the table are withdrawn. What was agreed stays: those are ordinary events now.</p>
+<p>Your drafts, answers and notes here go, and whatever you asked or suggested that isn't decided yet is withdrawn. What was agreed stays: those are ordinary events now.</p>
 ${
   others === 0
-    ? html`<p class="error">You're the last one planning here, so leaving deletes it.</p>`
+    ? html`<p class="error">You're the last one here, so leaving deletes it.</p>`
     : access.thread.organizerId === me.personId
-      ? html`<p>Someone else will organize it: whoever has been in it longest.</p>`
+      ? html`<p>Someone else will organize it: whoever has been here longest.</p>`
       : ""
 }
 <form method="post" action="${threadPath(id)}/leave">
@@ -2389,7 +2410,7 @@ ${
           page(
             c,
             "You have a draft",
-            html`${PLAN_STYLE}<div class="pl"><div class="confirm"><p><strong>You have an unsent draft.</strong> Start over ${from === "" ? "with a blank plan" : "from this plan"} instead?</p>
+            html`${PLAN_STYLE}<div class="pl"><div class="confirm"><p><strong>You have an unsent draft.</strong> Start over ${from === "" ? "with a blank plan" : "from this one"} instead?</p>
 <div class="row"><form method="post" action="${threadPath(t)}/drafts"><input type="hidden" name="csrf" value="${r.me.csrfToken}" />${
               from === "" ? "" : html`<input type="hidden" name="from" value="${from}" />`
             }${rest ? html`<input type="hidden" name="rest" value="1" />` : ""}<input type="hidden" name="replace" value="1" /><button class="primary" type="submit">Start over</button></form>
@@ -2421,7 +2442,7 @@ ${
       const p = v.plans.find((x) => x.id === planId);
       if (p === undefined) return notFound(c);
       return c.html(
-        page(c, p.name, planPage(v, p, planQuery(c), deps, "This plan is no longer on the table.")),
+        page(c, p.name, planPage(v, p, planQuery(c), deps, "This isn't being asked any more.")),
         409,
       );
     }
@@ -2446,7 +2467,7 @@ ${
       const p = v.plans.find((x) => x.id === planId);
       if (p === undefined) return notFound(c);
       return c.html(
-        page(c, p.name, planPage(v, p, planQuery(c), deps, "This plan is no longer on the table.")),
+        page(c, p.name, planPage(v, p, planQuery(c), deps, "This isn't being asked any more.")),
         409,
       );
     }
@@ -2478,8 +2499,8 @@ ${
         return c.redirect(`${planPath(r.access.thread.id, result.planId)}?sent=1`, 303);
       return again(
         result.kind === "same"
-          ? "That time is already on the table."
-          : "This plan is no longer on the table.",
+          ? "That time is already being asked."
+          : "This isn't being asked any more.",
         409,
       );
     } catch (err) {
@@ -2510,9 +2531,7 @@ ${
             p,
             planQuery(c),
             deps,
-            organizer
-              ? "This plan is no longer on the table."
-              : "Only the organizer accepts a plan here.",
+            organizer ? "This isn't being asked any more." : "Only the organizer chooses here.",
           ),
         ),
         organizer ? 409 : 403,
@@ -2687,11 +2706,11 @@ export function voteLinksRunner(deps: PlanRouteDeps, reminder = false): HeldRunn
   return async ({ actorId, threadId, now }) => {
     const access =
       threadId === null ? null : await findThreadForMember(deps.storage, threadId, actorId);
-    if (access === null) return "You're no longer in this plan, so nobody was emailed.";
+    if (access === null) return "You're no longer in this question, so nobody was emailed.";
     const issued = await issueVoteLinks(deps.storage, access, { now, unanswered: reminder });
     if (issued.kind === "forbidden")
       return "You're no longer the organizer here, so nobody was emailed.";
-    if (issued.kind === "closed") return "Nothing is on the table any more, so nobody was emailed.";
+    if (issued.kind === "closed") return "Nothing is being asked any more, so nobody was emailed.";
     if (reminder && issued.links.length + issued.throttled === 0)
       return "Everyone has answered meanwhile, so nobody was emailed.";
     const me = access.members.find((m) => m.personId === access.personId);
@@ -2770,14 +2789,14 @@ export function chooseRunner(deps: PlanRouteDeps): HeldRunner {
         ? null
         : await findThreadForMember(deps.storage, threadId, actorId);
     if (access === null || planId === undefined)
-      return "You're no longer in this plan, so nothing was chosen.";
+      return "You're no longer in this question, so nothing was chosen.";
     const result = await acceptPlan(deps.storage, access, { planId, now });
     if (result.kind === "forbidden")
       return "You're no longer the one who decides here, so nothing was chosen.";
     if (result.kind !== "accepted")
-      return "That option is no longer on the table, so nothing was chosen.";
+      return "That isn't being asked any more, so nothing was chosen.";
     // rc60: an instance without mail tells nobody by email; the plan's page shows the result.
-    if (deps.noMail === true) return "Chosen. Everyone in it sees the result here.";
+    if (deps.noMail === true) return "Chosen. Everyone asked sees the result here.";
     const mailed = await sendResultMail(deps, access, { planId, how: "chose" });
     return [
       `Chosen. Emailed ${mailed.sent} ${mailed.sent === 1 ? "person" : "people"} the result.`,
