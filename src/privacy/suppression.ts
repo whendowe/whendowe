@@ -585,7 +585,7 @@ export async function mailTrailOf(
 
 const UNSENT_WHAT: Record<UnsentWhat, string> = {
   answer_link: "An answer link",
-  vote_link: "A vote link",
+  vote_link: "An answer link",
   request: "A request to agree",
   result: "The email saying what was agreed",
 };

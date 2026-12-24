@@ -761,7 +761,7 @@ async function invitees(
     const email = c.kind === "email" ? c.value : addresses.get(c.value);
     if (email === undefined)
       throw new PollInputError(
-        "Someone chosen is no longer someone you share a group, event or thread with: remove them first.",
+        "Someone chosen is no longer someone you share a group, event or question with: remove them first.",
       );
     return {
       email,
@@ -786,9 +786,9 @@ const leadAlone = (noMail: boolean) =>
 const leadFor = (m: GroupMembership) =>
   `Everyone in ${m.group.name} takes part, on their usual terms. Add anyone else here.`;
 const pollAlone = (noMail: boolean) =>
-  `Who are you finding a time with? Add them here and they vote from ${noMail ? "a link you copy for them" : "an emailed link"}, no account needed — or leave this empty and share one link in your group chat.`;
+  `Who are you finding a time with? Add them here and they answer from ${noMail ? "a link you copy for them" : "an emailed link"}, no account needed — or leave this empty and share one link in your group chat.`;
 const pollLeadFor = (m: GroupMembership) =>
-  `Everyone in ${m.group.name} who sees what the group plans votes; anyone who sees only busy time gets the result. Add anyone else here.`;
+  `Everyone in ${m.group.name} who sees the group's events is asked; anyone who sees only busy time gets the result. Add anyone else here.`;
 
 const EMPTY: FormValues = {
   title: "",
@@ -940,7 +940,7 @@ ${button(event.id, "acknowledge", csrf, again ? "I've seen the change" : "Seen i
   }
   const organizer: Html[] = [];
   if (event.status === "proposed" && event.ownerId === me) {
-    organizer.push(button(event.id, "withdraw", csrf, "Withdraw the proposal"));
+    organizer.push(button(event.id, "withdraw", csrf, "Withdraw it"));
   }
   if (participation.editTier === "edit" && event.status === "scheduled") {
     organizer.push(button(event.id, "cancel", csrf, "Cancel the event"));
@@ -998,10 +998,10 @@ function pollForm(
   <p><label>Where<br /><input name="location" maxlength="500" value="${v.location}" style="width:100%" /></label></p>
   <p><label>Time zone<br /><input id="tzid" name="tzid" list="zones" value="${v.tzid}" placeholder="Europe/Prague" /></label></p>
   ${zoneOptions()}
-  <h2>Options</h2>
+  <h2>Times</h2>
   <div data-picker-plain>
-  <p><label><input type="checkbox" name="allDay" ${v.allDay ? html`checked` : ""} /> All-day options</label></p>
-  <p class="muted">One time asks who's in; a few let people choose. Leave the rows you don't need empty. For all-day options, "ends" is the last day.</p>
+  <p><label><input type="checkbox" name="allDay" ${v.allDay ? html`checked` : ""} /> All day</label></p>
+  <p class="muted">One time asks who's in; a few let people choose. Leave the rows you don't need empty. For whole days, "ends" is the last day.</p>
   ${slots.map(
     (
       slot,
@@ -1010,9 +1010,9 @@ function pollForm(
   <label>Ends <input type="datetime-local" name="end_${i}" value="${slot.end}" /></label></p>`,
   )}
   </div>
-  <p><label>Notes <span class="muted">(everyone in the poll sees these)</span><br /><textarea name="description" rows="3" style="width:100%">${v.description}</textarea></label></p>
+  <p><label>Notes <span class="muted">(everyone asked sees these)</span><br /><textarea name="description" rows="3" style="width:100%">${v.description}</textarea></label></p>
   ${people}
-  <p><button type="submit">Start the poll</button></p>
+  <p><button type="submit">Ask</button></p>
 </form>
 ${ZONE_GUESS}
 ${pickerAssets()}`;
@@ -1055,7 +1055,7 @@ function toPollInput(v: PollFormValues) {
 function editHeading(proposing: boolean): Html {
   return proposing
     ? html`<h1>Propose a change</h1>
-<p class="muted">Nothing changes yet: someone who can edit this event will accept or turn down your proposal.</p>`
+<p class="muted">Nothing changes yet: someone who can edit this event will accept it or turn it down.</p>`
     : html`<h1>Edit event</h1>`;
 }
 
@@ -1109,11 +1109,11 @@ ${button(event.id, "proposal", csrf, "Accept", { proposal: p.id, decision: "acce
     if (status === "pending") {
       own = html`<p>You proposed a change — waiting for someone who can edit to accept it.</p>
 ${mine.change === null ? "" : changeList(event, vis, mine.change)}
-${button(event.id, "proposal/withdraw", csrf, "Withdraw my proposal", { proposal: mine.id })}`;
+${button(event.id, "proposal/withdraw", csrf, "Withdraw my change", { proposal: mine.id })}`;
     } else if (status !== "withdrawn") {
       const by =
         status === "superseded" || mine.decidedBy === null ? "" : ` by ${mine.decidedBy.name}`;
-      own = html`<p class="muted">Your proposal ${OUTCOME[status]}${by}.</p>`;
+      own = html`<p class="muted">Your change ${OUTCOME[status]}${by}.</p>`;
     }
   }
   if (forEditor.length === 0 && own === "") return "";
@@ -1245,7 +1245,7 @@ export function verifiedField(
   /** Why this account may not turn verifying on (verifyRefusal); if so, the box shows disabled. */
   refusal: string | null = null,
 ): Html {
-  const these = what === "event" ? "Events" : what === "poll" ? "Polls" : "Plans";
+  const these = what === "event" ? "Events" : "Questions";
   if (groupDefault)
     return html`<p class="muted">${these} from this group are verified: answers count only from each person's own email, or signed in.</p>`;
   if (refusal !== null)
@@ -1357,7 +1357,7 @@ function historyEntry(
     h.revision === 1
       ? "created it"
       : h.proposedBy !== null
-        ? `accepted ${h.proposedBy.name}'s proposal: ${words}`
+        ? `accepted ${h.proposedBy.name}'s change: ${words}`
         : h.source === "inbound_sync"
           ? `changed it in Google: ${words}` // rc53: taken in from their calendar
           : words
@@ -1908,7 +1908,7 @@ ${eventForm(`/groups/${membership.group.id}/events`, csrf, form.values, "", erro
         page(
           c,
           "Not now",
-          html`<h1>Changes can't be proposed right now</h1><p>Only a scheduled event takes proposals. <a href="${EVENTS_PATH}/${access.event.id}">Back to the event</a></p>`,
+          html`<h1>Changes can't be proposed right now</h1><p>Only an event that's on can be changed. <a href="${EVENTS_PATH}/${access.event.id}">Back to the event</a></p>`,
         ),
         409,
       );
@@ -1929,7 +1929,7 @@ ${eventForm(`/groups/${membership.group.id}/events`, csrf, form.values, "", erro
         canSee(vis, "title") ? `Edit ${event.title}` : "Edit",
         html`<p><a href="${EVENTS_PATH}/${event.id}">← ${titleFor(event, access.participation)}</a></p>
 ${editHeading(proposing)}
-${eventForm(`${EVENTS_PATH}/${event.id}`, me.csrfToken, valuesFrom(event), html`<input type="hidden" name="revision" value="${event.revision}" />`, null, proposing ? "Send proposal" : "Save", vis, "", event.id)}`,
+${eventForm(`${EVENTS_PATH}/${event.id}`, me.csrfToken, valuesFrom(event), html`<input type="hidden" name="revision" value="${event.revision}" />`, null, proposing ? "Propose this change" : "Save", vis, "", event.id)}`,
       ),
     );
   });
@@ -1952,7 +1952,7 @@ ${eventForm(`${EVENTS_PATH}/${event.id}`, me.csrfToken, valuesFrom(event), html`
         c,
         canSee(vis, "title") ? `Edit ${access.event.title}` : "Edit",
         html`${editHeading(proposing)}
-${eventForm(`${EVENTS_PATH}/${access.event.id}`, me.csrfToken, v, html`<input type="hidden" name="revision" value="${revision}" />`, error, proposing ? "Send proposal" : "Save", vis, "", access.event.id)}`,
+${eventForm(`${EVENTS_PATH}/${access.event.id}`, me.csrfToken, v, html`<input type="hidden" name="revision" value="${revision}" />`, error, proposing ? "Propose this change" : "Save", vis, "", access.event.id)}`,
       );
 
     let result: Awaited<ReturnType<typeof editEvent>> | Awaited<ReturnType<typeof proposeChange>>;
@@ -1980,7 +1980,7 @@ ${eventForm(`${EVENTS_PATH}/${access.event.id}`, me.csrfToken, v, html`<input ty
         return c.html(page(c, "Not allowed", html`<h1>You can't edit this event</h1>`), 403);
       case "closed":
         return c.html(
-          await eventPage(c, deps, access, me.csrfToken, "Only a scheduled event takes proposals."),
+          await eventPage(c, deps, access, me.csrfToken, "Only an event that's on can be changed."),
           409,
         );
       case "limit":
@@ -2163,7 +2163,7 @@ ${pollForm(`/groups/${membership.group.id}/polls`, csrf, values, error, html`${a
       confirmPage(
         c,
         `Leave “${titleOf(access)}”?`,
-        html`<p>Your answers, votes and notes here go, and it leaves your events. What you changed stays in its history under your name.</p>${
+        html`<p>Your answers and notes here go, and it leaves your events. What you changed stays in its history under your name.</p>${
           lastEditor
             ? html`<p class="error">Nobody else can edit it, so leaving deletes it${
                 after.people > 0
@@ -2871,6 +2871,7 @@ ${pollForm(`/groups/${membership.group.id}/polls`, csrf, values, error, html`${a
     type Status = 200 | 409 | 422 | 429 | 503;
     const outcomes: { status: Status; notice: string | null }[] = [];
     const broughtLinks: Html[] = [];
+    const toCopyFor: string[] = [];
     for (const chip of chips) {
       // Someone chosen from the suggestions is named as they are shown, never by address.
       const label =
@@ -2953,10 +2954,8 @@ ${pollForm(`/groups/${membership.group.id}/polls`, csrf, values, error, html`${a
       }
       // rc60: nothing is emailed; their own link is copied from Taking part when wanted.
       if (deps.noMail === true) {
-        outcomes.push({
-          status: 200,
-          notice: `Added ${label}. To ask them, copy their link in Taking part and send it to them.`,
-        });
+        outcomes.push({ status: 200, notice: null });
+        toCopyFor.push(label);
         continue;
       }
       const issued = await issueResponseLinks(deps.storage, access, {
@@ -2991,7 +2990,17 @@ ${pollForm(`/groups/${membership.group.id}/polls`, csrf, values, error, html`${a
         });
       }
     }
-    const notices = outcomes.flatMap((o) => (o.notice === null ? [] : [o.notice]));
+    // One sentence for all of them (rc73), not one each.
+    const copyLinks =
+      toCopyFor.length === 0
+        ? []
+        : [
+            `Added ${together(toCopyFor)}. To ask them, copy ${toCopyFor.length === 1 ? "their link in Taking part and send it to them" : "each one's link in Taking part and send it to them"}.`,
+          ];
+    const notices = [
+      ...copyLinks,
+      ...outcomes.flatMap((o) => (o.notice === null ? [] : [o.notice])),
+    ];
     if (notices.length === 0) return c.redirect(`${EVENTS_PATH}/${access.event.id}#people`, 303);
     const status = outcomes.find((o) => o.status !== 200)?.status ?? 200;
     if (broughtLinks.length > 0) {
@@ -3035,10 +3044,7 @@ ${pollForm(`/groups/${membership.group.id}/polls`, csrf, values, error, html`${a
       case "last_editor":
         return refused("Someone has to be able to edit the event; add another editor first.", 409);
       case "awaited":
-        return refused(
-          "The event is waiting for their agreement. Withdraw the proposal instead.",
-          409,
-        );
+        return refused("The event is waiting for their agreement. Withdraw it instead.", 409);
       case "not_taking_part":
         return refused("They aren't taking part.", 409);
       case "verified":
@@ -3376,9 +3382,9 @@ export function googleNoticeRunner(deps: EventRouteDeps): HeldRunner {
         .map((p) => p.shown.name)
         // Alphabetical: people added in the same instant have no order of their own.
         .sort((a, b) => a.localeCompare(b));
-      subject = `Your change to ${what} is a proposal`;
+      subject = `Your change to ${what} is waiting`;
       text = [
-        `You ${verb} ${what} in Google. It's a proposal now, waiting for ${waitingFor(editors)}.`,
+        `You ${verb} ${what} in Google. It's a proposed change now, waiting for ${waitingFor(editors)}.`,
         "",
         `Until it's accepted, your calendar shows it as it is: ${url}`,
       ].join("\n");

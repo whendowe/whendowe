@@ -270,7 +270,7 @@ async function question(
   const addresses = await knownAddresses(storage, input.authorId, chosen);
   if (chosen.some((id) => !addresses.has(id)))
     throw new PollInputError(
-      "Someone chosen is no longer someone you share a group, event or thread with: remove them first.",
+      "Someone chosen is no longer someone you share a group, event or question with: remove them first.",
     );
   const people = await resolveInvitees(
     storage,
