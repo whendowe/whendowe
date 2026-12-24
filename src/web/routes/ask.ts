@@ -22,7 +22,7 @@ import {
   startAskDraft,
 } from "../../plans/ask.js";
 import type { PlanEventLike } from "../../plans/diff.js";
-import { MAX_OPTION_EVENTS, MAX_OPTIONS, madeLike } from "../../plans/plan.js";
+import { MAX_OPTION_EVENTS, MAX_OPTIONS, madeLike, timesWord } from "../../plans/plan.js";
 import { addDays, colourKey, compareModel, dayLabel, weekBlocks } from "../../plans/weeks.js";
 import { askCountAssets } from "../ask-count.js";
 import { askDragAssets } from "../ask-drag.js";
@@ -430,7 +430,7 @@ function readBack(
   const n = draft.body.options.length;
   const title = draft.body.title.trim();
   if (n === 0)
-    return html`<p class="readback">Tap a day or a time above: each one is an option, A, B, C.</p>`;
+    return html`<p class="readback">Tap a day or a time above: each one is asked about, as A, B, C.</p>`;
   // rc50: one time and nobody to ask is an event, made at once; the button keeps its name.
   if (makes)
     return title === ""
@@ -511,7 +511,7 @@ function daysView(body: AskBody, month: string, today: string): Html {
         here !== undefined
           ? html`<span class="day has${out}" data-day="${key}"><b>${label}</b>${here.map((i) => {
               const g = grips.get(`${key}|${i}`);
-              return html`<a class="letter" href="#o${i}" style="--x:var(--o${i % 8})" aria-label="Option ${LETTERS[i] ?? ""}"${g === undefined ? "" : html` data-grip="${String(i)}:${String(g.j)}" data-ends="${g.ends}" draggable="false"`}>${LETTERS[i] ?? ""}</a>`;
+              return html`<a class="letter" href="#o${i}" style="--x:var(--o${i % 8})" aria-label="${timesWord(body.options) === "times" ? "Time" : "Option"} ${LETTERS[i] ?? ""}"${g === undefined ? "" : html` data-grip="${String(i)}:${String(g.j)}" data-ends="${g.ends}" draggable="false"`}>${LETTERS[i] ?? ""}</a>`;
             })}</span>`
           : body.options.length < MAX_OPTIONS
             ? html`<button class="day${out}${key === today ? " today" : ""}" type="submit" name="act" value="add:${key}" aria-label="Add ${key}" data-day="${key}">${label}</button>`
@@ -591,7 +591,7 @@ function hoursView(body: AskBody, from: string, today: string): Html {
   const letters = (is: readonly number[]) =>
     is.map(
       (i) =>
-        html`<a class="letter" href="#o${i}" style="--x:var(--o${i % 8})" aria-label="Option ${LETTERS[i] ?? ""}">${LETTERS[i] ?? ""}</a>`,
+        html`<a class="letter" href="#o${i}" style="--x:var(--o${i % 8})" aria-label="${timesWord(body.options) === "times" ? "Time" : "Option"} ${LETTERS[i] ?? ""}">${LETTERS[i] ?? ""}</a>`,
     );
   const full = body.options.length >= MAX_OPTIONS;
   // rc47: a timed event's first and last hour on screen carry a grip, for dragging that end.
@@ -644,7 +644,7 @@ function hoursView(body: AskBody, from: string, today: string): Html {
 <div class="hrow head"><span></span>${days.map((day) => html`<span${day === today ? html` class="today"` : ""}>${dayLabel(day)}</span>`)}</div>
 <div class="hrow allday"><span class="hr">all day</span>${days.map((day) => html`<span class="hour${allDay(day).length > 0 ? " has" : ""}">${letters(allDay(day))}</span>`)}</div>
 ${rows}
-<p class="muted small">Earlier or later than ${String(FIRST_HOUR)}:00–${String(LAST_HOUR + 1)}:00: set it in the option below.</p>
+<p class="muted small">Earlier or later than ${String(FIRST_HOUR)}:00–${String(LAST_HOUR + 1)}:00: set it below.</p>
 </div>`;
 }
 
@@ -699,10 +699,10 @@ function hintLine(b: AskBody, view: "days" | "hours"): Html {
   const unit = view === "hours" ? "hour" : "day";
   const any = b.options.some((o) => o.some((e) => drawn(e, b.title) !== null));
   if (!any)
-    return html`<p class="hint">Tap ${view === "hours" ? "an" : "a"} ${unit} to add it as an option.</p>`;
+    return html`<p class="hint">Tap ${view === "hours" ? "an" : "a"} ${unit} to add it.</p>`;
   if (b.options.length >= MAX_OPTIONS)
-    return html`<p class="hint">That's ${String(MAX_OPTIONS)} options, the most: + and adds to one of them.</p>`;
-  return html`<p class="hint">Tap another ${unit} for another option, or + and to add to A.</p>`;
+    return html`<p class="hint">That's ${String(MAX_OPTIONS)} ${timesWord(b.options)}, the most: + and adds to one of them.</p>`;
+  return html`<p class="hint">Tap another ${unit} for another ${timesWord(b.options) === "times" ? "time" : "option"}, or + and to add to A.</p>`;
 }
 
 /**

@@ -28,7 +28,7 @@ import {
 import { nameStep, whatComesNext } from "../after-answer.js";
 import { answerComing, comingPart } from "../coming.js";
 import { type Html, html, PLANS_PATH } from "../layout.js";
-import { busyAssets, busyAttrs, PLAN_STYLE, statusLine } from "../plan-editor.js";
+import { askedLine, busyAssets, busyAttrs, PLAN_STYLE } from "../plan-editor.js";
 import { type AppEnv, page, rejectedPage, type SignedIn, verifyFormCsrf } from "../session.js";
 import { clockLine, zonesOf } from "../whose-clock.js";
 import { clearThisDevice, keepCopy } from "./app-shell.js";
@@ -46,7 +46,6 @@ import {
   linkPage,
   NOT_ASKED,
   noteList,
-  nothingOn,
   questionPreview,
   readAnswers,
   readAsked,
@@ -216,7 +215,7 @@ async function sharePage(
   const lead =
     who.kind === "account"
       ? access === null
-        ? html`<p>You're signed in, so you'll answer as yourself and join this plan.</p>`
+        ? html`<p>You're signed in, so you'll answer as yourself and join this question.</p>`
         : html`<p>Answering as <strong>${mine === undefined ? "you" : memberName(mine)}</strong>.</p>`
       : who.kind === "claim"
         ? html`<div class="row"><p>You're <strong>${mine === undefined ? "" : memberName(mine)}</strong>.</p><form method="post" action="${SHARE_PATH}/forget"><input type="hidden" name="t" value="${token}" />${claimField}<button class="link" type="submit">Not you?</button></form></div>`
@@ -244,7 +243,7 @@ async function sharePage(
           noMail: deps.noMail === true,
         });
   const body = !q.open
-    ? html`${over ?? html`<p><strong>This is decided.</strong> There's nothing to vote on any more.</p>`}${
+    ? html`${over ?? html`<p><strong>This is decided.</strong> There's nothing to answer any more.</p>`}${
         coming === "" ? "" : html`${lead}${coming}`
       }`
     : html`${lead}<form class="stack" method="post" action="${SHARE_PATH}">
@@ -252,14 +251,14 @@ async function sharePage(
   ${who.kind === "account" ? html`<input type="hidden" name="csrf" value="${who.me.csrfToken}" />` : ""}
   ${
     who.kind === "guest"
-      ? html`<p><label>Your name <span class="muted">(everyone in it sees this)</span><br />
+      ? html`<p><label>Your name <span class="muted">(everyone asked sees this)</span><br />
   <input name="name" value="${typed.name}" maxlength="40" autocomplete="off" /></label></p>`
       : ""
   }
   ${answerPart(
     voter,
     s.onTable,
-    html`<p><label>Anything to add? <span class="muted">(optional — everyone in it sees it)</span><br />
+    html`<p><label>Anything to add? <span class="muted">(optional — everyone asked sees it)</span><br />
   <textarea name="note" rows="2" maxlength="500" class="wide"></textarea></label></p>`,
     html`<button type="submit">Add the note</button>`,
     typed.votes,
@@ -278,7 +277,7 @@ async function sharePage(
       ? html`<h2>Keep your answer</h2>
 <form class="stack" method="post" action="${SHARE_PATH}/confirm">
   <input type="hidden" name="t" value="${token}" />${claimField}
-  <p><label>Your email <span class="muted">(nobody in it sees this)</span><br />
+  <p><label>Your email <span class="muted">(nobody else sees this)</span><br />
   <input name="email" type="email" autocomplete="email" required /></label></p>
   <p><button type="submit">Confirm with email</button> <span class="muted">— a sign-in link; using it makes these answers your account's</span></p>
 </form>`
@@ -299,7 +298,7 @@ async function sharePage(
   // Busy times (rc41) are the signed-in account's own, so only it sees them; never a guest.
   const busy = who.kind === "account" && q.open ? q.thread.tzid : null;
   const content = html`${PLAN_STYLE}<div class="pl"${busyAttrs(busy)}>${notice}<h1>${q.thread.name}</h1>
-${!q.open && nothingOn(decided, s.gone) ? "" : statusLine(s.step)}
+${over === null ? askedLine(s.step) : ""}
 ${q.open && access !== null ? whatComesNext({ onTable: s.onTable, personId: access.personId, organizerId: q.thread.organizerId, members: s.members, consensus: false }) : ""}
 ${clockLine(q.open ? timesOf(s.onTable, q.thread.tzid) : decided)}
 ${move}${body}
@@ -547,7 +546,7 @@ export function registerShareRoutes(app: Hono<AppEnv>, deps: ShareRouteDeps): vo
         throw err;
       }
       if (claimed.kind === "taken")
-        return askName("Someone in this plan already goes by that name — pick another.", 409);
+        return askName("Someone here already goes by that name — pick another.", 409);
       if (claimed.kind === "busy")
         return again("A lot of people joined today. Please try again tomorrow.", 429);
       if (claimed.kind === "gone") return again("This was decided meanwhile.", 409);

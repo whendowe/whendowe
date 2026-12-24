@@ -770,12 +770,29 @@ const STEP_LINE: Record<QuestionStep, Html> = {
   asking: html`<strong>Asking</strong> · step 2 of 4`,
   decided: html`<strong>Decided</strong> · step 3 of 4 · nobody has been told yet`,
   in_calendars: html`<strong>In calendars</strong> · step 4 of 4`,
-  withdrawn: html`<strong>Withdrawn</strong> · every option was withdrawn`,
+  withdrawn: html`<strong>Withdrawn</strong> · nothing is asked any more`,
 };
 
-/** The four-step status line (§10 *Asking when*, rc50): a status, not tabs. */
+/** The organizer's four-step status line (§10 *Asking when*, rc50): a status, not tabs. */
 export function statusLine(step: QuestionStep, after: Html | string = ""): Html {
   return html`<p class="askstatus">${STEP_LINE[step]}${after}</p>`;
+}
+
+const STATUS: Record<QuestionStep | "cancelled", Html> = {
+  draft: html`<strong>Draft</strong> · nobody has been told`,
+  asking: html`<strong>Asking</strong>`,
+  decided: html`<strong>Decided</strong>`,
+  in_calendars: html`<strong>Decided</strong>`,
+  cancelled: html`<strong>Cancelled</strong>`,
+  withdrawn: html`<strong>Withdrawn</strong> · nothing is asked any more`,
+};
+
+/**
+ * The same line for everyone else (rc73): where it stands, with no steps, which are the
+ * organizer's, and nothing about calendars it may not be in.
+ */
+export function askedLine(step: QuestionStep | "cancelled"): Html {
+  return html`<p class="askstatus">${STATUS[step]}</p>`;
 }
 
 /**
@@ -815,7 +832,7 @@ export function busyDay(day: string) {
   return html`<p class="small clash" data-busy-day="${day}" hidden></p>`;
 }
 
-/** The busy script alone, for the pages that vote but have no week rows. */
+/** The busy script alone, for the pages that answer but have no week rows. */
 export function busyAssets() {
   return BUSY_SCRIPT;
 }
