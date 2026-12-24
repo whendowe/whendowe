@@ -372,7 +372,7 @@ it("by the pages: a name typed is kept, and someone picked is not shown by addre
   const dan = await findOrCreatePerson(b.storage, "dan@example.org", { now: NOW });
   await b.request(
     `${EVENTS_PATH}/${f.id}/people`,
-    post({ csrf: await csrf(), pc_0: `p:${cat.id}`, pc_1: "e:dan@example.org" }),
+    post({ csrf: await csrf(), person: cat.id, email: "dan@example.org" }),
   );
   expect((await shown(f.id, cat.id))?.email).toBeNull();
   expect((await shown(f.id, dan.id))?.email).toBe("dan@example.org");

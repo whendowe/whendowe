@@ -189,7 +189,7 @@ it("an event's answer links are copied: no Email button, adding emails nobody, a
   );
   expect(added.status).toBe(200);
   expect(await added.text()).toContain(
-    "Added bo@example.org. To ask them, copy their link below and send it to them.",
+    "Added bo@example.org. To ask them, copy their link in Taking part and send it to them.",
   );
   expect(await h.rows("response_token")).toBe(0);
   const boId = (await findOrCreatePerson(h.storage, "bo@example.org", { now: h.now() })).id;
