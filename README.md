@@ -55,6 +55,9 @@ working. Where running a command in the container is awkward, set `SETUP_LINK_FI
 link is written to that file too. To build the image from source, use
 `deploy/node/compose.dev.yml`.
 
+A test build of the phone app can only be connected to an instance started with
+`APP_TEST_BUILDS=on`. Leave it off on an instance other people use.
+
 ## Development
 
 ```sh

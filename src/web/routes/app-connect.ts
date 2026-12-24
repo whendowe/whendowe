@@ -16,7 +16,7 @@ import {
   phoneName,
 } from "../../app-api/device.js";
 import type { StoragePort } from "../../db/port.js";
-import { CONNECT_CONTENT_SECURITY_POLICY, META_CONNECT_CONTENT_SECURITY_POLICY } from "../csp.js";
+import { toAppPolicy } from "../csp.js";
 import { ACCOUNT_PATH, type Html, html, renderPage } from "../layout.js";
 import {
   type AppEnv,
@@ -40,13 +40,25 @@ import { SIGN_IN_PATH } from "./auth.js";
 // The query carries the app's PKCE challenge, which is no secret: it is worth something only to
 // whoever holds the secret it was made from. So it may go with the sign-in's `next`, where every
 // other page sends its path alone (§13). The code is in the redirect and nowhere else.
+//
+// What PKCE does and doesn't do here: an app that only picks up the code, by claiming the same
+// link on the phone, can't use it. An app that opens this page itself, with a challenge of its
+// own, and also gets the link, can; on Android any app may claim a link of this kind. Against
+// that there is only the person: the page says to go on only if they just asked for this, and
+// what for, and the account page lists what was let in, to end it.
 
 export const DISCONNECT_PHONE_PATH = `${ACCOUNT_PATH}/phone/disconnect`;
 
 export interface AppConnectDeps {
   readonly storage: StoragePort;
   readonly now: () => string;
+  /** Whether test builds are let in (APP_TEST_BUILDS); absent, only the released app is. */
+  readonly appTestBuilds?: boolean;
 }
+
+/** The builds of the app this instance hands a code to. */
+export const buildsOf = (deps: Pick<AppConnectDeps, "appTestBuilds">): readonly AppBuild[] =>
+  deps.appTestBuilds === true ? ["release", "dev"] : ["release"];
 
 interface Asked {
   readonly challenge: string;
@@ -55,9 +67,9 @@ interface Asked {
 }
 
 /** What the app asked, or null: nothing else can be connected. The name is cut, not refused. */
-function askedOf(given: Record<string, unknown>): Asked | null {
+function askedOf(given: Record<string, unknown>, builds: readonly AppBuild[]): Asked | null {
   const asked = connectQuerySchema.safeParse(given);
-  if (!asked.success) return null;
+  if (!asked.success || !builds.includes(asked.data.build)) return null;
   const { challenge, name, build } = asked.data;
   return { challenge, name: phoneName(name ?? ""), build };
 }
@@ -98,9 +110,15 @@ function connectSignIn(c: Context<AppEnv>, { name, ...asked }: Asked): Response 
 }
 
 /** A page whose form is answered with the app's link, which its policy allows (csp.ts). */
-export function toAppPage(c: Context<AppEnv>, title: string, body: Html) {
-  c.header("Content-Security-Policy", CONNECT_CONTENT_SECURITY_POLICY);
-  return c.html(renderPage(title, body, viewerOf(c), null, META_CONNECT_CONTENT_SECURITY_POLICY));
+export function toAppPage(
+  c: Context<AppEnv>,
+  builds: readonly AppBuild[],
+  title: string,
+  body: Html,
+) {
+  const policy = toAppPolicy(builds);
+  c.header("Content-Security-Policy", policy.header);
+  return c.html(renderPage(title, body, viewerOf(c), null, policy.meta));
 }
 
 function connectForm(me: SignedIn, asked: Asked): Html {
@@ -136,19 +154,21 @@ export function phonesSection(csrf: string, phones: readonly ConnectedPhone[]): 
 }
 
 export function registerAppConnectRoutes(app: Hono<AppEnv>, deps: AppConnectDeps): void {
+  const builds = buildsOf(deps);
+
   app.get(CONNECT_PATH, (c) => {
     sealed(c);
-    const asked = askedOf(c.req.query());
+    const asked = askedOf(c.req.query(), builds);
     if (asked === null) return notAsked(c);
     const me = c.get("signedIn");
     if (me === null) return connectSignIn(c, asked);
-    return toAppPage(c, "Connect this phone", connectForm(me, asked));
+    return toAppPage(c, builds, "Connect this phone", connectForm(me, asked));
   });
 
   app.post(CONNECT_PATH, async (c) => {
     sealed(c);
     const form = await c.req.parseBody();
-    const asked = askedOf(form);
+    const asked = askedOf(form, builds);
     if (asked === null) return notAsked(c);
     const me = c.get("signedIn");
     if (me === null) return connectSignIn(c, asked);
