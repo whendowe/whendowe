@@ -26,7 +26,7 @@ import { sealed, signInFirst, toAppPage } from "./app-connect.js";
 //
 //   GET  /app/continue  says what it does and for whom; makes nothing
 //   POST /app/continue  makes the one-time code and hands it to the app, by the app's own link
-//   POST /app/session   the app's: the code and its verifier, for a session of its own, `device`
+//   POST /app/session   the app's: the code and its verifier, for a session of its own, `app`
 //
 // What it gives is the whole account, so the page says so, and the code is of a kind of its own
 // (app-api/sign-in.ts). POST /app/session sets a cookie and has no form token, since whoever
@@ -103,7 +103,7 @@ export function registerAppContinueRoutes(app: Hono<AppEnv>, deps: SessionDeps):
     if (personId === null) return refuse(c, 400, "code");
     if (!roomFor(c, personId)) return refuse(c, 409, "full");
     if ((await takeSignIn(deps.storage, shown)) === null) return refuse(c, 400, "code");
-    if (!(await signInAs(c, deps, personId, "device"))) return refuse(c, 409, "full");
+    if (!(await signInAs(c, deps, personId, "app"))) return refuse(c, 409, "full");
     return c.json({ signedIn: true });
   });
 }
