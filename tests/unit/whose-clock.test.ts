@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { stmt } from "../../src/db/port.js";
 import { findOrCreatePerson } from "../../src/people/person.js";
-import { acceptPlan, createPollThread } from "../../src/plans/plan.js";
+import { acceptPlan, createPollThread, questionThreadStatements } from "../../src/plans/plan.js";
 import { issueShareLink } from "../../src/plans/share.js";
 import { findThreadForMember } from "../../src/plans/thread.js";
 import { issueVoteLinks } from "../../src/plans/vote-link.js";
@@ -233,6 +233,71 @@ it("a question of whole days names no zone", async () => {
   }
 });
 
+it("options of several events show only their days, so no zone; the page that draws their times says it", async () => {
+  const b = await browser({ now: () => NOW });
+  await addAccount(b, "mara@example.org");
+  const mara = await findOrCreatePerson(b.storage, "mara@example.org", { now: NOW });
+  const david = await findOrCreatePerson(b.storage, "david@example.org", { now: NOW });
+  const evening = (day: string) => ({
+    startLocal: `${day}T19:00`,
+    endLocal: `${day}T21:00`,
+    allDay: false,
+  });
+  const { threadId, planIds, statements } = await questionThreadStatements(b.storage, {
+    creatorId: mara.id,
+    group: null,
+    fields: {
+      title: "Course",
+      location: null,
+      description: null,
+      tzid: "Europe/Prague",
+      rrule: null,
+    },
+    options: [
+      [evening("2101-12-04"), evening("2101-12-05")],
+      [evening("2101-12-11"), evening("2101-12-12")],
+    ],
+    people: [david.id],
+    typed: new Map(),
+    now: NOW,
+  });
+  await b.storage.batch(statements);
+  const access = await findThreadForMember(b.storage, threadId, mara.id);
+  if (access === null) throw new Error("mara's question");
+  const shared = await issueShareLink(b.storage, access, { now: NOW });
+  if (shared.kind !== "issued") throw new Error(shared.kind);
+  const thread = `${PLANS_PATH}/${threadId}`;
+  for (const path of [thread, `${SHARE_PATH}?t=${encodeURIComponent(shared.token)}`]) {
+    const page = await (await b.request(path)).text();
+    expect(page).toContain("2 events, Sun 4 Dec – Mon 5 Dec");
+    expect(page).not.toContain("<time");
+    expect(page).not.toContain("Times are in");
+  }
+  const page = await (await b.request(`${thread}/p/${planIds[0] ?? ""}`)).text();
+  expect(page).toContain('<time datetime="2101-12-04T19:00+01:00"');
+  expect(page.split(LINE)).toHaveLength(2);
+
+  // Decided, and its second evening moved to London: no one line is true, so each says its own.
+  // Mara decides since she shared it (rc29), so as she is in it now.
+  const now = await findThreadForMember(b.storage, threadId, mara.id);
+  if (now === null) throw new Error("mara's question");
+  const chosen = await acceptPlan(b.storage, now, { planId: planIds[0] ?? "", now: NOW });
+  expect(chosen.kind).toBe("accepted");
+  await b.storage.batch([
+    stmt(
+      "UPDATE canonical_event SET tzid = ? WHERE start_local LIKE ?",
+      "Europe/London",
+      "2101-12-05%",
+    ),
+  ]);
+  for (const path of [thread, `${SHARE_PATH}?t=${encodeURIComponent(shared.token)}`]) {
+    const decided = await (await b.request(path)).text();
+    expect(decided).not.toContain("Times are in");
+    expect(decided).toContain("Sun 4 Dec, 19:00–21:00</time> (Prague time)");
+    expect(decided).toContain("Mon 5 Dec, 19:00–21:00</time> (London time)");
+  }
+});
+
 it("the page that asks for a name says it for the time tapped", async () => {
   const b = await browser({ now: () => NOW });
   const q = await question(b);
@@ -261,13 +326,9 @@ it("decided, the links, the question and the event say it; moved to another zone
   await b.storage.batch([
     stmt("UPDATE canonical_event SET tzid = ? WHERE id = ?", "Europe/London", id),
   ]);
-  for (const path of [...q.guest, `${EVENTS_PATH}/${id}`]) {
+  for (const path of [...q.guest, thread, `${EVENTS_PATH}/${id}`]) {
     const page = await (await b.request(path)).text();
     expect(page.split("Times are in London.")).toHaveLength(2);
     expect(page).toContain('datetime="2101-12-04T19:00+00:00"');
   }
-  // The question's page has its options' zone too, so each time there says its own.
-  const page = await (await b.request(thread)).text();
-  expect(page).not.toContain("Times are in");
-  expect(page).toContain("Sun 4 Dec, 19:00–21:00</time> (London time)");
 });
