@@ -3,7 +3,13 @@
 import type { Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import type { StoragePort } from "../../db/port.js";
-import { busyLineSchema, groupDefaultVerified, listGroupEvents } from "../../events/event.js";
+import { daysOf, eventsBetween } from "../../events/day-list.js";
+import {
+  busyLineSchema,
+  type EventAccess,
+  groupDefaultVerified,
+  listGroupEvents,
+} from "../../events/event.js";
 import { MailCapReachedError } from "../../mail/capped.js";
 import type { MailPort } from "../../mail/port.js";
 import type { CapabilityConfig } from "../../people/capability.js";
@@ -69,11 +75,22 @@ import {
   signInAs,
   verifyFormCsrf,
 } from "../session.js";
+import {
+  CALENDAR_ICON,
+  CALENDAR_STYLE,
+  LIST_ICON,
+  monthCalendar,
+  shownOf,
+  VIEWS_STYLE,
+  viewAssets,
+  viewSwitch,
+} from "../views.js";
 import { appearanceSection, saveAppearance } from "./account.js";
 import { ASK_PATH } from "./ask.js";
 import { SIGN_IN_PATH } from "./auth.js";
 import { calendarAsChoices, eventSummary, verifyRefusal } from "./events.js";
 import { feedSection, sharedLinksSection } from "./feeds.js";
+import { askedOf, calendarDays, STYLE as HOME_STYLE, type HomeShows, homeShowsOf } from "./home.js";
 import { PICTURES_FULL, receivedPicture, UPLOAD_BODY_LIMIT } from "./picture.js";
 
 // Groups (MVP-1 slice D1). Every route needs a signed-in person; every group page
@@ -206,6 +223,73 @@ ${error === null ? "" : html`<p class="error">${error}</p>`}
 </form>`;
 }
 
+/** An h2's own margins, on the heading and its icons together, so they still collapse around them. */
+const EVENTS_STYLE = html`<style>
+  .titled { margin: 1.245rem 0; }
+  .titled h2 { margin: 0; }
+</style>`;
+
+/** rc72 C3: what a link to a group's page asks of its events: the view, and the calendar's days. */
+interface EventsView {
+  readonly view: HomeShows | null;
+  readonly m: string | null;
+  readonly day: string | null;
+}
+
+/**
+ * The group's events (rc15), as a list or by month (DESIGN §10 rc72): the same events, those
+ * listGroupEvents lets this viewer see, each at their own tier in either view. A group has no
+ * colour of its own, so an event's mark is a plain dot.
+ */
+function eventsSection(
+  at: string,
+  events: readonly EventAccess[],
+  asked: EventsView,
+  now: string,
+): Html {
+  const heading = html`<h2>Events with these people</h2>`;
+  if (events.length === 0) return html`${heading}\n<p class="muted">Nothing planned yet.</p>`;
+  const shown = asked.view ?? "list";
+  const inView = (v: HomeShows) => html` data-view="${v}"${shown === v ? "" : html` hidden`}`;
+  const calendarHref = `${at}?view=calendar`;
+  const toggle = viewSwitch([
+    { view: "list", name: "List", icon: LIST_ICON, href: at, current: shown === "list" },
+    {
+      view: "calendar",
+      name: "Calendar",
+      icon: CALENDAR_ICON,
+      href: calendarHref,
+      current: shown === "calendar",
+    },
+  ]);
+  const today = now.slice(0, 10);
+  const { m: month, day } = askedOf(asked);
+  const m = month ?? day ?? today;
+  const { start, end } = shownOf(m);
+  const [first, last] = [start.toString(), end.toString()];
+  const calendar = monthCalendar({
+    m,
+    today,
+    days: calendarDays(
+      eventsBetween(events, first, last).map((e) => ({
+        row: e,
+        days: daysOf(e.when, first, last),
+      })),
+      now,
+      {
+        mark: () => ({ kind: "dot", colour: null }),
+        // The list's row, a series dated by the occurrence on that day rather than by its first.
+        draw: ({ access, when: { startLocal, endLocal } }) =>
+          html`<li>${eventSummary({ ...access, event: { ...access.event, startLocal, endLocal } })}</li>`,
+      },
+    ),
+    picked: day ?? (month === null ? today : null),
+    href: (to, on) => `${calendarHref}&m=${to}${on === null ? "" : `&day=${on}`}`,
+  });
+  return html`${HOME_STYLE}${VIEWS_STYLE}${CALENDAR_STYLE}${EVENTS_STYLE}<div data-views="groupView"${asked.view === null ? "" : html` data-chosen`}><div class="titled">${heading}${toggle}</div>
+<div${inView("list")}><ul>${events.map((a) => html`<li>${eventSummary(a)}</li>`)}</ul></div><div${inView("calendar")}>${calendar}</div></div>${viewAssets()}`;
+}
+
 export function registerGroupRoutes(app: Hono<AppEnv>, deps: GroupDeps): void {
   /** A group's page, as its member `me` sees it; with why a picture was refused, if one was. */
   const groupPage = async (
@@ -213,6 +297,7 @@ export function registerGroupRoutes(app: Hono<AppEnv>, deps: GroupDeps): void {
     me: SignedIn,
     membership: GroupMembership,
     pictureError: string | null,
+    asked: EventsView = { view: null, m: null, day: null },
   ): Promise<string> => {
     const members = await listMembers(deps.storage, membership);
     // Events from this group or shared with its members (DESIGN rc15); each rendered
@@ -223,8 +308,7 @@ export function registerGroupRoutes(app: Hono<AppEnv>, deps: GroupDeps): void {
       membership.group.name,
       html`<p><a href="${GROUPS_PATH}">← Your groups</a></p>
 <h1>${membership.group.name}</h1>
-<h2>Events with these people</h2>
-${events.length === 0 ? html`<p class="muted">Nothing planned yet.</p>` : html`<ul>${events.map((a) => html`<li>${eventSummary(a)}</li>`)}</ul>`}
+${eventsSection(`${GROUPS_PATH}/${membership.group.id}`, events, asked, deps.now())}
 <form method="post" action="${ASK_PATH}" class="row wrap"><input type="hidden" name="csrf" value="${me.csrfToken}" /><input type="hidden" name="group" value="${membership.group.id}" /><button class="primary" type="submit">Ask ${membership.group.name} when</button></form>
 <p class="muted"><a href="${GROUPS_PATH}/${membership.group.id}/events/new">New repeating event</a></p>
 <h2>People</h2>
@@ -363,7 +447,12 @@ ${createForm(me.csrfToken, "", null)}`,
         async (personId) => (await findGroupForMember(deps.storage, id, personId)) !== null,
       );
     }
-    return c.html(await groupPage(c, me, membership, null));
+    const asked = {
+      view: homeShowsOf(c.req.query("view")),
+      m: c.req.query("m") ?? null,
+      day: c.req.query("day") ?? null,
+    };
+    return c.html(await groupPage(c, me, membership, null, asked));
   });
 
   // rc68 R5: a picture of its own for this group. Checked and kept as the account's is
