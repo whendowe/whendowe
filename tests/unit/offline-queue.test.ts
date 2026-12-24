@@ -113,6 +113,48 @@ it("the answer pages carry the marks the worker draws at; what was said before i
   );
 });
 
+/** What the worker keeps to send later of this form, tapped offline on the shared link's page. */
+async function queued(fields: Record<string, string>): Promise<string[]> {
+  const kept = new Response("<p>The page</p>", {
+    headers: {
+      "whendowe-kept-at": String(Date.now()),
+      "whendowe-opened-at": String(Date.now()),
+    },
+  });
+  const bodies: Promise<string>[] = [];
+  const wait: unknown = runInNewContext(`${source()}\n;wait`, {
+    self: {
+      addEventListener: () => undefined,
+      location: { origin: "http://localhost" },
+      registration: {},
+    },
+    caches: {
+      open: async () => ({
+        match: async () => kept.clone(),
+        put: async (_: string, r: Response) => {
+          bodies.push(r.text());
+        },
+      }),
+    },
+    URL,
+    URLSearchParams,
+    Response,
+  });
+  if (typeof wait !== "function") throw new Error("wait");
+  const form = new FormData();
+  for (const [k, v] of Object.entries(fields)) form.set(k, v);
+  await wait(new URL(`http://localhost${SHARE_PATH}`), form);
+  return Promise.all(bodies);
+}
+
+it("an answer without a name isn't queued: sent later, it could only come back to ask (rc73)", async () => {
+  const answer = { t: "link", plan_0a: "yes", note: "" };
+  // Someone this link or browser knows is asked for no name, and their answer waits.
+  expect(await queued(answer)).toEqual(["t=link&plan_0a=yes"]);
+  expect(await queued({ ...answer, name: "" })).toEqual([]);
+  expect(await queued({ ...answer, name: "Kestrel" })).toEqual([]);
+});
+
 it("answers wait in a cache of their own, which a new release doesn't drop", () => {
   const text = source();
   expect(text).toContain(`var QUEUE = "${QUEUE}";`);
