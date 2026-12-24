@@ -17,7 +17,8 @@ import { addAccount, type Browser, browser, home, post } from "../property/one-b
 
 // The four-step status line on every page of a question (DESIGN §10 *Asking when*, rc50):
 // Draft, Asking, Decided — only for whoever pressed choose, while it waits its minute — and
-// In calendars once it has run; Withdrawn when every option was taken back.
+// In calendars once it has run; Withdrawn when every option was taken back. The steps are the
+// organizer's (rc73): everyone else reads Asking, Decided or Cancelled.
 
 const NOW = "2101-12-01T09:00:00.000Z";
 
@@ -25,8 +26,8 @@ const ASKING = '<p class="askstatus"><strong>Asking</strong> · step 2 of 4</p>'
 const DECIDED =
   '<p class="askstatus"><strong>Decided</strong> · step 3 of 4 · nobody has been told yet</p>';
 const IN_CALENDARS = '<p class="askstatus"><strong>In calendars</strong> · step 4 of 4</p>';
-const WITHDRAWN =
-  '<p class="askstatus"><strong>Withdrawn</strong> · every option was withdrawn</p>';
+const STEPLESS_ASKING = '<p class="askstatus"><strong>Asking</strong></p>';
+const WITHDRAWN = '<p class="askstatus"><strong>Withdrawn</strong> · nothing is asked any more</p>';
 
 describe("questionStep", () => {
   const of = (statuses: readonly PlanStatus[], choosing = false) =>
@@ -121,14 +122,19 @@ it("every page of a question says Asking while options are on the table", async 
   const f = await poll(b);
   const shared = await shareLink(b, f.thread);
   expect(shared).not.toBe("");
-  for (const path of [f.thread, f.plan, f.vote, shared]) {
+  for (const path of [f.thread, f.plan]) {
     const page = await f.text(path);
     expect(page, path).toContain(ASKING);
     expect(page, path).not.toContain("step 1 of 4");
   }
+  for (const path of [f.vote, shared]) {
+    const page = await f.text(path);
+    expect(page, path).toContain(STEPLESS_ASKING);
+    expect(page, path).not.toContain("of 4");
+  }
 });
 
-it("Decided is seen only by whoever pressed choose, while it waits; then In calendars for all", async () => {
+it("Decided is seen only by whoever pressed choose, while it waits; then In calendars for the organizer, Decided for the others", async () => {
   const b = await browser({ now: () => NOW });
   const f = await poll(b);
   const shared = await shareLink(b, f.thread);
@@ -136,16 +142,24 @@ it("Decided is seen only by whoever pressed choose, while it waits; then In cale
   expect(await f.text(f.thread)).toContain(DECIDED);
   expect(await f.text(f.plan)).toContain(DECIDED);
   // The vote link and the shared link show no one's held choice.
-  expect(await f.text(f.vote)).toContain(ASKING);
-  expect(await f.text(shared)).toContain(ASKING);
+  expect(await f.text(f.vote)).toContain(STEPLESS_ASKING);
+  expect(await f.text(shared)).toContain(STEPLESS_ASKING);
   // Lea, signed in on this browser too, sees nothing has changed.
   await addAccount(b, "lea@example.org");
-  expect(await f.text(f.thread)).toContain(ASKING);
-  expect(await f.text(f.plan)).toContain(ASKING);
+  expect(await f.text(f.thread)).toContain(STEPLESS_ASKING);
+  expect(await f.text(f.plan)).toContain(STEPLESS_ASKING);
 
   expect(await b.pass()).toBe(1);
-  for (const path of [f.thread, f.plan, f.vote])
-    expect(await f.text(path), path).toContain(IN_CALENDARS);
+  // Lea's pages and Cat's link: the lead says Decided, with no step and nothing of calendars.
+  for (const path of [f.thread, f.vote]) {
+    const page = await f.text(path);
+    expect(page, path).toContain('<p class="decided"><strong>Decided:</strong>');
+    expect(page, path).not.toContain('class="askstatus"');
+    expect(page, path).not.toContain("In calendars");
+  }
+  expect(await f.text(f.plan)).toContain('<p class="askstatus"><strong>Decided</strong></p>');
+  await addAccount(b, "mara@example.org");
+  for (const path of [f.thread, f.plan]) expect(await f.text(path), path).toContain(IN_CALENDARS);
   // A decided question's shared link is gone (rc25); nothing to show it on.
 });
 
@@ -155,11 +169,14 @@ it("a question whose options were all withdrawn says so in place of a step", asy
   const access = await f.as(f.mara);
   await withdrawPlan(b.storage, access, { planId: f.a, now: NOW });
   await withdrawPlan(b.storage, access, { planId: f.second, now: NOW });
-  for (const path of [f.thread, f.plan, f.vote]) {
+  for (const path of [f.thread, f.plan]) {
     const page = await f.text(path);
     expect(page, path).toContain(WITHDRAWN);
     expect(page, path).not.toContain("of 4");
   }
+  const link = await f.text(f.vote);
+  expect(link).toContain("<p><strong>This question was withdrawn.</strong></p>");
+  expect(link).not.toContain("of 4");
 });
 
 it("only a choice makes Decided: emailing vote links is held too, and a choice that ran into nothing is Asking again", async () => {
@@ -167,7 +184,7 @@ it("only a choice makes Decided: emailing vote links is held too, and a choice t
   const f = await poll(b);
   await b.request(`${f.thread}/links`, post({ csrf: (await home(b)).csrf }));
   const links = await f.text(f.thread);
-  expect(links).toContain("<strong>Emailing vote links</strong> — in about a minute");
+  expect(links).toContain("<strong>Emailing answer links</strong> — in about a minute");
   expect(links).toContain(ASKING);
   expect(await b.pass()).toBe(1);
 
@@ -178,7 +195,7 @@ it("only a choice makes Decided: emailing vote links is held too, and a choice t
   expect(await f.text(f.thread)).toContain(DECIDED);
   expect(await b.pass()).toBe(1);
   const after = await f.text(f.thread);
-  expect(after).toContain("That option is no longer on the table, so nothing was chosen.");
+  expect(after).toContain("That isn&#39;t being asked any more, so nothing was chosen.");
   expect(after).toContain(ASKING);
 });
 
@@ -191,5 +208,5 @@ it("the shared link's page offers only what is still on the table", async () => 
   const page = await f.text(shared);
   expect(page).not.toContain(`plan_${f.a}`);
   expect(page).toContain(`plan_${f.second}`);
-  expect(page).toContain(ASKING);
+  expect(page).toContain(STEPLESS_ASKING);
 });

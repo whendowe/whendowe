@@ -83,7 +83,7 @@ it("cancelled, each link says so with the time it was, and offers nothing to add
   const before = b.writes;
   for (const page of [await f.get(f.vote), await f.guest(f.share)]) {
     expect(page).toContain(line);
-    for (const not of ["Decided", "In calendars", "Add to your calendar", "nothing to vote on"])
+    for (const not of ["Decided", "In calendars", "Add to your calendar", "nothing to answer"])
       expect(page).not.toContain(not);
   }
   for (const path of [f.voteIcs, f.shareIcs]) {
@@ -105,9 +105,12 @@ it("cancelled, each link says so with the time it was, and offers nothing to add
   for (const page of [await f.get(f.vote), await f.guest(f.share)]) {
     expect(page).toContain(`<strong>Decided:</strong> ${TIME}`);
     expect(page).toContain("Add to your calendar");
-    expect(page).toContain("In calendars");
+    // rc73: the steps, and what is in whose calendar, are the organizer's page's to say.
+    expect(page).not.toContain("In calendars");
+    expect(page).not.toContain("of 4");
     expect(page).not.toContain("Cancelled");
   }
+  expect(await f.get(f.thread)).toContain("In calendars");
   expect((await b.request(f.voteIcs)).status).toBe(200);
 });
 
@@ -126,7 +129,7 @@ it("someone who may see only busy time reads only the time of what was cancelled
   await tier("HIDDEN");
   const hidden = await f.get(f.vote);
   expect(hidden).not.toContain("Cancelled");
-  expect(hidden).toContain("There's nothing to vote on any more.");
+  expect(hidden).toContain("There's nothing to answer any more.");
 });
 
 it("deleted for everyone, the links and the question's page say it isn't on any more", async () => {

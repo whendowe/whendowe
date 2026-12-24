@@ -35,11 +35,11 @@ const hints = (page: string) => [...page.matchAll(/<p class="hint">(.*?)<\/p>/g)
 
 it("the one hint line says what the next tap does, by the view", async () => {
   const q = await question();
-  expect(hints(await q.get())).toEqual(["Tap a day to add it as an option."]);
+  expect(hints(await q.get())).toEqual(["Tap a day to add it."]);
   const one = await q.send({ ...PIZZA, act: "save" });
-  expect(hints(one)).toEqual(["Tap another day for another option, or + and to add to A."]);
+  expect(hints(one)).toEqual(["Tap another day for another time, or + and to add to A."]);
   const hours = await q.send({ ...PIZZA, act: "view:hours" });
-  expect(hints(hours)).toEqual(["Tap another hour for another option, or + and to add to A."]);
+  expect(hints(hours)).toEqual(["Tap another hour for another time, or + and to add to A."]);
 });
 
 it("the buttons lose their own hints", async () => {
@@ -54,7 +54,7 @@ it("ten options: the hint says it is the most, and + and adds to one", async () 
   const q = await question();
   for (let i = 0; i < 9; i++) await q.send({ ...PIZZA, act: "option" });
   const page = await q.send({ ...PIZZA, act: "save" });
-  expect(hints(page)).toEqual(["That's 10 options, the most: + and adds to one of them."]);
+  expect(hints(page)).toEqual(["That's 10 times, the most: + and adds to one of them."]);
 });
 
 it("a time zone folds to its line, Change opening the field; blank, the field is open", async () => {

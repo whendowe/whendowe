@@ -84,7 +84,7 @@ it("two co-parents agree two weeks, with no JavaScript", async () => {
   await addAccount(b, "adam@example.org");
   await nameActive(b, "adam@example.org");
   const t = await thread(b);
-  expect(await page(b, t)).toContain("Propose a plan");
+  expect(await page(b, t)).toContain("Suggest a plan");
 
   expect(location(await act(b, `${t}/drafts`))).toBe(`${t}/draft`);
   const ids = await memberIds(b, `${t}/draft`);
@@ -121,7 +121,7 @@ it("two co-parents agree two weeks, with no JavaScript", async () => {
   expect(location(sent)).toMatch(/\/p\/[0-9a-f-]+\?sent=1$/);
   const planA = location(sent).replace("?sent=1", "");
   const sentPage = await page(b, location(sent));
-  expect(sentPage).toContain("Kiddo&#39;s weeks: I've proposed “Plan A” (Mon 7 Nov – Sun 20 Nov)");
+  expect(sentPage).toContain("Kiddo&#39;s weeks: I've suggested “Plan A” (Mon 7 Nov – Sun 20 Nov)");
   expect(sentPage).toContain(`https://whendowe.example${planA}`);
 
   // Mara: waiting for her vote, from home.
@@ -131,7 +131,7 @@ it("two co-parents agree two weeks, with no JavaScript", async () => {
   // Two weeks are answered with changes, not another time.
   expect(asMara).not.toContain("Suggest another time");
   expect(asMara).toContain("Suggest changes…");
-  expect(asMara).toContain("Accepted when both say yes");
+  expect(asMara).toContain("Decided when both say yes");
 
   // She suggests changes: the second week is Adam's too, and the scout trip goes.
   expect(location(await act(b, `${t}/drafts`, { from: planA.split("/p/")[1] ?? "" }))).toBe(
@@ -325,7 +325,7 @@ it("suggesting another time for a one-event plan: next to it, with your yes (§1
     end: "2101-11-08T11:00",
   });
   expect(twice.status).toBe(409);
-  expect(await twice.text()).toContain("That time is already on the table.");
+  expect(await twice.text()).toContain("That time is already being asked.");
 
   // Adam's yes agrees Mara's time, and the question is closed to more.
   await switchTo(b, "adam@example.org");
@@ -336,7 +336,7 @@ it("suggesting another time for a one-event plan: next to it, with your yes (§1
     end: "2101-11-09T11:00",
   });
   expect(late.status).toBe(409);
-  expect(await late.text()).toContain("This plan is no longer on the table.");
+  expect(await late.text()).toContain("This isn&#39;t being asked any more.");
 });
 
 it("a poll's time shows its place and notes, escaped (§10 rc26)", async () => {

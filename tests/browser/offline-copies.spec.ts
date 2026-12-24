@@ -97,7 +97,7 @@ test("pages opened online open offline as copies that say so; others say offline
   await installed(page);
   const pages = [
     { path: "/", title: "Your events · WhenDoWe" },
-    { path: f.vote, title: "Your vote · WhenDoWe" },
+    { path: f.vote, title: "Your answer · WhenDoWe" },
     { path: f.thread, title: "Pizza · WhenDoWe" },
   ];
   for (const { path, title } of pages) {

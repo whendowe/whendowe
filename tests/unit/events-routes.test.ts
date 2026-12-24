@@ -431,9 +431,9 @@ it("a poll with nobody to ask is a poll of one, opened on sharing it (rc29)", as
     await h.app.request(location.split("#")[0] ?? "", { headers: { cookie: dm.cookie } })
   ).text();
   expect(page).toContain('id="share"');
-  expect(page).toContain("Nobody's in this yet.");
+  expect(page).toContain("Nobody has been asked yet.");
   expect(page).toContain("Share a link");
-  expect(page).not.toContain("Email vote links");
+  expect(page).not.toContain("Email answer links");
 });
 
 it("starting a poll requires CSRF and membership", async () => {
