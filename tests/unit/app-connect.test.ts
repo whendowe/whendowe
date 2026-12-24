@@ -4,11 +4,7 @@ import { APP_LINKS, KEY_PATH, keyResponseSchema } from "../../src/app-api/contra
 import { listPhones, MAX_PHONES } from "../../src/app-api/device.js";
 import { stmt } from "../../src/db/port.js";
 import { createPkcePair } from "../../src/oauth/pkce.js";
-import {
-  CONNECT_CONTENT_SECURITY_POLICY,
-  CONTENT_SECURITY_POLICY,
-  META_CONNECT_CONTENT_SECURITY_POLICY,
-} from "../../src/web/csp.js";
+import { CONTENT_SECURITY_POLICY, toAppPolicy } from "../../src/web/csp.js";
 import { ACCOUNT_PATH } from "../../src/web/layout.js";
 import { DISCONNECT_PHONE_PATH } from "../../src/web/routes/app-connect.js";
 import { CONFIRM_PATH, SIGN_IN_PATH } from "../../src/web/routes/auth.js";
@@ -43,8 +39,8 @@ afterEach(() => {
   for (const l of logs) expect(l.lines).toEqual([]);
 });
 
-async function signedIn(clock = { now: NOW }) {
-  const b = await browser({ now: () => clock.now });
+async function signedIn(clock = { now: NOW }, appTestBuilds = false) {
+  const b = await browser({ now: () => clock.now, appTestBuilds });
   await addAccount(b, "ann@example.org");
   return { b, csrf: (await home(b)).csrf };
 }
@@ -65,18 +61,17 @@ it("says what the phone will be able to do, for whom, and makes nothing", async 
   expect(b.writes).toBe(before);
   expect(res.headers.get("cache-control")).toBe("no-store");
   expect(res.headers.get("referrer-policy")).toBe("no-referrer");
+  const policy = toAppPolicy(["release"]);
   // The form's answer is a redirect into the app, which form-action must allow, in the header
   // and in the page alike; every other page's policy stays as it was.
-  expect(res.headers.get("content-security-policy")).toBe(CONNECT_CONTENT_SECURITY_POLICY);
-  expect(text).toContain(
-    `content="${META_CONNECT_CONTENT_SECURITY_POLICY.replaceAll("'", "&#39;")}"`,
-  );
-  expect(CONNECT_CONTENT_SECURITY_POLICY).toMatch(/form-action [^;]* whendowe: whendowe-dev:;/);
+  expect(res.headers.get("content-security-policy")).toBe(policy.header);
+  expect(text).toContain(`content="${policy.meta.replaceAll("'", "&#39;")}"`);
+  expect(policy.header).toMatch(/form-action [^;]* whendowe:;/);
   expect(CONTENT_SECURITY_POLICY).not.toContain("whendowe");
 });
 
 it("signed out, it asks to sign in, and comes back with what the app asked", async () => {
-  const b = await browser({ now: () => NOW });
+  const b = await browser({ now: () => NOW, appTestBuilds: true });
   const { challenge } = await createPkcePair();
   const asked = path({ challenge, name: "Ann's Pixel 9", build: "dev" });
   const to = (await b.request(asked)).headers.get("location") ?? "";
@@ -103,6 +98,7 @@ it("a request that isn't the app's makes nothing; a hostile name is only text", 
     { challenge: `${challenge}x` },
     { challenge, build: "https://evil.example" },
     { challenge, build: "constructor" },
+    { challenge, build: "dev" },
   ] as Record<string, string>[]) {
     expect((await b.request(path(q))).status).toBe(400);
     expect((await b.request("/app/connect", post({ csrf, ...q }))).status).toBe(400);
@@ -129,12 +125,12 @@ async function connect(b: Browser, csrf: string, name = "Pixel 9", build = "rele
   expect(got.status).toBe(200);
   expect(got.headers.get("cache-control")).toBe("private, no-store");
   expect(got.headers.get("set-cookie")).toBeNull();
-  return { code, verifier, key: keyResponseSchema.parse(await got.json()).key, res };
+  return { code, verifier, ...keyResponseSchema.parse(await got.json()), res };
 }
 
 it("hands the code to the build that asked, and the code gives a key once", async () => {
   const clock = { now: NOW };
-  const { b, csrf } = await signedIn(clock);
+  const { b, csrf } = await signedIn(clock, true);
   const first = await connect(b, csrf);
   expect(first.res.headers.get("location")?.startsWith(`${APP_LINKS.release}?`)).toBe(true);
   const dev = await connect(b, csrf, "Test", "dev");
@@ -207,4 +203,41 @@ it("an account with as many as it may have is told so", async () => {
   expect(res.status).toBe(409);
   const [row] = await b.storage.query(stmt("SELECT person_id FROM app_device LIMIT 1"));
   expect(await listPhones(b.storage, String(row?.person_id), NOW)).toHaveLength(MAX_PHONES);
+});
+
+it("lets a test build in only where the instance says so, and its link into no other policy", async () => {
+  const { b, csrf } = await signedIn(undefined, true);
+  const { challenge } = await createPkcePair();
+  for (const at of ["/app/connect", "/app/continue"]) {
+    const res = await b.request(`${at}?challenge=${challenge}&build=dev`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-security-policy")).toMatch(/ whendowe: whendowe-dev:;/);
+    const other = await signedIn();
+    const refused = await other.b.request(`${at}?challenge=${challenge}&build=dev`);
+    expect(refused.status).toBe(400);
+    expect(refused.headers.get("content-security-policy")).toBe(CONTENT_SECURITY_POLICY);
+    const forced = await other.b.request(at, post({ csrf: other.csrf, challenge, build: "dev" }));
+    expect([forced.status, forced.headers.get("location")]).toEqual([400, null]);
+    const released = await other.b.request(`${at}?challenge=${challenge}`);
+    expect(released.headers.get("content-security-policy")).not.toContain("whendowe-dev");
+  }
+  expect((await connect(b, csrf, "Test", "dev")).res.status).toBe(303);
+});
+
+it("the key comes with a mark of the account: the same again, another's its own, and saying nothing", async () => {
+  const { b, csrf } = await signedIn();
+  const first = await connect(b, csrf);
+  const again = await connect(b, csrf);
+  expect(again.account).toBe(first.account);
+  expect(again.key).not.toBe(first.key);
+  const bob = b.another();
+  await addAccount(bob, "bob@example.org");
+  expect((await connect(bob, (await home(bob)).csrf)).account).not.toBe(first.account);
+  const elsewhere = await signedIn();
+  expect((await connect(elsewhere.b, elsewhere.csrf)).account).not.toBe(first.account);
+  const [row] = await b.storage.query(stmt("SELECT person_id FROM app_device LIMIT 1"));
+  expect(first.account).not.toContain(String(row?.person_id));
+  // It opens nothing.
+  const headers = { authorization: `Bearer ${first.account}` };
+  expect((await b.request("/api/app/events", { headers })).status).toBe(401);
 });

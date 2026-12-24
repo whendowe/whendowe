@@ -49,6 +49,7 @@ export interface Env {
   CAPABILITIES_DEFAULT?: string;
   OPERATOR_EMAILS?: string;
   INSTANCE_CONTACT?: string;
+  APP_TEST_BUILDS?: string;
   GOOGLE_PUSH_CHANNELS?: string;
   MAIL_PROVIDER?: string;
   MAIL_FROM_ADDRESS?: string;
@@ -133,6 +134,7 @@ async function build(env: Env): Promise<Built> {
     CAPABILITIES_DEFAULT: env.CAPABILITIES_DEFAULT,
     OPERATOR_EMAILS: env.OPERATOR_EMAILS,
     INSTANCE_CONTACT: env.INSTANCE_CONTACT,
+    APP_TEST_BUILDS: env.APP_TEST_BUILDS,
     GOOGLE_PUSH_CHANNELS: env.GOOGLE_PUSH_CHANNELS,
   });
   const storage = d1StoragePort(env.DB);
@@ -156,6 +158,7 @@ async function build(env: Env): Promise<Built> {
     // rc60: an instance with no mail provider sends no email; its links are copied instead.
     noMail: config.MAIL_PROVIDER === "disabled",
     picturesPerAccount: config.PICTURES_PER_ACCOUNT,
+    appTestBuilds: config.APP_TEST_BUILDS === "on",
     ...(config.INSTANCE_CONTACT === undefined ? {} : { contact: config.INSTANCE_CONTACT }),
     ...(config.INSTANCE_CONTACT === undefined ? {} : { contact: config.INSTANCE_CONTACT }),
   };

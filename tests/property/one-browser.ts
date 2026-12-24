@@ -55,6 +55,8 @@ export async function browser(
     noMail?: boolean;
     /** rc71: INSTANCE_CONTACT; none by default. */
     contact?: string;
+    /** rc74: APP_TEST_BUILDS; test builds of the phone app are refused by default. */
+    appTestBuilds?: boolean;
   } = {},
 ): Promise<Browser> {
   const client = createClient({ url: ":memory:" });
@@ -90,6 +92,7 @@ export async function browser(
     ...(options.capabilities === undefined ? {} : { capabilities: options.capabilities }),
     ...(options.noMail === undefined ? {} : { noMail: options.noMail }),
     ...(options.contact === undefined ? {} : { contact: options.contact }),
+    ...(options.appTestBuilds === undefined ? {} : { appTestBuilds: options.appTestBuilds }),
   };
   const app = createApp({
     auth,

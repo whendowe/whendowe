@@ -5,7 +5,7 @@ import { stmt } from "../../src/db/port.js";
 import { createPkcePair } from "../../src/oauth/pkce.js";
 import { eraseAccount, requestDeletion } from "../../src/privacy/erasure.js";
 import { retentionPass } from "../../src/privacy/purge.js";
-import { CONNECT_CONTENT_SECURITY_POLICY } from "../../src/web/csp.js";
+import { toAppPolicy } from "../../src/web/csp.js";
 import { ACCOUNT_PATH } from "../../src/web/layout.js";
 import {
   CONFIRM_PATH,
@@ -43,7 +43,7 @@ afterEach(() => {
 });
 
 async function signedIn(clock = { now: NOW }) {
-  const b = await browser({ now: () => clock.now });
+  const b = await browser({ now: () => clock.now, appTestBuilds: true });
   await addAccount(b, "ann@example.org");
   return { b, csrf: (await home(b)).csrf };
 }
@@ -73,7 +73,7 @@ it("says plainly what it does and for whom, and a GET makes no code", async () =
   const text = await res.text();
   expect(text).toContain("<h1>Sign the app in as ann@example.org?</h1>");
   expect(text).toContain("signed in to your whole account");
-  expect(res.headers.get("content-security-policy")).toBe(CONNECT_CONTENT_SECURITY_POLICY);
+  expect(res.headers.get("content-security-policy")).toBe(toAppPolicy(["release", "dev"]).header);
   expect(res.headers.get("cache-control")).toBe("no-store");
   expect(res.headers.get("referrer-policy")).toBe("no-referrer");
   expect(b.writes).toBe(before);

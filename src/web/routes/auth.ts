@@ -96,6 +96,8 @@ export interface AuthDeps {
   readonly picturesPerAccount?: number;
   /** rc71: INSTANCE_CONTACT, an email address or an https link; absent, none is named. */
   readonly contact?: string;
+  /** rc74: APP_TEST_BUILDS, whether test builds of the phone app are let in; absent, they aren't. */
+  readonly appTestBuilds?: boolean;
   /**
    * rc60: this instance sends no email (MAIL_PROVIDER=disabled), so no page offers to email
    * anything and every link that would have been emailed is copied instead. Absent: it does.
