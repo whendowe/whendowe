@@ -147,6 +147,29 @@ test("in the table, a tap offline moves your answer on and waits", async ({ page
   expect(await onInstance()).toContain("Saved: yes.");
 });
 
+test("in the calendar, a tap offline waits under every day its option is on (rc72)", async ({
+  page,
+  context,
+}) => {
+  await installed(page);
+  await page.goto(`${origin}${f.vote}&view=calendar`);
+  const calendar = page.locator("[data-view=calendar]");
+  const option = calendar.locator("a[data-pick]").first();
+  await option.click();
+  await context.setOffline(true);
+  await calendar.getByRole("button", { name: "Yes" }).first().click();
+  await expect(page.getByRole("status")).toHaveText(COPY_LINE);
+  await option.click();
+  await expect(calendar.getByText("Waiting to send: yes.").first()).toBeVisible();
+  await expect(calendar.getByRole("button", { name: "Yes" }).first()).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await context.setOffline(false);
+  await page.goto(`${origin}/`);
+  expect(await onInstance()).toContain("Saved: yes.");
+});
+
 test("an answer to a question decided meanwhile says it wasn't saved, once", async ({
   page,
   context,

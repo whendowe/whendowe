@@ -138,6 +138,7 @@ import {
   type SignedIn,
   verifyFormCsrf,
 } from "../session.js";
+import { TABLE_ICON, viewAssets, viewSwitch } from "../views.js";
 import { appearanceSection, saveAppearance } from "./account.js";
 import { keepCopy } from "./app-shell.js";
 import {
@@ -149,17 +150,28 @@ import {
   visibleHistory,
 } from "./events.js";
 import {
+  type Asked,
+  applyAnswers,
+  calendarLink,
   decidedLines,
   leadingOf,
+  NOT_ASKED,
   noteList,
   nothingOn,
   oneTime,
+  optionsCalendar,
+  readAnswers,
+  readAsked,
+  readTook,
   sendResultMail,
   sendThreadReceipt,
   sendThreadRequestLink,
   sendVoteLink,
   sensitive,
+  setAsked,
   threadVerifiedLine,
+  tookParam,
+  type Views,
   voteUrl,
 } from "./respond.js";
 import { SHARE_PATH } from "./share.js";
@@ -531,8 +543,9 @@ const CELL: Readonly<Record<Answer, string>> = { yes: "Yes", ifneedbe: "If need 
  * come under each and the leading option outlined. Everyone in the thread already sees every
  * vote by name (the plan pages), so this shows nothing new, only all of it at once. With more
  * than GRID_MAX_PEOPLE it folds to a bar per option; the names are on each option's page.
+ * rc72: with several options, icons beside the heading switch it to their calendar.
  */
-function answersGrid(v: View): Html | "" {
+function answersGrid(v: View, shows: Stands): Html | "" {
   const options = v.plans.filter((p) => p.status === "on_table");
   if (options.length === 0) return "";
   const lead = leading(options);
@@ -559,32 +572,90 @@ function answersGrid(v: View): Html | "" {
       ? ""
       : html`<p class="small muted">Not answered yet: ${waiting.map(memberName).join(", ")}</p>`
   }`;
+  const heading = html`<h3>Where it stands</h3>`;
+  const after = html`${waitingLine}${chooseButton(v, options, lead)}`;
+  const section = (grid: Html) =>
+    options.length === 1
+      ? html`<section class="stands">${heading}${grid}${after}</section>`
+      : html`<section class="stands">${withCalendar(v, options, shows, heading, grid)}${after}</section>`;
   if (people.length > GRID_MAX_PEOPLE) {
     const n = people.length;
     const pct = (k: number) => `${Math.round((k / n) * 100)}%`;
-    return html`<section class="stands"><h3>Where it stands</h3><ul class="bars">${options.map(
-      (p) => {
+    return section(
+      html`<ul class="bars">${options.map((p) => {
         const yes = p.votes.filter((x) => x.answer === "yes").length;
         const maybe = p.votes.filter((x) => x.answer === "ifneedbe").length;
         return html`<li${p.id === lead ? html` class="lead"` : ""}>${head(p)}<span class="bar" role="img" aria-label="${yes} yes, ${maybe} if need be, of ${n}"><span class="y" style="width:${pct(yes)}"></span><span class="m" style="width:${pct(maybe)}"></span></span><span class="n">${canCome(p)}</span></li>`;
-      },
-    )}</ul><p class="small muted">${n} people. Each option's page has the names.</p>${waitingLine}${chooseButton(v, options, lead)}</section>`;
+      })}</ul><p class="small muted">${n} people. Each option's page has the names.</p>`,
+    );
   }
-  return html`<section class="stands"><h3>Where it stands</h3><div class="scroll"><table class="answers"><thead><tr><th scope="col"><span class="vh">Who</span></th>${options.map(
-    (p) => html`<th scope="col"${p.id === lead ? html` class="lead"` : ""}>${head(p)}</th>`,
-  )}</tr></thead><tbody>${people.map((m) => {
-    const me = m.personId === v.access.personId;
-    return html`<tr><th scope="row">${memberName(m)}${me ? html` <span class="muted">you</span>` : ""}</th>${options.map(
-      (p) => {
-        const a = p.votes.find((x) => x.personId === m.personId)?.answer;
-        return a === undefined
-          ? html`<td class="a-none"><span aria-hidden="true">–</span><span class="vh">no answer yet</span></td>`
-          : html`<td class="a-${a}">${CELL[a]}</td>`;
-      },
-    )}</tr>`;
-  })}</tbody><tfoot><tr><th scope="row">Can come</th>${options.map(
-    (p) => html`<td${p.id === lead ? html` class="lead"` : ""}>${canCome(p)}</td>`,
-  )}</tr></tfoot></table></div>${waitingLine}${chooseButton(v, options, lead)}</section>`;
+  return section(
+    html`<div class="scroll"><table class="answers"><thead><tr><th scope="col"><span class="vh">Who</span></th>${options.map(
+      (p) => html`<th scope="col"${p.id === lead ? html` class="lead"` : ""}>${head(p)}</th>`,
+    )}</tr></thead><tbody>${people.map((m) => {
+      const me = m.personId === v.access.personId;
+      return html`<tr><th scope="row">${memberName(m)}${me ? html` <span class="muted">you</span>` : ""}</th>${options.map(
+        (p) => {
+          const a = p.votes.find((x) => x.personId === m.personId)?.answer;
+          return a === undefined
+            ? html`<td class="a-none"><span aria-hidden="true">–</span><span class="vh">no answer yet</span></td>`
+            : html`<td class="a-${a}">${CELL[a]}</td>`;
+        },
+      )}</tr>`;
+    })}</tbody><tfoot><tr><th scope="row">Can come</th>${options.map(
+      (p) => html`<td${p.id === lead ? html` class="lead"` : ""}>${canCome(p)}</td>`,
+    )}</tr></tfoot></table></div>`,
+  );
+}
+
+/** What the thread page was asked to show of its options (rc72), and an answer just taken back. */
+interface Stands {
+  readonly asked: Asked;
+  readonly took: ReadonlyMap<string, Answer>;
+}
+
+/** This page showing its options one way (rc72). */
+function standsHref(threadId: string, asked: Asked, took: string | null = null): string {
+  const query = new URLSearchParams();
+  if (took !== null) query.set("took", took);
+  setAsked(query, asked);
+  return `${threadPath(threadId)}?${query.toString()}`;
+}
+
+/**
+ * Where it stands with a toggle (rc72): the grid, as it was, or the options' calendar, whose
+ * answer buttons are the answer pages' (rc46), each a submit that saves at once.
+ */
+function withCalendar(
+  v: View,
+  options: readonly Plan[],
+  shows: Stands,
+  heading: Html,
+  grid: Html,
+): Html {
+  const id = v.access.thread.id;
+  const calendar = shows.asked.view === "calendar";
+  const views: Views = {
+    asked: shows.asked,
+    today: v.today,
+    href: (to) => standsHref(id, to),
+  };
+  const table = {
+    view: "table",
+    name: "Table",
+    icon: TABLE_ICON,
+    href: views.href({ ...NOT_ASKED, view: "table" }),
+    current: !calendar,
+  };
+  const voter = {
+    ...v.access,
+    consensus: decidesByConsensus(v.access),
+    busy: false,
+    noMail: v.noMail,
+  };
+  return html`<div data-views="threadView"${shows.asked.view === null ? "" : html` data-chosen`}><div class="said-head">${heading}${viewSwitch([table, calendarLink(views, calendar)])}</div>
+<div data-view="table"${calendar ? html` hidden` : ""}>${grid}</div>
+<div data-view="calendar"${calendar ? "" : html` hidden`}><form method="post" action="${threadPath(id)}/answers"><input type="hidden" name="csrf" value="${v.csrf}" /><input type="hidden" name="view" value="calendar" />${optionsCalendar(voter, options, new Map(), shows.took, views)}</form></div></div>${viewAssets()}`;
 }
 
 /**
@@ -879,7 +950,12 @@ function decidedLead(v: View): Html | null {
   return html`${nothingOn(entries, gone) ? "" : stepLine(v)}${decidedLines(entries, gone, (id) => `${EVENTS_PATH}/${id}`) ?? ""}`;
 }
 
-function threadPage(v: View, day: string | null, notice: string | null = null): Html {
+function threadPage(
+  v: View,
+  day: string | null,
+  shows: Stands,
+  notice: string | null = null,
+): Html {
   const t = v.access.thread;
   const waiting = v.plans.filter(
     (p) => p.status === "on_table" && !p.votes.some((x) => x.personId === v.access.personId),
@@ -923,7 +999,7 @@ ${
     : html`<p class="attn">${stoppedLine(v.nameOf(v.stopped.who.personId), v.stopped.who)}</p>
 ${plainLinkBox(v.nameOf(v.stopped.who.personId), v.stopped.url)}${SHARE_BUTTONS}`
 }
-${answersGrid(v)}
+${answersGrid(v, shows)}
 ${
   waiting.length > 0
     ? html`<h3>Waiting for your vote</h3><div class="choose">${waiting.map(
@@ -1652,6 +1728,8 @@ export function registerPlanRoutes(app: Hono<AppEnv>, deps: PlanRouteDeps): void
     status: 200 | 400 | 403 | 409 | 503 = 200,
     sharedUrl: string | null = null,
     copied: CopiedLinks = NO_COPIES,
+    /** rc72: how it shows its options; a refused answer comes back where it was tapped. */
+    asked: Asked = readAsked(c.req.query()),
   ) => {
     const v = { ...(await load(deps, access, me)), sharedUrl, copied };
     const day = c.req.query("day") ?? "";
@@ -1676,7 +1754,7 @@ export function registerPlanRoutes(app: Hono<AppEnv>, deps: PlanRouteDeps): void
       page(
         c,
         access.thread.name,
-        html`${threadPage(v, DAY.test(day) ? day : null, notice)}${appearance}${own}
+        html`${threadPage(v, DAY.test(day) ? day : null, { asked, took: readTook(c.req.query("took")) }, notice)}${appearance}${own}
 <p class="muted"><a href="${threadPath(id)}/leave">Leave this plan</a></p>`,
       ),
       status,
@@ -1691,6 +1769,31 @@ export function registerPlanRoutes(app: Hono<AppEnv>, deps: PlanRouteDeps): void
     // rc66 P2: a thread's own page is kept on the phone for reading offline (DESIGN §10).
     keepCopy(c);
     return renderThread(c, access, me);
+  });
+
+  // An answer from the thread page's calendar (rc72): saved as a tap on the answer pages is
+  // (rc46), and back to the same weeks and day.
+  app.post(`${PLANS_PATH}/:thread/answers`, async (c) => {
+    const r = await posting(c);
+    if (r instanceof Response) return r;
+    const { access, me } = r;
+    const asked = readAsked(r.form);
+    const refuse = (message: string, status: 400 | 409) =>
+      renderThread(c, access, me, message, status, null, NO_COPIES, asked);
+    const answers = readAnswers(r.form);
+    if (answers === null) return refuse("Tap an answer first.", 400);
+    const now = deps.now();
+    const { refused, recorded, agreed } = await applyAnswers(
+      deps.storage,
+      access,
+      answers,
+      now,
+      SIGNED_IN,
+    );
+    await sendThreadReceipt(deps, access, { recorded, arrival: SIGNED_IN, now });
+    if (agreed !== null) await sendResultMail(deps, access, { planId: agreed, how: "agreed" });
+    if (refused !== null) return refuse(refused.message, refused.status);
+    return c.redirect(standsHref(access.thread.id, asked, tookParam(recorded)), 303);
   });
 
   // A note with a vote (rc28): from the plan page, back to it.

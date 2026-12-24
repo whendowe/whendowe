@@ -72,9 +72,10 @@ export const KEEP_DAYS = 14;
 
 /**
  * Query fields that say what just happened, not which page it is (rc46's `took`, rc65's `view`,
- * the older `saved`): the page with them is the same page, kept as one copy.
+ * rc72's `weeks` and `on`, where the options' calendar is, the older `saved`): the page with
+ * them is the same page, kept as one copy.
  */
-export const PASSING_FIELDS: readonly string[] = ["took", "view", "saved"];
+export const PASSING_FIELDS: readonly string[] = ["took", "view", "weeks", "on", "saved"];
 
 /**
  * rc66 P3: the cache answers wait in. Not named for the release, so a new one doesn't drop
@@ -84,9 +85,10 @@ export const QUEUE = "whendowe-queue";
 
 /**
  * The fields an answer's form sends besides the answer, and which go with it when it waits:
- * the link (`t`), a held name's link (`c`, rc30), the account's CSRF token and the view (rc65).
+ * the link (`t`), a held name's link (`c`, rc30), the account's CSRF token, the view (rc65) and
+ * where its calendar is (rc72).
  */
-export const ANSWER_FIELDS: readonly string[] = ["t", "c", "csrf", "view"];
+export const ANSWER_FIELDS: readonly string[] = ["t", "c", "csrf", "view", "weeks", "on"];
 
 /** rc66 P3: what the worker needs to know of the answer pages, from the pages themselves. */
 export interface AnswerPages {
@@ -511,7 +513,7 @@ function draw(body, plan, answer) {
     .replace(new RegExp('<button type="submit" data-answer="(yes|ifneedbe|no)" name="' + plan + '" value="[a-z]*" aria-pressed="(true|false)">', "g"), function (_, a) {
       return '<button type="submit" data-answer="' + a + '" name="' + plan + '" value="' + (answer === a ? "none" : a) + '" aria-pressed="' + String(answer === a) + '">';
     })
-    .replace(new RegExp("<!--wd:state " + id + "-->[^]*?<!--/wd:state-->"), function () {
+    .replace(new RegExp("<!--wd:state " + id + "-->[^]*?<!--/wd:state-->", "g"), function () {
       return "<!--wd:state " + id + "-->" + LINES[answer] + "<!--/wd:state-->";
     })
     .replace(new RegExp('<td class="mine"><button type="submit" class="a-[a-z]+" name="' + plan + '" value="[a-z]+" aria-label="([^":]+): [^"]*">[^]*?</button></td>'), function (_, letter) {
