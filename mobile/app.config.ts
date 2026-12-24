@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { ConfigContext, ExpoConfig } from "expo/config";
-import { withAndroidManifest } from "expo/config-plugins";
+import { AndroidConfig, withAndroidManifest, withAndroidStyles } from "expo/config-plugins";
 
 // The app as Android sees it (DESIGN §10 *An app for the phone*, rc74). `expo prebuild` writes the
 // Android project from this; Gradle reads it again for what the app knows of itself, so APP_BUILD
@@ -53,8 +53,19 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     ],
     extra: { test: !release },
   };
+  // The clock and battery are dark on light paper and light on dark. The app says so too, but as
+  // the start screen leaves, Android sets them from the theme, which otherwise means light always.
+  const styled = withAndroidStyles(app, (c) => {
+    c.modResults = AndroidConfig.Styles.assignStylesValue(c.modResults, {
+      add: true,
+      parent: AndroidConfig.Styles.getAppThemeGroup(),
+      name: "android:windowLightStatusBar",
+      value: "?attr/isLightTheme",
+    });
+    return c;
+  });
   // Said either way: a library's manifest must not decide it.
-  return withAndroidManifest(app, (c) => {
+  return withAndroidManifest(styled, (c) => {
     for (const application of c.modResults.manifest.application ?? [])
       application.$["android:usesCleartextTraffic"] = release ? "false" : "true";
     return c;
