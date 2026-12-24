@@ -17,13 +17,11 @@ import {
   type EventFieldsInput,
   editEvent,
   eventFieldsSchema,
-  eventRetention,
   findEventForParticipant,
   groupDefaultVerified,
   type HistoryEntry,
   listHistory,
   listVerifiedRequests,
-  type RequestKind,
   requestKindSchema,
   setBringing,
   setBusyLine,
@@ -110,7 +108,6 @@ import {
   calendarAsSchema,
   findGroupForMember,
   type GroupMembership,
-  groupCalendarAs,
   listGroupsFor,
   listMembers,
   type PeopleShown,
@@ -121,7 +118,7 @@ import { appearanceIn, findPersonById, normalizeEmail, type Shown } from "../../
 import { createPollThread } from "../../plans/plan.js";
 import { findThreadForMember, ThreadInputError } from "../../plans/thread.js";
 import { shortDay, spanText, whenText } from "../../plans/weeks.js";
-import { RETAIN_CHOICES, retainDaysSchema } from "../../privacy/retention.js";
+import { retainDaysSchema } from "../../privacy/retention.js";
 import {
   mailTrailOf,
   mailTrailText,
@@ -153,9 +150,7 @@ import {
   html,
   madeLinksNote,
   NO_COPIES,
-  ownAnswersForm,
   plainLinkBox,
-  retentionSection,
   SHARE_BUTTONS,
   shareBox,
   who,
@@ -182,7 +177,8 @@ import {
   requireSignedIn,
   verifyFormCsrf,
 } from "../session.js";
-import { appearanceSection, saveAppearance } from "./account.js";
+import { saveAppearance } from "./account.js";
+import { eventSettingsPage, eventSettingsPath, type SettingsSection } from "./event-settings.js";
 // A cycle (plans.ts links back to events), safe: both are read only inside handlers.
 import { PLANS_PATH } from "./plans.js";
 import {
@@ -806,7 +802,8 @@ const ATTENDANCE_LABEL: Record<Attendance, string> = {
 /**
  * Attendance and notes, at the viewer's tier. Who said what is participant-list
  * information: names and everyone's notes for tiers that see participants; counts
- * plus your OWN notes for everyone else.
+ * plus your OWN notes for everyone else. In parts, as the page puts who's coming between
+ * them (rc73); `sendLinks` emails everyone on it their link, for its editors.
  */
 async function responsesSection(
   deps: EventRouteDeps,
@@ -816,7 +813,11 @@ async function responsesSection(
   stopped: StoppedInPair | null,
   /** rc69: whom this viewer may see named; the counts are everyone's. */
   named: (personId: string) => boolean,
-): Promise<Html> {
+): Promise<{
+  readonly coming: Html | string;
+  readonly notes: Html;
+  readonly sendLinks: Html | "";
+}> {
   const { event, participation } = access;
   const names = canSee(participation.visibility, "participants");
   const responses = await listResponses(deps.storage, access);
@@ -864,11 +865,11 @@ async function responsesSection(
   <span class="muted">No account needed to answer.</span></p>
 </form>`
       : "";
-  return html`${scheduled ? html`<h2>Are you coming?</h2>${attendanceForm}${tally}` : ""}
-<h2>Notes</h2>
+  const coming = scheduled ? html`<h2>Are you coming?</h2>${attendanceForm}${tally}` : "";
+  const notesPart = html`<h2>Notes</h2>
 ${notes.length === 0 ? html`<p class="muted">No notes yet.</p>` : html`<ul>${notes.map((n) => html`<li><span class="muted">${stamp(n.at, event.tzid)}</span> · ${who(n.shown)}: <span style="white-space:pre-wrap">${n.body}</span>${via(n.arrival, n.personId)}</li>`)}</ul>`}
-${noteForm}
-${sendLinks}`;
+${noteForm}`;
+  return { coming, notes: notesPart, sendLinks };
 }
 
 // --- Agreement & acknowledgment (slice 2E-1) -----------------------------------------
@@ -898,7 +899,8 @@ function button(
 
 /**
  * What this person is asked to do, who stands where (names only for tiers that see
- * participants — their own line always), and the organizer's lifecycle buttons.
+ * participants — their own line always); and, apart, as the page puts them by Edit (rc73),
+ * the organizer's lifecycle buttons.
  */
 async function requestsSection(
   deps: EventRouteDeps,
@@ -906,7 +908,7 @@ async function requestsSection(
   csrf: string,
   /** rc69: whom this viewer may see named. */
   named: (personId: string) => boolean,
-): Promise<Html | string> {
+): Promise<{ readonly asked: Html; readonly organizer: readonly Html[] }> {
   const { event, participation } = access;
   const me = participation.personId;
   const names = canSee(participation.visibility, "participants");
@@ -947,7 +949,7 @@ ${button(event.id, "acknowledge", csrf, again ? "I've seen the change" : "Seen i
               GIVEN_STATES.has(r.state) ? arrivalNote(r.arrival, r.personId, me, namesById) : ""
             }</li>`,
         )}</ul>`;
-  return html`${mine}${list}${organizer.length === 0 ? "" : html`<p>${organizer}</p>`}`;
+  return { asked: html`${mine}${list}`, organizer };
 }
 
 interface PollFormValues extends FormValues {
@@ -1149,20 +1151,19 @@ const UNSENT_WHY: Record<ReceiptUnsent, string> = {
 };
 
 /**
- * rc42: what everyone on a verified event must agree to — the open request and your
- * answer to it, or the ways to ask. Shown to everyone who sees the event.
+ * rc42: what everyone on a verified event is being asked to agree to, and your answer to it.
+ * Shown to everyone who sees the event; asking is on its settings page (rc73).
  */
 function requestSection(
   access: EventAccess,
   requests: readonly VerifiedRequest[],
-  retainDays: number,
   csrf: string,
 ): Html | string {
   const { event, participation } = access;
   const open = requests.find((r) => r.outcome === null);
   if (open !== undefined) {
     const mine = open.answers.find((a) => a.personId === participation.personId);
-    return html`<section class="wd-agree"><h2>Everyone agrees?</h2>
+    return html`<section class="wd-agree" id="agree"><h2>Everyone agrees?</h2>
 <p><strong>${open.askedBy === null ? "Someone" : who(open.askedBy)}</strong> asks everyone on it to agree to <strong>${requestWhat(open.kind, open.retainDays)}</strong>. It happens only if everyone says yes; one "no", or not answering by ${stamp(open.expiresAt, event.tzid)}, keeps it as it is.</p>
 <p class="muted">Yes so far: ${open.answers
       .filter((a) => a.answer === "yes")
@@ -1177,23 +1178,7 @@ ${
     : ""
 }</section>`;
   }
-  if (event.verifiedAt === null) return "";
-  const shorter = RETAIN_CHOICES.filter((c) => c.days < retainDays);
-  const ask = (kind: RequestKind, label: string, extra: Html | string = "") =>
-    html`<form method="post" action="${EVENTS_PATH}/${event.id}/ask" style="display:inline">
-  <input type="hidden" name="csrf" value="${csrf}" /><input type="hidden" name="kind" value="${kind}" />${extra}<button type="submit">${label}</button></form>`;
-  return html`<details class="wd-agree"><summary>Ask everyone to agree</summary>
-<p>Answers here are verified, so these need everyone on it to say yes, by their own email or signed in. Each is asked by email and has 14 days.</p>
-<p>${ask("unverify", "Stop verifying answers")} ${ask("remove", "Remove it for good")}</p>
-${
-  shorter.length === 0
-    ? ""
-    : html`<p>${ask(
-        "shorten",
-        "Keep it for less long",
-        html`<select name="retain_days">${shorter.map((c) => html`<option value="${c.days}">${c.label}</option>`)}</select> `,
-      )}</p>`
-}</details>`;
+  return "";
 }
 
 /** rc42: a request's steps, for the history. */
@@ -1234,21 +1219,8 @@ function requestHistory(
 /** rc42: why a verified event isn't deleted for good by one editor. */
 function verifiedKeeps(eventId: string): Html {
   return html`<h1>Answers here are verified</h1>
-<p>So it stays as the record until everyone on it agrees to remove it: you can ask them from its page. You can cancel it, and you can leave it.</p>
+<p>So it stays as the record until everyone on it agrees to remove it: you can ask them from <a href="${eventSettingsPath(eventId, "verifying")}">its settings</a>. You can cancel it, and you can leave it.</p>
 <p><a href="${EVENTS_PATH}/${eventId}">← Back</a></p>`;
-}
-
-/** rc42: making an event verified, for its editors. One way for now: off needs everyone. */
-function verifyForm(eventId: string, csrf: string, refusal: string | null): Html {
-  if (refusal !== null)
-    return html`<p class="wd-verify"><button type="button" disabled>Verify answers here</button> <span class="muted">${refusal}</span></p>`;
-  return html`<details class="wd-verify"><summary>Verify answers here</summary>
-<form method="post" action="${EVENTS_PATH}/${eventId}/verify">
-  <input type="hidden" name="csrf" value="${csrf}" />
-  <p>From then on an answer counts only from a link sent to that person's own address, or signed in. Nobody can copy a link that answers for someone, and links already copied stop working.</p>
-  <p>Everyone on it then sees each person's email address, not only their name. Nobody removes anyone else, it can be kept longer but not shorter, and it can't be deleted. Turning it off, deleting it or keeping it shorter will need everyone on it to agree.</p>
-  <p><button type="submit">Verify answers here</button></p>
-</form></details>`;
 }
 
 /**
@@ -1394,7 +1366,7 @@ const PEOPLE_SHOWN_WORDS: Record<PeopleShown, string> = {
 };
 
 /** The three choices of who sees who's coming (rc69), as radios named `people_shown`. */
-function peopleShownChoices(current: PeopleShown): Html {
+export function peopleShownChoices(current: PeopleShown): Html {
   return html`${peopleShownSchema.options.map(
     (v) =>
       html`<p><label><input type="radio" name="people_shown" value="${v}"${current === v ? html` checked` : ""} /> ${PEOPLE_SHOWN_WORDS[v]}</label></p>`,
@@ -1488,51 +1460,16 @@ ${
 }`;
 }
 
-const BRINGING_WORDS: Record<Bringing, string> = {
+export const BRINGING_WORDS: Record<Bringing, string> = {
   anyone: "Anyone coming may bring someone",
   suggest: "Guests suggest, the organizers invite",
   off: "Only its organizers add people",
 };
 
-/** Bringing someone (DESIGN §10 rc69), for the event's editors. */
-function bringingSection(event: EventAccess["event"], csrf: string): Html {
-  const offered: readonly Bringing[] = ["anyone", "suggest", "off"];
-  return html`<h2 id="bringing">Bringing someone</h2>
-<form method="post" action="${EVENTS_PATH}/${event.id}/bringing#bringing">
-  <input type="hidden" name="csrf" value="${csrf}" />
-  ${offered.map(
-    (v) =>
-      html`<p><label><input type="radio" name="bringing" value="${v}"${event.bringing === v ? html` checked` : ""} /> ${BRINGING_WORDS[v]}</label></p>`,
-  )}<p class="muted">Whoever said Going or Maybe adds a person as you do, or suggests one for you to invite: nobody suggested hears of it unless you invite them. Someone brought can change nothing and sees no more than whoever brought them. Removing people stays with the organizers.</p>
-  <p><button type="submit">Save</button></p>
-</form>`;
-}
-
-/** Who sees who's coming (DESIGN §10 rc69), for the event's editors. */
-function peopleShownSection(event: EventAccess["event"], csrf: string): Html {
-  return html`<h2 id="whos-coming">Who sees who's coming</h2>
-<form method="post" action="${EVENTS_PATH}/${event.id}/people-shown#whos-coming">
-  <input type="hidden" name="csrf" value="${csrf}" />
-  ${peopleShownChoices(event.peopleShown)}
-  <p><button type="submit">Save</button></p>
-</form>`;
-}
-
 /**
- * The event's line instead of Busy (DESIGN §10 rc69), for its editors: what those who see it
- * only as busy time are shown — people on it at `BUSY`, unless an editor shows them "Busy",
- * and group calendar links that show a line. Never the title, place or notes.
+ * An event's page, for what people come to it for (rc73): what and when, what it asks of you,
+ * whether you're coming, who is, and its notes. Its settings are a page of their own.
  */
-function busyLineSection(event: EventAccess["event"], csrf: string): Html {
-  return html`<h2 id="line">Instead of Busy</h2>
-<p class="muted">People who see this only as busy time, and group calendar links that show a line, see this instead of “Busy”. Never the title, place or notes. Empty: “Busy”.</p>
-<form method="post" action="${EVENTS_PATH}/${event.id}/line#line">
-  <input type="hidden" name="csrf" value="${csrf}" />
-  <p><label>Line<br /><input name="line" maxlength="200" value="${event.busyLine ?? ""}" placeholder="Dancing out of town" /></label></p>
-  <p><button type="submit">Save the line</button></p>
-</form>`;
-}
-
 async function eventPage(
   c: Context<AppEnv>,
   deps: EventRouteDeps,
@@ -1654,6 +1591,15 @@ async function eventPage(
     deps.now(),
     await mayLongHistory(deps, participation.personId),
   );
+  const { asked, organizer } = await requestsSection(deps, access, csrf, named);
+  const answers = await responsesSection(deps, access, csrf, stopped, named);
+  const change =
+    participation.editTier === "edit" &&
+    (event.status === "scheduled" || event.status === "cancelled")
+      ? "Edit"
+      : participation.editTier === "propose" && event.status === "scheduled"
+        ? "Propose a change"
+        : null;
 
   return page(
     c,
@@ -1671,19 +1617,13 @@ ${
 ${seriesSection(event, deps.now())}
 ${see("location") && event.location !== null ? html`<p>📍 ${event.location}</p>` : ""}
 ${see("description") && event.description !== null ? html`<p style="white-space:pre-wrap">${event.description}</p>` : ""}
-${
-  participation.editTier === "edit" &&
-  (event.status === "scheduled" || event.status === "cancelled")
-    ? html`<p><a href="${EVENTS_PATH}/${event.id}/edit">Edit</a></p>`
-    : participation.editTier === "propose" && event.status === "scheduled"
-      ? html`<p><a href="${EVENTS_PATH}/${event.id}/edit">Propose a change</a></p>`
-      : ""
-}
 ${deps.noMail === true ? tellCancelled(access, see("participants") && everyoneOn.length < 2) : ""}
-${await requestsSection(deps, access, csrf, named)}
+${asked}
 ${await proposalsSection(deps, access, csrf)}
+${requestSection(access, requests, csrf)}
+${answers.coming}
 ${people.length === 0 ? "" : peopleSection(access, people, csrf, participation.editTier === "edit" && TAKES_PEOPLE.has(event.status) ? peoplePicker({ chips: adding.chips, known: await listKnownPeople(deps.storage, participation.personId), levers: { terms: true, asking: false }, filter: adding.filter, lead: deps.noMail === true ? "Each can answer by a link you copy for them, no account needed." : "Each gets an email with a link to answer, no account needed.", group: null, exclude: new Set(people.map((p) => p.personId)) }) : html``, stopped === null ? null : { who: stopped, url: new URL(`${EVENTS_PATH}/${event.id}`, deps.publicBaseUrl).toString() }, deps.noMail === true, copied, unnamed, told)}
-${await tellSection(deps, access, people, csrf)}
+${answers.sendLinks}
 ${await suggestionsSection(deps, access, everyoneOn, csrf)}
 ${
   participation.editTier !== "edit" && maySuggest(event, participation)
@@ -1705,56 +1645,23 @@ ${
 </form>${brought}`
     : ""
 }
-${participation.editTier === "edit" && TAKES_PEOPLE.has(event.status) ? html`${peopleShownSection(event, csrf)}${bringingSection(event, csrf)}${busyLineSection(event, csrf)}` : ""}
-${see("participants") ? await appearanceSection(deps.storage, { kind: "event", id: event.id }, { personId: participation.personId, csrfToken: csrf }, `${EVENTS_PATH}/${event.id}/me`, "event") : ""}
-${event.verifiedAt === null ? ownAnswersForm({ action: `${EVENTS_PATH}/${event.id}/own-answers`, hidden: { csrf }, on: participation.ownAnswersOnly, where: "here" }) : ""}
-${event.verifiedAt === null && participation.editTier === "edit" ? verifyForm(event.id, csrf, await verifyRefusal(deps, participation.personId)) : ""}
-${requestSection(access, requests, await eventRetention(deps.storage, access), csrf)}
-${await responsesSection(deps, access, csrf, stopped, named)}
-${retentionSection({
-  days: await eventRetention(deps.storage, access),
-  subject: "This event is",
-  ends: "it ends",
-  form:
-    participation.editTier === "edit"
-      ? {
-          action: `${EVENTS_PATH}/${event.id}/retention`,
-          csrf,
-          note:
-            event.verifiedAt === null
-              ? null
-              : "Answers here are verified: it can be kept longer, not shorter.",
-        }
-      : null,
-})}
-${inCalendarForm(event.id, participation.inCalendar, csrf)}
-${participation.inCalendar ? calendarAsForm(access, event.groupId === null ? null : await groupDefaultFor(deps.storage, event.groupId, participation.personId), csrf) : ""}
+${await tellSection(deps, access, people, csrf)}
+${answers.notes}
+<div style="display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 16px">
+${change === null ? "" : html`<a href="${EVENTS_PATH}/${event.id}/edit">${change}</a>`}
+${organizer}
+<a href="${eventSettingsPath(event.id)}">Settings</a>
+</div>
 <h2>History</h2>
 <ul>${recent.shown.map((h) => html`<li>${h.entry}</li>`)}</ul>${recent.note}
-<p class="muted"><a href="${EVENTS_PATH}/${event.id}/leave">Leave this event</a>${
-      participation.editTier === "edit" && event.verifiedAt === null
-        ? html` · <a href="${EVENTS_PATH}/${event.id}/delete">Delete it for everyone</a>`
-        : ""
-    }</p>`,
+<p class="muted"><a href="${EVENTS_PATH}/${event.id}/leave">Leave this event</a></p>`,
   );
 }
 
 /**
- * "Don't put this in my calendar", and undoing it (rc40, MVP-4 G3): for you only — it leaves
- * your calendar feeds and your Google Calendar, and nobody else's.
- */
-function inCalendarForm(eventId: string, inCalendar: boolean, csrf: string): Html {
-  return html`<form method="post" action="${EVENTS_PATH}/${eventId}/in-calendar"><input type="hidden" name="csrf" value="${csrf}" /><input type="hidden" name="in" value="${inCalendar ? "0" : "1"}" /><p>${
-    inCalendar
-      ? html`<button type="submit">Don't put this in my calendar</button> <span class="muted">Only for you: it leaves your calendar feeds and your Google Calendar. Nobody else's changes.</span>`
-      : html`<strong>Not in your calendar.</strong> <button type="submit">Put it back in my calendar</button>`
-  }</p></form>`;
-}
-
-/**
  * rc69 (DESIGN §10 *In my calendar as*): how events go into your own feed and Google calendar —
- * as they are, as a line, or Busy — for one event or as a group's default. Shared by the event
- * page and the group page. `group` is the event's group's default, offered as the first choice;
+ * as they are, as a line, or Busy — for one event or as a group's default. Shared by the event's
+ * settings and the group page. `group` is the event's group's default, offered as the first choice;
  * null where there is none to follow (a group page, or an event of no group of yours).
  */
 export function calendarAsChoices(input: {
@@ -1773,29 +1680,6 @@ export function calendarAsChoices(input: {
   ${choice("as_is", "As it is")}
   ${choice("line", html`A line: <input name="line" maxlength="200" value="${input.line ?? ""}" placeholder="${input.fallback}" aria-label="Your line" />`)}
   ${choice("busy", "Busy")}`;
-}
-
-/** Your default for this event's group (rc69), or null when you aren't in that group. */
-async function groupDefaultFor(storage: StoragePort, groupId: string, personId: string) {
-  return (await findGroupForMember(storage, groupId, personId)) === null
-    ? null
-    : groupCalendarAs(storage, groupId, personId);
-}
-
-/** The event page's "In my calendar as" (rc69), for someone whose calendar it goes into. */
-function calendarAsForm(
-  access: EventAccess,
-  group: { readonly as: CalendarAs | null; readonly line: string | null } | null,
-  csrf: string,
-): Html {
-  const { event, participation } = access;
-  return html`<form method="post" action="${EVENTS_PATH}/${event.id}/calendar-as#in-my-calendar" id="in-my-calendar">
-  <input type="hidden" name="csrf" value="${csrf}" />
-  <fieldset><legend>In my calendar as</legend>
-  ${calendarAsChoices({ current: participation.calendarAs, line: participation.ownLine, fallback: event.busyLine ?? BUSY_LABEL, group })}
-  <p><button type="submit">Save</button> <span class="muted">Only in your own calendar feeds and Google Calendar: never the place or notes for a line or Busy. Nobody else's changes.</span></p>
-  </fieldset>
-</form>`;
 }
 
 /** How the event's people see this person: mail names them this way, never by address. */
@@ -1931,6 +1815,16 @@ ${eventForm(`/groups/${membership.group.id}/events`, csrf, form.values, "", erro
     if (access === null || access.participation.visibility === "HIDDEN")
       return eventNotVisible(c, deps, c.req.param("id"));
     return c.html(await eventPage(c, deps, access, me.csrfToken));
+  });
+
+  // rc73: its settings, on a page of their own; not there for whoever the event isn't there for.
+  app.get(`${EVENTS_PATH}/:id/settings`, async (c) => {
+    const me = requireSignedIn(c);
+    if (me instanceof Response) return me;
+    const access = await findEventForParticipant(deps.storage, c.req.param("id"), me.personId);
+    if (access === null || access.participation.visibility === "HIDDEN")
+      return eventNotVisible(c, deps, c.req.param("id"));
+    return c.html(await eventSettingsPage(c, deps, access, me.csrfToken));
   });
 
   app.get(`${EVENTS_PATH}/:id/edit`, async (c) => {
@@ -2151,6 +2045,15 @@ ${pollForm(`/groups/${membership.group.id}/polls`, csrf, values, error, html`${a
     const access = await findEventForParticipant(deps.storage, c.req.param("id") ?? "", personId);
     return access === null || access.participation.visibility === "HIDDEN" ? null : access;
   };
+  /** rc73: the settings page again, with why its form was refused said in the form's section. */
+  const settingsAgain = async (
+    c: Context<AppEnv>,
+    me: { readonly csrfToken: string },
+    access: EventAccess,
+    at: SettingsSection,
+    text: string,
+    status: 200 | 400 | 403 | 409,
+  ) => c.html(await eventSettingsPage(c, deps, access, me.csrfToken, { at, text }), status);
   const titleOf = (access: EventAccess) => titleFor(access.event, access.participation);
   const confirmPage = (
     c: Context<AppEnv>,
@@ -2289,19 +2192,13 @@ ${pollForm(`/groups/${membership.group.id}/polls`, csrf, values, error, html`${a
       return eventNotVisible(c, deps, c.req.param("id"));
     const line = busyLineSchema.safeParse(typeof form.line === "string" ? form.line : "");
     if (!line.success)
-      return c.html(
-        await eventPage(c, deps, access, me.csrfToken, "Keep the line to 200 characters."),
-        400,
-      );
+      return settingsAgain(c, me, access, "line", "Keep the line to 200 characters.", 400);
     if (!TAKES_PEOPLE.has(access.event.status))
-      return c.html(page(c, "Not allowed", html`<h1>This event can't be changed now</h1>`), 409);
+      return settingsAgain(c, me, access, "line", "This event can't be changed now.", 409);
     const saved = await setBusyLine(deps.storage, access, line.data, deps.now());
     if (saved === "forbidden")
-      return c.html(
-        page(c, "Not allowed", html`<h1>Only the event's editors can change this</h1>`),
-        403,
-      );
-    return c.redirect(`${EVENTS_PATH}/${access.event.id}#line`, 303);
+      return settingsAgain(c, me, access, "line", "Only the event's editors can change this.", 403);
+    return c.redirect(eventSettingsPath(access.event.id, "line"), 303);
   });
 
   // rc70: tell everyone on it, or people on it, that you're coming. Not an edit: no history.
@@ -2555,19 +2452,20 @@ ${pollForm(`/groups/${membership.group.id}/polls`, csrf, values, error, html`${a
       return eventNotVisible(c, deps, c.req.param("id"));
     const bringing = bringingSchema.safeParse(form.bringing);
     if (!bringing.success)
-      return c.html(
-        await eventPage(c, deps, access, me.csrfToken, "Choose who may bring someone."),
-        400,
-      );
+      return settingsAgain(c, me, access, "bringing", "Choose who may bring someone.", 400);
     if (!TAKES_PEOPLE.has(access.event.status))
-      return c.html(page(c, "Not allowed", html`<h1>This event can't be changed now</h1>`), 409);
+      return settingsAgain(c, me, access, "bringing", "This event can't be changed now.", 409);
     const saved = await setBringing(deps.storage, access, bringing.data, deps.now());
     if (saved === "forbidden")
-      return c.html(
-        page(c, "Not allowed", html`<h1>Only the event's editors can change this</h1>`),
+      return settingsAgain(
+        c,
+        me,
+        access,
+        "bringing",
+        "Only the event's editors can change this.",
         403,
       );
-    return c.redirect(`${EVENTS_PATH}/${access.event.id}#bringing`, 303);
+    return c.redirect(eventSettingsPath(access.event.id, "bringing"), 303);
   });
 
   // rc69: who sees who's coming. Editors only; an edit, with a revision.
@@ -2581,19 +2479,20 @@ ${pollForm(`/groups/${membership.group.id}/polls`, csrf, values, error, html`${a
       return eventNotVisible(c, deps, c.req.param("id"));
     const shown = peopleShownSchema.safeParse(form.people_shown);
     if (!shown.success)
-      return c.html(
-        await eventPage(c, deps, access, me.csrfToken, "Choose who sees who's coming."),
-        400,
-      );
+      return settingsAgain(c, me, access, "whos-coming", "Choose who sees who's coming.", 400);
     if (!TAKES_PEOPLE.has(access.event.status))
-      return c.html(page(c, "Not allowed", html`<h1>This event can't be changed now</h1>`), 409);
+      return settingsAgain(c, me, access, "whos-coming", "This event can't be changed now.", 409);
     const saved = await setPeopleShown(deps.storage, access, shown.data, deps.now());
     if (saved === "forbidden")
-      return c.html(
-        page(c, "Not allowed", html`<h1>Only the event's editors can change this</h1>`),
+      return settingsAgain(
+        c,
+        me,
+        access,
+        "whos-coming",
+        "Only the event's editors can change this.",
         403,
       );
-    return c.redirect(`${EVENTS_PATH}/${access.event.id}#whos-coming`, 303);
+    return c.redirect(eventSettingsPath(access.event.id, "whos-coming"), 303);
   });
 
   // rc69: someone at BUSY is shown the line, or "Busy". Editors only; not an edit.
@@ -2627,25 +2526,20 @@ ${pollForm(`/groups/${membership.group.id}/polls`, csrf, values, error, html`${a
       return eventNotVisible(c, deps, c.req.param("id"));
     const days = retainDaysSchema.safeParse(form.retain_days);
     if (!days.success)
-      return c.html(page(c, "Not saved", html`<h1>Choose one of the periods</h1>`), 400);
+      return settingsAgain(c, me, access, "kept", "Choose one of the periods.", 400);
     const saved = await setEventRetention(deps.storage, access, days.data);
     if (saved === "forbidden")
-      return c.html(
-        page(c, "Not allowed", html`<h1>Only the event's editors can change this</h1>`),
-        403,
-      );
+      return settingsAgain(c, me, access, "kept", "Only the event's editors can change this.", 403);
     if (saved === "verified")
-      return c.html(
-        await eventPage(
-          c,
-          deps,
-          access,
-          me.csrfToken,
-          "Answers here are verified, so it can be kept longer but not shorter: that will need everyone to agree.",
-        ),
+      return settingsAgain(
+        c,
+        me,
+        access,
+        "kept",
+        "Answers here are verified, so it can be kept longer but not shorter: that will need everyone to agree.",
         409,
       );
-    return c.redirect(`${EVENTS_PATH}/${access.event.id}`, 303);
+    return c.redirect(eventSettingsPath(access.event.id, "kept"), 303);
   });
 
   app.post(`${EVENTS_PATH}/:id/me`, async (c) => {
@@ -2655,7 +2549,7 @@ ${pollForm(`/groups/${membership.group.id}/polls`, csrf, values, error, html`${a
     if (access === null || access.participation.visibility === "HIDDEN")
       return c.html(notFound(c), 404);
     const id = access.event.id;
-    return saveAppearance(c, deps.storage, { kind: "event", id }, `${EVENTS_PATH}/${id}`);
+    return saveAppearance(c, deps.storage, { kind: "event", id }, eventSettingsPath(id, "appear"));
   });
 
   // rc42: asking everyone on a verified event to agree, and answering.
@@ -2670,7 +2564,7 @@ ${pollForm(`/groups/${membership.group.id}/polls`, csrf, values, error, html`${a
     const kind = requestKindSchema.safeParse(form.kind);
     const days = retainDaysSchema.safeParse(form.retain_days);
     const refuse = async (why: string, status: 200 | 400 | 409) =>
-      c.html(await eventPage(c, deps, access, me.csrfToken, why), status);
+      settingsAgain(c, me, access, "verifying", why, status);
     if (!kind.success) return refuse("Choose what to ask.", 400);
     const now = deps.now();
     const asked = await askEveryone(deps.storage, access, {
@@ -2717,7 +2611,7 @@ ${pollForm(`/groups/${membership.group.id}/polls`, csrf, values, error, html`${a
         `Asked. ${failed} of the emails couldn't be sent; they can still answer here, signed in.`,
         200,
       );
-    return c.redirect(`${EVENTS_PATH}/${access.event.id}`, 303);
+    return c.redirect(eventSettingsPath(access.event.id, "verifying"), 303);
   });
 
   app.post(`${EVENTS_PATH}/:id/agree`, async (c) => {
@@ -2756,14 +2650,17 @@ ${pollForm(`/groups/${membership.group.id}/polls`, csrf, values, error, html`${a
     if (access === null || access.participation.visibility === "HIDDEN")
       return c.html(notFound(c), 404);
     const unverifiable = await verifyRefusal(deps, me.personId);
-    if (unverifiable !== null)
-      return c.html(await eventPage(c, deps, access, me.csrfToken, unverifiable), 403);
+    if (unverifiable !== null) return settingsAgain(c, me, access, "verifying", unverifiable, 403);
     if ((await setVerified(deps.storage, access, deps.now())) === "forbidden")
-      return c.html(
-        await eventPage(c, deps, access, me.csrfToken, "Only people who can edit it verify it."),
+      return settingsAgain(
+        c,
+        me,
+        access,
+        "verifying",
+        "Only people who can edit it verify it.",
         403,
       );
-    return c.redirect(`${EVENTS_PATH}/${access.event.id}`, 303);
+    return c.redirect(eventSettingsPath(access.event.id, "verifying"), 303);
   });
 
   // rc42: the person's own switch, signed in. A mailed link sets it too (respond.ts).
@@ -2776,7 +2673,7 @@ ${pollForm(`/groups/${membership.group.id}/polls`, csrf, values, error, html`${a
     if (access === null || access.participation.visibility === "HIDDEN")
       return c.html(notFound(c), 404);
     await setOwnAnswersOnly(deps.storage, access, { on: form.on === "1", arrival: SIGNED_IN });
-    return c.redirect(`${EVENTS_PATH}/${access.event.id}`, 303);
+    return c.redirect(eventSettingsPath(access.event.id, "own-answers"), 303);
   });
 
   // rc69: "In my calendar as" — as it is, a line, or Busy; a fact about you only.
@@ -2791,15 +2688,18 @@ ${pollForm(`/groups/${membership.group.id}/polls`, csrf, values, error, html`${a
     const as =
       form.as === "" ? { success: true as const, data: null } : calendarAsSchema.safeParse(form.as);
     const line = busyLineSchema.safeParse(typeof form.line === "string" ? form.line : "");
-    if (!as.success)
-      return c.html(await eventPage(c, deps, access, me.csrfToken, "Choose one."), 400);
+    if (!as.success) return settingsAgain(c, me, access, "in-my-calendar", "Choose one.", 400);
     if (!line.success)
-      return c.html(
-        await eventPage(c, deps, access, me.csrfToken, "Keep your line to 200 characters."),
+      return settingsAgain(
+        c,
+        me,
+        access,
+        "in-my-calendar",
+        "Keep your line to 200 characters.",
         400,
       );
     await setCalendarAs(deps.storage, access, as.data, line.data);
-    return c.redirect(`${EVENTS_PATH}/${access.event.id}#in-my-calendar`, 303);
+    return c.redirect(eventSettingsPath(access.event.id, "in-my-calendar"), 303);
   });
 
   // rc40 (G3): "Don't put this in my calendar", or put it back — a fact about you only.
@@ -2812,9 +2712,9 @@ ${pollForm(`/groups/${membership.group.id}/polls`, csrf, values, error, html`${a
     if (access === null || access.participation.visibility === "HIDDEN")
       return c.html(notFound(c), 404);
     if (form.in !== "0" && form.in !== "1")
-      return c.html(await eventPage(c, deps, access, me.csrfToken, "Choose one."), 400);
+      return settingsAgain(c, me, access, "in-my-calendar", "Choose one.", 400);
     await setInCalendar(deps.storage, access, form.in === "1");
-    return c.redirect(`${EVENTS_PATH}/${access.event.id}`, 303);
+    return c.redirect(eventSettingsPath(access.event.id, "in-my-calendar"), 303);
   });
 
   app.post(`${EVENTS_PATH}/:id/attendance`, async (c) => {
