@@ -126,7 +126,7 @@ it("two co-parents agree two weeks, with no JavaScript", async () => {
 
   // Mara: waiting for her vote, from home.
   await switchTo(b, "mara@example.org");
-  expect((await home(b)).text).toContain("1 waiting for your vote");
+  expect((await home(b)).text).toContain("1 waiting for your answer");
   const asMara = await page(b, planA);
   // Two weeks are answered with changes, not another time.
   expect(asMara).not.toContain("Suggest another time");

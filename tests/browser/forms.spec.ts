@@ -126,9 +126,7 @@ test.describe("poll form", () => {
       "2026-11-15T00:00",
     ]);
     // Wednesday 11 Nov carries all three options' bars.
-    await expect(
-      page.getByRole("button", { name: "Wed 11 Nov, in option A and B and C" }),
-    ).toBeVisible();
+    await expect(page.getByRole("button", { name: "Wed 11 Nov, in A and B and C" })).toBeVisible();
     await shot(page, "poll-days-overlap.png");
     expect(errors).toEqual([]);
   });

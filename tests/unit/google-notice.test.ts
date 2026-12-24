@@ -75,8 +75,8 @@ it("a proposal: what they did, who it waits for, and the link", async () => {
   expect(t.sent).toEqual([
     {
       to: "ann@example.org",
-      subject: "Your change to “Handover” is a proposal",
-      text: `You moved “Handover” in Google. It's a proposal now, waiting for Petr.\n\nUntil it's accepted, your calendar shows it as it is: ${BASE}/events/${event.id}`,
+      subject: "Your change to “Handover” is waiting",
+      text: `You moved “Handover” in Google. It's a proposed change now, waiting for Petr.\n\nUntil it's accepted, your calendar shows it as it is: ${BASE}/events/${event.id}`,
       cause: { kind: "self" },
     },
   ]);
@@ -110,7 +110,7 @@ it("waits for two editors by name, and past two for the people who can edit it",
       now: T0,
     });
     expect(t.sent.at(-1)?.text).toContain(
-      `You changed “Handover” in Google. It's a proposal now, ${phrase}`,
+      `You changed “Handover” in Google. It's a proposed change now, ${phrase}`,
     );
   }
 });

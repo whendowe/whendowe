@@ -171,7 +171,7 @@ it("a poll for people by email: a thread they vote in, and between two the secon
   // Everyone in a poll's thread sees what it says (rc26): no terms to pick.
   expect(form).not.toContain('name="editTier"');
   expect(form).not.toContain('name="visibility"');
-  expect(form).toContain("everyone in the poll sees these");
+  expect(form).toContain("everyone asked sees these");
   const res = await create(b, POLLS_PATH, {
     title: "When next?",
     location: "",
@@ -187,7 +187,7 @@ it("a poll for people by email: a thread they vote in, and between two the secon
   const thread = res.headers.get("location") ?? "";
   expect(thread).toMatch(new RegExp(`^${PLANS_PATH}/[0-9a-f-]+$`));
   await addAccount(b, "bob@example.org");
-  expect((await home(b)).text).toContain("2 waiting for your vote");
+  expect((await home(b)).text).toContain("2 waiting for your answer");
   const asBob = await (await b.request(thread)).text();
   const plans = [...asBob.matchAll(/href="(\/plans\/[^"]+\/p\/[^"]+)"/g)].map((m) => m[1] ?? "");
   const first = plans[0] ?? "";

@@ -169,7 +169,7 @@ it("a chip is marked when its address isn't one, or its person isn't someone you
   expect(chipProblem(chip("email", "x y"), KNOWN)).toBe("not an email address");
   expect(chipProblem(chip("person", "p-lea"), KNOWN)).toBeNull();
   expect(chipProblem(chip("person", "p-gone"), KNOWN)).toBe(
-    "no longer someone you share a group, event or thread with",
+    "no longer someone you share a group, event or question with",
   );
   expect(chipsRefusal([chip("email", "lea@example.org"), chip("person", "p-cat")], KNOWN)).toBe(
     null,
@@ -178,7 +178,7 @@ it("a chip is marked when its address isn't one, or its person isn't someone you
     "Not an email address: x y, nope. Fix or remove the marked people first.",
   );
   expect(chipsRefusal([chip("person", "p-gone")], KNOWN)).toBe(
-    "Someone chosen is no longer someone you share a group, event or thread with. Fix or remove the marked people first.",
+    "Someone chosen is no longer someone you share a group, event or question with. Fix or remove the marked people first.",
   );
 });
 
@@ -299,7 +299,7 @@ it("odd buttons and values: nothing done beyond what the button says", () => {
   expect(carriedFilter({ pp_filter: "f".repeat(80) })).toBe("f".repeat(64));
   expect(leversValid({ pt_100: "nonsense" }, false)).toBe(true);
   expect(chipsRefusal([chip("email", "x y"), chip("person", "p-gone")], KNOWN)).toBe(
-    "Not an email address: x y. Someone chosen is no longer someone you share a group, event or thread with. Fix or remove the marked people first.",
+    "Not an email address: x y. Someone chosen is no longer someone you share a group, event or question with. Fix or remove the marked people first.",
   );
 });
 

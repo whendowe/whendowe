@@ -243,7 +243,7 @@ export function runHeldContract(makePort: () => Promise<StoragePort>): void {
       const exported = await exportPerson(t.port, t.ann, at(1));
       expect(exported.held_actions).toEqual([
         {
-          action: "email vote links",
+          action: "email answer links",
           plan: "Picnic gone",
           due_at: at(HOLD_MS),
           ran_at: null,
