@@ -608,6 +608,29 @@ export async function findEventForParticipant(
 }
 
 /**
+ * The events a question's accepted options became, as this person is on each (DESIGN §10 rc73),
+ * soonest first: only while scheduled — one cancelled or deleted asks nothing — and only those
+ * they still take part in and may see. For a member of the question, or a link that is one's.
+ */
+export async function listAgreedEventsFor(
+  storage: StoragePort,
+  threadId: string,
+  personId: string,
+): Promise<EventAccess[]> {
+  const rows = await storage.query({
+    sql: `SELECT ${EVENT_COLUMNS}, ${PARTICIPATION_COLUMNS}
+          FROM canonical_event e JOIN event_participation ep ON ep.canonical_event_id = e.id
+          WHERE ep.person_id = ? AND ep.visibility <> 'HIDDEN' AND e.status = 'scheduled'
+            AND e.id IN (SELECT pe.canonical_event_id FROM plan_event pe
+                           JOIN plan p ON p.id = pe.plan_id
+                         WHERE p.thread_id = ? AND p.status = 'accepted')
+          ORDER BY e.start_local, e.id`,
+    params: [personId, threadId],
+  });
+  return rows.map((row) => ({ event: toEvent(row), participation: toParticipation(row) }));
+}
+
+/**
  * A group page's events, soonest first (DESIGN rc15): those this person takes part in
  * that were created from this group (`group_id`, provenance), and any other they share
  * with at least one other current member — an event made by email with the same people

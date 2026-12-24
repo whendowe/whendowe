@@ -288,6 +288,25 @@ test("a decided question's shared link leads with what was decided (rc62)", asyn
   expect(errors).toEqual([]);
 });
 
+test("a decided question says you're going to whoever said yes, with buttons to change it (rc73)", async ({
+  page,
+}) => {
+  const errors = await open(page, "share-coming");
+  await expect(page.getByText("Decided: Thu 5 Nov, 19:00–22:00")).toBeVisible();
+  await expect(page.getByText("You're Robin.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "You're going" })).toBeVisible();
+  const mine = page.getByRole("group", { name: "Are you coming?" });
+  await expect(mine.getByRole("button")).toHaveText(["Going", "Maybe", "Can't make it"]);
+  await expect(mine.getByRole("button", { name: "Going" })).toHaveAttribute("aria-pressed", "true");
+  for (const button of await mine.getByRole("button").all()) {
+    const box = z.object({ height: z.number() }).parse(await button.boundingBox());
+    expect(box.height).toBeGreaterThanOrEqual(48);
+  }
+  await expect(page.getByText("2 going")).toBeVisible();
+  await expect(page).toHaveScreenshot("share-coming.png");
+  expect(errors).toEqual([]);
+});
+
 test("just claimed a name: the claim link, once, and confirming by email", async ({ page }) => {
   const errors = await open(page, "share-claimed");
   await expect(page.getByText("your answer is saved")).toBeVisible();
