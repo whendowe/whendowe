@@ -244,9 +244,10 @@ function toEntry(raw: unknown, eventUrl: ((id: string) => string) | null): FeedE
 
 /**
  * What a guest's link shows once its question is decided (§10 rc62): the events the accepted
- * options became, as they are now, while scheduled. A vote link is one person's, so at their
- * own tier, and nothing they no longer take part in or may not see; a shared link (rc25) has
- * no person behind it, so DETAILS, never above. No URL: the link is the guest's way in.
+ * options became, as they are now, cancelled ones included so the link can say so (rc73). A
+ * vote link is one person's, so at their own tier, and nothing they no longer take part in or
+ * may not see; a shared link (rc25) has no person behind it, so DETAILS, never above. No URL:
+ * the link is the guest's way in.
  */
 export async function decidedEntries(
   storage: StoragePort,
@@ -262,7 +263,7 @@ export async function decidedEntries(
             JOIN plan_event pe ON pe.plan_id = p.id
             JOIN canonical_event e ON e.id = pe.canonical_event_id
             LEFT JOIN event_participation ep ON ep.canonical_event_id = e.id AND ep.person_id = ?
-          WHERE p.thread_id = ? AND p.status = 'accepted' AND e.status = 'scheduled'
+          WHERE p.thread_id = ? AND p.status = 'accepted' AND e.status IN ('scheduled', 'cancelled')
             AND (? IS NULL OR ep.visibility <> 'HIDDEN')
           ORDER BY e.start_local, e.id`,
     params: [input.personId, input.personId, input.threadId, input.personId],

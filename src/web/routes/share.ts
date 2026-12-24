@@ -42,6 +42,7 @@ import {
   icsHref,
   linkPage,
   noteList,
+  nothingOn,
   questionPreview,
   readAnswers,
   readToken,
@@ -153,6 +154,7 @@ type Answering =
 interface Shown {
   readonly onTable: readonly Plan[];
   readonly step: QuestionStep;
+  readonly gone: number;
   readonly notes: Html | string;
   readonly members: readonly ThreadMember[];
 }
@@ -167,6 +169,7 @@ async function shown(storage: StoragePort, q: SharedQuestion): Promise<Shown> {
   return {
     onTable: seen.onTable,
     step: seen.step,
+    gone: seen.gone,
     notes: noteList(seen.notes, (id) => names.get(id) ?? "someone"),
     members: seen.members,
   };
@@ -208,13 +211,10 @@ async function sharePage(
         ? html`<div class="row"><p>You're <strong>${mine === undefined ? "" : memberName(mine)}</strong>.</p><form method="post" action="${SHARE_PATH}/forget"><input type="hidden" name="t" value="${token}" />${claimField}<button class="link" type="submit">Not you?</button></form></div>`
         : "";
   // rc62: once it's over, what was decided, as a shared link sees it (rc25: DETAILS at most).
-  const over = q.open
-    ? null
-    : decidedPart(
-        s.step,
-        await decidedEntries(deps.storage, { threadId: q.thread.id, personId: null }),
-        icsHref(SHARE_PATH, token),
-      );
+  const decided = q.open
+    ? []
+    : await decidedEntries(deps.storage, { threadId: q.thread.id, personId: null });
+  const over = q.open ? null : decidedPart(s.step, decided, icsHref(SHARE_PATH, token), s.gone);
   const body = !q.open
     ? (over ?? html`<p><strong>This is decided.</strong> There's nothing to vote on any more.</p>`)
     : html`${lead}<form class="stack" method="post" action="${SHARE_PATH}">
@@ -269,7 +269,7 @@ async function sharePage(
   // Busy times (rc41) are the signed-in account's own, so only it sees them; never a guest.
   const busy = who.kind === "account" && q.open ? q.thread.tzid : null;
   const content = html`${PLAN_STYLE}<div class="pl"${busyAttrs(busy)}>${notice}<h1>${q.thread.name}</h1>
-${statusLine(s.step)}
+${!q.open && nothingOn(decided, s.gone) ? "" : statusLine(s.step)}
 ${move}${body}
 ${keep}
 ${s.notes === "" ? "" : html`<h2>Notes</h2>${s.notes}`}

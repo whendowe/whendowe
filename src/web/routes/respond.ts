@@ -38,6 +38,7 @@ import { findPersonById } from "../../people/person.js";
 import { addVoteNote, listNotes, type PlanNote } from "../../plans/note.js";
 import {
   castVote,
+  goneSince,
   letterFor,
   listPlans,
   type Plan,
@@ -736,16 +737,14 @@ async function votePage(
   const onTable = plans.filter((p) => p.status === "on_table");
   const names = new Map(access.members.map((m) => [m.personId, memberName(m)]));
   const notes = noteList(await listNotes(storage, access), (id) => names.get(id) ?? "someone");
+  const decided =
+    onTable.length === 0
+      ? await decidedEntries(storage, { threadId: access.thread.id, personId: access.personId })
+      : [];
+  const gone = onTable.length === 0 ? goneSince(plans, access.personId) : 0;
   const over =
     onTable.length === 0
-      ? decidedPart(
-          questionStep(plans, false),
-          await decidedEntries(storage, {
-            threadId: access.thread.id,
-            personId: access.personId,
-          }),
-          icsHref(VOTE_PATH, token),
-        )
+      ? decidedPart(questionStep(plans, false), decided, icsHref(VOTE_PATH, token), gone)
       : null;
   const body =
     onTable.length === 0
@@ -772,7 +771,7 @@ async function votePage(
     "Your vote",
     // The plan pages' look (rc19), so a link page and a plan page answer alike.
     html`${PLAN_STYLE}<div class="pl"${busyAttrs(own ? access.thread.tzid : null)}>${notice}<h1>${access.thread.name}</h1>${threadVerifiedLine(access.thread)}
-${statusLine(questionStep(plans, false))}
+${nothingOn(decided, gone) ? "" : statusLine(questionStep(plans, false))}
 ${body}
 ${notes === "" ? "" : html`<h2>Notes</h2>${notes}`}
 ${ownSwitch}
@@ -790,34 +789,60 @@ export function icsHref(path: string, token: string): string {
   return `${url.pathname}${url.search}`;
 }
 
+const isOn = (e: FeedEntry) => e.status === "scheduled";
+
+/** rc73: decided, but all of it cancelled or deleted since: no longer "In calendars". */
+export function nothingOn(entries: readonly FeedEntry[], gone: number): boolean {
+  return entries.length + gone > 0 && !entries.some(isOn);
+}
+
 /**
- * What a guest's link leads with once its question is over (rc62): what was decided, at the
- * link's tier, and Add to your calendar; or that it was withdrawn. Null for neither, as when
+ * What was decided and what became of it (rc62, rc73), at the reader's tier: "Decided: …", or
+ * "Cancelled: …", with each cancelled one of several marked; and what was deleted for everyone
+ * since. Null when there is none of it to show. `href`, on a member's page, links each event.
+ */
+export function decidedLines(
+  entries: readonly FeedEntry[],
+  gone: number,
+  href?: (eventId: string) => string,
+): Html | null {
+  const [only] = entries;
+  if (only === undefined)
+    return gone === 0
+      ? null
+      : html`<p class="decided"><strong>This isn't on any more.</strong></p>`;
+  const when = (e: FeedEntry) =>
+    html`${href === undefined ? whenText(e) : html`<a href="${href(e.id)}">${whenText(e)}</a>`}${canSee(e.visibility, "location") && e.location !== null ? html` · ${e.location}` : ""}`;
+  const word = entries.some(isOn) ? "Decided:" : "Cancelled:";
+  const what =
+    entries.length === 1 && gone === 0
+      ? html`<p class="decided"><strong>${word}</strong> ${when(only)}</p>`
+      : html`<p class="decided"><strong>${word}</strong></p><ul>${entries.map(
+          (e) =>
+            html`<li>${entries.some(isOn) && !isOn(e) ? html`<strong>Cancelled:</strong> ` : ""}${canSee(e.visibility, "title") ? html`${e.title}, ` : ""}${when(e)}</li>`,
+        )}</ul>`;
+  return html`${what}${gone === 0 ? "" : html`<p class="muted">${gone === 1 ? "One other isn't" : `${gone} others aren't`} on any more.</p>`}`;
+}
+
+/**
+ * What a guest's link leads with once its question is over (rc62): what was decided, and Add
+ * to your calendar while any of it is on; or that it was withdrawn. Null for neither, as when
  * nothing decided is left that this link may see.
  */
 export function decidedPart(
   step: QuestionStep,
   entries: readonly FeedEntry[],
   ics: string,
+  gone = 0,
 ): Html | null {
-  if (entries.length > 0) {
-    const when = (e: FeedEntry) =>
-      html`${whenText(e)}${canSee(e.visibility, "location") && e.location !== null ? html` · ${e.location}` : ""}`;
-    const [only] = entries;
-    const what =
-      only !== undefined && entries.length === 1
-        ? html`<p class="decided"><strong>Decided:</strong> ${when(only)}</p>`
-        : html`<p class="decided"><strong>Decided:</strong></p><ul>${entries.map(
-            (e) =>
-              html`<li>${canSee(e.visibility, "title") ? html`${e.title}, ` : ""}${when(e)}</li>`,
-          )}</ul>`;
-    return html`${what}<p><a href="${ics}" download="event.ics">Add to your calendar</a></p>`;
-  }
+  const lines = decidedLines(entries, gone);
+  if (lines !== null)
+    return html`${lines}${entries.some(isOn) ? html`<p><a href="${ics}" download="event.ics">Add to your calendar</a></p>` : ""}`;
   if (step === "withdrawn") return html`<p><strong>This question was withdrawn.</strong></p>`;
   return null;
 }
 
-/** The decided events as one `.ics` file (rc34's serializer), never kept by any cache. */
+/** The decided events still on as one `.ics` file (rc34's serializer), never kept by any cache. */
 export function calendarFile(
   c: Context<AppEnv>,
   input: {
@@ -827,12 +852,12 @@ export function calendarFile(
     readonly now: string;
   },
 ): Response {
-  if (input.entries.length === 0)
-    return c.text("Nothing here is decided, or this link no longer works.", 404);
+  const entries = input.entries.filter(isOn);
+  if (entries.length === 0) return c.text("Nothing here is on, or this link no longer works.", 404);
   const body = serializeFeed({
     name: input.name,
     host: new URL(input.publicBaseUrl).host,
-    entries: input.entries,
+    entries,
     now: input.now,
   });
   c.header("Content-Type", "text/calendar; charset=utf-8");

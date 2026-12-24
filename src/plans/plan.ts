@@ -54,6 +54,24 @@ export function questionStep(
   return "draft";
 }
 
+/**
+ * How many of a question's decided events have been deleted for everyone since (rc73), for
+ * its links to say so. A member counts only those that were for them; null is a shared link.
+ */
+export function goneSince(
+  plans: readonly { readonly status: PlanStatus; readonly events: readonly PlanEvent[] }[],
+  personId: string | null,
+): number {
+  return plans
+    .filter((p) => p.status === "accepted")
+    .flatMap((p) => p.events)
+    .filter(
+      (e) =>
+        e.canonicalEventId === null &&
+        (personId === null || e.who.length === 0 || e.who.includes(personId)),
+    ).length;
+}
+
 /** A poll's place and notes, copied to each time it offers (rc26); null on drawn plans. */
 export interface PlanEventDetails {
   readonly location: string | null;

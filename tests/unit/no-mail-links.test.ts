@@ -461,3 +461,40 @@ it("with mail, verifying is offered as before", async () => {
   const { thread } = await askedThread(h);
   expect(await text(h, thread, mara)).toContain("<summary>Verify answers here</summary>");
 });
+
+it("a cancelled event says nobody was told, with a line to paste; not with mail, nor alone (rc73)", async () => {
+  const h = await harness();
+  const { mara, event } = await eventWithAnn(h);
+  expect(await text(h, event, mara)).not.toContain("Nobody has been told");
+  const cancel = (at: string, who: Who, on: H) =>
+    on.app.request(`${at}/cancel`, post({ csrf: who.csrf }, who.cookie));
+  expect((await cancel(event, mara, h)).status).toBe(303);
+  const page = await text(h, event, mara);
+  expect(page).toContain("Nobody has been told: this instance doesn't send email.");
+  expect(page).toContain(">Board games on Thu 20 Oct is cancelled</textarea>");
+  expect(h.sent).toEqual([]);
+
+  // Ann can't change it, so there is nothing for her to tell.
+  const ann = await signIn(h, "ann@example.org");
+  expect(await text(h, event, ann)).not.toContain("Nobody has been told");
+
+  // A series is named by how it repeats; with nobody else on it, there is no one to tell.
+  const make = async (extra: Record<string, string>) => {
+    const res = await h.app.request(
+      EVENTS_PATH,
+      post({ csrf: mara.csrf, ...NIGHT, ...extra }, mara.cookie),
+    );
+    const at = res.headers.get("location") ?? "";
+    await cancel(at, mara, h);
+    return text(h, at, mara);
+  };
+  expect(await make({ repeat: "FREQ=WEEKLY;INTERVAL=2", email: "ann@example.org" })).toContain(
+    ">Board games, every 2 weeks, is cancelled</textarea>",
+  );
+  expect(await make({})).not.toContain("Nobody has been told");
+
+  const mail = await harness(false);
+  const m = await eventWithAnn(mail);
+  await cancel(m.event, m.mara, mail);
+  expect(await text(mail, m.event, m.mara)).not.toContain("Nobody has been told");
+});

@@ -5,6 +5,7 @@ import { SIGNED_IN } from "../../src/events/response.js";
 import { findOrCreatePerson } from "../../src/people/person.js";
 import { type AskDraft, EMPTY_ASK, saveAskDraft, startAskDraft } from "../../src/plans/ask.js";
 import { castVote, createPollThread, withdrawPlan } from "../../src/plans/plan.js";
+import { issueShareLink, turnOffShareLink } from "../../src/plans/share.js";
 import { findThreadForMember } from "../../src/plans/thread.js";
 import { draftName, started, timeOf } from "../../src/web/routes/home.js";
 import { addAccount, type Browser, browser, home, post } from "../property/one-browser.js";
@@ -109,6 +110,34 @@ it("tells the organizer to choose once everyone has answered every option", asyn
     /<section class="needs"><div class="sun"><h2>Needs you<\/h2><ul[^>]*><li><a href="\/plans\/[0-9a-f-]{36}">When next\?<\/a> · <strong class="attn">everyone answered: choose<\/strong><\/li><\/ul><\/div><\/section>/,
   );
   expect(text).not.toContain("waiting for others");
+});
+
+it("a question shared by a link never says everyone answered, only how many have (rc73)", async () => {
+  const b = await browser({ now: () => NOW });
+  await addAccount(b, "ann@example.org");
+  const [ann = ""] = await people(b, "ann@example.org");
+  const q = await poll(b, ann, []);
+  const line = (said: string) =>
+    `<a href="/plans/${q.threadId}">When next?</a> · <strong class="attn">${said}</strong>`;
+  expect((await home(b)).text).toContain(line("only you have answered so far"));
+
+  const access = await findThreadForMember(b.storage, q.threadId, ann);
+  if (access === null) throw new Error("member");
+  const link = await issueShareLink(b.storage, access, { now: NOW });
+  if (link.kind !== "issued") throw new Error(link.kind);
+  const votes = Object.fromEntries(q.planIds.map((p) => [`plan_${p}`, "yes"]));
+  const said = await b.another().request("/s", post({ t: link.token, name: "Bob", ...votes }));
+  expect(said.status).toBe(200);
+  const text = (await home(b)).text;
+  expect(text).toContain(line("2 answered so far: choose"));
+  expect(text).not.toContain("everyone answered");
+  const thread = async () => (await b.request(`/plans/${q.threadId}`)).text();
+  expect(await thread()).toContain('<p class="small muted">2 answered so far</p>');
+
+  // The link turned off, others in the chat may still not have answered: it still can't say.
+  await turnOffShareLink(b.storage, access);
+  expect((await home(b)).text).toContain(line("2 answered so far: choose"));
+  expect(await thread()).toContain("2 answered so far");
 });
 
 it("lists a draft with something in it, named by its first day when it has no title", async () => {
