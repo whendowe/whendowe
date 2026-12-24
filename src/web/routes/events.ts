@@ -120,7 +120,7 @@ import { knownAddresses, listKnownPeople } from "../../people/known.js";
 import { appearanceIn, findPersonById, normalizeEmail, type Shown } from "../../people/person.js";
 import { createPollThread } from "../../plans/plan.js";
 import { findThreadForMember, ThreadInputError } from "../../plans/thread.js";
-import { spanText, whenText } from "../../plans/weeks.js";
+import { shortDay, spanText, whenText } from "../../plans/weeks.js";
 import { RETAIN_CHOICES, retainDaysSchema } from "../../privacy/retention.js";
 import {
   mailTrailOf,
@@ -135,6 +135,14 @@ import {
   type RRuleSubset,
   upcomingOccurrences,
 } from "../../recurrence.js";
+import {
+  changeWords,
+  stamp,
+  type TimeAfter,
+  together,
+  type ValueWords,
+  withTimes,
+} from "../change-words.js";
 import {
   BUSY_PATH,
   type CopiedLinks,
@@ -325,21 +333,11 @@ function notFound(c: Context<AppEnv>): string {
   return page(c, "Not found", html`<h1>Not found</h1><p><a href="/groups">Your groups</a></p>`);
 }
 
-/** "2101-10-20 19:00 – 23:00 · Europe/Prague", or a date range for all-day events. */
+/** "Thu 20 Oct, 19:00–23:00 · Europe/Prague" (rc73), or "Mon 24 Oct, all day": no zone of its own. */
 export function formatWhen(
   e: Pick<CanonicalEvent, "allDay" | "startLocal" | "endLocal" | "tzid">,
 ): string {
-  if (e.allDay) {
-    // Stored end is EXCLUSIVE (RFC 5545); people read the last day inclusively.
-    const last = Temporal.PlainDate.from(e.endLocal).subtract({ days: 1 }).toString();
-    return last === e.startLocal
-      ? `${e.startLocal} (all day)`
-      : `${e.startLocal} – ${last} (all day)`;
-  }
-  const [startDate, startTime = ""] = e.startLocal.split("T");
-  const [endDate, endTime = ""] = e.endLocal.split("T");
-  const end = endDate === startDate ? endTime.slice(0, 5) : `${endDate} ${endTime.slice(0, 5)}`;
-  return `${startDate} ${startTime.slice(0, 5)} – ${end} · ${e.tzid ?? ""}`;
+  return e.allDay || e.tzid === null ? whenText(e) : `${whenText(e)} · ${e.tzid}`;
 }
 
 /** "(cancelled)", "(waiting for agreement)", … — empty for an ordinary scheduled event. */
@@ -382,7 +380,7 @@ const ORDINAL: Record<string, string> = {
   "-4": "fourth to last",
 };
 
-/** "Every 2 weeks on Tuesday, Thursday, until 2102-06-30" — a stored rule, in words. */
+/** "Every 2 weeks on Tuesday, Thursday, until 30 Jun 2102" — a stored rule, in words. */
 export function describeRRule(rrule: string): string {
   let rule: RRuleSubset;
   try {
@@ -401,7 +399,7 @@ export function describeRRule(rrule: string): string {
     n === 1 ? `Every ${unit}` : `Every ${n} ${unit}s`,
     days.length === 0 ? "" : ` on ${days.join(", ")}`,
     rule.count === undefined ? "" : `, ${rule.count} times`,
-    rule.until === undefined ? "" : `, until ${rule.until.slice(0, 10)}`,
+    rule.until === undefined ? "" : `, until ${shortDay(rule.until)} ${rule.until.slice(0, 4)}`,
   ].join("");
 }
 
@@ -776,11 +774,12 @@ async function invitees(
   return { people, asked };
 }
 
-const LEAD_ALONE = "Who is it for? They can answer from an emailed link, with no account.";
+const leadAlone = (noMail: boolean) =>
+  `Who is it for? They can answer from ${noMail ? "a link you copy for them" : "an emailed link"}, with no account.`;
 const leadFor = (m: GroupMembership) =>
   `Everyone in ${m.group.name} takes part, on their usual terms. Add anyone else here.`;
-const POLL_ALONE =
-  "Who are you finding a time with? Add them here and they vote from an emailed link, no account needed — or leave this empty and share one link in your group chat.";
+const pollAlone = (noMail: boolean) =>
+  `Who are you finding a time with? Add them here and they vote from ${noMail ? "a link you copy for them" : "an emailed link"}, no account needed — or leave this empty and share one link in your group chat.`;
 const pollLeadFor = (m: GroupMembership) =>
   `Everyone in ${m.group.name} who sees what the group plans votes; anyone who sees only busy time gets the result. Add anyone else here.`;
 
@@ -867,7 +866,7 @@ async function responsesSection(
       : "";
   return html`${scheduled ? html`<h2>Are you coming?</h2>${attendanceForm}${tally}` : ""}
 <h2>Notes</h2>
-${notes.length === 0 ? html`<p class="muted">No notes yet.</p>` : html`<ul>${notes.map((n) => html`<li><span class="muted">${n.at.slice(0, 16).replace("T", " ")}</span> · ${who(n.shown)}: <span style="white-space:pre-wrap">${n.body}</span>${via(n.arrival, n.personId)}</li>`)}</ul>`}
+${notes.length === 0 ? html`<p class="muted">No notes yet.</p>` : html`<ul>${notes.map((n) => html`<li><span class="muted">${stamp(n.at, event.tzid)}</span> · ${who(n.shown)}: <span style="white-space:pre-wrap">${n.body}</span>${via(n.arrival, n.personId)}</li>`)}</ul>`}
 ${noteForm}
 ${sendLinks}`;
 }
@@ -942,9 +941,7 @@ ${button(event.id, "acknowledge", csrf, again ? "I've seen the change" : "Seen i
       : html`<h2>Asked</h2><ul>${requests.map(
           (r) =>
             html`<li>${who(r.shown)}: ${REQUEST_LABEL[r.kind]} — ${STATE_LABEL[r.state] ?? r.state}${
-              r.at === null
-                ? ""
-                : html` <span class="muted">${r.at.slice(0, 16).replace("T", " ")}</span>`
+              r.at === null ? "" : html` <span class="muted">${stamp(r.at, event.tzid)}</span>`
             }${
               // Only on an answer they gave: "asked to look again" is ours, not theirs.
               GIVEN_STATES.has(r.state) ? arrivalNote(r.arrival, r.personId, me, namesById) : ""
@@ -1049,31 +1046,25 @@ function editHeading(proposing: boolean): Html {
     : html`<h1>Edit event</h1>`;
 }
 
-function renderHistoryValue(field: string, v: string | number | null): string {
-  if (field === "verified") return v === 1 ? "verified" : "not verified";
-  if (field === "bringing") {
-    const bringing = bringingSchema.safeParse(v);
-    return bringing.success ? BRINGING_WORDS[bringing.data].toLowerCase() : "—";
-  }
-  if (field === "guestList") {
+/** An event's own settings in the history, in the words of the forms that set them (rc73). */
+const VALUE_WORDS: ValueWords = {
+  rrule: describeRRule,
+  guestList: (v) => {
     const shown = peopleShownSchema.safeParse(v);
-    return shown.success ? PEOPLE_SHOWN_WORDS[shown.data].toLowerCase() : "—";
-  }
-  if (field === "rrule") return v === null ? "doesn't repeat" : describeRRule(String(v));
-  return v === null ? "—" : String(v);
-}
+    return shown.success ? PEOPLE_SHOWN_WORDS[shown.data].toLowerCase() : "something else";
+  },
+  bringing: (v) => {
+    const bringing = bringingSchema.safeParse(v);
+    return bringing.success ? BRINGING_WORDS[bringing.data].toLowerCase() : "something else";
+  },
+};
 
-/** A diff as list items, minus every field this tier can't see (the history rule). */
-function changeList(
-  vis: EventAccess["participation"]["visibility"],
-  change: Record<string, { before: string | number | null; after: string | number | null }>,
-): Html {
-  return html`<ul>${Object.entries(change)
-    .filter(([field]) => canSeeField(vis, field))
-    .map(
-      ([field, c]) =>
-        html`<li>${field}: ${renderHistoryValue(field, c.before)} → ${renderHistoryValue(field, c.after)}</li>`,
-    )}</ul>`;
+/** What a proposal would do, as list items, minus every field this tier can't see. */
+function changeList(event: CanonicalEvent, vis: Vis, change: HistoryEntry["change"]): Html {
+  const seen = Object.entries(change).filter(([field]) => canSeeField(vis, field));
+  return html`<ul>${changeWords(Object.fromEntries(seen), event, VALUE_WORDS, "would").map(
+    (w) => html`<li>${w}</li>`,
+  )}</ul>`;
 }
 
 const OUTCOME: Record<Exclude<ChangeProposal["status"], "pending" | "withdrawn">, string> = {
@@ -1096,7 +1087,7 @@ async function proposalsSection(
   const { pending, mine } = await listProposals(deps.storage, access);
   const forEditor = pending.map(
     (p) => html`<li><strong>${who(p.proposer)}</strong> proposes:
-${p.change === null ? "" : changeList(vis, p.change)}
+${p.change === null ? "" : changeList(event, vis, p.change)}
 ${button(event.id, "proposal", csrf, "Accept", { proposal: p.id, decision: "accept" })}${button(event.id, "proposal", csrf, "Reject", { proposal: p.id, decision: "reject" })}</li>`,
   );
   let own: Html | string = "";
@@ -1104,7 +1095,7 @@ ${button(event.id, "proposal", csrf, "Accept", { proposal: p.id, decision: "acce
     const { status } = mine;
     if (status === "pending") {
       own = html`<p>You proposed a change — waiting for someone who can edit to accept it.</p>
-${mine.change === null ? "" : changeList(vis, mine.change)}
+${mine.change === null ? "" : changeList(event, vis, mine.change)}
 ${button(event.id, "proposal/withdraw", csrf, "Withdraw my proposal", { proposal: mine.id })}`;
     } else if (status !== "withdrawn") {
       const by =
@@ -1172,7 +1163,7 @@ function requestSection(
   if (open !== undefined) {
     const mine = open.answers.find((a) => a.personId === participation.personId);
     return html`<section class="wd-agree"><h2>Everyone agrees?</h2>
-<p><strong>${open.askedBy === null ? "Someone" : who(open.askedBy)}</strong> asks everyone on it to agree to <strong>${requestWhat(open.kind, open.retainDays)}</strong>. It happens only if everyone says yes; one "no", or not answering by ${open.expiresAt.slice(0, 10)}, keeps it as it is.</p>
+<p><strong>${open.askedBy === null ? "Someone" : who(open.askedBy)}</strong> asks everyone on it to agree to <strong>${requestWhat(open.kind, open.retainDays)}</strong>. It happens only if everyone says yes; one "no", or not answering by ${stamp(open.expiresAt, event.tzid)}, keeps it as it is.</p>
 <p class="muted">Yes so far: ${open.answers
       .filter((a) => a.answer === "yes")
       .map((a) => a.shown.name)
@@ -1206,8 +1197,11 @@ ${
 }
 
 /** rc42: a request's steps, for the history. */
-function requestHistory(requests: readonly VerifiedRequest[]): { at: string; entry: Html }[] {
-  const at = (s: string) => html`<span class="muted">${s.slice(0, 16).replace("T", " ")}</span> · `;
+function requestHistory(
+  requests: readonly VerifiedRequest[],
+  tzid: string | null,
+): { at: string; entry: Html }[] {
+  const at = (s: string) => html`<span class="muted">${stamp(s, tzid)}</span> · `;
   return requests.flatMap((r) => {
     const what = requestWhat(r.kind, r.retainDays);
     const steps = [
@@ -1280,23 +1274,28 @@ export function verifiedField(
 
 /** One edit in the trail, already filtered to the fields this viewer may see. */
 function historyEntry(
-  h: HistoryEntry & { readonly fields: [string, HistoryEntry["change"][string]][] },
+  h: HistoryEntry & {
+    readonly fields: [string, HistoryEntry["change"][string]][];
+    readonly after: TimeAfter;
+  },
   /** rc59: the followed calendars that changed it, by actor, as this viewer follows them. */
   calendars: ReadonlyMap<string, string | null>,
+  /** rc73: the event's zone, which its history is told in. */
+  tzid: string | null,
 ): Html {
-  const changes = html`<ul>${h.fields.map(([field, c]) => html`<li>${field}: ${renderHistoryValue(field, c.before)} → ${renderHistoryValue(field, c.after)}</li>`)}</ul>`;
+  const words = together(changeWords(Object.fromEntries(h.fields), h.after, VALUE_WORDS));
   // rc59: a change from where it was gone to, followed while it was still the source's.
   if (calendars.has(h.actorId))
-    return html`<span class="muted">${h.at.slice(0, 16).replace("T", " ")}</span> · changed it in ${calendars.get(h.actorId) ?? "its calendar"}${changes}`;
-  return html`<span class="muted">${h.at.slice(0, 16).replace("T", " ")}</span> · ${h.actor === null ? "someone" : who(h.actor)} ${
+    return html`<span class="muted">${stamp(h.at, tzid)}</span> · changed it in ${calendars.get(h.actorId) ?? "its calendar"}: ${words}`;
+  return html`<span class="muted">${stamp(h.at, tzid)}</span> · ${h.actor === null ? "someone" : who(h.actor)} ${
     h.revision === 1
       ? "created it"
       : h.proposedBy !== null
-        ? `accepted ${h.proposedBy.name}'s proposal`
+        ? `accepted ${h.proposedBy.name}'s proposal: ${words}`
         : h.source === "inbound_sync"
-          ? "changed it in Google" // rc53: taken in from their calendar
-          : "changed"
-  }${h.revision === 1 ? "" : changes}`;
+          ? `changed it in Google: ${words}` // rc53: taken in from their calendar
+          : words
+  }`;
 }
 
 /**
@@ -1565,7 +1564,7 @@ async function eventPage(
   const people = everyoneOn.filter((p) => named(p.personId));
   const unnamed = everyoneOn.length - people.length;
   const shownIf = (personId: string, shown: Shown): Shown => (named(personId) ? shown : SOMEONE);
-  const edits = (await listHistory(deps.storage, access))
+  const edits = withTimes(event, await listHistory(deps.storage, access))
     .map((entry) => ({
       ...entry,
       actor: entry.actor === null ? null : shownIf(entry.actorId, entry.actor),
@@ -1630,20 +1629,20 @@ async function eventPage(
       : await cancelledBy(deps.storage, participation.personId, event.id);
   // One attributed trail, newest first (DESIGN rc15): edits and people changes together.
   const history = [
-    ...edits.map((h) => ({ at: h.at, entry: historyEntry(h, calendars) })),
+    ...edits.map((h) => ({ at: h.at, entry: historyEntry(h, calendars, event.tzid) })),
     // rc42: a receipt that didn't go out is in the history, for everyone who sees it.
     ...unsent.map((u) => ({
       at: u.at,
-      entry: html`<span class="muted">${u.at.slice(0, 16).replace("T", " ")}</span> · No receipt went to ${who(u.shown)} for their answer: ${UNSENT_WHY[u.reason]}`,
+      entry: html`<span class="muted">${stamp(u.at, event.tzid)}</span> · No receipt went to ${who(u.shown)} for their answer: ${UNSENT_WHY[u.reason]}`,
     })),
-    ...requestHistory(requests),
+    ...requestHistory(requests, event.tzid),
     ...trail.map((t) => ({
       at: t.at,
-      entry: html`<span class="muted">${t.at.slice(0, 16).replace("T", " ")}</span> · ${mailTrailText(t, nameOf.get(t.personId) ?? "Someone who has left")}`,
+      entry: html`<span class="muted">${stamp(t.at, event.tzid)}</span> · ${mailTrailText(t, nameOf.get(t.personId) ?? "Someone who has left")}`,
     })),
     ...peopleChanges.map((h) => ({
       at: h.at,
-      entry: html`<span class="muted">${h.at.slice(0, 16).replace("T", " ")}</span> · ${
+      entry: html`<span class="muted">${stamp(h.at, event.tzid)}</span> · ${
         h.actorId === h.personId
           ? html`${who(h.person)} ${h.action === "added" ? "joined" : "left"}`
           : html`${who(h.actor)} ${h.action === "added" ? "added" : "removed"} ${who(h.person)}`
@@ -1827,7 +1826,7 @@ export function registerEventRoutes(app: Hono<AppEnv>, deps: EventRouteDeps): vo
       membership === null
         ? html`<p><a href="/">← Your events</a></p>
 <h1>New event</h1>
-${eventForm(EVENTS_PATH, csrf, form.values, "", error, "Create event", "FULL", html`${await pickerFor(deps, meId, null, form.people, { terms: true, asking: true }, LEAD_ALONE)}${verifiedField(form.verified, false, "event", await verifyRefusal(deps, meId))}${peopleShownFolded(form.peopleShown)}`)}`
+${eventForm(EVENTS_PATH, csrf, form.values, "", error, "Create event", "FULL", html`${await pickerFor(deps, meId, null, form.people, { terms: true, asking: true }, leadAlone(deps.noMail === true))}${verifiedField(form.verified, false, "event", await verifyRefusal(deps, meId))}${peopleShownFolded(form.peopleShown)}`)}`
         : html`<p><a href="/groups/${membership.group.id}">← ${membership.group.name}</a></p>
 <h1>New event for ${membership.group.name}</h1>
 ${eventForm(`/groups/${membership.group.id}/events`, csrf, form.values, "", error, "Create event", "FULL", html`${await requestsFieldset(deps, membership, meId, form.asks)}${await pickerFor(deps, meId, membership, form.people, { terms: true, asking: true }, leadFor(membership))}${verifiedField(form.verified, await groupDefaultVerified(deps.storage, membership.group.id), "event", await verifyRefusal(deps, meId))}${peopleShownFolded(form.peopleShown)}`)}`,
@@ -2065,7 +2064,7 @@ ${eventForm(`${EVENTS_PATH}/${access.event.id}`, me.csrfToken, v, html`<input ty
       membership === null
         ? html`<p><a href="/">← Your events</a></p>
 <h1>Find a time</h1>
-${pollForm(POLLS_PATH, csrf, values, error, html`${await pickerFor(deps, meId, null, people, NO_LEVERS, POLL_ALONE)}${verifiedField(values.verified, false, "poll", await verifyRefusal(deps, meId))}`)}`
+${pollForm(POLLS_PATH, csrf, values, error, html`${await pickerFor(deps, meId, null, people, NO_LEVERS, pollAlone(deps.noMail === true))}${verifiedField(values.verified, false, "poll", await verifyRefusal(deps, meId))}`)}`
         : html`<p><a href="/groups/${membership.group.id}">← ${membership.group.name}</a></p>
 <h1>Find a time with ${membership.group.name}</h1>
 ${pollForm(`/groups/${membership.group.id}/polls`, csrf, values, error, html`${await pickerFor(deps, meId, membership, people, NO_LEVERS, pollLeadFor(membership))}${verifiedField(values.verified, await groupDefaultVerified(deps.storage, membership.group.id), "poll", await verifyRefusal(deps, meId))}`)}`,
