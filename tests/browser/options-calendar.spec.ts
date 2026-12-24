@@ -104,6 +104,8 @@ async function question() {
   };
 }
 
+let received: string[][] = [];
+
 test.beforeAll(async () => {
   b = await browser({ now: () => NOW });
   await addAccount(b, "mara@example.org");
@@ -111,6 +113,10 @@ test.beforeAll(async () => {
   const app = async (req: Request) => {
     const url = new URL(req.url);
     const body = req.method === "GET" ? null : await req.arrayBuffer();
+    if (body !== null) {
+      const fields = new URLSearchParams(new TextDecoder().decode(body));
+      received.push([...fields].filter(([k]) => k.startsWith("plan_")).map(([, v]) => v));
+    }
     return b.request(url.pathname + url.search, { method: req.method, headers: req.headers, body });
   };
   server = await new Promise<ServerType>((started) => {
@@ -124,22 +130,20 @@ test.afterAll(async () => {
   await new Promise<void>((closed) => server.close(() => closed()));
 });
 
-/** The answers (`plan_…` fields) of each form the page sends from now on. */
-function answersSent(page: Page): string[][] {
-  const sent: string[][] = [];
-  page.on("request", (r) => {
-    if (r.method() !== "POST") return;
-    const fields = new URLSearchParams(r.postData() ?? "");
-    sent.push([...fields].filter(([k]) => k.startsWith("plan_")).map(([, v]) => v));
-  });
-  return sent;
+/**
+ * The answers (`plan_…` fields) of each form that reaches the server from now on. Read there and
+ * not from the page: on an answer page the service worker sends the form (rc66), unseen by it.
+ */
+function answersSent(): string[][] {
+  received = [];
+  return received;
 }
 
 test("a tap in each view sends that answer alone; the note typed survives switching", async ({
   page,
 }) => {
   const q = await question();
-  const sent = answersSent(page);
+  const sent = answersSent();
   await page.goto(`${origin}${q.vote}`);
   const calendar = calendarOf(page);
   const list = page.locator("[data-view=list]");
@@ -175,7 +179,7 @@ test("a tap in each view sends that answer alone; the note typed survives switch
 
 test("on the thread page, a tap in the calendar answers and stays there", async ({ page }) => {
   const q = await question();
-  const sent = answersSent(page);
+  const sent = answersSent();
   await page.goto(`${origin}${q.thread}`);
   const calendar = calendarOf(page);
   await expect(page.getByRole("table")).toBeVisible();
@@ -198,7 +202,7 @@ test.describe("without JavaScript (DESIGN rc15)", () => {
 
   test("the icon, the weeks and the days are links, and a tap answers there", async ({ page }) => {
     const q = await question();
-    const sent = answersSent(page);
+    const sent = answersSent();
     await page.goto(`${origin}${q.vote}`);
     const calendar = calendarOf(page);
     await expect(calendar).toBeHidden();
