@@ -101,7 +101,9 @@ it("lists by default; the icons beside the heading keep the settings, and nothin
     '<a href="/?show=on&amp;view=calendar" data-show="calendar" aria-current="false">',
   );
   expect(text).toContain('<div data-view="list"><h2 class="day">');
-  expect(text).toContain('<div data-view="calendar" data-dots hidden><div class="cal">');
+  expect(text).toContain(
+    '<div data-view="calendar" data-dots hidden><div class="calbox"><div class="cal">',
+  );
 
   const set = await page(b, `${WHATS_ON_VIEW}&clashes=1&around=1`);
   expect(set).toContain('<a href="/?show=on&amp;clashes=1&amp;around=1" data-show="list"');
@@ -124,10 +126,10 @@ it("draws the list's rows on each of their days, what clashes left out of both",
   expect(calendar).not.toContain(">Social</a>");
   expect(calendar).not.toContain(">Dinner</a>");
   expect(calendar).toContain(
-    '<a class="d" href="/?show=on&amp;view=calendar&amp;m=2026-11-21&amp;day=2026-11-24#cal-day" data-pick="2026-11-24" aria-current="false" aria-label="Tuesday 24 November"><b>24</b><span class="marks"><i class="dot fc-f1"></i></span></a>',
+    '<a class="d" href="/?show=on&amp;view=calendar&amp;m=2026-11-21&amp;day=2026-11-24#cal-day" data-pick="2026-11-24" aria-current="false" aria-label="Tuesday 24 November: Night walk"><b>24</b><span class="marks"><i class="dot fc-f1"></i><span class="nm">Night walk</span></span></a>',
   );
   expect(calendar).toContain(
-    '<b>28</b><span class="marks"><i class="dot fc-f1"></i><i class="dot fc-f1"></i><i class="dot fc-f1"></i><span class="more">+1</span></span>',
+    '<b>28</b><span class="marks"><i class="dot fc-f1"></i><span class="nm">Talk</span><i class="dot fc-f1"></i><span class="nm">Lunch</span><i class="dot fc-f1"></i><span class="nm">Panel</span><span class="more">+1</span></span>',
   );
   // Today has nothing you're free for: the calendar says what a tap does.
   expect(calendar).toContain('<span class="d today"><b>21</b></span>');
@@ -142,7 +144,9 @@ it("draws the list's rows on each of their days, what clashes left out of both",
 it("dims what clashes, its dot and its row, when it is shown", async () => {
   const { b } = await following();
   const calendar = calendarView(await page(b, `${WHATS_ON_VIEW}&clashes=1&view=calendar`));
-  expect(calendar).toContain('<b>21</b><span class="marks"><i class="dot fc-f1 dim"></i></span>');
+  expect(calendar).toContain(
+    '<b>21</b><span class="marks"><i class="dot fc-f1 dim"></i><span class="nm">Social</span></span>',
+  );
   expect(calendar).toMatch(
     /<section data-rows="2026-11-21"><h2 class="day">.*?<li class="on fc-f1 clash" [^>]*>.*?Clashes with Dinner/s,
   );

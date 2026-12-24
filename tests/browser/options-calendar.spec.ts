@@ -45,7 +45,7 @@ for (const [name, other] of [
       .parse(await views(page).getByRole("link", { name: "Calendar" }).boundingBox());
     expect(icon.width).toBeGreaterThanOrEqual(44);
     expect(icon.height).toBeGreaterThanOrEqual(44);
-    await expect(calendar.getByRole("link", { name: "Thu 5 Nov: A, B" })).toHaveAttribute(
+    await expect(calendar.getByRole("link", { name: /^Thu 5 Nov: A.*, B/ })).toHaveAttribute(
       "aria-current",
       "true",
     );
@@ -181,7 +181,7 @@ test("on the thread page, a tap in the calendar answers and stays there", async 
   await expect(page.getByRole("table")).toBeVisible();
   await views(page).getByRole("link", { name: "Calendar" }).click();
   await expect(page.getByRole("table")).toBeHidden();
-  await calendar.getByRole("link", { name: "Sun 8 Nov: A, B" }).click();
+  await calendar.getByRole("link", { name: "Sun 8 Nov: A all day, B all day" }).click();
   await calendar
     .getByRole("group", { name: "Your answer" })
     .nth(1)
