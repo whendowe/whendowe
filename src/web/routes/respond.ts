@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { Context, Hono } from "hono";
+import { Temporal } from "temporal-polyfill";
 import { z } from "zod";
 import type { StoragePort } from "../../db/port.js";
 import {
@@ -66,7 +67,7 @@ import {
   setThreadOwnAnswersOnly,
   VOTE_LINK_TTL_MS,
 } from "../../plans/vote-link.js";
-import { dayLabel, spanText, whenText } from "../../plans/weeks.js";
+import { dayKeys, dayLabel, spanText, whenText } from "../../plans/weeks.js";
 import { retainLabel } from "../../privacy/retention.js";
 import { isSuppressed, recordUnsentMail } from "../../privacy/suppression.js";
 import { stamp } from "../change-words.js";
@@ -82,7 +83,20 @@ import {
 } from "../layout.js";
 import { busyAssets, busyAttrs, busyClash, PLAN_STYLE, statusLine } from "../plan-editor.js";
 import type { AppEnv } from "../session.js";
-import { LIST_ICON, TABLE_ICON, viewSwitch as toggle, viewAssets } from "../views.js";
+import {
+  CALENDAR_ICON,
+  CALENDAR_STYLE,
+  type CalendarDay,
+  DAY,
+  LIST_ICON,
+  monthCalendar,
+  shownOf,
+  shows as showsDays,
+  TABLE_ICON,
+  viewSwitch as toggle,
+  type ViewLink,
+  viewAssets,
+} from "../views.js";
 import { keepCopy } from "./app-shell.js";
 import { describeRRule, EVENTS_PATH, formatWhen, verifiedLine } from "./events.js";
 
@@ -350,6 +364,8 @@ type Voter = Pick<ThreadAccess, "members" | "personId"> & {
   readonly consensus?: boolean;
   /** rc60: this instance sends no email, so agreeing a time emails nobody. */
   readonly noMail?: boolean;
+  /** False on a page that doesn't ask for busy times (rc41), so no clash is marked there. */
+  readonly busy?: boolean;
 };
 
 /** A vote form's value: an answer, or null to take one back (rc46). */
@@ -366,12 +382,13 @@ function mineOf(voter: Voter, p: Plan, chosen: ReadonlyMap<string, VoteValue>): 
 function planSummary(access: Voter, p: Plan): Html {
   const [e, ...more] = p.events;
   const author = access.members.find((m) => m.personId === p.authorId);
+  const clash = access.busy === false ? "" : busyClash(p.events);
   const what =
     e !== undefined && more.length === 0
-      ? html`<strong>${whenText(e)}</strong>${busyClash(p.events)}${e.location === null ? "" : html`<br />📍 ${e.location}`}${
+      ? html`<strong>${whenText(e)}</strong>${clash}${e.location === null ? "" : html`<br />📍 ${e.location}`}${
           e.description === null ? "" : html`<br /><span class="muted">${e.description}</span>`
         }`
-      : html`<strong>${p.name}</strong> · ${p.events.length} events, ${spanText(p.events)}${busyClash(p.events)}`;
+      : html`<strong>${p.name}</strong> · ${p.events.length} events, ${spanText(p.events)}${clash}`;
   return html`${what}${author === undefined ? "" : html`<br /><span class="muted small">from ${memberName(author)}</span>`}`;
 }
 
@@ -571,40 +588,137 @@ export function waitingMarkup(): WaitingMarkup {
   };
 }
 
-/** rc65: which way the answer page shows what the others said. */
-export type AnswerView = "list" | "table";
+/** rc65, rc72: which way a page shows the options on the table. */
+export type AnswerView = "list" | "table" | "calendar";
 
-/** A `view` from a query or a form: only "list" or "table" mean anything. */
-export function readView(value: unknown): AnswerView | null {
-  return value === "list" || value === "table" ? value : null;
+/** Where the options' calendar is (rc72): the weeks it shows and the day picked, if asked for. */
+export interface CalendarAt {
+  readonly weeks: string | null;
+  readonly on: string | null;
 }
 
-/** The view an answer page shows, whether it was asked for, and the link to each view. */
+/** What a request asks a page of options to show; nulls for what it doesn't say. */
+export interface Asked extends CalendarAt {
+  readonly view: AnswerView | null;
+}
+
+export const NOT_ASKED: Asked = { view: null, weeks: null, on: null };
+
+/** `view`, `weeks` and `on` from a query or a form: a link can carry anything. */
+export function readAsked(from: Readonly<Record<string, unknown>>): Asked {
+  const { view, weeks, on } = from;
+  return {
+    view: view === "list" || view === "table" || view === "calendar" ? view : null,
+    weeks: typeof weeks === "string" && showsDays(weeks) ? weeks : null,
+    on: typeof on === "string" && DAY.test(on) && showsDays(on) ? on : null,
+  };
+}
+
+/** Says in a link what it shows: the view and, for the calendar, where it is. */
+export function setAsked(to: URLSearchParams, asked: Asked): void {
+  if (asked.view === null) return;
+  to.set("view", asked.view);
+  if (asked.view !== "calendar") return;
+  if (asked.weeks !== null) to.set("weeks", asked.weeks);
+  if (asked.on !== null) to.set("on", asked.on);
+}
+
+/** Today's date in a question's zone. */
+export const todayIn = (now: string, tzid: string): string =>
+  Temporal.Instant.from(now).toZonedDateTimeISO(tzid).toPlainDate().toString();
+
+/** What a page of options was asked to show, today in its zone, and the link to each view. */
 export interface Views {
-  readonly view: AnswerView;
-  /** Asked for on this request: then it wins over what this device remembers. */
-  readonly chosen: boolean;
-  readonly href: (view: AnswerView) => string;
+  /** A view asked for on this request wins over what this device remembers. */
+  readonly asked: Asked;
+  readonly today: string;
+  readonly href: (asked: Asked) => string;
 }
 
-/** rc65: two icons beside the heading, plain links to the page in each view. */
-function viewSwitch(views: Views): Html {
+/** rc72: the calendar's icon, beside the others wherever several options are offered. */
+export function calendarLink(views: Views, current: boolean): ViewLink {
+  return {
+    view: "calendar",
+    name: "Calendar",
+    icon: CALENDAR_ICON,
+    href: views.href({ ...NOT_ASKED, view: "calendar" }),
+    current,
+  };
+}
+
+/** rc65: icons beside the heading, plain links to the page in each view. */
+function viewSwitch(views: Views, view: AnswerView, several: boolean): Html {
   return toggle([
     {
       view: "list",
       name: "List",
       icon: LIST_ICON,
-      href: views.href("list"),
-      current: views.view === "list",
+      href: views.href({ ...NOT_ASKED, view: "list" }),
+      current: view === "list",
     },
     {
       view: "table",
       name: "Table",
       icon: TABLE_ICON,
-      href: views.href("table"),
-      current: views.view === "table",
+      href: views.href({ ...NOT_ASKED, view: "table" }),
+      current: view === "table",
     },
+    ...(several ? [calendarLink(views, view === "calendar")] : []),
   ]);
+}
+
+/**
+ * Where the calendar opens when no weeks are asked for (rc72): on today's, as every calendar
+ * does; but if no option is in those, on the first one's still to come, else on the last one's.
+ */
+function opensOn(days: readonly string[], today: string): string {
+  const inOrder = [...days].sort();
+  const near = inOrder.find((d) => d >= today) ?? inOrder.at(-1) ?? today;
+  const { start, end } = shownOf(today);
+  return near >= start.toString() && near <= end.toString() ? today : near;
+}
+
+/**
+ * The options as a calendar (DESIGN §10 rc72): each one's letter on its days; a day, tapped,
+ * lists its options under it with the list's answer buttons. An answer is a submit button here
+ * as in the list and the table (rc46), so a form sends the one tapped and nothing else, however
+ * many views and days draw it. The hidden fields bring the page back to the same weeks and day.
+ */
+export function optionsCalendar(
+  voter: Voter,
+  onTable: readonly Plan[],
+  chosen: ReadonlyMap<string, VoteValue>,
+  took: ReadonlyMap<string, Answer>,
+  views: Views,
+): Html {
+  const onDays = new Map<string, Plan[]>();
+  for (const p of onTable)
+    for (const d of new Set(p.events.flatMap(dayKeys)))
+      onDays.set(d, [...(onDays.get(d) ?? []), p]);
+  const letter = (p: Plan) => p.letter ?? letterFor(onTable.indexOf(p));
+  const days = new Map<string, CalendarDay>();
+  for (const [d, plans] of onDays)
+    days.set(d, {
+      marks: plans.map((p) => ({ kind: "letter", letter: letter(p) })),
+      label: `${dayLabel(d)}: ${plans.map(letter).join(", ")}`,
+      heading: html`${dayLabel(d)}`,
+      rows: plans.map(
+        (p) =>
+          html`<li${mineOf(voter, p, chosen) === null ? html` class="waits"` : ""}><div class="opt"><span class="letter">${letter(p)}</span><span>${planSummary(voter, p)}</span></div>${answerCard(voter, p, chosen, took)}</li>`,
+      ),
+    });
+  const { weeks, on } = views.asked;
+  const m = weeks ?? on ?? opensOn([...days.keys()], views.today);
+  const picked = on ?? (m === views.today ? m : null);
+  return html`${CALENDAR_STYLE}<input type="hidden" name="weeks" value="${m}" /><input type="hidden" name="on" value="${picked ?? ""}" data-picked />${monthCalendar(
+    {
+      m,
+      today: views.today,
+      days,
+      picked,
+      href: (to, day) => views.href({ view: "calendar", weeks: to, on: day }),
+    },
+  )}${SAVED_AS_TAPPED}`;
 }
 
 /** The answer pages' view script, for the CSP's list of hashes (rc65; views.ts since rc72). */
@@ -659,6 +773,19 @@ function answerStateLine(p: Plan, mine: Answer | null, took: Answer | undefined)
     : html`<p class="small muted">Saved: ${VOTE_WORD[mine]}. Tap it again to take it back.</p>`;
 }
 
+/** An option's answer buttons, whether it is saved, and what the others said (rc46, rc65). */
+function answerCard(
+  voter: Voter,
+  p: Plan,
+  chosen: ReadonlyMap<string, VoteValue>,
+  took: ReadonlyMap<string, Answer>,
+): Html {
+  const mine = mineOf(voter, p, chosen);
+  return html`${answerButtons(voter, p, mine)}${answerState(p, mine, took.get(p.id), agreesIt(voter, p, mine), voter.noMail)}${othersSaid(voter, p, chosen)}`;
+}
+
+const SAVED_AS_TAPPED = html`<p class="muted small">Each tap is saved as you make it.</p>`;
+
 /**
  * The answer part of a vote form, after any name (rc46): every plan on the table has its
  * own buttons, and each tap is saved — there is no send for answers. One time on the table
@@ -674,36 +801,41 @@ export function answerPart(
   chosen: ReadonlyMap<string, VoteValue> = new Map(),
   /** A plan whose answer was just taken back, and what it was: for its Undo. */
   took: ReadonlyMap<string, Answer> = new Map(),
-  /** rc65: the list and the table, with a switch between them; null shows the list alone. */
+  /** rc65, rc72: the list, the table and the calendar, with a switch; null: the list alone. */
   views: Views | null = null,
 ): Html {
   const [only] = onTable;
-  const card = (p: Plan) => {
-    const mine = mineOf(voter, p, chosen);
-    return html`${answerButtons(voter, p, mine)}${answerState(p, mine, took.get(p.id), agreesIt(voter, p, mine), voter.noMail)}${othersSaid(voter, p, chosen)}`;
-  };
-  const saved = html`<p class="muted small">Each tap is saved as you make it.</p>`;
+  const card = (p: Plan) => answerCard(voter, p, chosen, took);
   // One time: the note sits above the buttons, so it goes with the tap (rc33).
   if (only !== undefined && oneTime(onTable) !== null)
     return html`<h2>Does this work for you?</h2>
   <p>${planSummary(voter, only)}</p>
   ${note}
-  <button type="submit" disabled hidden></button>${card(only)}${saved}`;
+  <button type="submit" disabled hidden></button>${card(only)}${SAVED_AS_TAPPED}`;
   const heading = html`<h2>Which of these work for you?</h2>`;
   const list = html`<ul class="stack" style="list-style:none;padding:0;margin:0">${onTable.map(
     (p) =>
       html`<li${mineOf(voter, p, chosen) === null ? html` class="waits"` : ""}>${planSummary(voter, p)}${card(p)}</li>`,
-  )}</ul>${saved}`;
+  )}</ul>${SAVED_AS_TAPPED}`;
   if (views === null)
     return html`<button type="submit" disabled hidden></button>${heading}
   ${list}
   ${note}
   <p>${sendNote}</p>`;
-  const shown = (v: AnswerView) => html` data-view="${v}"${views.view === v ? "" : html` hidden`}`;
-  return html`<button type="submit" disabled hidden></button><div data-views${views.chosen ? html` data-chosen` : ""}><input type="hidden" name="view" value="${views.view}" />
-  <div class="said-head">${heading}${viewSwitch(views)}</div>
+  // rc72: one option has nothing to lay out by day, so no calendar, whatever a link asks.
+  const several = onTable.length > 1;
+  const asked = views.asked.view === "calendar" && !several ? null : views.asked.view;
+  const view = asked ?? "list";
+  const shown = (v: AnswerView) => html` data-view="${v}"${view === v ? "" : html` hidden`}`;
+  return html`<button type="submit" disabled hidden></button><div data-views${asked === null ? "" : html` data-chosen`}><input type="hidden" name="view" value="${view}" />
+  <div class="said-head">${heading}${viewSwitch(views, view, several)}</div>
   <div${shown("list")}>${list}</div>
-  <div${shown("table")}>${othersTable(voter, onTable, chosen, took)}</div></div>
+  <div${shown("table")}>${othersTable(voter, onTable, chosen, took)}</div>${
+    several
+      ? html`
+  <div${shown("calendar")}>${optionsCalendar(voter, onTable, chosen, took, views)}</div>`
+      : ""
+  }</div>
   ${note}
   <p>${sendNote}</p>${viewAssets()}`;
 }
@@ -728,9 +860,10 @@ async function votePage(
   /** Whether this link was mailed to them: only then may it change their own switch (rc42). */
   mailed: boolean,
   /** A plan whose answer was just taken back (rc46), for its Undo. */
-  took: ReadonlyMap<string, Answer> = new Map(),
-  /** rc65: the view asked for, or null for the list (or what this device remembers). */
-  view: AnswerView | null = null,
+  took: ReadonlyMap<string, Answer>,
+  /** rc65: the view asked for, or none for the list (or what this device remembers). */
+  asked: Asked,
+  now: string,
 ): Promise<string> {
   const plans = await listPlans(storage, access);
   const ownSwitch =
@@ -782,9 +915,13 @@ async function votePage(
     new Map(),
     took,
     {
-      view: view ?? "list",
-      chosen: view !== null,
-      href: (v) => `${VOTE_PATH}?t=${encodeURIComponent(token)}&view=${v}`,
+      asked,
+      today: todayIn(now, access.thread.tzid),
+      href: (to) => {
+        const query = new URLSearchParams({ t: token });
+        setAsked(query, to);
+        return `${VOTE_PATH}?${query.toString()}`;
+      },
     },
   )}
 </form>`;
@@ -1217,6 +1354,9 @@ export function registerRespondRoutes(app: Hono<AppEnv>, deps: RespondRouteDeps)
           ownLink(c, link.access),
           voteGivenBy(link),
           false,
+          new Map(),
+          NOT_ASKED,
+          deps.now(),
         ),
         403,
       );
@@ -1336,7 +1476,8 @@ export function registerRespondRoutes(app: Hono<AppEnv>, deps: RespondRouteDeps)
         voteGivenBy(link),
         link.arrival?.via === "mailed",
         readTook(c.req.query("took")),
-        readView(c.req.query("view")),
+        readAsked(c.req.query()),
+        deps.now(),
       ),
     );
   });
@@ -1382,7 +1523,8 @@ export function registerRespondRoutes(app: Hono<AppEnv>, deps: RespondRouteDeps)
           voteGivenBy(link),
           link.arrival?.via === "mailed",
           new Map(),
-          readView(form.view),
+          readAsked(form),
+          now,
         ),
         status,
       );
@@ -1419,8 +1561,7 @@ export function registerRespondRoutes(app: Hono<AppEnv>, deps: RespondRouteDeps)
     if (took === null) back.searchParams.set("saved", "1");
     else back.searchParams.set("took", took);
     // rc65: the page comes back in the view it was tapped in.
-    const view = readView(form.view);
-    if (view !== null) back.searchParams.set("view", view);
+    setAsked(back.searchParams, readAsked(form));
     return c.redirect(`${back.pathname}${back.search}`, 303);
   });
 }

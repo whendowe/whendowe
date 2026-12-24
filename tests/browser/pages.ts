@@ -513,6 +513,8 @@ pages["whats-on-calendar"] = `${WHATS_ON_VIEW}&view=calendar`;
 // And a group's page: its events as a list, and by its link as a calendar.
 pages.group = group;
 pages["group-calendar"] = `${group}?view=calendar`;
+// rc72 C4: the table's options as a calendar on its page, the day both are on picked.
+pages["plan-thread-calendar"] = `${table}?view=calendar&on=2026-11-05`;
 pages["whats-on-clashes"] = `${WHATS_ON_VIEW}&clashes=1`;
 pages["whats-on-sheet"] = sheetPath({ calendarId: lindyCalendar, uid: "social" });
 // Invite's step (rc62), from a row of What's on: it makes nothing until asked.
@@ -689,6 +691,13 @@ const guestPage = await app.request(`${shareUrl.pathname}${shareUrl.search}`);
 if (guestPage.status !== 200) throw new Error(`the shared link answered ${guestPage.status}`);
 const guestHtml = await guestPage.text();
 writeFileSync(new URL("share-guest.html", OUT), guestHtml);
+// rc72 C4: the same page as a calendar, the day both options are on picked.
+const guestCalendar = await app.request(
+  `${shareUrl.pathname}${shareUrl.search}&view=calendar&on=2026-11-05`,
+);
+if (guestCalendar.status !== 200)
+  throw new Error(`the shared link's calendar answered ${guestCalendar.status}`);
+writeFileSync(new URL("share-calendar.html", OUT), await guestCalendar.text());
 
 // Kestrel claims a name there and votes (rc30): the one page that shows the claim link,
 // with Confirm with email below.
