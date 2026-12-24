@@ -14,6 +14,7 @@ import { pictureShrinkAssets } from "../../src/web/picture-shrink.js";
 import { busyAssets, planAssets } from "../../src/web/plan-editor.js";
 import { answerViewAssets } from "../../src/web/routes/respond.js";
 import { whatsOnBusyAssets } from "../../src/web/whats-on-busy.js";
+import { clockAssets } from "../../src/web/whose-clock.js";
 
 // The CSP allows scripts by hash (DESIGN §13 rc21). These tests tie the hashes to the
 // scripts the pages actually ship, so changing a script without updating csp.ts fails
@@ -32,6 +33,7 @@ const SHIPPED = [
   pictureShrinkAssets().value,
   heldReloadAssets().value,
   askCountAssets().value,
+  clockAssets().value,
 ];
 
 function bodyOf(assets: string): string {
