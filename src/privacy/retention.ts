@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { Temporal } from "temporal-polyfill";
 import { z } from "zod";
+import { readable } from "../events/range.js";
 import { expandOccurrences, MAX_OCCURRENCES, parseRRule } from "../recurrence.js";
 
 // Retention (DESIGN §10 rc21 *Retention*, GDPR Art. 5(1)(e)): which rows are due. Pure —
@@ -60,14 +61,20 @@ function dayOf(local: string): Temporal.PlainDate {
  * end is exclusive (RFC 5545), so it last touches the day before.
  */
 export function lastDay(e: EventForRetention): Temporal.PlainDate | null {
+  // Times no calendar can hold say nothing about when it ends: it counts from its last change.
+  if (!readable(e)) return dayOf(e.updatedAt);
   const last = lastEndLocal(e);
-  if (last === null) return null;
+  // Past the last year of four digits, it may as well never end.
+  if (last === null || !/^\d{4}-/.test(last)) return null;
   const day = dayOf(last);
   return e.allDay ? day.subtract({ days: 1 }) : day;
 }
 
 /** Days one period of a rule can span at most: the bound when a series is too long to walk. */
 const PERIOD_DAYS = { DAILY: 1, WEEKLY: 7, MONTHLY: 31, YEARLY: 366 } as const;
+
+/** Past this a bounded series may as well have no end, and its last date may be none at all. */
+const FOREVER_DAYS = 366 * 8000;
 
 /** Never early: exact where it's cheap, an upper bound where it isn't. */
 function lastEndLocal(e: EventForRetention): string | null {
@@ -93,6 +100,7 @@ function lastEndLocal(e: EventForRetention): string | null {
   }
   // Longer than expandOccurrences walks: every occurrence starts within one period of the last.
   const days = count * (rule.interval ?? 1) * PERIOD_DAYS[rule.freq];
+  if (days > FOREVER_DAYS) return null;
   return Temporal.PlainDateTime.from(e.endLocal).add({ days }).toString();
 }
 
@@ -124,7 +132,7 @@ export function isPlanDue(
 ): boolean {
   if (p.liveEvents > 0) return false;
   const last =
-    p.lastEndLocal === null
+    p.lastEndLocal === null || !readable({ startLocal: p.lastEndLocal, endLocal: p.lastEndLocal })
       ? dayOf(p.createdAt)
       : p.allDay
         ? dayOf(p.lastEndLocal).subtract({ days: 1 })

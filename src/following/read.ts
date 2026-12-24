@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { Temporal } from "temporal-polyfill";
-import { isTimeZone } from "../events/event.js";
+import { isTimeZone, LAST_YEAR, readable } from "../events/range.js";
 import { MAX_OCCURRENCES, parseRRule, upcomingOccurrences } from "../recurrence.js";
 
 // Reading a followed calendar (DESIGN §10 rc56/rc57). Pure: RFC 5545 text -> the events in the
@@ -315,6 +315,8 @@ export function feedRule(raw: string, zone: string | null): string {
       const utc = RULE_DATE_TIME.exec(value);
       if (utc !== null) {
         const local = wallClock(moment(value, new Map()), zone);
+        // "Until 9999", as some calendars write no end: past anything ever kept, so it is none.
+        if (local.year > LAST_YEAR) continue;
         kept.push(`UNTIL=${local.toString().replaceAll(/[-:]/g, "")}`);
         continue;
       }
@@ -384,6 +386,8 @@ function readEvent(props: Props, feedZone: string): Read {
   if (Temporal.PlainDateTime.compare(ruleEnd, ruleStart) < 0) {
     throw new Unreadable("ends before it starts");
   }
+  if (!readable({ startLocal: ruleStart.toString(), endLocal: ruleEnd.toString() }))
+    throw new Unreadable("a year no calendar shows");
 
   const recurrence = one(props, "RECURRENCE-ID");
   if (recurrence?.params.get("RANGE") !== undefined) throw new Unreadable("RANGE");
