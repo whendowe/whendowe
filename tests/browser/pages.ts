@@ -20,6 +20,7 @@ import { FOLLOWING_PATH } from "../../src/web/routes/following.js";
 import { GROUPS_PATH } from "../../src/web/routes/groups.js";
 import { ORGANIZE_PATH } from "../../src/web/routes/organize.js";
 import { PLANS_PATH } from "../../src/web/routes/plans.js";
+import { SAVE_PATH } from "../../src/web/routes/save.js";
 import { sheetPath, WHATS_ON_PATH, WHATS_ON_VIEW } from "../../src/web/routes/whats-on.js";
 import { loadMigrationSql } from "../conftest.js";
 
@@ -575,6 +576,46 @@ const went = (going.headers.get("location") ?? "").replace("#went", "");
 for (const [name, path] of [
   ["whats-on-going", went],
   ["whats-on-going-sheet", sheetPath({ calendarId: lindyCalendar, uid: "class" })],
+] as const) {
+  const res = await app.request(path, { headers: { cookie } });
+  if (res.status !== 200) throw new Error(`${path} answered ${res.status}`);
+  writeFileSync(new URL(`${name}.html`, OUT), await res.text());
+}
+
+// Saving an event from a page (rc61), after the lists above so they are drawn without it: the form
+// as the bookmarklet opens it, then the DM saves it — its sheet, and its row in
+// What's on.
+const read = new URLSearchParams({
+  title: "Autumn jam at the Old Mill",
+  start: "2026-10-27T18:00:00Z",
+  tz: "Europe/Prague",
+  place: "Old Mill, Brno",
+  about: "Bring an instrument, or come and listen.",
+  url: "https://www.oldmill.example/jam",
+});
+const toSave = await (await app.request(`${SAVE_PATH}?${read}`, { headers: { cookie } })).text();
+writeFileSync(new URL("save.html", OUT), toSave);
+const oldMill = {
+  csrf: await csrfOf(cookie),
+  title: "Autumn jam at the Old Mill",
+  day: "2026-10-27",
+  from: "19:00",
+  to: "21:00",
+  tzid: "Europe/Prague",
+  location: "Old Mill, Brno",
+  description: "Bring an instrument, or come and listen.",
+  url: "https://www.oldmill.example/jam",
+};
+// And one months ahead, past What's on's reach.
+await app.request(
+  SAVE_PATH,
+  asPost({ ...oldMill, title: "Spring jam at the Old Mill", day: "2027-03-23" }, cookie),
+);
+const jam = await app.request(SAVE_PATH, asPost(oldMill, cookie));
+if (jam.status !== 303) throw new Error(`Saving answered ${jam.status}`);
+for (const [name, path] of [
+  ["saved-sheet", jam.headers.get("location") ?? ""],
+  ["whats-on-saved", WHATS_ON_VIEW],
 ] as const) {
   const res = await app.request(path, { headers: { cookie } });
   if (res.status !== 200) throw new Error(`${path} answered ${res.status}`);
