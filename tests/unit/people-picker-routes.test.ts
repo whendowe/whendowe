@@ -157,7 +157,7 @@ it("an id that isn't someone you know is refused when the form is sent, and noth
   );
   expect(refused.status).toBe(400);
   const page = await refused.text();
-  expect(page).toContain("no longer someone you share a group, event or thread with");
+  expect(page).toContain("no longer someone you share a group, event or question with");
   expect(page).not.toContain("stranger@example.org");
   // A lever off the list is refused too, never read as a default.
   const odd = await b.request(
@@ -224,7 +224,7 @@ it("asking emails a chosen person, and refuses one no longer known", async () =>
   );
   expect(refused.status).toBe(400);
   expect(await refused.text()).toContain(
-    "no longer someone you share a group, event or thread with",
+    "no longer someone you share a group, event or question with",
   );
   const asked = await b.request(
     path,

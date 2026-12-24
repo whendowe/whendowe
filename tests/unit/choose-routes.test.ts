@@ -104,14 +104,28 @@ it("the organizer's main button chooses the leader; it waits with Undo, then eve
   const lea = result(b).find((m) => m.to === "lea@example.org");
   expect(lea?.subject).toBe('Decided: "Pizza"');
   expect(lea?.text).toMatch(
-    /^Guest \d+ chose Sat 17 Dec, 19:00–21:00 for "Pizza"\.\n\n- Pizza, Sat 17 Dec, 19:00–21:00, Ann's <flat>\n/,
+    /^Guest \d+ chose Sat 17 Dec, 19:00–21:00 for "Pizza"\.\n\n- Pizza, Sat 17 Dec, 19:00–21:00, Ann's <flat>\nTimes are in Prague\.\n\nIt is in your/,
   );
+  expect(lea?.text.match(/Prague/g)).toHaveLength(1); // the zone, once (rc73)
   expect(lea?.cause).toMatchObject({ kind: "from", senderId: f.mara, groupId: null });
   expect(lea?.text).not.toContain("See it:"); // Lea has never signed in
   expect(lea?.text).not.toContain("mara@example.org");
   const mara = result(b).find((m) => m.to === "mara@example.org");
   expect(mara?.text).toMatch(/^You chose Sat 17 Dec, 19:00–21:00 for "Pizza"\./);
   expect(mara?.text).toMatch(/\nSee it: https:\/\/whendowe\.example\/events\/[0-9a-f-]+\n/);
+});
+
+it("one time asked by email names its zone once (rc73)", async () => {
+  const b = await browser({ now: () => NOW });
+  const f = await poll(b);
+  await withdrawPlan(b.storage, await f.as(f.mara), { planId: f.planIds[1] ?? "", now: NOW });
+  await b.request(`${f.thread}/links`, post({ csrf: (await home(b)).csrf }));
+  expect(await b.pass()).toBe(1);
+  const lea = b.sent.find((m) => m.to === "lea@example.org");
+  expect(lea?.text).toContain(
+    'whether you can make "Pizza" on Sat 17 Dec, 19:00–21:00 (Prague time).\n\nAnswer here',
+  );
+  expect(lea?.text.match(/Prague/g)).toHaveLength(1);
 });
 
 it("Undo within the minute: nothing is chosen and nobody is emailed", async () => {

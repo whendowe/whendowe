@@ -111,7 +111,7 @@ it("what waits for you carries the attention mark, and what doesn't, doesn't", a
 
   await addAccount(b, "lea@example.org");
   // Home and the plans list: the question waits for Lea's vote.
-  expect(await f.text("/")).toContain('<strong class="attn">1 waiting for your vote</strong>');
+  expect(await f.text("/")).toContain('<strong class="attn">1 waiting for your answer</strong>');
   const thread = await f.text(f.thread);
   // The thread: B waits, in the list she answers in (rc73) and in the answers grid; A, answered,
   // doesn't. The calendar draws each again by day.

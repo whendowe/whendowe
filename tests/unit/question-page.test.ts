@@ -213,7 +213,7 @@ it("signed in, a member answers on the question's page, above where it stands, e
   expect(list.split(yes)).toHaveLength(2);
   expect(formOf(page, "calendar").split(yes)).toHaveLength(2);
   expect(page.split(yes)).toHaveLength(3);
-  expect(page).not.toContain("Waiting for your vote");
+  expect(page).not.toContain("Waiting for your answer");
 
   const { csrf } = await home(lea);
   const tap = (value: string) =>
