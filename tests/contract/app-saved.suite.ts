@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { type AddedEvent, eventsResponseSchema } from "../../src/app-api/contract.js";
 import { exchangeCode, issueCode, type Phone, phoneOf } from "../../src/app-api/device.js";
 import { phoneEvents } from "../../src/app-api/events.js";
-import { MAX_PHONE_ENTRIES, saveFromPhone } from "../../src/app-api/saved.js";
+import { MAX_ADDED, saveFromPhone } from "../../src/app-api/saved.js";
 import { type StoragePort, stmt } from "../../src/db/port.js";
 import { createEvent, findEventForParticipant, setCancelled } from "../../src/events/event.js";
 import { go, undoGoing } from "../../src/following/going.js";
@@ -284,24 +284,131 @@ export function runAppSavedContract(makePort: () => Promise<StoragePort>): void 
       expect((await savedBy(port, bob)).map((r) => r.title)).toEqual(["Bob's"]);
     });
 
-    it("a phone adds only so many", async () => {
+    it("a full request asks the database a few times, whatever is in it", async () => {
+      const port = await makePort();
+      const ann = await person(port, "calls-ann");
+      const phone = await phoneFor(port, ann);
+      let calls = 0;
+      let statements = 0;
+      const counted: StoragePort = {
+        query: (s) => {
+          calls += 1;
+          statements += 1;
+          return port.query(s);
+        },
+        batch: (all) => {
+          calls += 1;
+          statements += all.length;
+          return port.batch(all);
+        },
+      };
+      const full = (over: (i: number) => object) =>
+        Array.from({ length: 50 }, (_, i) => ({ entryId: `e${i}`, event: { ...GIG, ...over(i) } }));
+      const costs = async (entries: { entryId: string; event: object }[]) => {
+        calls = 0;
+        statements = 0;
+        const results = await saveFromPhone(counted, phone, entries, T0);
+        expect(results.map((r) => r.result)).toEqual(entries.map(() => "saved"));
+        return [calls, statements];
+      };
+      expect(await costs(full((i) => ({ title: `t${i}` })))).toEqual([3, 5]);
+      expect(await costs(full((i) => ({ title: `t${i}` })))).toEqual([2, 2]);
+      expect(await costs(full((i) => ({ title: `u${i}` })))).toEqual([3, 4]);
+      const titles = (await savedBy(port, ann)).map((r) => r.title).sort();
+      expect(titles).toEqual(
+        full((i) => ({ title: `u${i}` }))
+          .map((e) => String(Reflect.get(e.event, "title")))
+          .sort(),
+      );
+    });
+
+    it("entries that change places, meet and part in one request end as they were sent", async () => {
+      const port = await makePort();
+      const ann = await person(port, "swap-ann");
+      const phone = await phoneFor(port, ann);
+      const page = (title: string, startLocal: string) => ({
+        ...GIG,
+        title,
+        url: "https://x.example/1",
+        startLocal,
+      });
+      const [six, seven] = ["2027-01-16T18:00", "2027-01-16T19:00"];
+      const both = (a: object, b: object) =>
+        saveFromPhone(
+          port,
+          phone,
+          [
+            { entryId: "a", event: a },
+            { entryId: "b", event: b },
+          ],
+          T0,
+        );
+      await both(page("A", six), page("B", seven));
+      expect(await savedBy(port, ann)).toHaveLength(2);
+      // Nobody else's row, and a link two rows would share for a moment, get in the way.
+      await both(page("A", "2027-01-16T20:00"), page("B", six));
+      expect(await savedBy(port, ann)).toMatchObject([
+        { title: "B", start_local: "2027-01-16T18:00:00" },
+        { title: "A", start_local: "2027-01-16T20:00:00" },
+      ]);
+      // The same entry twice, and a second for the same page: one event, as last sent.
+      const twice = [
+        { entryId: "c", event: page("C", seven) },
+        { entryId: "d", event: page("D", seven) },
+        { entryId: "c", event: page("E", seven) },
+      ];
+      expect((await saveFromPhone(port, phone, twice, T0)).map((r) => r.result)).toEqual([
+        "saved",
+        "saved",
+        "saved",
+      ]);
+      expect((await savedBy(port, ann)).map((r) => r.title)).toEqual(["B", "E", "A"]);
+      expect(await stand(port, phone)).toEqual(["a", "b", "c", "d"]);
+    });
+
+    it("a person's phones add only so many between them, counted as it is written", async () => {
       const port = await makePort();
       const ann = await person(port, "full-ann");
-      const phone = await phoneFor(port, ann);
+      const bob = await person(port, "full-bob");
+      const [phone, other] = [await phoneFor(port, ann), await phoneFor(port, ann)];
       await send(port, phone, "e1");
-      await port.batch([
-        stmt(
-          `INSERT INTO app_entry (device_id, entry_id)
-           SELECT ?, 'x' || value FROM json_each(?)`,
-          phone.id,
-          JSON.stringify(Array.from({ length: MAX_PHONE_ENTRIES - 1 }, (_, i) => i)),
-        ),
+      const fill = (n: number, from: string) =>
+        port.batch([
+          stmt(
+            "INSERT INTO app_entry (device_id, entry_id) SELECT ?, ? || value FROM json_each(?)",
+            other.id,
+            from,
+            JSON.stringify(Array.from({ length: n }, (_, i) => i)),
+          ),
+        ]);
+      await fill(MAX_ADDED - 3, "x");
+      // Room for two when it is read, and for none by the time it is written.
+      let filled = false;
+      const slow: StoragePort = {
+        query: (s) => port.query(s),
+        batch: async (all) => {
+          if (!filled) await fill(2, "y");
+          filled = true;
+          return port.batch(all);
+        },
+      };
+      const event = GIG;
+      const two = [
+        { entryId: "e2", event },
+        { entryId: "e3", event },
+      ];
+      expect(await saveFromPhone(slow, phone, two, T0)).toEqual([
+        { entryId: "e2", result: "refused", why: "full" },
+        { entryId: "e3", result: "refused", why: "full" },
       ]);
-      expect(await send(port, phone, "e2")).toMatchObject({ result: "refused", why: "full" });
+      expect(await send(port, other, "e4")).toMatchObject({ why: "full" });
+      expect(await savedBy(port, ann)).toHaveLength(1);
+      // One sent before still changes, and another person has room of their own.
       expect(await send(port, phone, "e1", { ...GIG, title: "Still" })).toMatchObject({
         result: "saved",
       });
       expect(await savedBy(port, ann)).toMatchObject([{ title: "Still" }]);
+      expect(await send(port, await phoneFor(port, bob), "e1")).toMatchObject({ result: "saved" });
     });
   });
 }
