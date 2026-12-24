@@ -204,9 +204,9 @@ it("only an editor chooses, with a valid choice; the same choice again writes no
   const writes = b("ann").writes;
   await choose(b("ann"), eventId, "editors");
   expect(b("ann").writes).toBe(writes);
-  // An editor's page offers the choice; a guest's doesn't.
-  expect(await pageOf(b("ann"), eventId)).toContain(`/people-shown#whos-coming"`);
-  expect(await pageOf(b("bea"), eventId)).not.toContain(`/people-shown#whos-coming"`);
+  // An editor's settings offer the choice; a guest's don't.
+  expect(await pageOf(b("ann"), `${eventId}/settings`)).toContain(`/people-shown#whos-coming"`);
+  expect(await pageOf(b("bea"), `${eventId}/settings`)).not.toContain(`/people-shown#whos-coming"`);
 });
 
 it("the new-event form has it folded, and an event made with it keeps it", async () => {
