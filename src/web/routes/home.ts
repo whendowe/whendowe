@@ -31,7 +31,7 @@ import {
 } from "../../following/whats-on.js";
 import { type HeldAction, heldOn } from "../../held.js";
 import { type AskDraft, listAskDrafts } from "../../plans/ask.js";
-import { listPlans, type Plan } from "../../plans/plan.js";
+import { listPlans, type Plan, timesWord } from "../../plans/plan.js";
 import { decidesByConsensus, findThreadForMember, listThreadsFor } from "../../plans/thread.js";
 import { dayLabel } from "../../plans/weeks.js";
 import { BUSY_PATH, DIRECTORY_PATH, EVENTS_PATH, type Html, html } from "../layout.js";
@@ -626,6 +626,12 @@ async function rowContext(
   };
 }
 
+/** "1 time", "3 times", or "2 options" when one of them has several events (rc73). */
+function offered(onTable: readonly Plan[]): string {
+  const word = timesWord(onTable.map((p) => p.events));
+  return `${onTable.length} ${onTable.length === 1 ? word.slice(0, -1) : word}`;
+}
+
 /** Home's list for a signed-in person (rc62). Reads only. */
 export async function homeList(deps: HomeDeps, me: SignedIn, view: HomeView): Promise<Html> {
   const show = view.show;
@@ -662,13 +668,15 @@ export async function homeList(deps: HomeDeps, me: SignedIn, view: HomeView): Pr
     if (choosing !== undefined)
       needs.push(html`${link} <span class="muted">· ${choosingText(choosing, onTable)}</span>`);
     else if (need === "vote")
-      needs.push(html`${link} · <strong class="attn">${t.waiting} waiting for your vote</strong>`);
+      needs.push(
+        html`${link} · <strong class="attn">${t.waiting} waiting for your answer</strong>`,
+      );
     else if (need === "choose")
       needs.push(html`${link} · <strong class="attn">everyone answered: choose</strong>`);
     else if (need === "so far")
       needs.push(html`${link} · <strong class="attn">${soFarText(access.members.length)}</strong>`);
     else if (need === "others")
-      others.push(html`${link} <span class="muted">· ${t.onTable} on the table</span>`);
+      others.push(html`${link} <span class="muted">· asking about ${offered(onTable)}</span>`);
     for (const p of onTable)
       for (const e of p.events)
         options.push({

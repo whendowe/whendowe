@@ -433,7 +433,7 @@ export async function exportPerson(storage: StoragePort, personId: string, now: 
       return {
         action:
           h.kind === "vote_links"
-            ? "email vote links"
+            ? "email answer links"
             : h.kind === "remind"
               ? "email a reminder"
               : h.kind,
