@@ -84,7 +84,7 @@ it("the account page offers Sign in on another device and lists where you're sig
   );
   expect(me.account).toContain("It works once, for 15 minutes.");
   expect(me.account).toContain(
-    "<h2>Where you're signed in</h2>\n<ul><li>Since 2101-03-01 10:00 UTC, by a sign-in link from whoever runs this instance <strong>· this browser</strong></li></ul>",
+    "Where you're signed in</h2>\n<ul><li>Since 2101-03-01 10:00 UTC, by a sign-in link from whoever runs this instance <strong>· this browser</strong> <form",
   );
 });
 
@@ -115,10 +115,10 @@ it("its link is shown once, signs this account in elsewhere, once, and is record
   const phone = cookieOf(used);
   const there = await (await h.app.request(ACCOUNT_PATH, { headers: { cookie: phone } })).text();
   expect(there).toContain(
-    "<li>Since 2101-03-01 10:00 UTC, by Sign in on another device <strong>· this browser</strong></li>",
+    "<li>Since 2101-03-01 10:00 UTC, by Sign in on another device <strong>· this browser</strong> <form",
   );
   expect(there).toContain(
-    "<li>Since 2101-03-01 10:00 UTC, by a sign-in link from whoever runs this instance</li>",
+    "<li>Since 2101-03-01 10:00 UTC, by a sign-in link from whoever runs this instance <form",
   );
   // Once only.
   expect((await h.app.request(CONFIRM_PATH, post({ t }))).status).toBe(400);
@@ -221,7 +221,7 @@ it("a session from before how was recorded says so; an account gone meanwhile ge
   expect(
     await (await h.app.request(ACCOUNT_PATH, { headers: { cookie: me.cookie } })).text(),
   ).toContain(
-    "<li>Since 2101-03-01 10:00 UTC, how isn&#39;t recorded <strong>· this browser</strong></li>",
+    "<li>Since 2101-03-01 10:00 UTC, how isn&#39;t recorded <strong>· this browser</strong> <form",
   );
   await h.storage.query({
     sql: "UPDATE person SET erased_at = ? WHERE email = ?",
