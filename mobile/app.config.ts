@@ -1,0 +1,62 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import type { ConfigContext, ExpoConfig } from "expo/config";
+import { withAndroidManifest } from "expo/config-plugins";
+
+// The app as Android sees it (DESIGN §10 *An app for the phone*, rc74). `expo prebuild` writes the
+// Android project from this; Gradle reads it again for what the app knows of itself, so APP_BUILD
+// and APP_VERSION_CODE must be set the same for both.
+//
+// Without APP_BUILD=release it is a test build: an id, a name and an icon of its own, so that both
+// fit on one phone, and http:// allowed, for an instance on your own desk.
+const release = process.env.APP_BUILD === "release";
+const versionCode = Number(process.env.APP_VERSION_CODE ?? "1");
+
+/** The brand colour the icon stands on; the test build's stands on ink. */
+const GROUND = release ? "#c23a1f" : "#121212";
+
+export default ({ config }: ConfigContext): ExpoConfig => {
+  const app: ExpoConfig = {
+    ...config,
+    name: release ? "WhenDoWe" : "WhenDoWe Test",
+    slug: "whendowe",
+    version: "0.1.0",
+    userInterfaceStyle: "automatic",
+    icon: release ? "./assets/icon.png" : "./assets/icon-test.png",
+    platforms: ["android"],
+    android: {
+      package: release ? "org.whendowe.app" : "org.whendowe.app.dev",
+      versionCode,
+      adaptiveIcon: {
+        foregroundImage: release ? "./assets/adaptive.png" : "./assets/adaptive-test.png",
+        monochromeImage: "./assets/adaptive-mono.png",
+        backgroundColor: GROUND,
+      },
+      // What the app keeps is about one phone's calendar, and is wrong on another.
+      allowBackup: false,
+      // Android's back button is answered by the pages (screens/Pages.tsx).
+      predictiveBackGestureEnabled: false,
+      // Asked for by the project template and by libraries, and used by nothing here. Writing to
+      // storage stays: Android 9 and older ask for it when a page's .ics is saved.
+      blockedPermissions: [
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.VIBRATE",
+        "android.permission.READ_EXTERNAL_STORAGE",
+      ],
+    },
+    plugins: [
+      "expo-calendar",
+      ["expo-font", { fonts: ["./assets/fonts/SpaceGrotesk-Bold.ttf"] }],
+      [
+        "expo-splash-screen",
+        { image: "./assets/splash.png", imageWidth: 200, backgroundColor: GROUND },
+      ],
+    ],
+    extra: { test: !release },
+  };
+  // Said either way: a library's manifest must not decide it.
+  return withAndroidManifest(app, (c) => {
+    for (const application of c.modResults.manifest.application ?? [])
+      application.$["android:usesCleartextTraffic"] = release ? "false" : "true";
+    return c;
+  });
+};
