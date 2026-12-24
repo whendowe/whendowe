@@ -35,8 +35,8 @@ const why = (over: object) => {
   return parsed.success ? null : parsed.error.issues[0]?.message;
 };
 
-it("takes years from 1900 to 2199, for the start, the end and the last date of a series", () => {
-  const years = "Choose a year from 1900 to 2199.";
+it("takes years from 1900 to 2200, for the start, the end and the last date of a series", () => {
+  const years = "Choose a year from 1900 to 2200.";
   const day = { allDay: true, tzid: null };
   for (const over of [
     { startLocal: "+012000-01-01T10:00", endLocal: "+012000-01-01T11:00" },
@@ -44,7 +44,8 @@ it("takes years from 1900 to 2199, for the start, the end and the last date of a
     { ...day, startLocal: "+275760-09-12", endLocal: "+275760-09-13" },
     { startLocal: "-000100-01-01T10:00" },
     { startLocal: "1899-12-31T10:00" },
-    { endLocal: "2200-01-01T00:00" },
+    { startLocal: "2201-01-01T00:00", endLocal: "2201-01-01T01:00" },
+    { endLocal: "2202-01-01T00:00" },
     { endLocal: "9999-12-31T23:59" },
     { rrule: "FREQ=YEARLY;UNTIL=99991231T235959" },
     { startLocal: "+275760-09-01T23:00", endLocal: "+275760-09-01T23:30", rrule: "FREQ=WEEKLY" },
@@ -53,8 +54,12 @@ it("takes years from 1900 to 2199, for the start, the end and the last date of a
   for (const over of [
     {},
     { startLocal: "1900-01-01T00:00" },
-    { endLocal: "2199-12-31T23:59" },
-    { ...day, startLocal: "2199-12-30", endLocal: "2199-12-31" },
+    { endLocal: "2200-12-31T23:59" },
+    // Found by the picker's property: a stretch of whole days is stored as ending the day after.
+    { ...day, startLocal: "2199-12-17", endLocal: "2200-01-01" },
+    // What starts on the last evening, or the last day, ends in the year after.
+    { startLocal: "2200-12-31T21:00", endLocal: "2201-01-01T01:00" },
+    { ...day, startLocal: "2200-12-31", endLocal: "2201-01-01" },
     { rrule: "FREQ=YEARLY;UNTIL=21991231T235959" },
   ])
     expect(why(over), JSON.stringify(over)).toBeNull();

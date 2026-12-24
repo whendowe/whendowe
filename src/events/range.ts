@@ -3,14 +3,23 @@
 // The dates and time zones an event may have (DESIGN §10). Temporal and Intl take far more than a
 // calendar can be written with: years of six digits, and offsets in place of a zone's name.
 
-/** The years a date typed, asked or saved may be in. */
+/** The years a date typed, asked or saved may be in: those the date picker offers (§9 rc17). */
 export const FIRST_YEAR = 1900;
-export const LAST_YEAR = 2199;
+export const LAST_YEAR = 2200;
+
+function yearWithin(local: string, last: number): boolean {
+  const year = /^(\d{4})-/.exec(local)?.[1];
+  return year !== undefined && Number(year) >= FIRST_YEAR && Number(year) <= last;
+}
 
 /** Whether a date or wall clock, as Temporal writes it, is in those years. */
 export function inRange(local: string): boolean {
-  const year = /^(\d{4})-/.exec(local)?.[1];
-  return year !== undefined && Number(year) >= FIRST_YEAR && Number(year) <= LAST_YEAR;
+  return yearWithin(local, LAST_YEAR);
+}
+
+/** The same for an end, which may run into the next year: a whole day ends as the next begins. */
+export function endInRange(local: string): boolean {
+  return yearWithin(local, LAST_YEAR + 1);
 }
 
 /**

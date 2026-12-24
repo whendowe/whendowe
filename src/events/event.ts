@@ -24,7 +24,7 @@ import {
   shownEmailSql,
   toParticipation,
 } from "./participation.js";
-import { FIRST_YEAR, inRange, isTimeZone, LAST_YEAR } from "./range.js";
+import { endInRange, FIRST_YEAR, inRange, isTimeZone, LAST_YEAR } from "./range.js";
 
 // Canonical events (MVP-2, DESIGN §10/§11). Every accepted change bumps `revision`
 // and appends a change_log row IN THE SAME BATCH — the attribution feed and the
@@ -92,7 +92,7 @@ export const eventFieldsSchema = z
       return fail("That isn't a valid date or time.");
     }
     const years = `Choose a year from ${FIRST_YEAR} to ${LAST_YEAR}.`;
-    if (!inRange(times.startLocal) || !inRange(times.endLocal)) return fail(years);
+    if (!inRange(times.startLocal) || !endInRange(times.endLocal)) return fail(years);
     let rrule: string | null = null;
     if (v.rrule !== null && v.rrule !== "") {
       try {
