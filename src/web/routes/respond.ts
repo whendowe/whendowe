@@ -380,9 +380,12 @@ function mineOf(voter: Voter, p: Plan, chosen: ReadonlyMap<string, VoteValue>): 
     : (p.votes.find((v) => v.personId === voter.personId)?.answer ?? null);
 }
 
-/** The times of some options, in their question's zone (rc73). */
+/**
+ * The times a list of options shows, in their question's zone (rc73): an option of several events
+ * shows only its days, so a list of those has no time to say the zone of.
+ */
 export const timesOf = (plans: readonly Plan[], tzid: string): Zoned[] =>
-  plans.flatMap((p) => p.events.map((e) => ({ ...e, tzid })));
+  plans.flatMap((p) => (p.events.length === 1 ? p.events.map((e) => ({ ...e, tzid })) : []));
 
 /** A plan on the table: when, or its name and span, then who suggested it (rc65: no counts). */
 function planSummary(access: Voter, p: Plan): Html {

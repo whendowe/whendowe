@@ -248,8 +248,8 @@ interface View {
   readonly posted: boolean;
   /** rc73: once nothing is on the table, the decided events as the viewer may see them. */
   readonly decided: readonly FeedEntry[];
-  /** rc73: every time the thread's pages may show, for the line that names their zone. */
-  readonly times: readonly Zoned[];
+  /** rc73: the page's times are in several zones, an agreed one having moved: each says its own. */
+  readonly several: boolean;
 }
 
 async function load(deps: PlanRouteDeps, access: ThreadAccess, me: SignedIn): Promise<View> {
@@ -311,7 +311,7 @@ async function load(deps: PlanRouteDeps, access: ThreadAccess, me: SignedIn): Pr
       access.thread.organizerId === access.personId && (await anyVoteLink(deps.storage, access)),
     posted: false,
     decided,
-    times: [...agreed, ...decided, ...timesOf(plans, access.thread.tzid)],
+    several: false,
   };
 }
 
@@ -386,16 +386,34 @@ const zoned = (v: View, e: PlanEventLike): Zoned => ({
   ...e,
   tzid: e.tzid ?? v.access.thread.tzid,
 });
-const several = (v: View) => zonesOf(v.times).length > 1;
 
 /** rc73: when something is, for the reader's clock too (whose-clock.ts). */
-const when = (v: View, e: PlanEventLike) => whenTime(zoned(v, e), several(v));
+const when = (v: View, e: PlanEventLike) => whenTime(zoned(v, e), v.several);
+
+/** The view as a page showing these times draws it. */
+const showing = (v: View, times: readonly Zoned[]): View => ({
+  ...v,
+  several: zonesOf(times).length > 1,
+});
 
 /** A ribbon has room for its start alone; a tap on its day has the rest. */
 const ribbonTime = (v: View, model: Model) => (r: Ribbon) => {
-  const on = model.items.find((it) => it.kind === r.kind && it.e.sid === r.sid);
-  return on === undefined ? (r.time ?? "") : startTime(zoned(v, on.e));
+  const on = onRibbon(v, model, r);
+  return on === null ? (r.time ?? "") : startTime(on);
 };
+
+function onRibbon(v: View, model: Model, r: Ribbon): Zoned | null {
+  const on = model.items.find((it) => it.kind === r.kind && it.e.sid === r.sid);
+  return on === undefined ? null : zoned(v, on.e);
+}
+
+/** The events the week rows draw: a page of them says the zone of these, and of no others. */
+function drawn(v: View, model: Model, blocks: readonly Block[]): Zoned[] {
+  return blocks
+    .flatMap((b) => (b.kind === "week" ? [b.row] : b.rows))
+    .flatMap((row) => row.ribbons.map((r) => onRibbon(v, model, r)))
+    .filter((e): e is Zoned => e !== null);
+}
 
 const ANSWER_WORD: Record<Answer, string> = { yes: "yes", ifneedbe: "if need be", no: "no" };
 
@@ -1009,7 +1027,7 @@ function decidedLead(v: View): Html | null {
   const ids = new Set(last.events.map((e) => e.canonicalEventId));
   const entries = v.decided.filter((e) => ids.has(e.id));
   const gone = goneSince([last], v.access.personId);
-  return html`${nothingOn(entries, gone) ? "" : stepLine(v)}${decidedLines(entries, gone, (id) => `${EVENTS_PATH}/${id}`, several(v)) ?? ""}`;
+  return html`${nothingOn(entries, gone) ? "" : stepLine(v)}${decidedLines(entries, gone, (id) => `${EVENTS_PATH}/${id}`, v.several) ?? ""}`;
 }
 
 function threadPage(
@@ -1039,6 +1057,8 @@ function threadPage(
   const eventOf = (sid: string) => v.agreed.find((a) => a.sid === sid)?.eventId ?? "";
   const onDay = day === null ? [] : v.agreed.filter((a) => dayKeys(a).includes(day));
   const onTable = v.plans.filter((p) => p.status === "on_table");
+  const times = [...v.decided, ...timesOf(onTable, t.tzid), ...drawn(v, model, blocks)];
+  const shown = showing(v, times);
   const groups: [string, Plan[]][] = [
     ["On the table", onTable.slice().reverse()],
     ["Accepted", v.plans.filter((p) => p.status === "accepted").reverse()],
@@ -1052,15 +1072,15 @@ function threadPage(
       // An address only where shown: its owner chose to (rc21), or the thread is verified (rc42).
       .map((m) => (m.shown.email === null ? memberName(m) : `${memberName(m)} (${m.shown.email})`))
       .join(", ")} · ${decideHint(v)}</div></div><span></span></div>
-${decidedLead(v) ?? stepLine(v)}
-${clockLine(v.times)}
+${decidedLead(shown) ?? stepLine(v)}
+${clockLine(times)}
 ${
   v.stopped === null
     ? ""
     : html`<p class="attn">${stoppedLine(v.nameOf(v.stopped.who.personId), v.stopped.who)}</p>
 ${plainLinkBox(v.nameOf(v.stopped.who.personId), v.stopped.url)}${SHARE_BUTTONS}`
 }
-${answersGrid(v, shows)}
+${answersGrid(shown, shows)}
 ${
   mineReplaced.length > 0
     ? html`<h3>Yours, replaced</h3><div class="choose">${mineReplaced.map((p) =>
@@ -1121,7 +1141,7 @@ ${
           ? html`<p class="muted small">Nothing agreed on this day.</p>`
           : html`<ul class="rows">${onDay.map(
               (a) =>
-                html`<li><span class="sw muted" style="--x:${colour(v, a)}"></span><span><a href="${EVENTS_PATH}/${a.eventId}"><strong>${a.title}</strong></a> <span class="w">${when(v, a)} · for ${whoText(a.who, v.nameOf)}</span></span><span class="w">agreed</span></li>`,
+                html`<li><span class="sw muted" style="--x:${colour(v, a)}"></span><span><a href="${EVENTS_PATH}/${a.eventId}"><strong>${a.title}</strong></a> <span class="w">${when(shown, a)} · for ${whoText(a.who, v.nameOf)}</span></span><span class="w">agreed</span></li>`,
             )}</ul>`
       }</section>`
 }
@@ -1346,10 +1366,15 @@ function planPage(
     more: q.more,
   });
   const link = `${deps.publicBaseUrl}${here}`;
+  // A card is its option's one time, and what that was (oneEventCard).
+  const times =
+    card === null
+      ? drawn(v, model, blocks)
+      : [...p.events, ...(base?.events ?? [])].map((e) => zoned(v, e));
   return shell(
     html`${header(v, p, base, model, { seeing, here })}
 ${stepLine(v)}
-${clockLine(v.times)}
+${clockLine(times)}
 ${notice === null ? "" : html`<p class="notice error">${notice}</p>`}
 ${
   card ??
@@ -1363,7 +1388,7 @@ ${
     { compareLetter: base?.letter ?? null, selColour: null, editing: false, hue: "person" },
   )}<a class="btn small" href="${here}?more=${q.more + 1}">Show another week</a>`
 }
-<section class="sheet">${planSheet(v, p, base, q, model, link)}</section>
+<section class="sheet">${planSheet(showing(v, times), p, base, q, model, link)}</section>
 ${planNotes(v, p)}`,
     false,
     t.tzid,
@@ -1553,6 +1578,7 @@ function draftPage(v: View, d: Plan, q: DraftQuery, error: string | null): Html 
     agreedOnly: false,
     more: q.more,
   });
+  const times = drawn(v, model, blocks);
   const dayLink = (k: string) =>
     seeing
       ? `${here}?see=base`
@@ -1562,7 +1588,7 @@ function draftPage(v: View, d: Plan, q: DraftQuery, error: string | null): Html 
   return shell(
     html`${header(v, d, base, model, { seeing, here })}
 ${stepLine(v)}
-${clockLine(v.times)}
+${clockLine(times)}
 <div data-plan-editor data-sel="${sel?.sid ?? ""}" data-grab="${q.grab ?? ""}">
 ${weeksHtml(
   blocks,
@@ -1582,7 +1608,7 @@ ${weeksHtml(
   },
 )}</div>
 <a class="btn small" href="${here}?more=${q.more + 1}">Show another week</a>
-<section class="sheet">${draftSheet(v, d, base, q, error)}</section>`,
+<section class="sheet">${draftSheet(showing(v, times), d, base, q, error)}</section>`,
     true,
     t.tzid,
   );
