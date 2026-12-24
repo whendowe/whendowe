@@ -459,7 +459,7 @@ const pages: Record<string, string> = {
   "event-edit": `${event}/edit`,
   "poll-new": `${group}/polls/new`,
   "account-feed": `${ACCOUNT_PATH}#feed`,
-  "group-shared": `${group}#shared`,
+  "group-shared": `${group}/settings#shared`,
   following: FOLLOWING_PATH,
 };
 // Calendars followed (rc56): one of the DM's own, renamed and recoloured; one for the table;
@@ -661,9 +661,11 @@ if (organize.status !== 200) throw new Error(`${ORGANIZE_PATH} answered ${organi
 writeFileSync(new URL("directory-organize.html", OUT), await organize.text());
 
 // What the grandparents see: the details link opened with no account at all.
-const groupPage = await (await app.request(group, { headers: { cookie } })).text();
+const groupSettings = await (
+  await app.request(`${group}/settings`, { headers: { cookie } })
+).text();
 const calendarLink = must(
-  /https:\/\/whendowe\.example(\/c\/[A-Za-z0-9_-]{43})/.exec(groupPage)?.[1],
+  /https:\/\/whendowe\.example(\/c\/[A-Za-z0-9_-]{43})/.exec(groupSettings)?.[1],
   "group calendar link",
 );
 const calendar = await app.request(calendarLink);
@@ -990,4 +992,56 @@ const withGoogle = createApp({
 const signInPage = await withGoogle.request(SIGN_IN_PATH);
 if (signInPage.status !== 200) throw new Error(`sign-in answered ${signInPage.status}`);
 writeFileSync(new URL("sign-in.html", OUT), await signInPage.text());
+
+// A group's page and its settings (rc73), for its organizer and for a member. The group is new
+// here, on phones of their own, so what the pages list has one order, whatever the ids are.
+const noorsPhone = await signIn("noor@example.org");
+const mondays = must(
+  (
+    await app.request(
+      GROUPS_PATH,
+      asPost({ csrf: await csrfOf(noorsPhone), name: "Monday climbers" }, noorsPhone),
+    )
+  ).headers.get("location"),
+  "Noor's group",
+);
+const samsPhone = await signIn("sam@example.org");
+await app.request(
+  `${mondays}/invites`,
+  asPost(
+    {
+      csrf: await csrfOf(noorsPhone),
+      email: "sam@example.org",
+      editTier: "view",
+      visibility: "FULL",
+    },
+    noorsPhone,
+  ),
+);
+const samsInvite = must(/\/invite\?t=(\S+)/.exec(sent.at(-1)?.text ?? "")?.[1], "Sam's invite");
+await app.request("/invite", asPost({ t: decodeURIComponent(samsInvite) }, samsPhone));
+const climbing = await app.request(
+  `${mondays}/events`,
+  asPost(
+    {
+      csrf: await csrfOf(noorsPhone),
+      title: "Climbing at the hall",
+      start: "2026-11-02T18:00",
+      end: "2026-11-02T20:00",
+      tzid: "Europe/Prague",
+    },
+    noorsPhone,
+  ),
+);
+if (climbing.status !== 303) throw new Error(`the climbers' event answered ${climbing.status}`);
+for (const [name, path, phone] of [
+  ["group-page", mondays, noorsPhone],
+  ["group-settings", `${mondays}/settings`, noorsPhone],
+  ["group-page-member", mondays, samsPhone],
+  ["group-settings-member", `${mondays}/settings`, samsPhone],
+] as const) {
+  const res = await app.request(path, { headers: { cookie: phone } });
+  if (res.status !== 200) throw new Error(`${path} answered ${res.status}`);
+  writeFileSync(new URL(`${name}.html`, OUT), await res.text());
+}
 console.log(`rendered ${Object.keys(pages).length + 4} pages`);
