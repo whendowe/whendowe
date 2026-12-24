@@ -622,6 +622,19 @@ ${
      the mark after <body> (offline.ts COPY_MARK), only when it serves the copy. */
   .wd-copy { margin: -32px 0 32px; padding: 6px 12px; border-radius: 8px; background: var(--hi); font-weight: 600; }
   .wd-deleting { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 0 0 24px; }
+  /* rc75 (DESIGN §10 *Room on a wide screen*): from a tablet held sideways up, a page that marks
+     itself wd-roomy is wider than the one column; below, and on every other page, nothing changes.
+     The width is written out wherever it is used (here, plan-editor.ts, views.ts): a media query
+     reads no variable. */
+  @media (width < 60rem) { .wd-wide { display: none !important; } }
+  @media (width >= 60rem) {
+    .wd-narrow { display: none !important; }
+    body:has(.wd-roomy) { max-width: 68rem; }
+    /* Two columns, read left to right and then the next row, as their order in the page is. */
+    .wd-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px 48px; align-items: start;
+      overflow-wrap: anywhere; }
+    .wd-two > * > :first-child { margin-top: 0; }
+  }
 </style>
 </head>
 <body>
