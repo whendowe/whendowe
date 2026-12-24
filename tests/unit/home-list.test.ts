@@ -66,7 +66,7 @@ it("draws each option of an open question dashed on its day, with its letter and
   expect(text).toContain(
     `<span class="letter">A</span><a href="${path}">When next?</a> <span class="muted">· not answered</span>`,
   );
-  expect(text).toContain("2 waiting for your vote");
+  expect(text).toContain("2 waiting for your answer");
 
   await vote(b, q.threadId, bob, q.planIds[0] ?? "");
   const before = b.writes;

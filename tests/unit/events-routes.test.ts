@@ -405,7 +405,7 @@ it("the form makes a thread: who sees what the group plans votes, busy-only memb
   await join(h, dm, group, "gran@example.org", "view", "BUSY");
   const form = await text(h, `${group}/polls/new`, dm);
   expect(form).toContain(`action="${group}/polls"`);
-  expect(form).toContain("Everyone in Thursday Table who sees what the group plans votes;");
+  expect(form).toContain("Everyone in Thursday Table who sees the group&#39;s events is asked;");
   expect(form).not.toContain('name="editTier"');
   expect(form).not.toContain('name="visibility"');
   const res = await h.app.request(`${group}/polls`, post({ csrf: dm.csrf, ...POLL }, dm.cookie));
@@ -888,7 +888,7 @@ it("a propose-tier change waits for an editor; accepted, history names both", as
 
   expect(await text(h, event, ann)).toContain("Propose a change");
   expect(await text(h, event, petra)).not.toContain("Propose a change");
-  expect(await text(h, `${event}/edit`, ann)).toContain("Send proposal");
+  expect(await text(h, `${event}/edit`, ann)).toContain("Propose this change");
   expect((await submitEdit(h, event, ann, { ...NIGHT, location: "Bob's place" })).status).toBe(303);
 
   const before = await text(h, event, dm);
@@ -907,8 +907,8 @@ it("a propose-tier change waits for an editor; accepted, history names both", as
   );
   const after = await text(h, event, petra); // attribution reaches every tier (rc13)
   expect(after).toContain("📍 Bob&#39;s place");
-  expect(after).toContain("dm accepted ann&#39;s proposal");
-  expect(await text(h, event, ann)).toContain("Your proposal was accepted by dm.");
+  expect(after).toContain("dm accepted ann&#39;s change");
+  expect(await text(h, event, ann)).toContain("Your change was accepted by dm.");
   expect(await text(h, event, dm)).not.toContain("Proposed changes");
 });
 
@@ -930,7 +930,7 @@ it("the proposer is told when it is turned down, or when the event moved on firs
   expect((await act(h, event, dm, "proposal", { proposal: id, decision: "reject" })).status).toBe(
     303,
   );
-  expect(await text(h, event, ann)).toContain("Your proposal was turned down by dm.");
+  expect(await text(h, event, ann)).toContain("Your change was turned down by dm.");
   expect(await text(h, event, dm)).toContain("📍 Ann&#39;s place");
 });
 
@@ -1283,7 +1283,7 @@ it("leaving and deleting: a page that says what will happen, then a POST that do
   // David leaves: the page says so, the POST needs his token, and afterwards he's gone
   // from it and the history says he left.
   const confirm = await text(h, `${event}/leave`, david);
-  expect(confirm).toContain("Your answers, votes and notes here go");
+  expect(confirm).toContain("Your answers and notes here go");
   expect(confirm).not.toContain("deletes it");
   const forged = await h.app.request(`${event}/leave`, post({ csrf: "nope" }, david.cookie));
   expect(forged.status).toBe(403);

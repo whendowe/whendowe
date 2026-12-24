@@ -439,10 +439,10 @@ it("mail that stops (rc51): the page warns first, offers the link instead, and s
   const o = optOutPage(h, await groupless(h, "ann@example.org", dm.id));
   const head = `Stop emails to ann@example.org ${SIGN_IN_LINE}`;
 
-  // Not in a verified plan of two: the page is as it was, and the link choice is refused.
+  // Not in a verified question of two: the page is as it was, and the link choice is refused.
   let p = await o.read();
   expect(o.words(p)).toBe(
-    `${head} Or delete everything This address has never signed in. Deleting removes it from every group, event and plan it was added to, at once, and stops all email to it. This can't be undone.`,
+    `${head} Or delete everything This address has never signed in. Deleting removes it from every group, event and question it was added to, at once, and stops all email to it. This can't be undone.`,
   );
   expect(o.buttons(p)).toEqual([
     "Stop emails from the person who sent this",
@@ -465,7 +465,7 @@ it("mail that stops (rc51): the page warns first, offers the link instead, and s
   // the page names them: with no group, never by a name from elsewhere (rc21).
   expect(o.words(p)).toMatch(
     new RegExp(
-      `^${head} The person who sent this will see in the history of a verified plan you share with only them that you stopped these emails, and when\\. Or delete`,
+      `^${head} The person who sent this will see in the history of a verified question you share with only them that you stopped these emails, and when\\. Or delete`,
     ),
   );
   expect(o.buttons(p)).toEqual([
@@ -521,7 +521,7 @@ it("mail that stops (rc51): through a group, it starts again from the same link"
   );
   let p = await o.read();
   expect(o.words(p)).toBe(
-    `Stop emails to ann@example.org ${SIGN_IN_LINE} You've stopped these emails Or delete everything This address has never signed in. Deleting removes it from every group, event and plan it was added to, at once, and stops all email to it. This can't be undone.`,
+    `Stop emails to ann@example.org ${SIGN_IN_LINE} You've stopped these emails Or delete everything This address has never signed in. Deleting removes it from every group, event and question it was added to, at once, and stops all email to it. This can't be undone.`,
   );
   expect(o.buttons(p)).toEqual([
     "Start emails through “Thursday Table” again",
@@ -559,7 +559,7 @@ it("mail that stops (rc51): with someone else as the other one, the warning name
   });
   const p = await o.read();
   expect(o.words(p)).toContain(
-    "In a verified plan with only one other person, they'll see in its history that you stopped these emails, and when.",
+    "In a verified question with only one other person, they'll see in its history that you stopped these emails, and when.",
   );
   // Nobody's name, anywhere on the page but its fixed scripts (whose "location" holds "cat").
   expect(p.replace(/<script>[\s\S]*?<\/script>/g, "")).not.toContain("cat");

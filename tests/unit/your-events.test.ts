@@ -167,10 +167,10 @@ it("one list of what is being decided: threads waiting for you, then the rest (r
   );
   const order = [
     "His",
-    "2 waiting for your vote",
+    "2 waiting for your answer",
     "1 question waiting for others",
     "Hers",
-    "2 on the table",
+    "asking about 2 times",
   ];
   const positions = order.map((s) => finding.indexOf(s));
   expect(

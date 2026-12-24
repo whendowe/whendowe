@@ -465,7 +465,7 @@ export function runMailTrailContract(makePort: () => Promise<StoragePort>): void
         e({ ...base, kind: "unsent", what });
       const tail = "to Ann didn't go out: Ann isn't receiving email about this.";
       expect(unsent("answer_link")).toBe(`An answer link ${tail}`);
-      expect(unsent("vote_link")).toBe(`A vote link ${tail}`);
+      expect(unsent("vote_link")).toBe(`An answer link ${tail}`);
       expect(unsent("request")).toBe(`A request to agree ${tail}`);
       expect(unsent("result")).toBe(`The email saying what was agreed ${tail}`);
     });
