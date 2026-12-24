@@ -277,7 +277,7 @@ ${
     ? ""
     : html`<form method="get" action="${invitePath(e)}">
   <input type="hidden" name="e" value="${e.uid}" />
-  <p><button type="submit">Invite people</button> <span class="muted">Ask who's coming, with this time as the one option.</span></p>
+  <p><button type="submit">Invite people</button> <span class="muted">Ask who's coming, with this as the one time.</span></p>
 </form>`
 }
 <p><a href="${e.aroundHere ? `${WHATS_ON_VIEW}&around=1` : WHATS_ON_VIEW}">What's on</a></p>`;
