@@ -2,8 +2,8 @@
 import type { Answer } from "../events/poll.js";
 import { letterFor, type Plan } from "../plans/plan.js";
 import { memberName, type ThreadMember } from "../plans/thread.js";
-import { whenText } from "../plans/weeks.js";
 import { type Html, html } from "./layout.js";
+import { clockLine, whenTime } from "./whose-clock.js";
 
 // What a guest is told around answering (DESIGN §10 rc73 *After asking*): once they have, what
 // comes next; and, for a tap made before giving a name, the step that asks for it.
@@ -46,6 +46,8 @@ export function nameStep(input: {
   readonly hidden: readonly (readonly [string, string])[];
   readonly answers: ReadonlyMap<string, Answer | null>;
   readonly onTable: readonly Plan[];
+  /** The question's zone, which its times are in. */
+  readonly tzid: string;
   readonly name: string;
   /** Why the name given can't be used, or null. */
   readonly problem: string | null;
@@ -57,13 +59,16 @@ export function nameStep(input: {
     const [e, ...more] = p.events;
     const what =
       e !== undefined && more.length === 0
-        ? whenText(e)
+        ? whenTime({ ...e, tzid: input.tzid })
         : `${p.letter ?? letterFor(i)} · ${p.name}`;
     return [html`<li><strong>${SAID[answer]}</strong> to ${what}</li>`];
   });
+  const times = input.onTable
+    .filter((p) => (input.answers.get(p.id) ?? null) !== null && p.events.length === 1)
+    .flatMap((p) => p.events.map((e) => ({ ...e, tzid: input.tzid })));
   return html`<h2>What's your name?</h2>
 ${input.problem === null ? "" : html`<p class="error">${input.problem}</p>`}
-${said.length === 0 ? html`<p>Your note isn't sent yet: your name sends it.</p>` : html`<p>Your answer isn't sent yet: your name sends it.</p><ul>${said}</ul>`}
+${said.length === 0 ? html`<p>Your note isn't sent yet: your name sends it.</p>` : html`<p>Your answer isn't sent yet: your name sends it.</p><ul>${said}</ul>${clockLine(times)}`}
 <form class="stack" method="post" action="${input.action}">
   ${input.hidden.map(([k, v]) => html`<input type="hidden" name="${k}" value="${v}" />`)}
   <p><label>Your name <span class="muted">(everyone in it sees this)</span><br />
