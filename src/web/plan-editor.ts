@@ -116,7 +116,7 @@ export const PLAN_STYLE = html`<style>
   /* rc65 O2: two icons beside the heading switch between the list and the table; the view
      shown is pressed in tomato (rc50), each a 44 px target around a smaller drawing (rc63). */
   .pl .said-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-  .pl .said-head h2 { margin: 0; }
+  .pl .said-head h2, .pl .said-head h3 { margin: 0; }
   .pl .views { display: flex; flex: 0 0 auto; }
   .pl .views a { display: inline-grid; place-items: center; width: 44px; height: 44px; color: var(--fg); }
   .pl .views svg { box-sizing: border-box; width: 32px; height: 32px; padding: 4px; border: 2px solid var(--edge); border-radius: 8px;
