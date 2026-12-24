@@ -539,7 +539,7 @@ it("your event's page: the calendar's changes in its history, and its cancelling
     '<span class="muted">Sat 21 Nov 13:00</span> · changed it in Swing &lt;school&gt;: changed the place from Hall &amp; bar to Old Mill',
   );
   // Nothing cancelled: nothing between the title and the time.
-  expect(page).toContain("</h1> <p>Sat 21 Nov, 19:00–23:00</p>");
+  expect(page).toContain('</h1> <div class="wd-two wd-roomy"><div><p>Sat 21 Nov, 19:00–23:00</p>');
   expect(page).toContain("Times are in Prague.");
   expect(page).not.toContain("cancelled this");
   const cancelled = servingWith((f) =>
