@@ -23,6 +23,7 @@ import {
   TIER_WORDS,
 } from "../../feeds/feed.js";
 import { BUSY_SUMMARY, type FeedEntry, serializeFeed } from "../../feeds/ics.js";
+import type { CapabilityConfig } from "../../people/capability.js";
 import { findGroupForMember, type GroupMembership, listMembers } from "../../people/group.js";
 import { hashToken } from "../../people/tokens.js";
 import { whenText } from "../../plans/weeks.js";
@@ -39,6 +40,8 @@ import {
 } from "../layout.js";
 import { PLAN_STYLE } from "../plan-editor.js";
 import { type AppEnv, rejectedPage, requireSignedIn, verifyFormCsrf } from "../session.js";
+// A cycle (it draws the sections below), safe: read only inside handlers.
+import { groupSettingsPage, groupSettingsPath } from "./group-settings.js";
 
 // A calendar feed by its secret link (DESIGN §10 rc34): GET /feed/<token>.ics. A
 // calendar app can't sign in, so the link is the key. It renders the feed from the
@@ -57,6 +60,9 @@ export interface FeedRouteDeps {
   readonly feedCipher?: TokenCipher;
   /** Google's busy times (rc41); absent where the instance has no Google client. */
   readonly googleBusy?: GoogleBusySource;
+  /** For a group's settings (rc73), which say whether verifying may be turned on (GroupDeps). */
+  readonly capabilities?: CapabilityConfig;
+  readonly noMail?: boolean;
 }
 
 /** Where a person makes or replaces their own feed's link, and a group's. */
@@ -64,8 +70,8 @@ export const ACCOUNT_FEED_PATH = `${ACCOUNT_PATH}/feed`;
 export const groupFeedPath = (groupId: string) => `${GROUPS_PATH}/${groupId}/feed`;
 
 /**
- * "Your calendar feed" / "This group in your calendar" (§10 rc34), for the account page
- * and a group's page. A GET shows the link if there is one; only the POST makes one.
+ * "Your calendar feed" / "This group's calendar feed" (§10 rc34), for the account page
+ * and a group's settings. A GET shows the link if there is one; only the POST makes one.
  */
 export async function feedSection(
   deps: FeedRouteDeps,
@@ -73,25 +79,28 @@ export async function feedSection(
   csrf: string,
 ): Promise<Html> {
   const own = scope.groupId === null;
-  const heading = own ? "Your calendar feed" : "These events in your calendar";
+  // A group's settings give the section its anchor (rc73).
+  const heading = own
+    ? html`<h2 id="feed">Your calendar feed</h2>`
+    : html`<h3>This group's calendar feed</h3>`;
   const what = own
     ? "Every event you're in, in your own calendar app, as you see it here. It keeps itself up to date."
     : "The events made in this group that you're in, as a calendar of their own: give it its own colour.";
   if (deps.feedCipher === undefined)
-    return html`<h2 id="feed">${heading}</h2><p class="muted">Calendar feeds aren't set up on this server.</p>`;
-  const action = own ? ACCOUNT_FEED_PATH : groupFeedPath(scope.groupId ?? "");
+    return html`${heading}<p class="muted">Calendar feeds aren't set up on this server.</p>`;
+  const action = own ? ACCOUNT_FEED_PATH : `${groupFeedPath(scope.groupId ?? "")}#feed`;
   const button = (label: string) => html`<form method="post" action="${action}">
   <input type="hidden" name="csrf" value="${csrf}" />
   <p><button type="submit">${label}</button></p>
 </form>`;
   const token = await shownFeedLink(deps.storage, deps.feedCipher, scope);
   if (token === null)
-    return html`<h2 id="feed">${heading}</h2><p class="muted">${what}</p>${button("Make a feed link")}`;
+    return html`${heading}<p class="muted">${what}</p>${button("Make a feed link")}`;
   return html`${PLAN_STYLE}<div class="pl">${linkShown(deps, token, heading, what, button)}</div>`;
 }
 
 /**
- * "Shared with people outside the group" (§10 rc36), on a group's page. Every member sees
+ * "Shared with people outside the group" (§10 rc36), in a group's settings. Every member sees
  * that links exist — who each is for, what it shows, who made and keeps it — so nobody's
  * schedule is published without them being able to see it. Organizers also see the links
  * themselves, make new ones, and replace or stop each.
@@ -102,7 +111,7 @@ export async function sharedLinksSection(
   csrf: string,
 ): Promise<Html | string> {
   const groupId = membership.group.id;
-  const heading = html`<h2 id="shared">Shared with people outside the group</h2>`;
+  const heading = html`<h3>Shared with people outside the group</h3>`;
   const organizer = membership.role === "organizer";
   if (deps.feedCipher === undefined)
     return organizer
@@ -115,7 +124,7 @@ export async function sharedLinksSection(
   const nameOf = (id: string | null) =>
     id === null ? "a former member" : (names.get(id) ?? "a former member");
   const shown = organizer ? await shownSharedLinks(deps.storage, deps.feedCipher, groupId) : null;
-  const action = (what: string) => `${GROUPS_PATH}/${groupId}/shared${what}`;
+  const action = (what: string) => `${GROUPS_PATH}/${groupId}/shared${what}#shared`;
   const rowForm = (
     what: string,
     hash: string,
@@ -159,14 +168,14 @@ export async function sharedLinksSection(
 function linkShown(
   deps: FeedRouteDeps,
   token: string,
-  heading: string,
+  heading: Html,
   what: string,
   button: (label: string) => Html,
 ): Html {
   const https = new URL(feedPath(token), deps.publicBaseUrl).toString();
   const webcal = https.replace(/^https?:/, "webcal:");
   const google = `https://calendar.google.com/calendar/r?cid=${encodeURIComponent(webcal)}`;
-  return html`<h2 id="feed">${heading}</h2><p class="muted">${what}</p>
+  return html`${heading}<p class="muted">${what}</p>
 ${shareBox("Feed link", https, 2, false)}${SHARE_BUTTONS}
 <p><a href="${webcal}">Open in your calendar app</a> · <a href="${google}" rel="noreferrer">Add to Google Calendar</a></p>
 <p class="muted">Google Calendar checks a feed every few hours, so a change can take that long to show there. Apple Calendar and others check more often.</p>
@@ -188,6 +197,8 @@ const SHARED_FILE = /^([A-Za-z0-9_-]{43})(?:\.ics)?$/;
 export function sharedPath(token: string, ics = false): string {
   return `${SHARED_PATH}/${token}${ics ? ".ics" : ""}`;
 }
+
+const NOT_ITS_LINK = "That link isn't this group's.";
 
 export function registerFeedRoutes(app: Hono<AppEnv>, deps: FeedRouteDeps): void {
   // Busy times for the picker (rc41): JSON for the signed-in asker, times only. A
@@ -237,13 +248,14 @@ export function registerFeedRoutes(app: Hono<AppEnv>, deps: FeedRouteDeps): void
         groupId: membership.group.id,
         now: deps.now(),
       });
-      return c.redirect(`${GROUPS_PATH}/${membership.group.id}#feed`, 303);
+      return c.redirect(groupSettingsPath(membership.group.id, "feed"), 303);
     });
 
     // Group calendar links (rc36): make, replace, stop. Organizers only, which the domain
     // checks in the statement that writes; anyone else changes nothing.
     const organizerPost = async (
       c: Context<AppEnv>,
+      why: string,
       act: (
         groupId: string,
         organizerId: string,
@@ -260,31 +272,37 @@ export function registerFeedRoutes(app: Hono<AppEnv>, deps: FeedRouteDeps): void
         me.personId,
       );
       if (membership === null) return c.text("Not found", 404);
+      // rc73: refused, its settings again, saying why in their section.
+      const refused = async (text: string, status: 403 | 409) =>
+        c.html(await groupSettingsPage(c, deps, membership, me, { at: "shared", text }), status);
       if (membership.role !== "organizer")
-        return c.text("Only the group's organizers share its calendar.", 403);
-      if (!(await act(membership.group.id, me.personId, form)))
-        return c.text("That link isn't this group's.", 409);
-      return c.redirect(`${GROUPS_PATH}/${membership.group.id}#shared`, 303);
+        return refused("Only the group's organizers share its calendar.", 403);
+      if (!(await act(membership.group.id, me.personId, form))) return refused(why, 409);
+      return c.redirect(groupSettingsPath(membership.group.id, "shared"), 303);
     };
     const field = (form: Record<string, unknown>, key: string) =>
       typeof form[key] === "string" ? form[key] : "";
     app.post(`${GROUPS_PATH}/:id/shared`, (c) =>
-      organizerPost(c, async (groupId, organizerId, form) => {
-        const label = sharedLabelSchema.safeParse(field(form, "label"));
-        const tier = sharedTierSchema.safeParse(field(form, "tier"));
-        if (!label.success || !tier.success) return false;
-        const made = await makeSharedLink(deps.storage, cipher, {
-          groupId,
-          organizerId,
-          label: label.data,
-          tier: tier.data,
-          now: deps.now(),
-        });
-        return made !== null;
-      }),
+      organizerPost(
+        c,
+        "Say who the link is for, in up to 40 characters, and what it shows.",
+        async (groupId, organizerId, form) => {
+          const label = sharedLabelSchema.safeParse(field(form, "label"));
+          const tier = sharedTierSchema.safeParse(field(form, "tier"));
+          if (!label.success || !tier.success) return false;
+          const made = await makeSharedLink(deps.storage, cipher, {
+            groupId,
+            organizerId,
+            label: label.data,
+            tier: tier.data,
+            now: deps.now(),
+          });
+          return made !== null;
+        },
+      ),
     );
     app.post(`${GROUPS_PATH}/:id/shared/replace`, (c) =>
-      organizerPost(c, async (groupId, organizerId, form) => {
+      organizerPost(c, NOT_ITS_LINK, async (groupId, organizerId, form) => {
         const made = await replaceSharedLink(deps.storage, cipher, {
           groupId,
           organizerId,
@@ -295,7 +313,7 @@ export function registerFeedRoutes(app: Hono<AppEnv>, deps: FeedRouteDeps): void
       }),
     );
     app.post(`${GROUPS_PATH}/:id/shared/stop`, (c) =>
-      organizerPost(c, (groupId, organizerId, form) =>
+      organizerPost(c, NOT_ITS_LINK, (groupId, organizerId, form) =>
         stopSharedLink(deps.storage, { groupId, organizerId, hash: field(form, "link") }),
       ),
     );

@@ -53,7 +53,7 @@ test("a group's calendar shared outside it: who each link is for, the links to s
   page,
 }) => {
   const errors = await open(page, "group-shared");
-  const section = page.locator(".pl", { has: page.locator("#shared") });
+  const section = page.locator("#shared .pl");
   await expect(section.getByText("Grandparents")).toBeVisible();
   await expect(section.getByText("Babysitter")).toBeVisible();
   const boxes = section.getByRole("textbox", { name: /^Link for / });
@@ -62,7 +62,7 @@ test("a group's calendar shared outside it: who each link is for, the links to s
   await expect(section.getByRole("button", { name: "Stop sharing" })).toHaveCount(2);
   await expect(section.getByRole("button", { name: "Make a link" })).toBeVisible();
   // In place before the screenshot, so it need not scroll (fixtures.ts, scrollIntoPlace).
-  expect(await scrollIntoPlace(page, ".pl:has(#shared)")).toBe(true);
+  expect(await scrollIntoPlace(page, "#shared .pl")).toBe(true);
   // The links are new on every render; mask them, not the section.
   await expect(section).toHaveScreenshot("group-shared.png", { mask: [boxes] });
   expect(errors).toEqual([]);

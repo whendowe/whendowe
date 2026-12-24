@@ -4,23 +4,15 @@ import type { Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import type { StoragePort } from "../../db/port.js";
 import { daysOf, eventsBetween } from "../../events/day-list.js";
-import {
-  busyLineSchema,
-  type EventAccess,
-  groupDefaultVerified,
-  listGroupEvents,
-} from "../../events/event.js";
+import { busyLineSchema, type EventAccess, listGroupEvents } from "../../events/event.js";
 import { MailCapReachedError } from "../../mail/capped.js";
 import type { MailPort } from "../../mail/port.js";
 import type { CapabilityConfig } from "../../people/capability.js";
 import {
   calendarAsSchema,
   createGroup,
-  defaultOwnAnswersOnly,
   findGroupForMember,
   type GroupMembership,
-  groupCalendarAs,
-  groupRetention,
   leaveGroup,
   listGroupsFor,
   listMembers,
@@ -33,11 +25,8 @@ import { acceptInvite, createInvite, INVITE_TTL_MS, peekInvite } from "../../peo
 import { type KnownPerson, knownAddresses, listKnownPeople } from "../../people/known.js";
 import { appearanceIn, normalizeEmail } from "../../people/person.js";
 import {
-  accountPictureId,
   chooseGroupPicture,
   DEFAULT_PICTURES_PER_ACCOUNT,
-  type GroupPicture,
-  groupPicture,
   keepGroupPicture,
 } from "../../people/picture.js";
 import { PICTURE_REFUSALS } from "../../people/picture-file.js";
@@ -47,9 +36,6 @@ import {
   GROUPS_PATH,
   type Html,
   html,
-  namePicture,
-  ownAnswersForm,
-  retentionSection,
   SHARE_BUTTONS,
   shareBox,
   who,
@@ -64,7 +50,6 @@ import {
   pickerAction,
   readChips,
 } from "../people-picker.js";
-import { pictureShrinkAssets } from "../picture-shrink.js";
 import {
   type AppEnv,
   notVisible,
@@ -85,11 +70,11 @@ import {
   viewAssets,
   viewSwitch,
 } from "../views.js";
-import { appearanceSection, saveAppearance } from "./account.js";
+import { saveAppearance } from "./account.js";
 import { ASK_PATH } from "./ask.js";
 import { SIGN_IN_PATH } from "./auth.js";
-import { calendarAsChoices, eventSummary, verifyRefusal } from "./events.js";
-import { feedSection, sharedLinksSection } from "./feeds.js";
+import { eventSummary, verifyRefusal } from "./events.js";
+import { type GroupSection, groupSettingsPage, groupSettingsPath } from "./group-settings.js";
 import { askedOf, calendarDays, STYLE as HOME_STYLE, type HomeShows, homeShowsOf } from "./home.js";
 import { PICTURES_FULL, receivedPicture, UPLOAD_BODY_LIMIT } from "./picture.js";
 
@@ -170,29 +155,6 @@ async function invitePicker(
 function sensitive(c: { header: (name: string, value: string) => void }): void {
   c.header("Referrer-Policy", "no-referrer");
   c.header("Cache-Control", "no-store");
-}
-
-/** rc42: whether new events start verified — shown to everyone, set by organizers. */
-async function verifiedDefault(
-  storage: StoragePort,
-  membership: GroupMembership,
-  csrf: string,
-  /** rc43/rc60: why this organizer may not turn it on; turning it off is always theirs. */
-  refusal: string | null,
-): Promise<Html | string> {
-  const on = await groupDefaultVerified(storage, membership.group.id);
-  const said = on
-    ? html`New events in this group are verified: answers count only from each person's own email, or signed in.`
-    : html`New events in this group aren't verified unless whoever makes one says so.`;
-  if (membership.role !== "organizer") return html`<p class="muted">${said}</p>`;
-  if (!on && refusal !== null)
-    return html`<p><label><input type="checkbox" name="on" disabled /> Verify answers on new events from this group</label><br />
-  <span class="muted">${refusal}</span></p>`;
-  return html`<form method="post" action="${GROUPS_PATH}/${membership.group.id}/verified">
-  <input type="hidden" name="csrf" value="${csrf}" />
-  <p><label><input type="checkbox" name="on" value="1"${on ? html` checked` : ""} /> Verify answers on new events from this group</label> <button type="submit">Save</button><br />
-  <span class="muted">Events already made keep theirs.</span></p>
-</form>`;
 }
 
 function inviteExpired(c: Context<AppEnv>) {
@@ -291,13 +253,15 @@ function eventsSection(
 }
 
 export function registerGroupRoutes(app: Hono<AppEnv>, deps: GroupDeps): void {
-  /** A group's page, as its member `me` sees it; with why a picture was refused, if one was. */
+  /**
+   * A group's page, as its member `me` sees it, for what people come to it for (rc73): its
+   * events, its people, and inviting. Its settings are a page of their own.
+   */
   const groupPage = async (
     c: Context<AppEnv>,
     me: SignedIn,
     membership: GroupMembership,
-    pictureError: string | null,
-    asked: EventsView = { view: null, m: null, day: null },
+    asked: EventsView,
   ): Promise<string> => {
     const members = await listMembers(deps.storage, membership);
     // Events from this group or shared with its members (DESIGN rc15); each rendered
@@ -316,80 +280,10 @@ ${eventsSection(`${GROUPS_PATH}/${membership.group.id}`, events, asked, deps.now
         (m) =>
           html`<li>${who(m.shown)}${m.personId === me.personId ? " (you)" : ""}${m.role === "organizer" ? html` <span class="muted">· organizer</span>` : ""}</li>`,
       )}</ul>
-${await pictureSection(membership, me, pictureError)}
-${await feedSection(deps, { personId: me.personId, groupId: membership.group.id }, me.csrfToken)}
-${await calendarAsSection(membership, me)}
-${await sharedLinksSection(deps, membership, me.csrfToken)}
-${await appearanceSection(deps.storage, { kind: "group", id: membership.group.id }, me, `${GROUPS_PATH}/${membership.group.id}/me`, "group")}
-${ownAnswersForm({ action: `${GROUPS_PATH}/${membership.group.id}/own-answers`, hidden: { csrf: me.csrfToken }, on: await defaultOwnAnswersOnly(deps.storage, membership.group.id, me.personId), where: "on new events from this group" })}
 ${membership.role === "organizer" ? inviteForm(membership, me.csrfToken, null, await invitePicker(deps.storage, membership, me.personId), deps.noMail === true) : ""}
-${retentionSection({
-  days: await groupRetention(deps.storage, membership.group.id),
-  subject: "Events made in this group are",
-  ends: "they end",
-  form:
-    membership.role === "organizer"
-      ? {
-          action: `${GROUPS_PATH}/${membership.group.id}/retention`,
-          csrf: me.csrfToken,
-          note: "A change applies to events made from now on; events already made keep theirs.",
-        }
-      : null,
-})}
-${await verifiedDefault(deps.storage, membership, me.csrfToken, await verifyRefusal(deps, me.personId))}
+<p><a href="${groupSettingsPath(membership.group.id)}">Settings</a></p>
 <p class="muted"><a href="${GROUPS_PATH}/${membership.group.id}/leave">Leave this group</a></p>`,
     );
-  };
-
-  /**
-   * rc69 (DESIGN §10 *In my calendar as*): your default for how this group's events go into your
-   * own feed and Google calendar — as they are, a line of yours ("Rehearsal"), or Busy. An event
-   * can say otherwise on its own page.
-   */
-  const calendarAsSection = async (membership: GroupMembership, me: SignedIn): Promise<Html> => {
-    const now = await groupCalendarAs(deps.storage, membership.group.id, me.personId);
-    return html`<h2 id="in-my-calendar">This group's events in your calendar</h2>
-<p class="muted">How they go into your own calendar feeds and Google Calendar. A line, or Busy, never shows the place or notes; without a line of yours, each event's own line or Busy. Each event's page can say otherwise. Nobody else's changes.</p>
-<form method="post" action="${GROUPS_PATH}/${membership.group.id}/calendar-as#in-my-calendar">
-  <input type="hidden" name="csrf" value="${me.csrfToken}" />
-  ${calendarAsChoices({ current: now.as, line: now.line, fallback: "Rehearsal", group: null })}
-  <p><button type="submit">Save</button></p>
-</form>`;
-  };
-
-  /**
-   * rc68 R5 (§10 *A different picture in a group*): beside the members, how you are pictured
-   * here — your account's picture, one of its own, or none — and the upload for one of its own.
-   */
-  const pictureSection = async (
-    membership: GroupMembership,
-    me: SignedIn,
-    error: string | null,
-  ): Promise<Html> => {
-    const at = `${GROUPS_PATH}/${membership.group.id}/picture`;
-    const now = (await groupPicture(deps.storage, me.personId, membership.group.id)) ?? {
-      kind: "account",
-    };
-    const account = await accountPictureId(deps.storage, me.personId);
-    const csrf = html`<input type="hidden" name="csrf" value="${me.csrfToken}" />`;
-    const choice = (value: GroupPicture["kind"], label: Html) =>
-      html`<p><label><input type="radio" name="choice" value="${value}"${now.kind === value ? html` checked` : ""} /> ${label}</label></p>`;
-    return html`<h2 id="picture">Your picture in this group</h2>
-<p class="muted">What the people here see beside your name, here and on this group's events and questions. Everywhere else they see your account's.</p>
-${error === null ? "" : html`<p class="error">${error}</p>`}
-<form method="post" action="${at}/choice">
-  ${csrf}
-  ${choice("account", html`${namePicture(account)}Your account's picture${account === null ? html` <span class="muted">(you have none: your initial)</span>` : ""}`)}
-  ${now.kind === "own" ? choice("own", html`${namePicture(now.id)}Its own picture`) : ""}
-  ${choice("none", html`No picture here`)}
-  <p><button type="submit">Save</button></p>
-</form>
-<form method="post" action="${at}" enctype="multipart/form-data">
-  ${csrf}
-  <p><label>${now.kind === "own" ? "Another picture for this group" : "A picture of its own"}<br /><input type="file" name="picture" accept="image/jpeg,image/png,image/webp" required data-picture-shrink /></label></p>
-  <p><button type="submit">Upload</button></p>
-</form>
-${pictureShrinkAssets()}`;
   };
 
   app.get(GROUPS_PATH, async (c) => {
@@ -436,24 +330,44 @@ ${createForm(me.csrfToken, "", null)}`,
     }
   });
 
+  /** The 404 for a group this account isn't in, the same whether or not there is one. */
+  const groupNotVisible = (c: Context<AppEnv>, id: string) =>
+    notVisible(
+      c,
+      async (personId) => (await findGroupForMember(deps.storage, id, personId)) !== null,
+    );
+
   app.get(`${GROUPS_PATH}/:id`, async (c) => {
     const me = requireSignedIn(c);
     if (me instanceof Response) return me;
     const membership = await findGroupForMember(deps.storage, c.req.param("id"), me.personId);
-    if (membership === null) {
-      const id = c.req.param("id");
-      return notVisible(
-        c,
-        async (personId) => (await findGroupForMember(deps.storage, id, personId)) !== null,
-      );
-    }
+    if (membership === null) return groupNotVisible(c, c.req.param("id"));
     const asked = {
       view: homeShowsOf(c.req.query("view")),
       m: c.req.query("m") ?? null,
       day: c.req.query("day") ?? null,
     };
-    return c.html(await groupPage(c, me, membership, null, asked));
+    return c.html(await groupPage(c, me, membership, asked));
   });
+
+  // rc73: its settings, on a page of their own; not there for whoever the group isn't there for.
+  app.get(`${GROUPS_PATH}/:id/settings`, async (c) => {
+    const me = requireSignedIn(c);
+    if (me instanceof Response) return me;
+    const membership = await findGroupForMember(deps.storage, c.req.param("id"), me.personId);
+    if (membership === null) return groupNotVisible(c, c.req.param("id"));
+    return c.html(await groupSettingsPage(c, deps, membership, me));
+  });
+
+  /** rc73: the settings page again, with why its form was refused said in the form's section. */
+  const settingsAgain = async (
+    c: Context<AppEnv>,
+    me: SignedIn,
+    membership: GroupMembership,
+    at: GroupSection,
+    text: string,
+    status: 400 | 403 | 413,
+  ) => c.html(await groupSettingsPage(c, deps, membership, me, { at, text }), status);
 
   // rc68 R5: a picture of its own for this group. Checked and kept as the account's is
   // (routes/picture.ts); refused past the body limit before the body is read further.
@@ -462,7 +376,7 @@ ${createForm(me.csrfToken, "", null)}`,
     if (me instanceof Response) return me;
     const membership = await findGroupForMember(deps.storage, c.req.param("id") ?? "", me.personId);
     if (membership === null) return c.notFound();
-    return c.html(await groupPage(c, me, membership, why), status);
+    return settingsAgain(c, me, membership, "picture", why, status);
   };
 
   app.post(
@@ -488,7 +402,7 @@ ${createForm(me.csrfToken, "", null)}`,
         { now: deps.now(), limit: deps.picturesPerAccount ?? DEFAULT_PICTURES_PER_ACCOUNT },
       );
       if (kept.kind === "full") return pictureRefused(c, PICTURES_FULL, 400);
-      return c.redirect(`${GROUPS_PATH}/${membership.group.id}#picture`, 303);
+      return c.redirect(groupSettingsPath(membership.group.id, "picture"), 303);
     },
   );
 
@@ -505,9 +419,9 @@ ${createForm(me.csrfToken, "", null)}`,
     if (choice === "account" || choice === "none") {
       await chooseGroupPicture(deps.storage, me.personId, membership.group.id, choice);
     } else if (choice !== "own") {
-      return c.html(await groupPage(c, me, membership, "Choose one of the three."), 400);
+      return settingsAgain(c, me, membership, "picture", "Choose one of the three.", 400);
     }
-    return c.redirect(`${GROUPS_PATH}/${membership.group.id}#picture`, 303);
+    return c.redirect(groupSettingsPath(membership.group.id, "picture"), 303);
   });
 
   // rc69: your default for this group's events in your own calendar. Membership is the check.
@@ -520,18 +434,18 @@ ${createForm(me.csrfToken, "", null)}`,
     if (membership === null) return c.notFound();
     const as = calendarAsSchema.safeParse(form.as);
     const line = busyLineSchema.safeParse(typeof form.line === "string" ? form.line : "");
-    if (!as.success || !line.success)
-      return c.html(
-        page(
-          c,
-          "Not saved",
-          html`<h1>${as.success ? "Keep your line to 200 characters" : "Choose one"}</h1>
-<p><a href="${GROUPS_PATH}/${membership.group.id}#in-my-calendar">Back</a></p>`,
-        ),
+    if (!as.success) return settingsAgain(c, me, membership, "in-my-calendar", "Choose one.", 400);
+    if (!line.success)
+      return settingsAgain(
+        c,
+        me,
+        membership,
+        "in-my-calendar",
+        "Keep your line to 200 characters.",
         400,
       );
     await setGroupCalendarAs(deps.storage, membership.group.id, me.personId, as.data, line.data);
-    return c.redirect(`${GROUPS_PATH}/${membership.group.id}#in-my-calendar`, 303);
+    return c.redirect(groupSettingsPath(membership.group.id, "in-my-calendar"), 303);
   });
 
   // "You appear here as…" (§10 rc21). Membership is the access check; saveAppearance
@@ -582,7 +496,7 @@ ${
     const membership = await findGroupForMember(deps.storage, c.req.param("id"), me.personId);
     if (membership === null) return c.notFound();
     const id = membership.group.id;
-    return saveAppearance(c, deps.storage, { kind: "group", id }, `${GROUPS_PATH}/${id}`);
+    return saveAppearance(c, deps.storage, { kind: "group", id }, groupSettingsPath(id, "appear"));
   });
 
   // rc42: whether the group's new events start verified; its organizers'.
@@ -595,10 +509,17 @@ ${
     if (membership === null) return c.notFound();
     const unverifiable = form.on === "1" ? await verifyRefusal(deps, me.personId) : null;
     if (unverifiable !== null)
-      return c.html(page(c, "Not allowed", html`<h1>${unverifiable}</h1>`), 403);
+      return settingsAgain(c, me, membership, "verifying", unverifiable, 403);
     if (!(await setGroupDefaultVerified(deps.storage, membership, form.on === "1")))
-      return c.html(page(c, "Not allowed", html`<h1>Only organizers change that</h1>`), 403);
-    return c.redirect(`${GROUPS_PATH}/${membership.group.id}`, 303);
+      return settingsAgain(
+        c,
+        me,
+        membership,
+        "verifying",
+        "Only the group's organizers can change this.",
+        403,
+      );
+    return c.redirect(groupSettingsPath(membership.group.id, "verifying"), 303);
   });
 
   // rc42: a member's default for their own answers, copied onto events made afterwards.
@@ -610,7 +531,7 @@ ${
     const membership = await findGroupForMember(deps.storage, c.req.param("id"), me.personId);
     if (membership === null) return c.notFound();
     await setDefaultOwnAnswersOnly(deps.storage, membership, me.personId, form.on === "1");
-    return c.redirect(`${GROUPS_PATH}/${membership.group.id}`, 303);
+    return c.redirect(groupSettingsPath(membership.group.id, "own-answers"), 303);
   });
 
   // Retention (DESIGN §10 rc23): organizers only; the domain refuses anyone else too.
@@ -623,13 +544,17 @@ ${
     if (membership === null) return c.notFound();
     const days = retainDaysSchema.safeParse(form.retain_days);
     if (!days.success)
-      return c.html(page(c, "Not saved", html`<h1>Choose one of the periods</h1>`), 400);
+      return settingsAgain(c, me, membership, "kept", "Choose one of the periods.", 400);
     if (!(await setGroupRetention(deps.storage, membership, days.data)))
-      return c.html(
-        page(c, "Not allowed", html`<h1>Only the group's organizers can change this</h1>`),
+      return settingsAgain(
+        c,
+        me,
+        membership,
+        "kept",
+        "Only the group's organizers can change this.",
         403,
       );
-    return c.redirect(`${GROUPS_PATH}/${membership.group.id}`, 303);
+    return c.redirect(groupSettingsPath(membership.group.id, "kept"), 303);
   });
 
   app.post(`${GROUPS_PATH}/:id/invites`, async (c) => {
