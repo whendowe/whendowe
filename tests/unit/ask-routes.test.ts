@@ -530,6 +530,17 @@ it("Hours shows four days by the hour; a free hour adds an option of the length 
     ),
   ).toHaveLength(2);
   expect(page).toContain('value="addh:2101-12-18T12:00" aria-label="Add 2101-12-18 12:00"');
+  // rc75: and for a wide screen their week, Monday to Sunday; the page's style shows one of the
+  // two, so a day only one of them has says which. Sunday 18 is the last both have.
+  expect(page).toContain("<strong>Mon 12 Dec – Sun 18 Dec</strong>");
+  expect(page).toContain('value="from:2101-12-05" aria-label="Earlier week"');
+  expect(page).toContain('value="from:2101-12-19" aria-label="Later week"');
+  const drawn = [...page.matchAll(/<button class="hour([^"]*)"[^>]*data-at="([\d-]+)T12:00"/g)];
+  expect(drawn.map((m) => `${m[2]?.slice(8)}${m[1]}`)).toEqual([
+    ...["12", "13", "14", "15", "16"].map((d) => `${d} wd-wide`),
+    ...["17", "18"],
+    ...["19", "20"].map((d) => `${d} wd-narrow`),
+  ]);
   expect(page).toContain('name="v" value="hours"');
   const res = await f.send({
     ...PIZZA,
