@@ -84,12 +84,13 @@ const SCRIPT = html`<script>
     var a = ev.target.closest("a[href^='/?show=on']");
     if (a && !a.closest("[data-view]")) a.setAttribute("href", inView(a.getAttribute("href"), !calendar.hidden));
   });
-  /** A calendar day's marks, drawn again from its rows. */
+  /** A calendar day's marks, drawn again from its rows, their names beside them (rc75). */
   function redraw(a) {
     var rows = calendar.querySelector("[data-rows='" + a.getAttribute("data-pick") + "']");
     var d = dots(Array.from(rows.querySelectorAll("ul.one > li")).map(function (li) {
       var colour = Array.from(li.classList).filter(function (c) { return c.indexOf("fc-") === 0; })[0] || "";
-      return { hidden: li.hidden, look: "dot " + colour + (li.classList.contains("clash") ? " dim" : "") };
+      var link = li.querySelector("a");
+      return { hidden: li.hidden, look: "dot " + colour + (li.classList.contains("clash") ? " dim" : ""), name: link ? link.textContent : "" };
     }));
     if (d.shown.length === 0) {
       var plain = document.createElement("span");
@@ -102,11 +103,17 @@ const SCRIPT = html`<script>
     }
     var marks = a.querySelector(".marks");
     marks.replaceChildren();
+    var names = [];
     d.shown.forEach(function (r) {
-      var dot = document.createElement("i");
+      var dot = document.createElement("i"), name = document.createElement("span");
       dot.className = r.look;
-      marks.append(dot);
+      name.className = "nm";
+      name.textContent = r.name;
+      marks.append(dot, name);
+      names.push(r.name);
     });
+    /* The day's date, which has no ": " of its own, and its names again (views.ts dayCalled). */
+    a.setAttribute("aria-label", a.getAttribute("aria-label").split(": ")[0] + ": " + names.join(", ") + (d.more > 0 ? " and " + d.more + " more" : ""));
     if (d.more === 0) return;
     var more = document.createElement("span");
     more.className = "more";

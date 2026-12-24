@@ -362,6 +362,10 @@ it("on the thread page: the list and the grid, or the calendar, whose tap answer
   const calendar = await get(b, `${f.thread}?view=calendar&on=2101-11-20`);
   expect(calendar).toContain('<div data-view="list table" hidden>');
   expect(b.writes).toBe(before);
+  // rc75: a member's own page says each option's time on its days; a guest's has letters alone.
+  expect(calendar).toContain('aria-label="Sun 20 Nov: A all day, B all day"');
+  expect(calendar).toContain('<i class="lt">B</i><span class="nm">all day</span>');
+  expect(await get(b, `${f.vote}&view=calendar`)).not.toContain('class="nm"');
 
   // Mara's yes to both came with the poll; B becomes a no, A stays.
   const no = await tap(

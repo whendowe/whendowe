@@ -73,7 +73,7 @@ import {
 import { saveAppearance } from "./account.js";
 import { ASK_PATH } from "./ask.js";
 import { SIGN_IN_PATH } from "./auth.js";
-import { eventSummary, verifyRefusal } from "./events.js";
+import { eventSummary, nameOnDay, verifyRefusal } from "./events.js";
 import { type GroupSection, groupSettingsPage, groupSettingsPath } from "./group-settings.js";
 import { askedOf, calendarDays, STYLE as HOME_STYLE, type HomeShows, homeShowsOf } from "./home.js";
 import { PICTURES_FULL, receivedPicture, UPLOAD_BODY_LIMIT } from "./picture.js";
@@ -239,7 +239,7 @@ function eventsSection(
       })),
       now,
       {
-        mark: () => ({ kind: "dot", colour: null }),
+        mark: ({ access }) => ({ kind: "dot", colour: null, name: nameOnDay(access) }),
         // The list's row, a series dated by the occurrence on that day rather than by its first.
         draw: ({ access, when: { startLocal, endLocal } }) =>
           html`<li>${eventSummary({ ...access, event: { ...access.event, startLocal, endLocal } })}</li>`,
@@ -247,6 +247,7 @@ function eventsSection(
     ),
     picked: day ?? (month === null ? today : null),
     href: (to, on) => `${calendarHref}&m=${to}${on === null ? "" : `&day=${on}`}`,
+    roomy: true,
   });
   return html`${HOME_STYLE}${VIEWS_STYLE}${CALENDAR_STYLE}${EVENTS_STYLE}<div data-views="groupView"${asked.view === null ? "" : html` data-chosen`}><div class="titled">${heading}${toggle}</div>
 <div${inView("list")}><ul>${events.map((a) => html`<li>${eventSummary(a)}</li>`)}</ul></div><div${inView("calendar")}>${calendar}</div></div>${viewAssets()}`;
