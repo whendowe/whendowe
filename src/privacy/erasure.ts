@@ -2,6 +2,7 @@
 
 import { z } from "zod";
 import { disconnectAllStatements } from "../app-api/device.js";
+import { dropSignInStatement } from "../app-api/sign-in.js";
 import type { SqlStatement, StoragePort } from "../db/port.js";
 import { transitionStatements } from "../events/event.js";
 import { uuidv7 } from "../ids.js";
@@ -390,6 +391,7 @@ export async function eraseAccount(
     { sql: "UPDATE directory_log SET actor_id = NULL WHERE actor_id = ?", params: [p] },
     // rc74: their phones, and what each added.
     ...disconnectAllStatements(p),
+    dropSignInStatement(p),
     // rc61: what they saved from pages, theirs alone.
     { sql: "DELETE FROM saved_event WHERE person_id = ?", params: [p] },
     // rc68: their pictures, the account's and every group's; their addresses answer 404 now.
@@ -491,7 +493,9 @@ export async function requestDeletion(
       params: [now, personId],
     },
     // rc74: its phones too, for the same reason; keeping the account, they are connected again.
+    // And a code that would still sign the app in.
     ...disconnectAllStatements(personId),
+    dropSignInStatement(personId),
   ]);
   const day = await pendingDeletion(storage, personId);
   if (day === null) throw new Error("the deletion request did not record");
