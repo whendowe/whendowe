@@ -78,3 +78,33 @@ test("a guest's settings are their own, and how long it is kept", async ({ page 
   expect(await headings(page, 3)).toEqual([]);
   await expect(page.getByRole("link", { name: "Delete it for everyone" })).toHaveCount(0);
 });
+
+test("one button adds whoever is typed and ticked, with the terms beside it", async ({ page }) => {
+  await open(page, "event");
+  const add = page.locator("#add");
+  await expect(add.getByRole("button")).toHaveText(["Add and email them a link"]);
+  await expect(add.getByRole("checkbox", { name: /^Mila/ })).not.toBeChecked();
+  // A whole group is one tick, above the people.
+  await expect(add.getByRole("checkbox").first()).toHaveAccessibleName(
+    "Everyone in Tuesday climbers (1)",
+  );
+  // The whole name is the target, 44 px tall (rc46).
+  const tick = z
+    .object({ height: z.number() })
+    .parse(await add.locator(".known label").last().boundingBox());
+  expect(tick.height).toBeGreaterThanOrEqual(44);
+});
+
+test("an address it can't read comes back marked, with what was typed and ticked", async ({
+  page,
+}) => {
+  await open(page, "event-add-refused", "#add");
+  const add = page.locator("#add");
+  await expect(add.getByText("Not an email address: dan@. Nobody was added.")).toBeInViewport();
+  const field = add.getByRole("textbox", { name: "By email" });
+  await expect(field).toHaveValue("cid@example.org, dan@");
+  await expect(field).toHaveAttribute("aria-invalid", "true");
+  await expect(add.getByRole("checkbox", { name: /^Mila/ })).toBeChecked();
+  await expect(add.getByRole("combobox", { name: "Sees" })).toHaveValue("DETAILS");
+  await expect(add).toHaveScreenshot("event-add-refused.png");
+});
