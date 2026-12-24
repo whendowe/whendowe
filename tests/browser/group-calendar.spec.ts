@@ -19,7 +19,7 @@ async function open(page: Page, name: string): Promise<string[]> {
 
 test("switches to the group's calendar in place, keeps it, and lists a tapped day's rows", async ({
   page,
-}) => {
+}, info) => {
   const errors = await open(page, "group");
   const list = page.locator("[data-view=list]");
   const calendar = page.locator("[data-view=calendar]");
@@ -43,7 +43,10 @@ test("switches to the group's calendar in place, keeps it, and lists a tapped da
   const rows = calendar.locator("[data-rows='2026-10-30']");
   await expect(rows.getByRole("link", { name: "Session 14" })).toBeVisible();
   await expect(rows).toContainText("Fri 30 Oct, 19:00–22:00");
-  await expect(page.locator("[data-views=groupView]")).toHaveScreenshot("group-calendar.png");
+  // rc75: on a PC the calendar is wider than its section, so it is pictured by itself.
+  await expect(
+    page.locator(info.project.name.startsWith("phone") ? "[data-views=groupView]" : ".calbox"),
+  ).toHaveScreenshot("group-calendar.png");
 
   // Opened again on this device, the group's page is the calendar; home is still its list.
   await open(page, "group");

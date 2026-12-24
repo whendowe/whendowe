@@ -115,7 +115,7 @@ it("lists by default; the icons beside the heading link to each view, and nothin
   );
   expect(text).toContain('<a href="/?view=calendar" data-show="calendar" aria-current="false">');
   expect(text).toContain('<div data-view="list">');
-  expect(text).toContain('<div data-view="calendar" hidden><div class="cal">');
+  expect(text).toContain('<div data-view="calendar" hidden><div class="calbox"><div class="cal">');
 });
 
 it("draws five weeks from this week, marks on each day, today's rows under it", async () => {
@@ -132,11 +132,11 @@ it("draws five weeks from this week, marks on each day, today's rows under it", 
   // The days gone are muted; Wednesday's class is on them too.
   expect(text).toContain('<span class="d out"><b>16</b></span>');
   expect(text).toMatch(
-    /<a class="d out" href="[^"]*day=2026-11-18#cal-day" data-pick="2026-11-18" [^>]*><b>18<\/b><span class="marks"><i class="dot"><\/i><\/span><\/a>/,
+    /<a class="d out" href="[^"]*day=2026-11-18#cal-day" data-pick="2026-11-18" [^>]*><b>18<\/b><span class="marks"><i class="dot"><\/i><span class="nm">Pottery<\/span><\/span><\/a>/,
   );
   // Today: your dinner, and what's on in its calendar's colour; picked, its rows listed.
   expect(text).toContain(
-    '<a class="d today" href="/?view=calendar&amp;m=2026-11-21&amp;day=2026-11-21#cal-day" data-pick="2026-11-21" aria-current="true" aria-label="Today · Saturday 21 November"><b>21</b><span class="marks"><i class="dot"></i><i class="dot fc-f1"></i></span></a>',
+    '<a class="d today" href="/?view=calendar&amp;m=2026-11-21&amp;day=2026-11-21#cal-day" data-pick="2026-11-21" aria-current="true" aria-label="Today · Saturday 21 November: Dinner, Social"><b>21</b><span class="marks"><i class="dot"></i><span class="nm">Dinner</span><i class="dot fc-f1"></i><span class="nm">Social</span></span></a>',
   );
   expect(text).toMatch(
     /<section data-rows="2026-11-21"><h2 class="day">Today · Saturday <span class="n">21<\/span> November<\/h2><ul class="one"><li><span class="when">19:00–21:00<\/span><a href="\/events\/[0-9a-f-]{36}">Dinner<\/a>.*?<li class="on fc-f1 clash" [^>]*><span class="when">19:00–23:00<\/span><a [^>]*>Social<\/a>/s,
@@ -144,7 +144,7 @@ it("draws five weeks from this week, marks on each day, today's rows under it", 
   expect(text).toContain(`<p class="muted" data-rows="" hidden>Tap a day to see what's on it.</p>`);
   // An option, by its letter; its rows are there for the script, hidden until picked.
   expect(text).toMatch(
-    /data-pick="2026-11-24" aria-current="false" [^>]*><b>24<\/b><span class="marks"><i class="lt">A<\/i><\/span>/,
+    /data-pick="2026-11-24" aria-current="false" [^>]*><b>24<\/b><span class="marks"><i class="lt">A<\/i><span class="nm">Board games<\/span><\/span>/,
   );
   expect(text).toContain('<section data-rows="2026-11-24" hidden>');
   // The class, every Wednesday to the last week shown.
@@ -162,7 +162,7 @@ it("shows another month, a day picked in it, and what's on only in its 14 days",
   // 1 December is a Tuesday: the Monday before is November's, dimmed.
   expect(december).toContain('<span class="d out"><b>30</b></span><span class="d"><b>1</b></span>');
   expect(december).toMatch(
-    /data-pick="2026-12-30" aria-current="false" [^>]*><b>30<\/b><span class="marks"><i class="dot"><\/i><i class="lt">B<\/i>/,
+    /data-pick="2026-12-30" aria-current="false" [^>]*><b>30<\/b><span class="marks"><i class="dot"><\/i><span class="nm">Pottery<\/span><i class="lt">B<\/i>/,
   );
   expect(december).not.toContain(">Party</a>");
   expect(december).toContain(`<p class="muted" data-rows="">Tap a day to see what's on it.</p>`);
@@ -195,7 +195,7 @@ it("reads a link carrying anything as this week, and says how many more than thr
   expect(text).toContain("<strong>November – December 2026</strong>");
   expect(text).toContain('data-pick="2026-11-21" aria-current="true"');
   expect(text).toContain(
-    '<b>22</b><span class="marks"><i class="dot"></i><i class="dot"></i><i class="dot"></i><span class="more">+1</span></span>',
+    'aria-label="Tomorrow · Sunday 22 November: Lunch, Tea, Drinks and 1 more"><b>22</b><span class="marks"><i class="dot"></i><span class="nm">Lunch</span><i class="dot"></i><span class="nm">Tea</span><i class="dot"></i><span class="nm">Drinks</span><span class="more">+1</span></span>',
   );
 });
 
