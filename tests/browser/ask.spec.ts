@@ -37,6 +37,21 @@ test("a question being written: lettered options, or between, and inside, and wh
   expect(errors).toEqual([]);
 });
 
+test("the button counts the addresses as they are typed (rc73)", async ({ page }) => {
+  const errors = await open(page, "ask");
+  const typed = page.getByRole("textbox", { name: /Add by email/ });
+  const said = page.getByText("The addresses typed above are asked too.");
+  await expect(said).toBeHidden();
+  // One is already added, in another case; the last isn't an address yet.
+  await typed.fill("Ann@example.org cat@example.org, tom");
+  await expect(page.getByRole("button", { name: "Ask 3 people by email" })).toBeVisible();
+  await expect(said).toBeVisible();
+  await typed.fill("");
+  await expect(page.getByRole("button", { name: "Ask 2 people by email" })).toBeVisible();
+  await expect(said).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
 test("each event is its line, opened in place, one at a time (rc63 K2)", async ({ page }) => {
   const errors = await open(page, "ask");
   const lines = page.locator("details.evline > summary");
