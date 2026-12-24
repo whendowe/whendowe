@@ -23,7 +23,14 @@ import {
 } from "../../plans/ask.js";
 import type { PlanEventLike } from "../../plans/diff.js";
 import { MAX_OPTION_EVENTS, MAX_OPTIONS, madeLike, timesWord } from "../../plans/plan.js";
-import { addDays, colourKey, compareModel, dayLabel, weekBlocks } from "../../plans/weeks.js";
+import {
+  addDays,
+  colourKey,
+  compareModel,
+  dayLabel,
+  weekBlocks,
+  weekStart,
+} from "../../plans/weeks.js";
 import { askCountAssets } from "../ask-count.js";
 import { askDragAssets } from "../ask-drag.js";
 import { type Html, html, ZONE_GUESS } from "../layout.js";
@@ -551,6 +558,8 @@ const FIRST_HOUR = 7;
 const LAST_HOUR = 22;
 /** Days at a time in the Hours view: wide enough cells on a phone (rc46). */
 const HOURS_DAYS = 4;
+/** And where there is room (rc75): a whole week. */
+const WEEK_DAYS = 7;
 
 /** The first day the Hours view shows: asked for, else the first option's, else today. */
 function fromOf(body: AskBody, asked: string | null, today: string): string {
@@ -573,12 +582,21 @@ function inHour(body: AskBody, day: string, hour: number): number[] {
 }
 
 /**
- * The Hours view (rc46): four days at a time as an hour grid, drawn by the server like Days.
+ * The Hours view (rc46): four days at a time as an hour grid, drawn by the server like Days;
+ * on a wide screen their whole week, Monday first (rc75). The page draws the days of both, and
+ * its style shows those that belong to the width, so it is right without a script.
  * A free hour is a button that adds an option starting then, of the chosen length; an hour
  * with options carries their letters, links to their cards. All-day options sit above.
  */
 function hoursView(body: AskBody, from: string, today: string): Html {
-  const days = Array.from({ length: HOURS_DAYS }, (_, k) => addDays(from, k));
+  const first = addDays(from, 0); // a day typed past its month's end, as the day it is
+  const monday = weekStart(first);
+  const [last, sunday] = [addDays(first, HOURS_DAYS - 1), addDays(monday, WEEK_DAYS - 1)];
+  const days: string[] = [];
+  for (let d = monday; d <= sunday || d <= last; d = addDays(d, 1)) days.push(d);
+  // Which width a day is only drawn at: before or after the four, or after the week.
+  const width = (day: string) =>
+    day > sunday ? " wd-narrow" : day < first || day > last ? " wd-wide" : "";
   const allDay = (day: string) => {
     const out = new Set<number>();
     body.options.forEach((events, i) => {
@@ -629,22 +647,24 @@ function hoursView(body: AskBody, from: string, today: string): Html {
     rows.push(
       html`<div class="hrow"><span class="hr">${hh}</span>${days.map((day) => {
         const here = inHour(body, day, h);
-        const at = `${day}T${hh}:00`;
-        const g = grips.get(at);
+        const hour = `${day}T${hh}:00`;
+        const g = grips.get(hour);
         return here.length > 0
-          ? html`<span class="hour has" data-at="${at}">${g?.start ?? ""}${letters(here)}${g?.end ?? ""}</span>`
+          ? html`<span class="hour has${width(day)}" data-at="${hour}">${g?.start ?? ""}${letters(here)}${g?.end ?? ""}</span>`
           : full
-            ? html`<span class="hour" data-at="${at}"></span>`
-            : html`<button class="hour" type="submit" name="act" value="addh:${at}" aria-label="Add ${day} ${hh}:00" data-at="${at}"></button>`;
+            ? html`<span class="hour${width(day)}" data-at="${hour}"></span>`
+            : html`<button class="hour${width(day)}" type="submit" name="act" value="addh:${hour}" aria-label="Add ${day} ${hh}:00" data-at="${hour}"></button>`;
       })}</div>`,
     );
   }
+  const nav = (when: string, start: string, end: string, step: number, unit: string) =>
+    html`<div class="row nav ${when}"><button type="submit" name="act" value="from:${addDays(start, -step)}" aria-label="Earlier ${unit}">‹</button><strong>${dayLabel(start)} – ${dayLabel(end)}</strong><button type="submit" name="act" value="from:${addDays(start, step)}" aria-label="Later ${unit}">›</button></div>`;
   return html`<div class="hours">
-<div class="row nav"><button type="submit" name="act" value="from:${addDays(from, -HOURS_DAYS)}" aria-label="Earlier days">‹</button><strong>${dayLabel(from)} – ${dayLabel(addDays(from, HOURS_DAYS - 1))}</strong><button type="submit" name="act" value="from:${addDays(from, HOURS_DAYS)}" aria-label="Later days">›</button></div>
-<div class="hrow head"><span></span>${days.map((day) => html`<span${day === today ? html` class="today"` : ""}>${dayLabel(day)}</span>`)}</div>
-<div class="hrow allday"><span class="hr">all day</span>${days.map((day) => html`<span class="hour${allDay(day).length > 0 ? " has" : ""}">${letters(allDay(day))}</span>`)}</div>
+${nav("wd-narrow", first, last, HOURS_DAYS, "days")}${nav("wd-wide", monday, sunday, WEEK_DAYS, "week")}
+<div class="hrow head"><span></span>${days.map((day) => html`<span${day === today || width(day) !== "" ? html` class="${day === today ? "today" : ""}${width(day)}"` : ""}>${dayLabel(day)}</span>`)}</div>
+<div class="hrow allday"><span class="hr">all day</span>${days.map((day) => html`<span class="hour${allDay(day).length > 0 ? " has" : ""}${width(day)}">${letters(allDay(day))}</span>`)}</div>
 ${rows}
-<p class="muted small">Earlier or later than ${String(FIRST_HOUR)}:00–${String(LAST_HOUR + 1)}:00: set it below.</p>
+<p class="muted small">Earlier or later than ${String(FIRST_HOUR)}:00–${String(LAST_HOUR + 1)}:00: set it <span class="wd-narrow">below</span><span class="wd-wide">beside this</span>.</p>
 </div>`;
 }
 
@@ -921,6 +941,8 @@ ${events.map((e, j) => eventRow(i, j, { ...rowOf(e), name: e.title ?? "" }, even
       }</p>
 </fieldset>`,
   );
+  // rc75: on a wide screen, What and Where on one line (ask-top), then the calendar (ask-when)
+  // beside the options, the people and Ask (ask-rest); below that, the three one after another.
   return html`${PLAN_STYLE}<div class="pl ask" data-ask-drag>
 ${statusLine("draft", input.saved ? html` · <span class="muted">Saved</span>` : "")}
 ${input.problem === null ? "" : html`<p class="error">${input.problem}</p>`}
@@ -933,13 +955,18 @@ ${input.seeing === null ? "" : html`<input type="hidden" name="s" value="${Strin
 ${input.editing === null ? "" : html`<input type="hidden" name="x" value="${String(input.editing.i)}" /><input type="hidden" name="e" value="${input.editing.sid ?? ""}" />`}
 <button type="submit" name="act" value="save" hidden></button>
 <button type="submit" name="act" value="save" hidden data-drag-act></button>
+<div class="ask-top wd-roomy">
 <p><label>What<br /><input name="title" maxlength="200" value="${b.title}" class="wide" /></label></p>
 <p><label>Where <span class="muted">(optional)</span><br /><input name="location" maxlength="200" value="${b.location ?? ""}" class="wide" /></label></p>
+</div>
+<div class="ask-when">
 <div class="row spread"><h2>When could it be</h2>${viewSwitch(input.view)}</div>
 ${input.view === "hours" ? hoursView(b, input.from, input.today) : daysView(b, input.month, input.today)}
 ${hintLine(b, input.view)}
 ${newOnes(b)}
 ${addedBar(b, input.added)}
+</div>
+<div class="ask-rest">
 ${options}
 ${b.options.length < MAX_OPTIONS ? html`<p class="row wrap"><button type="submit" name="act" value="option">+ A time</button>${b.options.length > 0 ? html`<button type="submit" name="act" value="like">+ Like A</button>` : ""}</p>` : ""}
 ${zoneField(b.tzid ?? "")}
@@ -966,6 +993,7 @@ ${readBack(draft, input.asked, input.makesEvent, input.noMail)}
       : `Ask ${input.asked.length} ${input.asked.length === 1 ? "person" : "people"}${input.noMail ? "" : " by email"}`
   }</button><button type="submit" name="act" value="save">Save</button></div>
 <p class="discard"><button type="submit" name="act" value="discard">Throw this question away</button></p>
+</div>
 </form></div>${askDragAssets()}${askCountAssets()}${input.editing === null ? "" : editorScript()}`;
 }
 

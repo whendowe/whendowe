@@ -361,6 +361,21 @@ export const PLAN_STYLE = html`<style>
     .pl.ask .day a.letter { position: relative; }
     .pl.ask .day a.letter::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 44px; }
   }
+  /* rc75: with room (layout.ts), the calendar beside the options, the people and Ask, a column as
+     wide as a phone's page; and Hours a whole week. */
+  @media (width >= 60rem) {
+    .pl.ask #ask, .pl.ask .ask-top { display: grid; grid-template-columns: minmax(0, 1fr) 22rem; gap: 16px 32px; align-items: start; }
+    .pl.ask .ask-top { grid-column: 1 / -1; }
+    /* A's letter level with the calendar's heading. */
+    .pl.ask .ask-rest { overflow-wrap: anywhere; padding-top: 8px; }
+    .pl.ask .ask-when > .spread { margin-bottom: 8px; }
+    .pl.ask .hrow { grid-template-columns: 2.6rem repeat(7, minmax(0, 1fr)); }
+    .pl.ask .day { min-height: 64px; }
+  }
+  /* The days stay beside a longer list of options and people; Hours is taller than most screens. */
+  @media (width >= 60rem) and (height >= 44rem) {
+    .pl.ask .ask-when:has(.days) { position: sticky; top: 16px; }
+  }
   .pl .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 </style>`;
 
