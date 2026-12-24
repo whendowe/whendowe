@@ -364,8 +364,6 @@ type Voter = Pick<ThreadAccess, "members" | "personId"> & {
   readonly consensus?: boolean;
   /** rc60: this instance sends no email, so agreeing a time emails nobody. */
   readonly noMail?: boolean;
-  /** False on a page that doesn't ask for busy times (rc41), so no clash is marked there. */
-  readonly busy?: boolean;
 };
 
 /** A vote form's value: an answer, or null to take one back (rc46). */
@@ -382,13 +380,12 @@ function mineOf(voter: Voter, p: Plan, chosen: ReadonlyMap<string, VoteValue>): 
 function planSummary(access: Voter, p: Plan): Html {
   const [e, ...more] = p.events;
   const author = access.members.find((m) => m.personId === p.authorId);
-  const clash = access.busy === false ? "" : busyClash(p.events);
   const what =
     e !== undefined && more.length === 0
-      ? html`<strong>${whenText(e)}</strong>${clash}${e.location === null ? "" : html`<br />📍 ${e.location}`}${
+      ? html`<strong>${whenText(e)}</strong>${busyClash(p.events)}${e.location === null ? "" : html`<br />📍 ${e.location}`}${
           e.description === null ? "" : html`<br /><span class="muted">${e.description}</span>`
         }`
-      : html`<strong>${p.name}</strong> · ${p.events.length} events, ${spanText(p.events)}${clash}`;
+      : html`<strong>${p.name}</strong> · ${p.events.length} events, ${spanText(p.events)}${busyClash(p.events)}`;
   return html`${what}${author === undefined ? "" : html`<br /><span class="muted small">from ${memberName(author)}</span>`}`;
 }
 
@@ -636,7 +633,7 @@ export interface Views {
 }
 
 /** rc72: the calendar's icon, beside the others wherever several options are offered. */
-export function calendarLink(views: Views, current: boolean): ViewLink {
+function calendarLink(views: Views, current: boolean): ViewLink {
   return {
     view: "calendar",
     name: "Calendar",
@@ -647,7 +644,7 @@ export function calendarLink(views: Views, current: boolean): ViewLink {
 }
 
 /** rc65: icons beside the heading, plain links to the page in each view. */
-function viewSwitch(views: Views, view: AnswerView, several: boolean): Html {
+export function answerSwitch(views: Views, view: AnswerView, several: boolean): Html {
   return toggle([
     {
       view: "list",
@@ -786,6 +783,19 @@ function answerCard(
 
 const SAVED_AS_TAPPED = html`<p class="muted small">Each tap is saved as you make it.</p>`;
 
+/** The list: each option with its buttons, under a line of its own (rc46, rc65). */
+export function optionsList(
+  voter: Voter,
+  onTable: readonly Plan[],
+  chosen: ReadonlyMap<string, VoteValue>,
+  took: ReadonlyMap<string, Answer>,
+): Html {
+  return html`<ul class="stack" style="list-style:none;padding:0;margin:0">${onTable.map(
+    (p) =>
+      html`<li${mineOf(voter, p, chosen) === null ? html` class="waits"` : ""}>${planSummary(voter, p)}${answerCard(voter, p, chosen, took)}</li>`,
+  )}</ul>${SAVED_AS_TAPPED}`;
+}
+
 /**
  * The answer part of a vote form, after any name (rc46): every plan on the table has its
  * own buttons, and each tap is saved — there is no send for answers. One time on the table
@@ -805,18 +815,14 @@ export function answerPart(
   views: Views | null = null,
 ): Html {
   const [only] = onTable;
-  const card = (p: Plan) => answerCard(voter, p, chosen, took);
   // One time: the note sits above the buttons, so it goes with the tap (rc33).
   if (only !== undefined && oneTime(onTable) !== null)
     return html`<h2>Does this work for you?</h2>
   <p>${planSummary(voter, only)}</p>
   ${note}
-  <button type="submit" disabled hidden></button>${card(only)}${SAVED_AS_TAPPED}`;
+  <button type="submit" disabled hidden></button>${answerCard(voter, only, chosen, took)}${SAVED_AS_TAPPED}`;
   const heading = html`<h2>Which of these work for you?</h2>`;
-  const list = html`<ul class="stack" style="list-style:none;padding:0;margin:0">${onTable.map(
-    (p) =>
-      html`<li${mineOf(voter, p, chosen) === null ? html` class="waits"` : ""}>${planSummary(voter, p)}${card(p)}</li>`,
-  )}</ul>${SAVED_AS_TAPPED}`;
+  const list = optionsList(voter, onTable, chosen, took);
   if (views === null)
     return html`<button type="submit" disabled hidden></button>${heading}
   ${list}
@@ -828,7 +834,7 @@ export function answerPart(
   const view = asked ?? "list";
   const shown = (v: AnswerView) => html` data-view="${v}"${view === v ? "" : html` hidden`}`;
   return html`<button type="submit" disabled hidden></button><div data-views${asked === null ? "" : html` data-chosen`}><input type="hidden" name="view" value="${view}" />
-  <div class="said-head">${heading}${viewSwitch(views, view, several)}</div>
+  <div class="said-head">${heading}${answerSwitch(views, view, several)}</div>
   <div${shown("list")}>${list}</div>
   <div${shown("table")}>${othersTable(voter, onTable, chosen, took)}</div>${
     several
