@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { expect, it } from "vitest";
 import { SIGNED_IN } from "../../src/events/response.js";
+import { uuidv7 } from "../../src/ids.js";
 import { findOrCreatePerson } from "../../src/people/person.js";
 import { shellSignInLink } from "../../src/people/setup.js";
 import { castVote, createPollThread, withdrawPlan } from "../../src/plans/plan.js";
@@ -32,8 +33,14 @@ function clock() {
 
 /** Mara asks these people about two evenings. */
 async function ask(b: Browser, names: readonly string[], noMail = false) {
-  const person = async (n: string) =>
-    (await findOrCreatePerson(b.storage, `${n}@example.org`, { now: NOW })).id;
+  // The page lists people as they joined; these join at one moment, so by their ids. Each is made
+  // a moment after the last, as ids are in the order people were made: the order named here.
+  let made = Date.parse(NOW);
+  const person = async (n: string) => {
+    made += 1;
+    const newId = () => uuidv7(made);
+    return (await findOrCreatePerson(b.storage, `${n}@example.org`, { now: NOW, newId })).id;
+  };
   const mara = await person("mara");
   if (noMail) {
     const link = await shellSignInLink(b.storage, "mara@example.org", { now: NOW });
