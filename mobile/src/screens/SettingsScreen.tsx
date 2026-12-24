@@ -3,19 +3,32 @@ import { useEffect } from "react";
 import { BackHandler, StyleSheet, Text, View } from "react-native";
 import { shortAddress } from "../address";
 import { VERSION } from "../build";
-import { type Entry, whenOf } from "../calendar/entries";
-import type { PhoneCalendar } from "../calendar/use-calendar";
+import { type Fate, whenOf } from "../calendar/entries";
+import type { Outcome } from "../calendar/syncer";
+import type { Added, PhoneCalendar } from "../calendar/use-calendar";
+import type { Connection } from "../kept";
 import { useColors } from "../theme";
 import { Button, Heading, Line, Row, Screen, Title } from "./ui";
+
+/** Exchanging the page's code for a key; `failed` until it is tried again. */
+export type ConnectingState = "no" | "now" | "failed";
 
 export function SettingsScreen({
   origin,
   calendar,
+  connection,
+  syncedAt,
+  connecting,
+  onConnect,
   onAddress,
   onClose,
 }: {
   readonly origin: string;
   readonly calendar: PhoneCalendar;
+  readonly connection: Connection | null;
+  readonly syncedAt: string | null;
+  readonly connecting: ConnectingState;
+  readonly onConnect: () => void;
   readonly onAddress: () => void;
   readonly onClose: () => void;
 }) {
@@ -40,6 +53,15 @@ export function SettingsScreen({
 
         <Heading>Calendar on this phone</Heading>
         <CalendarPart calendar={calendar} />
+        {calendar.state.kind !== "off" && (
+          <ConnectionPart
+            calendar={calendar}
+            connection={connection}
+            syncedAt={syncedAt}
+            connecting={connecting}
+            onConnect={onConnect}
+          />
+        )}
 
         <Heading>About</Heading>
         <Line tone="muted">{`Version ${VERSION}`}</Line>
@@ -49,14 +71,14 @@ export function SettingsScreen({
 }
 
 function CalendarPart({ calendar }: { readonly calendar: PhoneCalendar }) {
-  const { state, busy, readAt } = calendar;
+  const { state, busy } = calendar;
   if (state.kind === "off")
     return (
       <>
         <Line>
-          Adds a calendar named WhenDoWe to this phone, so that other apps can add events to it.
-          Android will ask to let the app use your calendars: it only ever reads and changes its
-          own.
+          Adds a calendar named WhenDoWe to this phone. Your events show in it, and what other apps
+          add to it is saved to What's on. Android will ask to let the app use your calendars: it
+          only ever reads and changes its own.
         </Line>
         {state.why === "gone" && (
           <Line tone="bad">The WhenDoWe calendar is no longer on this phone.</Line>
@@ -77,10 +99,7 @@ function CalendarPart({ calendar }: { readonly calendar: PhoneCalendar }) {
     );
   return (
     <>
-      <Line>
-        On. Choose the WhenDoWe calendar when another app adds an event, and it shows here. Nothing
-        is sent to WhenDoWe yet.
-      </Line>
+      <Line>On. Choose the WhenDoWe calendar when another app adds an event.</Line>
       {state.kind === "locked" && (
         <>
           <Line tone="bad">
@@ -91,37 +110,127 @@ function CalendarPart({ calendar }: { readonly calendar: PhoneCalendar }) {
       )}
       {state.kind === "hidden" && (
         <Line tone="bad">
-          The WhenDoWe calendar is hidden in your calendar app, so nothing in it can be read. Show
+          The WhenDoWe calendar is hidden in your calendar app, so it can't be read or synced. Show
           it there again.
         </Line>
       )}
       {state.kind === "failed" && <Line tone="bad">The calendar couldn't be read. Try again.</Line>}
-      {state.kind === "on" && <Added entries={state.entries} />}
-      <Line tone="muted">
-        {readAt === null ? "Not read yet." : `Last read ${new Date(readAt).toLocaleString()}.`}
-      </Line>
-      <Button label="Read it again" disabled={busy} onPress={calendar.read} />
+      {state.kind === "on" && <AddedList added={state.added} />}
       <Button label="Turn off the calendar" disabled={busy} onPress={calendar.turnOff} />
     </>
   );
 }
 
+const SAYS: Partial<Record<Outcome, string>> = {
+  partly: "Not everything could be synced. The rest is tried again next time.",
+  failed: "It couldn't sync just now. Nothing is lost: it tries again when you open the app.",
+};
+
+function ConnectionPart({
+  calendar,
+  connection,
+  syncedAt,
+  connecting,
+  onConnect,
+}: {
+  readonly calendar: PhoneCalendar;
+  readonly connection: Connection | null;
+  readonly syncedAt: string | null;
+  readonly connecting: ConnectingState;
+  readonly onConnect: () => void;
+}) {
+  const { state, busy, outcome } = calendar;
+  const failed = connecting === "failed" && <Line tone="bad">That didn't connect. Try again.</Line>;
+  if (connection === null || connection.ended)
+    return (
+      <>
+        <Heading>Your account</Heading>
+        {connection === null ? (
+          <Line>Not connected yet. What's in the calendar stays on this phone until it is.</Line>
+        ) : (
+          <Line tone="bad">
+            WhenDoWe no longer knows this phone, so the calendar isn't synced. Nothing in it was
+            removed.
+          </Line>
+        )}
+        {failed}
+        <Button
+          primary
+          label={
+            connecting === "now" ? "Connecting…" : connection === null ? "Connect" : "Connect again"
+          }
+          disabled={connecting === "now"}
+          onPress={onConnect}
+        />
+      </>
+    );
+  const n = state.kind === "on" ? state.waiting : 0;
+  const said = outcome === null ? undefined : SAYS[outcome];
+  return (
+    <>
+      <Heading>Your account</Heading>
+      <Line>Connected. Disconnect it on your account page.</Line>
+      {n > 0 && (
+        <>
+          <Line>
+            {n === 1
+              ? "One event was added before this account was connected. Save it to this account's What's on?"
+              : `${n} events were added before this account was connected. Save them to this account's What's on?`}
+          </Line>
+          <Button
+            primary
+            label="Save to What's on"
+            disabled={busy}
+            onPress={() => calendar.answerWaiting("yes")}
+          />
+          <Button
+            label="Keep on this phone"
+            disabled={busy}
+            onPress={() => calendar.answerWaiting("no")}
+          />
+        </>
+      )}
+      {said !== undefined && <Line tone="bad">{said}</Line>}
+      <Line tone="muted">
+        {syncedAt === null
+          ? "Not synced yet."
+          : `Last synced ${new Date(syncedAt).toLocaleString()}.`}
+      </Line>
+      <Button label={busy ? "Syncing…" : "Sync now"} disabled={busy} onPress={calendar.refresh} />
+    </>
+  );
+}
+
+const FATES: Record<Fate, string> = {
+  saved: "Saved to What's on",
+  waiting: "Not saved to What's on yet",
+  asking: "Not saved: see below",
+  kept: "Only on this phone",
+  untitled: "Not saved: it has no title",
+  over: "Not saved: it is over",
+  full: "Not saved: this phone has added as many as it may",
+  invalid: "Not saved: WhenDoWe couldn't use it",
+};
+
 /** What other apps, or a calendar app, put there: as much as they gave. */
-function Added({ entries }: { readonly entries: readonly Entry[] }) {
+function AddedList({ added }: { readonly added: Added }) {
   const c = useColors();
-  if (entries.length === 0) return <Line tone="muted">Nothing has been added to it.</Line>;
+  if (added.length === 0) return <Line tone="muted">Nothing has been added to it.</Line>;
   return (
     <View>
-      {entries.map((e) => (
+      {added.map(({ entry: e, fate }) => (
         <Row key={e.id}>
-          <Text style={[styles.title, { color: c.fg }]}>{e.title}</Text>
+          <Text style={[styles.title, { color: c.fg }]}>{e.title.trim() || "Untitled"}</Text>
           <Text style={[styles.detail, { color: c.fg }]}>{whenOf(e)}</Text>
-          {e.place !== "" && <Text style={[styles.detail, { color: c.fg }]}>{e.place}</Text>}
-          {e.notes !== "" && (
+          {e.place.trim() !== "" && (
+            <Text style={[styles.detail, { color: c.fg }]}>{e.place.trim()}</Text>
+          )}
+          {e.notes.trim() !== "" && (
             <Text numberOfLines={4} style={[styles.detail, { color: c.muted }]}>
-              {e.notes}
+              {e.notes.trim()}
             </Text>
           )}
+          <Text style={[styles.detail, { color: c.muted }]}>{FATES[fate]}</Text>
         </Row>
       ))}
     </View>

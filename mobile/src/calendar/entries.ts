@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { z } from "zod";
+import type { PhoneEntry } from "../sync/convert";
+import type { Memory } from "../sync/memory";
 
 // What is in the app's calendar, as the settings list it. No React Native here.
 
@@ -19,38 +21,65 @@ const entrySchema = z.object({
   startDate: instant,
   endDate: instant,
   allDay: z.boolean().nullish(),
+  timeZone: z.string().nullish(),
+  recurrenceRule: z.unknown().optional(),
 });
 
-export interface Entry {
-  readonly id: string;
-  readonly title: string;
-  readonly place: string;
-  readonly notes: string;
-  readonly start: Date;
-  readonly end: Date;
-  readonly allDay: boolean;
+/** An entry that can't be read is an error, never left out: a list that is short looks like a deletion. */
+export function entryOf(one: unknown): PhoneEntry {
+  const e = entrySchema.parse(one);
+  const allDay = e.allDay ?? false;
+  return {
+    id: e.id,
+    title: e.title ?? "",
+    place: e.location ?? "",
+    notes: e.notes ?? "",
+    allDay,
+    start: e.startDate.getTime(),
+    end: e.endDate.getTime(),
+    // Android keeps "UTC" for all day, where there is no zone to speak of.
+    zone: allDay ? null : e.timeZone || null,
+    repeats: (e.recurrenceRule ?? null) !== null,
+  };
 }
 
-/**
- * The entries, each once: Android lists a repeating one again for every date, soonest first. One
- * that can't be read is an error, never left out: a list that is short looks like a deletion.
- */
-export function entriesOf(listed: readonly unknown[]): Entry[] {
-  const byId = new Map<string, Entry>();
+/** The entries, each once: Android lists a repeating one again for every date. Soonest first. */
+export function entriesOf(listed: readonly unknown[]): PhoneEntry[] {
+  const byId = new Map<string, PhoneEntry>();
   for (const one of listed) {
-    const e = entrySchema.parse(one);
-    if (byId.has(e.id)) continue;
-    byId.set(e.id, {
-      id: e.id,
-      title: e.title?.trim() || "Untitled",
-      place: e.location?.trim() ?? "",
-      notes: e.notes?.trim() ?? "",
-      start: e.startDate,
-      end: e.endDate,
-      allDay: e.allDay ?? false,
-    });
+    const e = entryOf(one);
+    const known = byId.get(e.id);
+    if (known === undefined || e.start < known.start) byId.set(e.id, e);
   }
-  return [...byId.values()].sort((a, b) => a.start.getTime() - b.start.getTime());
+  return [...byId.values()].sort((a, b) => a.start - b.start);
+}
+
+/** What became of an entry someone added, for the list in the settings. */
+export type Fate =
+  | "saved"
+  | "waiting"
+  | "asking"
+  | "kept"
+  | "untitled"
+  | "over"
+  | "full"
+  | "invalid";
+
+/** The entries that aren't the app's own, and what became of each. */
+export function addedIn(
+  entries: readonly PhoneEntry[],
+  memory: Memory | null,
+): { readonly entry: PhoneEntry; readonly fate: Fate }[] {
+  const ours = new Set(Object.values(memory?.shown ?? {}));
+  const fateOf = (e: PhoneEntry): Fate => {
+    const a = memory?.added[e.id];
+    if (a?.saved != null) return "saved";
+    if (e.title.trim() === "") return "untitled";
+    if (a === undefined) return "waiting";
+    if (a.send !== "yes") return a.send === "ask" ? "asking" : "kept";
+    return a.refused === null ? "waiting" : a.refused.why;
+  };
+  return entries.filter((e) => !ours.has(e.id)).map((entry) => ({ entry, fate: fateOf(entry) }));
 }
 
 const DAY_MS = 86_400_000;
@@ -59,7 +88,7 @@ const DAY_MS = 86_400_000;
  * When it is, in the phone's zone and language. Android keeps an all-day entry as midnights in
  * UTC, the last one the day after it ends.
  */
-export function whenOf(e: Entry, locale?: string, timeZone?: string): string {
+export function whenOf(e: PhoneEntry, locale?: string, timeZone?: string): string {
   const zone = e.allDay ? "UTC" : timeZone;
   const day = new Intl.DateTimeFormat(locale, {
     weekday: "short",
@@ -70,7 +99,7 @@ export function whenOf(e: Entry, locale?: string, timeZone?: string): string {
   });
   const from = day.format(e.start);
   if (e.allDay) {
-    const last = day.format(new Date(Math.max(e.start.getTime(), e.end.getTime() - DAY_MS)));
+    const last = day.format(Math.max(e.start, e.end - DAY_MS));
     return last === from ? `${from}, all day` : `${from} – ${last}`;
   }
   const clock = new Intl.DateTimeFormat(locale, {

@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, AppState, Linking } from "react-native";
-import { APP_ID, APP_NAME } from "../build";
+import { getKept, keep, readMemory, writeMemory } from "../keep";
 import type { Kept } from "../kept";
-import type { Entry } from "./entries";
+import type { PhoneEntry } from "../sync/convert";
+import { afterAsked, waiting } from "../sync/memory";
+import { addedIn, type Fate } from "./entries";
 import { askPermission, look, makeCalendar, permission, removeCalendar } from "./phone";
+import { alone, MAKER, type Outcome, setBackgroundSync, syncOnce } from "./syncer";
 
-// Turning the phone's calendar on and off, and reading it, for the settings screen.
+// Turning the phone's calendar on and off, syncing it, and what is in it, for the settings.
 
-const MAKER = { id: APP_ID, name: APP_NAME };
+export type Added = readonly { readonly entry: PhoneEntry; readonly fate: Fate }[];
 
 export type CalendarState =
   | { readonly kind: "off"; readonly why: "gone" | "refused" | "failed" | null }
@@ -16,15 +19,16 @@ export type CalendarState =
   | { readonly kind: "locked" }
   | { readonly kind: "hidden" }
   | { readonly kind: "failed" }
-  | { readonly kind: "on"; readonly entries: readonly Entry[] };
+  | { readonly kind: "on"; readonly added: Added; readonly waiting: number };
 
 export interface PhoneCalendar {
   readonly state: CalendarState;
   readonly busy: boolean;
-  readonly readAt: string | null;
+  readonly outcome: Outcome | null;
   readonly turnOn: () => void;
   readonly turnOff: () => void;
-  readonly read: () => void;
+  readonly refresh: () => void;
+  readonly answerWaiting: (send: "yes" | "no") => void;
   readonly openPermissions: () => void;
 }
 
@@ -33,87 +37,114 @@ function warning(state: CalendarState): string | null {
   if (state.kind === "off") return null;
   if (state.kind !== "on")
     return "What was added to it can't be read now. It goes with the calendar.";
-  const n = state.entries.length;
-  if (n === 0) return null;
+  if (state.added.length === 0) return null;
+  const n = state.added.filter((a) => a.fate !== "saved").length;
+  if (n === 0) return "What was added to it goes from this phone, and stays saved in WhenDoWe.";
   return n === 1
-    ? "The event added to it is only on this phone, and goes with the calendar."
-    : `The ${n} events added to it are only on this phone, and go with the calendar.`;
+    ? "One event added to it is only on this phone, and goes with the calendar."
+    : `${n} events added to it are only on this phone, and go with the calendar.`;
 }
 
-export function useCalendar(kept: Kept, keep: (change: Partial<Kept>) => void): PhoneCalendar {
-  const id = kept.calendar;
+async function see(): Promise<CalendarState> {
+  const { calendar } = getKept();
+  if (calendar === null) return { kind: "off", why: null };
+  try {
+    if ((await permission()) !== "granted") return { kind: "locked" };
+    const seen = await look(calendar, MAKER, new Date());
+    if (seen.kind === "gone") {
+      keep({ calendar: null, syncedAt: null });
+      return { kind: "off", why: "gone" };
+    }
+    if (seen.kind === "hidden") return { kind: "hidden" };
+    const memory = readMemory(calendar);
+    return {
+      kind: "on",
+      added: addedIn(seen.entries, memory),
+      waiting: memory === null ? 0 : waiting(memory),
+    };
+  } catch {
+    return { kind: "failed" };
+  }
+}
+
+export function useCalendar(kept: Kept): PhoneCalendar {
   const [state, setState] = useState<CalendarState>(
-    id === null ? { kind: "off", why: null } : { kind: "on", entries: [] },
+    kept.calendar === null ? { kind: "off", why: null } : { kind: "on", added: [], waiting: 0 },
   );
-  // One thing at a time: a second tap while Android is asked must not make a second calendar.
-  const working = useRef(false);
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [busy, setBusy] = useState(false);
-  const alone = useCallback((work: () => Promise<void>) => {
+  // A second tap while Android is asked must not make a second calendar.
+  const working = useRef(false);
+  const once = useCallback((work: () => Promise<void>) => {
     if (working.current) return;
     working.current = true;
     setBusy(true);
-    void work().finally(() => {
-      working.current = false;
-      setBusy(false);
-    });
+    void alone(work)
+      .catch(() => setState({ kind: "failed" }))
+      .finally(() => {
+        working.current = false;
+        setBusy(false);
+      });
   }, []);
 
-  const readNow = useCallback(
-    async (calendar: string): Promise<CalendarState> => {
-      try {
-        if ((await permission()) !== "granted") return { kind: "locked" };
-        const now = new Date();
-        const seen = await look(calendar, MAKER, now);
-        if (seen.kind === "gone") {
-          keep({ calendar: null, readAt: null });
-          return { kind: "off", why: "gone" };
-        }
-        if (seen.kind === "hidden") return { kind: "hidden" };
-        keep({ readAt: now.toISOString() });
-        return { kind: "on", entries: seen.entries };
-      } catch {
-        return { kind: "failed" };
-      }
-    },
-    [keep],
-  );
-
-  const read = useCallback(() => {
-    if (id !== null) alone(async () => setState(await readNow(id)));
-  }, [id, alone, readNow]);
-
-  // When the app opens, and each time it is come back to: perhaps from adding an event.
+  // Asked for while something else is going on, such as connecting, it follows that.
+  const wanted = useRef(false);
+  const refresh = useCallback(() => {
+    if (working.current) {
+      wanted.current = true;
+      return;
+    }
+    once(async () => {
+      do {
+        wanted.current = false;
+        if (getKept().calendar === null) return;
+        setOutcome(await syncOnce());
+        setState(await see());
+      } while (wanted.current);
+    });
+  }, [once]);
   useEffect(() => {
-    read();
+    if (!busy && wanted.current) refresh();
+  }, [busy, refresh]);
+
+  // When the app opens, each time it is come back to (perhaps from adding an event), and as soon
+  // as there is a calendar or a connection to sync.
+  const { calendar, connection } = kept;
+  const connected = calendar !== null && connection !== null && !connection.ended;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new calendar or connection is what calls for a sync.
+  useEffect(() => {
+    refresh();
     const back = AppState.addEventListener("change", (to) => {
-      if (to === "active") read();
+      if (to === "active") refresh();
     });
     return () => back.remove();
-  }, [read]);
+  }, [refresh, calendar, connection?.id]);
+  useEffect(() => void setBackgroundSync(connected), [connected]);
 
   const turnOn = () =>
-    alone(async () => {
+    once(async () => {
       try {
         if ((await askPermission()) !== "granted") return setState({ kind: "off", why: "refused" });
         const made = await makeCalendar(MAKER);
         try {
-          keep({ calendar: made, readAt: null });
+          keep({ calendar: made, syncedAt: null });
         } catch (error) {
           // Without its id it could never be found again, so it doesn't stay.
           await removeCalendar(made, MAKER);
           throw error;
         }
-        setState({ kind: "on", entries: [] });
+        setOutcome(await syncOnce());
+        setState(await see());
       } catch {
         setState({ kind: "off", why: "failed" });
       }
     });
 
-  const remove = (calendar: string) =>
-    alone(async () => {
+  const remove = (id: string) =>
+    once(async () => {
       try {
-        await removeCalendar(calendar, MAKER);
-        keep({ calendar: null, readAt: null });
+        await removeCalendar(id, MAKER);
+        keep({ calendar: null, syncedAt: null });
         setState({ kind: "off", why: null });
       } catch {
         setState((await permission()) === "granted" ? { kind: "failed" } : { kind: "locked" });
@@ -121,10 +152,11 @@ export function useCalendar(kept: Kept, keep: (change: Partial<Kept>) => void): 
     });
 
   const turnOff = () => {
+    const id = kept.calendar;
     if (id === null) return;
     // Read again first: something may have been added since the list was drawn.
-    alone(async () => {
-      const now = await readNow(id);
+    once(async () => {
+      const now = await see();
       setState(now);
       if (now.kind === "off" || now.kind === "locked") return;
       const lost = warning(now);
@@ -138,13 +170,24 @@ export function useCalendar(kept: Kept, keep: (change: Partial<Kept>) => void): 
     });
   };
 
+  const answerWaiting = (send: "yes" | "no") =>
+    once(async () => {
+      const id = getKept().calendar;
+      const memory = id === null ? null : readMemory(id);
+      if (id === null || memory === null) return;
+      writeMemory(id, afterAsked(memory, send));
+      setOutcome(await syncOnce());
+      setState(await see());
+    });
+
   return {
     state,
     busy,
-    readAt: kept.readAt,
+    outcome,
     turnOn,
     turnOff,
-    read,
+    refresh,
+    answerWaiting,
     openPermissions: () => void Linking.openSettings(),
   };
 }

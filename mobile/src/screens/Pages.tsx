@@ -26,11 +26,17 @@ function openOutside(link: string): void {
 /** The instance's own pages (DESIGN §10 rc74), and below them which instance it is and the settings. */
 export function Pages({
   origin,
+  visit,
   covered,
+  takeLink,
   onSettings,
   onAddress,
 }: {
   readonly origin: string;
+  /** The page to open: a new object opens it, again if need be. */
+  readonly visit: { readonly url: string };
+  /** The app's own link, which a page answers with: true when it was one, and was taken. */
+  readonly takeLink: (link: string) => boolean;
   /** The settings are over the pages, which stay as they were beneath. */
   readonly covered: boolean;
   readonly onSettings: () => void;
@@ -54,11 +60,12 @@ export function Pages({
 
   const mayLoad = useCallback(
     ({ url }: { readonly url: string }) => {
+      if (takeLink(url)) return false;
       const place = placeOf(url, origin);
       if (place === "outside") openOutside(url);
       return place === "here";
     },
-    [origin],
+    [origin, takeLink],
   );
 
   // Android asks `mayLoad` before a page loads, but not always: not when the app is slow to
@@ -66,6 +73,7 @@ export function Pages({
   const stopped = useRef<string | null>(null);
   const moved = (page: WebViewNavigation) => {
     setCanGoBack(page.canGoBack);
+    if (takeLink(page.url)) return;
     if (placeOf(page.url, origin) !== "outside") {
       stopped.current = null;
       return;
@@ -87,12 +95,14 @@ export function Pages({
       <WebView<object>
         key={run}
         ref={web}
-        source={{ uri: `${origin}/` }}
+        source={{ uri: visit.url }}
         style={{ backgroundColor: c.paper }}
         // Every link is judged by mayLoad: this list compares only how an address begins.
         originWhitelist={["*"]}
         onShouldStartLoadWithRequest={mayLoad}
         onNavigationStateChange={moved}
+        // Where Android wasn't stopped in time, it says it can't open the app's link: the same link.
+        onError={({ nativeEvent }) => void takeLink(nativeEvent.url)}
         // A link meant for a new tab opens like any other, rather than in a window nobody sees.
         setSupportMultipleWindows={false}
         thirdPartyCookiesEnabled={false}

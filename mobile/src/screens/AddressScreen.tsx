@@ -22,7 +22,7 @@ export function AddressScreen({
   onCancel,
 }: {
   readonly now: string | null;
-  readonly onFound: (origin: string) => void;
+  readonly onFound: (origin: string, page: string) => void;
   readonly onCancel: (() => void) | null;
 }) {
   const c = useColors();
@@ -46,7 +46,7 @@ export function AddressScreen({
     setAsking(true);
     const found = await findInstance(address.origin, TEST_BUILD);
     setAsking(false);
-    if (found.ok) onFound(found.origin);
+    if (found.ok) onFound(found.origin, address.page);
     else setWhy(found.why);
   };
 
@@ -54,7 +54,10 @@ export function AddressScreen({
     <Screen>
       <Image source={require("../../assets/icon.png")} style={styles.face} accessible={false} />
       <Title>Which WhenDoWe?</Title>
-      <Line>Type the address you open WhenDoWe at, or paste any link to it.</Line>
+      <Line>
+        Type the address you open WhenDoWe at, or paste a link to it. A sign-in link signs you in
+        here.
+      </Line>
       <TextInput
         accessibilityLabel="Address"
         value={typed}
