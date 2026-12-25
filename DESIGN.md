@@ -139,6 +139,7 @@ whendowe/
     deploy.yml                 # PUBLISHES artifacts (§18): ghcr image + Worker bundle on main; release on tag v*.
                                # Never deploys — promotion lives in whendowe/deployments.
     soak.yml                   # nightly npm run soak
+    mobile.yml                 # (rc74) the phone app: types and tests, the test build, and a run on an emulated phone; only when mobile/ or the contract changes
   .devcontainer/               # identical env for owner, contributors, cloud agents (Hegel needs Linux)
   DESIGN.md                    # this document
   WORKFLOWS.md                 # user stories, north star, response primitive (companion)
@@ -160,7 +161,7 @@ whendowe/
     config.ts                  # zod-parsed env
     ids.ts                     # UUIDv7 for text primary keys, generated in app code (schema.ts convention)
     app-api/                   # (rc74) the phone app's part: what it may ask, and with what
-      contract.ts              # the zod schemas of what the app and an instance say to each other, and nothing else: both import it
+      contract.ts              # the zod schemas of what the app and an instance say to each other, and nothing else; the app has a copy
       code.ts                  # one-time codes for the app: hashed, two minutes, tied to the app that asked by PKCE
       device.ts                # connected phones: from a code to a key, which phone a key is, its day of use, Disconnect
       events.ts                # GET /api/app/events' answer: your own feed's entries as a phone's calendar needs them
@@ -261,6 +262,10 @@ whendowe/
       bookmarklet.ts           # (rc61) Add to WhenDoWe: reads the page it is pressed on (schema.org Event, Facebook's page data, Open Graph) and opens GET /save; never fetches
       views.ts                 # (rc65, rc72) the toggle of icons between a page's views, and the calendar beside a list of days
       coming.ts                # (rc73) once a question is decided, whether you're coming, on a vote link or a shared link: three buttons, and who's coming
+      after-answer.ts          # (rc73) what a guest is told after answering, and the step that asks a name for an answer already tapped
+      whose-clock.ts           # (rc73) the one line saying whose time zone a page is in, and its script: the reader's own time beside each, worked out in the page
+      ask-count.ts             # (rc73) the Ask button's script: counts the addresses typed and not added yet
+      held-reload.ts           # (rc73) while a choice waits its minute: the question's page looks again, and shows itself anew once it has happened
       change-words.ts          # (rc73) pure: an event's changes in words ("moved it from Tue 29 Dec …"), never a field's own name
       settings-page.ts         # (rc73) the frame of a settings page: yours first, then everyone's, and why a form was refused
       people-picker.ts         # (rc48) the people picker: chips as plain form fields, read and drawn; one component for Ask, events and groups
@@ -329,6 +334,22 @@ whendowe/
     browser/                   # Playwright: page scripts in Chromium, JS on/off, reference screenshots,
                                #   the picker state machine, and script coverage (§9 rc16–rc17)
     conftest.ts
+  mobile/                      # (rc74) the phone app: Expo, with a package.json and lock file of its own; mobile/README.md says how it is built
+    app.config.ts              # its name, id and links, for a release or a test build
+    src/
+      App.tsx                  # which screen shows, and what they share
+      screens/                 # the app's own four: the address, the pages (the website), settings, signing in
+      contract.ts              # a copy of src/app-api/contract.ts; a test holds the two to be the same
+      address.ts, instance.ts  # which instance: what may be typed, and whether a WhenDoWe answers there
+      connect.ts, sign-in.ts   # PKCE for the calendar's key, and for a session by way of the browser
+      share.ts, share-waiting.ts  # what another app shared, and keeping it until somebody is signed in
+      use-*.ts                 # connecting, sharing and signing in, as the screens use them
+      keep.ts, kept.ts         # what is kept between runs, and where
+      sync/                    # no Android here: what a sync writes (plan.ts, pure), its order (run.ts), the two calls (api.ts)
+      calendar/                # the phone's calendar: the only code that touches it, and when a sync runs
+    tests/
+      unit/, property/         # property: the sync through any order of what may happen
+      emulator/                # the app on an emulated phone, against a real instance
 ```
 
 ---
@@ -2247,6 +2268,12 @@ default, which grows in place.
     by its position in the list, which a removed event would shift). An option made any
     other way shares nothing with A, and no changes are drawn for it. Two options the same
     are refused as before.
+  - *Decided (owner, 2026-12-25).* **An option covers at most a year**, from its first start to its
+    last end, as its page draws every week of it; so does a plan. *As built:* between options there
+    may be more: a fold of over 53 weeks gives its dates and draws no rows. An event's year, wherever a person
+    gives it, is from 1900 to 2200, as in the picker (§9 rc17), and its time zone is an IANA name,
+    never a bare offset. What is stored or followed from outside those years never costs a list the
+    rest: it is left out, and its own page still opens.
   - **Drawn:** an option made like A is drawn as week rows of that option alone, its changes
     from A marked on the line channel (solid outline new, dashed and struck gone; below), with
     "N changes from A" listed above and "See A" to show A in its place. The list of its
@@ -4222,12 +4249,19 @@ app adds only what a website can't do on a phone.
     `app`, listed and revocable like any other. The browser keeps its own session. One code waits
     per account, and it is of a kind of its own: a code for a session and one for a calendar key
     can't be exchanged for each other. Signing out anywhere ends a code still waiting.
+    *As built:* the same way serves every sign-in, as an emailed link also opens in the browser: the
+    app's own **Sign in** screen stands in place of the website's sign-in page and opens the
+    browser. The secret behind it is kept in the phone's protected storage for up to an hour, since
+    Android may stop the app meanwhile. The code is exchanged from a page in the app, so the cookie
+    lands there and the app never reads it. *Connecting Google Calendar* doesn't come back to the
+    app: it says why, and opens the account page in the browser.
   - *Links to the instance* from mail or a chat open in the app where Android lets it, and answer as
     they do in the browser. Which links Android gives an app depends on the instance's address, so
-    this is offered in settings, not promised.
+    this is offered in settings, not promised. *Not built yet:* they open in the browser.
   - *Copy, the phone's own share sheet, choosing a picture, saving an `.ics`, the back button, and
     pages kept offline (rc66)* work as in the phone's browser.
-  - A list of the website's features, checked on the emulated phone, is part of the tests.
+  - A list of the website's features, checked on the emulated phone, is part of the tests. *Not built
+    yet:* the emulated phone checks signing in, sharing and the calendar.
 - **You say which instance.** The first screen asks for its address (`https://` only, except in test
   builds) and checks that a WhenDoWe answers there. No address is built in.
 - **A calendar named WhenDoWe on the phone**, made by the app and stored on the phone, with no account
@@ -4238,7 +4272,9 @@ app adds only what a website can't do on a phone.
   - *From the phone to WhenDoWe:* an event another app or you add to that calendar becomes a **saved
     event** (rc61): a maybe in What's on, yours alone, asking nobody anything.
 - **In the share menu**, for a link from any app: it opens the save form with the link and any
-  title filled in. A share carries no time, so the person types it.
+  title filled in. A share carries no time, so the person types it. The app never fetches the link.
+  Signed out, the share waits in the app's memory for up to an hour and its form opens after signing
+  in; none of it is sent before.
 
 **Rules that keep people's calendars safe.**
 - The app reads and writes **only the calendar it made**, found by the id it kept. The phone's
@@ -4255,7 +4291,7 @@ app adds only what a website can't do on a phone.
   entries and what the app remembers. A property test runs it through any order of adding, changing,
   deleting, going, failing half-way and running twice: it settles, writes nothing once settled, never
   makes a second entry for one event, and never loses an entry the instance hasn't got.
-- It runs when the app opens, after a share, on a button, and in the background when Android allows,
+- It runs when the app opens, on a button, and in the background when Android allows,
   which it doesn't promise to do at any set time. The app says when it last ran.
 
 **How the app is let in.** The pages inside use the ordinary sign-in. The calendar part has a key of
@@ -4295,8 +4331,8 @@ its own that can do two things only, and never opens a page:
 - The two read only `Authorization: Bearer`, never a cookie, so there is no CSRF to guard; a cookie
   alone gets 401. Every body is checked by zod with the limits the save form has. Neither the key
   nor any event's content is logged (§14).
-- `src/app-api/contract.ts` holds the zod schemas of both, imported by the server and by the app: one
-  description, with no platform's code in it.
+- `src/app-api/contract.ts` holds the zod schemas of both, with no platform's code in it. The app is
+  a project of its own, so it has a copy, and a test holds the two to be the same.
 
 ```sql
 -- rc74, additive (§16).
