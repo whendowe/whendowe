@@ -8,7 +8,7 @@ import { needsAcknowledgment } from "./response.js";
 
 // Home's one list (DESIGN §10 rc62): what needs you, then the next 14 days by day — your
 // events and the options of open questions you're in — then by month for a year (rc76), then
-// your later events, then the past.
+// your later events, then the past; and the same as a year's days, marked (rc76).
 // Pure: it places what it is given and reads nothing. Times are each item's own wall clock in
 // its own zone, as the pages draw them; a time with no zone is read as UTC.
 
@@ -207,8 +207,8 @@ export function splitEvents(
   return { soon, past: past.reverse() };
 }
 
-/** The most dates of one series in the year's months: a daily one has fewer than this. */
-const MAX_YEAR = 400;
+/** The most dates of one series in the year: a daily one has fewer than this. */
+export const MAX_YEAR = 400;
 
 /**
  * The end of the year home's months go through (rc76): this month and the eleven after it. An
@@ -290,12 +290,14 @@ const MAX_SHOWN = 64;
 
 /**
  * Your events, and each occurrence of a series, that are on any of the days `first` to `last`
- * (rc72's calendar), by their own wall clock: past or to come, as the calendar shows both.
+ * (rc72's calendar), by their own wall clock: past or to come, as the calendar shows both. Of one
+ * series, no more than `most`: MAX_YEAR for a year.
  */
 export function eventsBetween(
   events: readonly EventAccess[],
   first: string,
   last: string,
+  most: number = MAX_SHOWN,
 ): { readonly access: EventAccess; readonly when: Dated }[] {
   const out: { access: EventAccess; when: Dated }[] = [];
   const before = `${Temporal.PlainDate.from(last).add({ days: 1 }).toString()}T00:00`;
@@ -308,24 +310,61 @@ export function eventsBetween(
       continue;
     }
     const series = { ...e, exdates: [] };
-    for (const o of upcomingOccurrences(series, `${first}T00:00`, MAX_SHOWN, before))
+    for (const o of upcomingOccurrences(series, `${first}T00:00`, most, before))
       out.push({ access, when: dated(e.allDay, e.tzid, o.startLocal, o.endLocal) });
   }
   return out;
 }
 
+/** The last day a time is on: an end at midnight, or an all-day end (the day after), is not on it. */
+function lastDayOf(d: Dated): string {
+  const z = d.endLocal.slice(0, 10);
+  const ended = d.allDay || /^T00:00(:00)?$/.test(d.endLocal.slice(10));
+  return z > d.startLocal.slice(0, 10) && ended ? plusDays(z, -1) : z;
+}
+
 /**
  * The days a time is on, from `first` to `last` (rc72's calendar): each date it touches by its
- * own wall clock; an end at midnight, or an all-day end (the day after), is not one of them.
+ * own wall clock.
  */
 export function daysOf(d: Dated, first: string, last: string): string[] {
   const a = d.startLocal.slice(0, 10);
-  let z = d.endLocal.slice(0, 10);
-  if (z > a && (d.allDay || /^T00:00(:00)?$/.test(d.endLocal.slice(10)))) z = plusDays(z, -1);
+  const z = lastDayOf(d);
   const out: string[] = [];
   const end = z > last ? last : z;
   for (let day = a < first ? first : a; day <= end; day = plusDays(day, 1)) out.push(day);
   return out;
+}
+
+/**
+ * Whether each day from `first` to `last` has any of `times` on it (rc76's Year), by the days
+ * daysOf gives; a time with `from` only from that day on. Each time is counted in on its first day
+ * and out after its last, and each day worked out once, however many times there are or how long.
+ */
+export function daysMarked(
+  times: readonly { readonly when: Dated; readonly from?: string }[],
+  first: string,
+  last: string,
+): boolean[] {
+  const at = new Map<string, number>();
+  for (let day = first; day <= last; day = plusDays(day, 1)) at.set(day, at.size);
+  const changes = new Array<number>(at.size + 1).fill(0);
+  const change = (i: number, by: number) => {
+    changes[i] = (changes[i] ?? 0) + by;
+  };
+  for (const { when, from = when.startLocal.slice(0, 10) } of times) {
+    const z = lastDayOf(when);
+    const start = from < first ? first : from;
+    const end = z > last ? last : z;
+    if (end < start) continue;
+    change(at.get(start) ?? 0, 1);
+    change((at.get(end) ?? 0) + 1, -1);
+  }
+  let on = 0;
+  return changes.slice(0, -1).map((by) => {
+    on += by;
+    return on > 0;
+  });
 }
 
 /** Rows in a day's order: all-day first, then by the moment each starts (as byDay sorts). */

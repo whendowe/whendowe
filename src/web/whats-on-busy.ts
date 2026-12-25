@@ -17,6 +17,9 @@ import { html } from "./layout.js";
 //
 // rc76: what you saved (data-keep) is never taken out: it is marked, whatever is shown. And an
 // event only on the calendar, on a day beside the month listed, is hidden but not counted.
+// While the year is shown nothing is asked, as it doesn't count Google's: the first time one of
+// the others is shown, it is. The view switch's script (views.ts) runs before this one, so a view
+// this device kept is the one shown by now.
 //
 // Only timed busy times are used. Google's are always timed (busyFromSpans); whole days are
 // your own WhenDoWe events, which the server counted already, so an all-day event — which
@@ -68,13 +71,13 @@ const SCRIPT = html`<script>
     return { shown: left.slice(0, 3), more: Math.max(0, left.length - 3) };
   }
   /**
-   * A settings link in the view shown now: the calendar's as the server wrote it, or with the
-   * calendar asked for; the list's without, since a view asked for wins over the one kept.
+   * A settings link in the view shown now: as the server wrote it when it asks for that one, or
+   * with it asked for; the list's without, since a view asked for wins over the one kept.
    */
-  function inView(href, calendar) {
-    var at = href.indexOf("&view=calendar");
-    if (calendar) return at < 0 ? href + "&view=calendar" : href;
-    return at < 0 ? href : href.slice(0, at);
+  function inView(href, view) {
+    var at = href.indexOf("&view="), plain = at < 0 ? href : href.slice(0, at);
+    if (view === "list") return plain;
+    return at >= 0 && href.indexOf("&view=" + view) === at ? href : plain + "&view=" + view;
   }
 
   globalThis.WhenDoWeWhatsOnBusy = { spans: spans, clashes: clashes, countText: countText, googleLine: googleLine, dots: dots, inView: inView };
@@ -82,10 +85,11 @@ const SCRIPT = html`<script>
 
   var box = document.querySelector("[data-whats-on]");
   if (!box) return;
-  var calendar = box.querySelector("[data-dots]");
+  var calendar = box.querySelector("[data-dots]"), year = document.querySelector("[data-view=year]");
+  function yearShown() { return year !== null && !year.hidden; }
   if (calendar) box.addEventListener("click", function (ev) {
     var a = ev.target.closest("a[href^='/?show=on']");
-    if (a && !a.closest("[data-view]")) a.setAttribute("href", inView(a.getAttribute("href"), !calendar.hidden));
+    if (a && !a.closest("[data-view]")) a.setAttribute("href", inView(a.getAttribute("href"), yearShown() ? "year" : calendar.hidden ? "list" : "calendar"));
   });
   /** A calendar day's marks, drawn again from its rows, their names beside them (rc75). */
   function redraw(a) {
@@ -125,7 +129,11 @@ const SCRIPT = html`<script>
   if (typeof fetch !== "function") return;
   var showing = box.getAttribute("data-clashes") === "1";
   var q = "?from=" + box.getAttribute("data-from") + "&to=" + box.getAttribute("data-to") + "&tz=UTC";
-  fetch(box.getAttribute("data-whats-on") + q, { credentials: "same-origin", headers: { Accept: "application/json" } })
+  new Promise(function (go) {
+    if (!yearShown()) { go(); return; }
+    document.addEventListener("click", function () { if (!yearShown()) go(); });
+  })
+    .then(function () { return fetch(box.getAttribute("data-whats-on") + q, { credentials: "same-origin", headers: { Accept: "application/json" } }); })
     .then(function (res) { return res.ok ? res.json() : null; })
     .catch(function () { return null; })
     .then(function (data) {
@@ -135,6 +143,9 @@ const SCRIPT = html`<script>
         var line = document.createElement("p");
         line.className = "small muted busynote";
         line.textContent = said;
+        // Not of the year, which doesn't count them.
+        line.setAttribute("data-view", "list calendar");
+        line.hidden = yearShown();
         // Under the list's own line, which says what is left out.
         var intro = box.querySelector(".intro");
         if (intro) intro.after(line); else box.prepend(line);

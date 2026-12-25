@@ -23,7 +23,7 @@ import { registerFeedRoutes } from "./routes/feeds.js";
 import { FOLLOWING_PATH, registerFollowingRoutes } from "./routes/following.js";
 import { registerFontRoutes } from "./routes/fonts.js";
 import { GROUPS_PATH, registerGroupRoutes } from "./routes/groups.js";
-import { homeList, homeShowsOf, registerHomeRoutes, showOf } from "./routes/home.js";
+import { homeList, homeViewOf, registerHomeRoutes, showOf } from "./routes/home.js";
 import { registerHookRoutes } from "./routes/hooks.js";
 import {
   deleteMadeCalendar,
@@ -173,8 +173,8 @@ export function createApp(options: AppOptions = {}): Hono<AppEnv> {
       around: c.req.query("around") === "1",
       google: oauth !== undefined,
       went: c.req.query("went") ?? null,
-      // rc72: the calendar beside the list, the month or weeks it shows, and the day picked.
-      view: homeShowsOf(c.req.query("view")),
+      // rc72: the calendar beside the list (rc76: or the year), what it shows, and the day picked.
+      view: homeViewOf(c.req.query("view")),
       m: c.req.query("m") ?? null,
       day: c.req.query("day") ?? null,
     };

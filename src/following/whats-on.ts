@@ -3,7 +3,14 @@ import { Temporal } from "temporal-polyfill";
 import { z } from "zod";
 import type { StoragePort } from "../db/port.js";
 import { stmt } from "../db/port.js";
-import { type InstantOf, instants, listUntil, plusDays, wallMs } from "../events/day-list.js";
+import {
+  type Dated,
+  type InstantOf,
+  instants,
+  listUntil,
+  plusDays,
+  wallMs,
+} from "../events/day-list.js";
 import { readable } from "../events/range.js";
 import { type ToldOpenEvent, toldGoingTo, toldOpenEvents } from "../events/tell.js";
 import { type Busy, type OwnTime, ownTimes } from "../feeds/busy.js";
@@ -484,10 +491,11 @@ export async function savedAhead(
     .sort((a, b) => order(a).localeCompare(order(b)));
 }
 
-/** Something on in a month of the year, as the month's line counts it (rc76). */
+/** Something on in a month of the year, as the month's line counts it and Year marks it (rc76). */
 export interface LaterOn {
   /** The month it starts in, by its own wall clock: "2027-03". */
   readonly month: string;
+  readonly when: Dated;
   /** As OnEvent's: it overlaps something of yours, and you aren't going to it. */
   readonly clashes: boolean;
   /** You saved it from a page. */
@@ -497,7 +505,7 @@ export interface LaterOn {
 }
 
 /**
- * What's on past the days (rc76), only to be counted: what whatsOn would give that starts on the
+ * What's on past the days (rc76), only to be counted and marked: what whatsOn would give that starts on the
  * day `first` or after, and before the day `before`. Reads only.
  */
 export async function whatsOnLater(
@@ -549,6 +557,7 @@ export async function whatsOnLater(
     const span = () => ({ from: at(e.startLocal, e.tzid), to: at(e.endLocal, e.tzid) });
     return {
       month: e.startLocal.slice(0, 7),
+      when: { allDay: e.allDay, startLocal: e.startLocal, endLocal: e.endLocal, tzid: e.tzid },
       clashes: !(mine !== undefined && !mine.cancelled) && meets(e, span, yours),
       saved: e.isSaved,
       told: (told.get(e.key) ?? []).length > 0,
