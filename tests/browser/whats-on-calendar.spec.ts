@@ -182,11 +182,11 @@ test.describe("without JavaScript (DESIGN rc15)", () => {
       "href",
       "/?show=on&view=calendar&m=2026-10-24&day=2026-10-29#cal-day",
     );
-    await expect(page.getByRole("link", { name: "Later weeks" })).toHaveAttribute(
+    await expect(page.getByRole("link", { name: "Later month" })).toHaveAttribute(
       "href",
-      "/?show=on&view=calendar&m=2026-11-16",
+      "/?show=on&view=calendar&m=2026-11",
     );
-    await expect(page.getByRole("link", { name: "Earlier weeks" })).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "Earlier month" })).toHaveCount(0);
     await expect(page.getByRole("link", { name: "Show what clashes" })).toHaveAttribute(
       "href",
       "/?show=on&clashes=1&view=calendar",

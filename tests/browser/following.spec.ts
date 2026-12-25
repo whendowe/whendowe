@@ -24,10 +24,10 @@ test("each calendar in its colour, with what its last read found", async ({ page
   const errors = await open(page);
   await expect(page.getByRole("heading", { name: "Calendars you follow" })).toBeVisible();
   const lindy = item(page, "Lindy Hop");
-  await expect(lindy).toContainText("2 events in the next 62 days");
+  await expect(lindy).toContainText("2 events in the next 366 days");
   await expect(item(page, "cinema.example")).toContainText("Couldn't read this calendar.");
   await expect(page.getByRole("heading", { name: "Thursday Table" })).toBeVisible();
-  await expect(item(page, "Board game café")).toContainText("1 event in the next 62 days");
+  await expect(item(page, "Board game café")).toContainText("1 event in the next 366 days");
   // Each its own colour, as the dot before its name (rc64 L7; a bar down its side before):
   // the renamed one in the colour it was given.
   const bar = async (name: string) => {
