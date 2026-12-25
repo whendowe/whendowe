@@ -250,7 +250,7 @@ function eventsSection(
     roomy: true,
   });
   return html`${HOME_STYLE}${VIEWS_STYLE}${CALENDAR_STYLE}${EVENTS_STYLE}<div data-views="groupView"${asked.view === null ? "" : html` data-chosen`}><div class="titled">${heading}${toggle}</div>
-<div${inView("list")}><ul>${events.map((a) => html`<li>${eventSummary(a)}</li>`)}</ul></div><div${inView("calendar")}>${calendar}</div></div>${viewAssets()}`;
+<div${inView("list")}><ul>${events.map((a) => html`<li>${eventSummary(a, now)}</li>`)}</ul></div><div${inView("calendar")}>${calendar}</div></div>${viewAssets()}`;
 }
 
 export function registerGroupRoutes(app: Hono<AppEnv>, deps: GroupDeps): void {

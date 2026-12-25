@@ -255,3 +255,14 @@ it("a saved event's own page says what it clashes with, as its row does", async 
   expect(await (await b.request(fest)).text()).toContain("Clashes with Dinner.");
   expect(await (await b.request(free)).text()).not.toContain("Clashes with");
 });
+
+it("what is folded after the year, or past, says its year when it isn't this one", async () => {
+  const { b, id } = await ann();
+  await make(b, id, "Next winter", "2027-12-01");
+  await make(b, id, "Last winter", "2025-12-03");
+  await make(b, id, "This autumn", "2026-10-07");
+  const { text } = await home(b);
+  expect(text).toContain("Wed 1 Dec 2027, 19:00–21:00");
+  expect(text).toContain("Wed 3 Dec 2025, 19:00–21:00");
+  expect(text).toContain("Wed 7 Oct, 19:00–21:00");
+});
