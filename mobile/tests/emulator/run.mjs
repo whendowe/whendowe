@@ -88,6 +88,7 @@ function nodes() {
     return {
       words: [of("text"), of("content-desc")],
       kind: of("class"),
+      id: of("resource-id"),
       x: Math.round((l + r) / 2),
       y: Math.round((t + b) / 2),
       drawn: r > l && b > t,
@@ -153,7 +154,16 @@ function devtoolsPort(where) {
  * while the app's own screens are over it: then uiautomator doesn't see the web view either.
  */
 async function pageNow(where = APP) {
-  const view = nodes().find(isKind("android.webkit.WebView"));
+  const seen = nodes();
+  let view = seen.find(isKind("android.webkit.WebView"));
+  if (where === BROWSER) {
+    // Chrome doesn't always describe its page to a screen reader: it is what is under the bar.
+    const bar = seen.find(
+      (n) => n.drawn && /:id\/(control_container|toolbar_container|toolbar)$/.test(n.id),
+    );
+    const all = seen[0];
+    if (bar !== undefined) view = { box: { ...all.box, t: bar.box.b } };
+  }
   if (view === undefined) throw new Error("the web view isn't in sight");
   const page = await readPage(devtoolsPort(where), INSTANCE);
   const { l, t, r, b } = view.box;
@@ -202,6 +212,7 @@ async function onPage(role, name, { value, seconds = 60, where = APP } = {}) {
     await sleep(1000);
   }
   screenshot("not-found");
+  writeFileSync(path.join(shots, "not-found.xml"), lastXml);
   writeFileSync(path.join(shots, "not-found.json"), JSON.stringify(page ?? null, null, 2));
   const there = page?.items.map((i) => `${i.role} "${i.name}"${i.value ? ` = "${i.value}"` : ""}`);
   throw new Error(
