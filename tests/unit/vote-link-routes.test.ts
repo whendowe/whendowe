@@ -346,7 +346,7 @@ it("one time is asked as one question: on the card and in the email (rc33)", asy
   await b.request(`${plan}/accept`, post({ csrf: (await home(b)).csrf }));
   await b.pass();
   const result = b.sent.find(
-    (m) => m.to === "david@example.org" && m.subject.startsWith("Agreed:"),
+    (m) => m.to === "david@example.org" && m.subject.startsWith("Decided:"),
   );
   expect(result?.text).toContain("Picnic, Mon 21 Nov, all day");
   expect(result?.text).not.toContain("Times are in");
