@@ -54,6 +54,7 @@ export function loadPicker() {
   runInNewContext(pickerSource(), sandbox);
   const api = z
     .object({
+      offered: fn,
       monthGrid: fn,
       isoWeek: fn,
       toFields: fn,
@@ -70,6 +71,7 @@ export function loadPicker() {
     .parse(sandbox.WhenDoWePicker);
   // Results cross from the sandbox's realm; parse them back into this one.
   return {
+    offered: (key: string) => z.boolean().parse(api.offered(key)),
     monthGrid: (y: number, m: number) => z.array(weekSchema).parse(api.monthGrid(y, m)),
     isoWeek: (key: string) => z.number().parse(api.isoWeek(key)),
     toFields: (p: Pick) => fieldsSchema.parse(api.toFields(p)),
