@@ -73,6 +73,8 @@ export interface Viewer extends Avatar {
   readonly canAddAccount: boolean;
   /** This page's path, so a switch comes back to it. */
   readonly here: string;
+  /** This page's pattern, "/event/:id", never its address: what a report from it says (rc77). */
+  readonly pattern?: string;
   /** When the active account will be deleted, if its deletion was asked for (§10 rc22). */
   readonly deletesAt: string | null;
   /** Google stopped accepting the active account's calendar connection (rc40); see SignedIn. */
@@ -100,6 +102,8 @@ export const WHATS_ON_VIEW = "/?show=on";
 export const DIRECTORY_PATH = "/directory";
 /** Where an organizer adds their own calendar to the directory, and keeps it (rc71 D3). */
 export const ORGANIZE_PATH = `${DIRECTORY_PATH}/organize`;
+/** Report a problem (src/web/routes/problem.ts, rc77); here for the account menu. */
+export const PROBLEM_PATH = "/problem";
 /** Starting a Google connection (src/web/routes/oauth.ts); here for the reconnect banner. */
 export const GOOGLE_CONNECT_PATH = "/oauth/google/connect";
 
@@ -248,6 +252,7 @@ function accountHeader(v: Viewer): Html {
           ? html`<a href="${ADD_ACCOUNT_PATH}">Add another account</a>`
           : html`<p class="muted">Four accounts are signed in here, the most one browser holds.</p>`
       }
+      <a href="${PROBLEM_PATH}${v.pattern === undefined ? "" : `?from=${encodeURIComponent(v.pattern)}`}">Report a problem</a>
       <form method="post" action="${SIGN_OUT_PATH}">${csrf}<button type="submit">Sign out of ${v.email}</button></form>
       ${
         several

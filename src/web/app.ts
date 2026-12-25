@@ -38,6 +38,7 @@ import { registerOperatorRoutes } from "./routes/operator.js";
 import { registerOrganizeRoutes } from "./routes/organize.js";
 import { registerPictureRoutes } from "./routes/picture.js";
 import { chooseRunner, registerPlanRoutes, voteLinksRunner } from "./routes/plans.js";
+import { registerProblemRoutes } from "./routes/problem.js";
 import { registerRespondRoutes, VOTE_PATH, waitingMarkup } from "./routes/respond.js";
 import { registerSaveRoutes } from "./routes/save.js";
 import { registerSessionRoutes } from "./routes/sessions.js";
@@ -141,6 +142,7 @@ export function createApp(options: AppOptions = {}): Hono<AppEnv> {
     failedPage({
       now: auth?.now ?? (() => new Date().toISOString()),
       version: options.version,
+      ...(auth === undefined ? {} : { report: { cipher: auth.feedCipher } }),
     }),
   );
   app.notFound(missingPage);
@@ -249,6 +251,7 @@ ${account}`
       ...(options.publicGet === undefined ? {} : { publicGet: options.publicGet }),
     });
     registerOrganizeRoutes(app, auth);
+    registerProblemRoutes(app, auth, { version: options.version ?? "unknown" });
   }
   if (oauth !== undefined) registerOAuthRoutes(app, oauth, auth);
   if (oauth !== undefined && options.poke !== undefined)

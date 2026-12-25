@@ -10,6 +10,7 @@ import { sentThisMonth } from "../mail/capped.js";
 import { visibilitySchema } from "../people/invite.js";
 import { listKnownPeople } from "../people/known.js";
 import { accountPictureDataUrl, groupPictureForExport } from "../people/picture.js";
+import { factLines, listReports } from "../people/problem.js";
 import { listAskDrafts } from "../plans/ask.js";
 
 // "Download your data" (DESIGN §10 rc21, GDPR Art. 15 and 20): one JSON document of the
@@ -420,6 +421,13 @@ export async function exportPerson(storage: StoragePort, personId: string, now: 
         )
       ).map((h) => h.link),
     },
+    // rc77: the problems you reported, as they are kept; never their links.
+    problems_you_reported: (await listReports(storage, personId)).map((r) => ({
+      you_wrote: r.words,
+      sent_with_it: Object.fromEntries(factLines(r.facts)),
+      sent_at: r.createdAt,
+      kept_until: r.expiresAt,
+    })),
     // How many emails you caused to other addresses this month (rc37): all the mail cap
     // keeps about you, and only until the month is over.
     emails_you_caused_this_month: await sentThisMonth(storage, personId, now),
