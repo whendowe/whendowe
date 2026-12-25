@@ -101,7 +101,7 @@ it("What's on lists to the end of next month and says so; what clashes is named 
   const { b } = await following();
   const text = squash(await b.request(`${WHATS_ON_VIEW}&clashes=1`).then((r) => r.text()));
   expect(text).toContain(
-    '<p class="muted intro">From now to the end of December, from the calendars you and your groups follow, when you\'re free',
+    '<p class="muted intro"><span data-view="list calendar">From now to the end of December</span><span data-view="year" hidden>From now to the end of October 2027</span>, from the calendars you and your groups follow, when you\'re free',
   );
   expect(text).toContain('data-whats-on="/busy" data-from="2026-11-20" data-to="2027-01-01"');
   expect(text).toMatch(
