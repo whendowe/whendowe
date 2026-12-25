@@ -1649,7 +1649,7 @@ function draftSheet(
     return html`<div class="spread"><h3>${dayLabel(day)}</h3><a class="x" href="${here}" aria-label="Close">×</a></div>${err}${busyDay(day)}
 ${on(v.agreed).map(
   (e) =>
-    html`<p class="small muted"><span class="sw muted" style="--x:${colour(v, e)}"></span> Agreed already: ${e.title}. Settled, so not part of a plan.</p>`,
+    html`<p class="small muted"><span class="sw muted" style="--x:${colour(v, e)}"></span> Decided already: ${e.title}. Settled, so not part of a plan.</p>`,
 )}
 <div class="choose">${on(d.events).map(
       (e) =>
