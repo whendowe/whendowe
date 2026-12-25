@@ -11,10 +11,10 @@ import { MAX_OCCURRENCES, parseRRule, upcomingOccurrences } from "../recurrence.
 // or that isn't a calendar at all, is unreadable — never half-applied.
 
 /**
- * How far ahead a followed calendar's events are kept: What's on's longest reach (rc72, in place
- * of rc56's 60), from the 1st of a 31-day month to the end of a next month of 31.
+ * How far ahead a followed calendar's events are kept (rc76, in place of rc72's 62): the year
+ * What's on reaches, this month and the eleven after it, at its longest.
  */
-export const KEEP_DAYS = 62;
+export const KEEP_DAYS = 366;
 
 /** At most this many occurrences are kept per calendar; the rest count as left out. */
 export const MAX_KEPT = 2000;

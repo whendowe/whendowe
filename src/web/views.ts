@@ -229,6 +229,7 @@ export function dayCalled(date: string, marks: readonly Mark[]): string {
  * ‹ › as links. A day with something on it is a link to the page with that day picked, whose
  * rows are listed under the calendar; the script lists them in place. Days gone are muted.
  * With `reach`, the first and last day the page can show, ‹ › go no further than those.
+ * With `byMonth`, ‹ › go to a whole month, from weeks too: those before and after what is shown.
  * With `roomy`, a wide screen has names on the days and the day picked beside the month (rc75).
  */
 export function monthCalendar(input: {
@@ -238,6 +239,7 @@ export function monthCalendar(input: {
   readonly picked: string | null;
   readonly href: (m: string, day: string | null) => string;
   readonly reach?: { readonly first: string; readonly last: string };
+  readonly byMonth?: boolean;
   readonly roomy?: boolean;
 }): Html {
   const shown = shownOf(input.m);
@@ -270,9 +272,15 @@ export function monthCalendar(input: {
     weeks.push(html`<div class="wkrow">${cells}</div>`);
   }
   const picked = input.picked !== null && input.days.has(input.picked);
-  const later = shown.month === null ? "Later weeks" : "Later month";
-  const earlier = shown.month === null ? "Earlier weeks" : "Earlier month";
-  const drawn = html`<div class="cal"><p class="calnav">${before ? html`<a href="${input.href(shown.prev, null)}" aria-label="${earlier}">‹</a>` : html`<span></span>`}<strong>${shown.title}</strong>${after ? html`<a href="${input.href(shown.next, null)}" aria-label="${later}">›</a>` : html`<span></span>`}</p>
+  const weekly = shown.month === null && input.byMonth !== true;
+  const later = weekly ? "Later weeks" : "Later month";
+  const earlier = weekly ? "Earlier weeks" : "Earlier month";
+  // From weeks to the month the day beside them is in: the first with days not shown yet.
+  const byMonth = shown.month === null && input.byMonth === true;
+  const monthOf = (d: Temporal.PlainDate) => d.toString().slice(0, 7);
+  const prev = byMonth ? monthOf(shown.start.subtract({ days: 1 })) : shown.prev;
+  const next = byMonth ? monthOf(shown.end.add({ days: 1 })) : shown.next;
+  const drawn = html`<div class="cal"><p class="calnav">${before ? html`<a href="${input.href(prev, null)}" aria-label="${earlier}">‹</a>` : html`<span></span>`}<strong>${shown.title}</strong>${after ? html`<a href="${input.href(next, null)}" aria-label="${later}">›</a>` : html`<span></span>`}</p>
 <div class="wkrow head">${["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"].map((x) => html`<span>${x}</span>`)}</div>
 ${weeks}</div>
 <div id="cal-day"><p class="muted" data-rows=""${picked ? html` hidden` : ""}>Tap a day to see what's on it.</p>${listed}</div>`;

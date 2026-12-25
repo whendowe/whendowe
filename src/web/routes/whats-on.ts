@@ -39,7 +39,7 @@ import {
 } from "../session.js";
 import { DAY as DAY_KEY, shows } from "../views.js";
 import { ASK_PATH, askProblem, fromChips } from "./ask.js";
-import { clashesNear, clashText } from "./events.js";
+import { clashText, namesNear } from "./events.js";
 import { FOLLOW_STYLE, FOLLOWING_PATH } from "./following.js";
 import { PLANS_PATH } from "./plans.js";
 
@@ -89,9 +89,14 @@ export function calendarQuery(m: unknown, day: unknown): string {
   return `&view=calendar${weeks}${picked}`;
 }
 
-/** The calendar a row's form was in, to come back to; "" from the list. */
+/** One month's page of What's on in a link (rc76): "&m=2027-03", or "" for anything else. */
+export function monthQuery(m: unknown): string {
+  return typeof m === "string" && m.length === 7 && shows(m) ? `&m=${m}` : "";
+}
+
+/** The calendar a row's form was in, to come back to, or the month's list (rc76). */
 const calendarOfForm = (form: Record<string, unknown>) =>
-  form.day === undefined ? "" : calendarQuery(form.m, form.day);
+  form.day === undefined ? monthQuery(form.m) : calendarQuery(form.m, form.day);
 
 export interface WhatsOnDeps {
   readonly storage: StoragePort;
@@ -231,13 +236,10 @@ function goingPart(e: OnEvent & { readonly cancelled: boolean }, me: SignedIn): 
 </form>`;
 }
 
-/**
- * What of yours a followed event clashes with, by name (rc62). One you saved is looked at however
- * far ahead it is, past the days `clashes` is worked out for, as its row on home is (rc76).
- */
+/** What of yours a followed event clashes with, by name (rc62), however far ahead it is (rc76). */
 async function clashesWith(deps: WhatsOnDeps, me: SignedIn, e: OnEvent): Promise<string[]> {
-  if (!e.clashes && (e.calendarId !== SAVED || goes(e))) return [];
-  return clashesNear(e, await listEventsFor(deps.storage, me.personId));
+  if (!e.clashes) return [];
+  return namesNear(e, await listEventsFor(deps.storage, me.personId), deps.now());
 }
 
 /** rc61: Remove, on an event you saved from a page. */
@@ -263,7 +265,7 @@ ${e.description === null ? "" : html`<p class="description">${e.description}</p>
 ${feedLink(e.url)}
 <p class="muted"><span class="fc-dot" aria-hidden="true"></span>${e.calendarUrl === null ? "" : "From "}${e.calendarName}${e.aroundHere ? ", around here: a calendar you don't follow" : e.toldOnly && e.calendarUrl !== null ? ", a calendar you don't follow" : ""}.${goes(e) ? "" : html` It isn't an event of yours: nobody is asked anything about it.`}</p>
 ${e.toldGoing.length === 0 ? "" : html`<p class="told"><strong>${toldGoingText(e.toldGoing)}.</strong> <span class="muted">They told you.</span></p>`}
-${e.clashes || names.length > 0 ? html`<p class="muted">${clashText(names)}.</p>` : ""}
+${e.clashes ? html`<p class="muted">${clashText(names)}.</p>` : ""}
 </div>
 ${goingPart(e, me)}
 ${e.calendarId === SAVED && !e.toldOnly ? savedPart(e, me) : ""}
