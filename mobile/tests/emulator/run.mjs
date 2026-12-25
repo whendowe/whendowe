@@ -23,6 +23,41 @@ const adb = (...args) => execFileSync("adb", args, { encoding: "utf8", maxBuffer
 const phone = (command) => adb("shell", command);
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
+/** Whether the app has been opened, and should be there: in front or behind. */
+let running = false;
+/** Android's own record of what crashed since the log was cleared: empty when nothing did. */
+const crashes = () =>
+  adb("logcat", "-b", "crash", "-d")
+    .replace(/^-+ beginning of .*$/gm, "")
+    .trim();
+/** Fail at once, saying why, when the app has died, whether or not Android started it again. */
+function mustLive() {
+  if (!running) return;
+  // pidof answers 1 for none, which adb passes on.
+  const pid = phone(`pidof ${APP} || true`).trim();
+  const crashed = crashes();
+  if (pid !== "" && !crashed.includes(APP)) return;
+  running = false;
+  throw new Error(`the app died:\n${crashed || "(nothing in the crash log)"}\n${appLog()}`);
+}
+/** What the app and Android's runtime said of it, from all that was logged. */
+const appLog = () =>
+  adb(
+    "logcat",
+    "-d",
+    "-v",
+    "time",
+    "-s",
+    "ReactNativeJS:V",
+    "ReactNative:W",
+    "AndroidRuntime:E",
+    "libc:F",
+    "DEBUG:F",
+  )
+    .split("\n")
+    .slice(-200)
+    .join("\n");
+
 let shot = 0;
 function screenshot(name) {
   shot += 1;
@@ -66,6 +101,7 @@ async function see(what, { match = says(what), seconds = 60, scroll = false } = 
   let last = [];
   let looks = 0;
   while (Date.now() < until) {
+    mustLive();
     last = nodes();
     const found = last.find(match);
     if (found !== undefined) return found;
@@ -170,14 +206,28 @@ async function syncNow() {
   await see("Sync now", { scroll: true });
 }
 
-const open = () => phone(`am start -W -n ${APP}/.MainActivity`);
-const close = () => phone(`am force-stop ${APP}`);
+async function open() {
+  phone(`am start -W -n ${APP}/.MainActivity`);
+  running = true;
+  // One that dies at the start does so within a moment, and Android goes back home.
+  for (let i = 0; i < 5; i += 1) {
+    await sleep(1000);
+    mustLive();
+  }
+}
+function close() {
+  running = false;
+  phone(`am force-stop ${APP}`);
+}
 
 try {
+  // Room for all of the run, and none of what the emulator said as it booted.
+  adb("logcat", "-G", "16M");
+  adb("logcat", "-b", "all", "-c");
   adb("install", "-r", apk);
 
   // --- the address, and the pages ---
-  open();
+  await open();
   await see("Which WhenDoWe?", { seconds: 120 });
   screenshot("address");
   await tap("the address field", { match: isKind("android.widget.EditText") });
@@ -251,7 +301,7 @@ try {
   // Left and come back to, as someone does who added it in the other app.
   phone("input keyevent KEYCODE_HOME");
   await sleep(2000);
-  open();
+  await open();
   await see("Concert from another app", { scroll: true });
   await see("Lucerna, Prague");
   screenshot("settings-with-an-event");
@@ -285,6 +335,18 @@ try {
     must(count(all, "title=Choir") === 3, "an event that repeats has an entry for each date");
     await syncNow();
     must(eventsIn(calendar._id) === all, "a second sync changes nothing in the calendar");
+    // The zones are worked out by the phone's own engine, which no test on Node says anything of.
+    const [, seven] = /title=Choir, eventLocation=[^,]*, dtstart=(\d+)/.exec(all) ?? [];
+    const prague = {
+      timeZone: "Europe/Prague",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    };
+    must(
+      new Intl.DateTimeFormat("en-GB", prague).format(new Date(Number(seven))) === "19:00",
+      "a repeating event is at its own zone's hour",
+    );
 
     // --- one date deleted in a calendar app stays away ---
     const [, choir] = /_id=(\d+), title=Choir/.exec(all) ?? [];
@@ -327,7 +389,7 @@ try {
   phone("input keyevent KEYCODE_BACK");
   await see("the pages", { match: isKind("android.webkit.WebView") });
   close();
-  open();
+  await open();
   await tap("App settings", { seconds: 120 });
   await see(still, { scroll: true });
   must(ours().length === 1, "after a restart it is the same calendar, and no second one");
@@ -350,13 +412,22 @@ try {
   close();
   server.kill();
   await sleep(1000);
-  open();
+  await open();
   await see("Can't open WhenDoWe", { seconds: 120 });
   screenshot("no-answer-dark");
+  const jobs = phone("dumpsys jobscheduler").split("\n");
+  console.log("background jobs:", jobs.filter((l) => l.includes(APP)).slice(0, 5));
+  console.log(
+    appLog()
+      .split("\n")
+      .filter((l) => /background sync/.test(l)),
+  );
   console.log("all of it works");
 } catch (error) {
   screenshot("failed");
-  writeFileSync(path.join(shots, "logcat.txt"), adb("logcat", "-d", "-t", "5000"));
+  writeFileSync(path.join(shots, "crash.txt"), crashes());
+  writeFileSync(path.join(shots, "app-log.txt"), appLog());
+  writeFileSync(path.join(shots, "logcat.txt"), adb("logcat", "-d", "-v", "time"));
   throw error;
 } finally {
   server.kill();
