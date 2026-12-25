@@ -94,6 +94,7 @@ import {
   shownOf,
   shows as showsDays,
   TABLE_ICON,
+  timedName,
   viewSwitch as toggle,
   type ViewLink,
   viewAssets,
@@ -688,11 +689,14 @@ function opensOn(days: readonly string[], today: string): string {
   return near >= start.toString() && near <= end.toString() ? today : near;
 }
 
-/** An option on one of its days, in a few words (rc75): its time, or of several, that day's event. */
+/**
+ * An option on one of its days, in a few words (rc75): its time, or of several, that day's event
+ * with when it starts.
+ */
 function optionOn(p: Plan, day: string): string {
   const e = p.events.find((x) => dayKeys(x).includes(day));
   if (e === undefined) return p.name;
-  if (p.events.length > 1) return e.title;
+  if (p.events.length > 1) return timedName(e, day, e.title);
   return e.allDay ? "all day" : `${e.startLocal.slice(11, 16)}–${e.endLocal.slice(11, 16)}`;
 }
 

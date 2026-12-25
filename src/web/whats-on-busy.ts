@@ -89,8 +89,7 @@ const SCRIPT = html`<script>
     var rows = calendar.querySelector("[data-rows='" + a.getAttribute("data-pick") + "']");
     var d = dots(Array.from(rows.querySelectorAll("ul.one > li")).map(function (li) {
       var colour = Array.from(li.classList).filter(function (c) { return c.indexOf("fc-") === 0; })[0] || "";
-      var link = li.querySelector("a");
-      return { hidden: li.hidden, look: "dot " + colour + (li.classList.contains("clash") ? " dim" : ""), name: link ? link.textContent : "" };
+      return { hidden: li.hidden, look: "dot " + colour + (li.classList.contains("clash") ? " dim" : ""), name: li.getAttribute("data-on") || "" };
     }));
     if (d.shown.length === 0) {
       var plain = document.createElement("span");

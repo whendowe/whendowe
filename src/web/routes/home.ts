@@ -49,6 +49,7 @@ import {
   monthCalendar,
   shownOf,
   shows,
+  timedName,
   VIEWS_STYLE,
   viewAssets,
   viewSwitch,
@@ -288,8 +289,9 @@ function row(r: Row, ctx: RowContext): Html {
   if (r.kind === "on") {
     const e = r.on;
     // data-start and data-end are for the page's script, which marks what Google says is busy.
+    // data-on is its name on the calendar's day, for the script to draw the day again (rc75).
     // One you're going to is left alone by it: your Google copy is one of Google's busy times.
-    return html`<li class="on fc-${e.colour}${e.clashes ? " clash" : ""}"${goes(e) ? " data-going" : ""} data-start="${e.startUtc ?? ""}" data-end="${e.endUtc ?? ""}">${when}<a href="${sheetPath(e)}">${e.title}</a> <span class="muted">· ${e.calendarName}${e.aroundHere ? " · around here" : e.toldOnly && e.calendarUrl !== null ? " (not followed)" : ""}${
+    return html`<li class="on fc-${e.colour}${e.clashes ? " clash" : ""}"${goes(e) ? " data-going" : ""} data-start="${e.startUtc ?? ""}" data-end="${e.endUtc ?? ""}"${ctx.calendar === undefined ? "" : html` data-on="${timedName(r.when, ctx.calendar.day, e.title)}"`}>${when}<a href="${sheetPath(e)}">${e.title}</a> <span class="muted">· ${e.calendarName}${e.aroundHere ? " · around here" : e.toldOnly && e.calendarUrl !== null ? " (not followed)" : ""}${
       e.clashes ? ` · ${clashText(r.with)}` : ""
     }</span>${e.toldGoing.length === 0 ? "" : html` · <strong class="told">${toldGoingText(e.toldGoing)}</strong>`}${
       // rc72 P1: what the row says stays on its text's line; its buttons go on one of their own.
@@ -557,7 +559,10 @@ export function askedOf(view: Pick<HomeView, "m" | "day">): {
   };
 }
 
-/** Rows on their days, as a calendar draws them (rc72): each day's in order, with its marks. */
+/**
+ * Rows on their days, as a calendar draws them (rc72): each day's in order, with its marks,
+ * whose names have the time there (rc75).
+ */
 export function calendarDays<R extends { readonly when: Dated }>(
   placed: readonly { readonly row: R; readonly days: readonly string[] }[],
   now: string,
@@ -569,7 +574,10 @@ export function calendarDays<R extends { readonly when: Dated }>(
   const days = new Map<string, CalendarDay>();
   for (const [d, rs] of onDays) {
     const ordered = inDayOrder(rs);
-    const marks = ordered.map(as.mark);
+    const marks = ordered.map((r): Mark => {
+      const mark = as.mark(r);
+      return mark.name === undefined ? mark : { ...mark, name: timedName(r.when, d, mark.name) };
+    });
     days.set(d, {
       marks,
       label: dayCalled(dayHeading(d, null, now), marks),
