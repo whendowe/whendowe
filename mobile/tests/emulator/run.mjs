@@ -8,7 +8,6 @@ import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { createClient } from "@libsql/client";
 
 const [apk, shots] = process.argv.slice(2);
 if (apk === undefined || shots === undefined) throw new Error("usage: run.mjs <apk> <shots>");
@@ -139,6 +138,8 @@ const env = {
   KEY_FILE: `${data}/token-key`,
   PUBLIC_BASE_URL: INSTANCE,
   MAIL_PROVIDER: "disabled",
+  // This build says it is a test build, and an instance lets those in only where it is told to.
+  APP_TEST_BUILDS: "on",
 };
 /** Whether this branch's server can be connected to: the app's M2 can be on one before it is. */
 const withApi = existsSync("src/app-api/contract.ts");
@@ -153,6 +154,20 @@ for (let i = 0; ; i += 1) {
   if (up) break;
   if (i === 60) throw new Error("the instance didn't start");
   await sleep(1000);
+}
+
+/** Something done on the website, by the server's own code (instance.mjs). */
+const website = (...what) =>
+  execFileSync("node", [...node, "mobile/tests/emulator/instance.mjs", ...what], {
+    env,
+    encoding: "utf8",
+  });
+const count = (text, what) => text.split(what).length - 1;
+/** The button says Syncing… until it is done. */
+async function syncNow() {
+  await tap("Sync now", { scroll: true });
+  await sleep(1500);
+  await see("Sync now", { scroll: true });
 }
 
 const open = () => phone(`am start -W -n ${APP}/.MainActivity`);
@@ -185,14 +200,12 @@ try {
   const page = (await (await fetch(`http://localhost:${PORT}/`)).text()).match(/<h1[^>]*>([^<]+)</);
   if (withApi) {
     await see("Make this instance yours", { seconds: 90 });
-    const fields = nodes().filter(isKind("android.widget.EditText"));
-    for (const [i, text] of ["Ada", "ada@example.org"].entries()) {
-      const field = fields[i];
-      if (field === undefined) throw new Error("the setup form has two fields");
-      phone(`input tap ${field.x} ${field.y}`);
-      await sleep(1000);
-      phone(`input text ${text}`);
-    }
+    await tap("the first field", { match: isKind("android.widget.EditText") });
+    await sleep(1000);
+    phone("input text Ada");
+    // To the next field: the keyboard is over the page now, and may have moved it.
+    phone("input keyevent KEYCODE_TAB");
+    phone("input text ada@example.org");
     phone("input keyevent KEYCODE_ENTER");
     await sleep(3000);
   } else if (page?.[1] !== undefined) await see(page[1].trim(), { seconds: 90 });
@@ -219,7 +232,7 @@ try {
 
   // Another app adds an event: the shell is one, and no sync adapter.
   const start = Math.floor(Date.now() / 3_600_000) * 3_600_000 + 7 * 86_400_000;
-  insertEvent({
+  const added = {
     calendar_id: ["i", calendar._id],
     title: ["s", "Concert from another app"],
     eventLocation: ["s", "Lucerna, Prague"],
@@ -227,7 +240,8 @@ try {
     dtstart: ["l", start],
     dtend: ["l", start + 7_200_000],
     eventTimezone: ["s", "Europe/Prague"],
-  });
+  };
+  insertEvent(added);
   const inIt = eventsIn(calendar._id);
   console.log(inIt);
   must(
@@ -253,28 +267,52 @@ try {
     await see("Saved to What's on", { scroll: true });
     must(eventsIn(calendar._id) === inIt, "what the other app added is still as it was");
 
-    // --- an event of the instance's comes to the phone's calendar ---
-    const db = createClient({ url: env.DATABASE_URL });
-    const saved = await db.execute("SELECT title, location, url FROM saved_event");
-    must(saved.rows.length === 1, "the instance has it, once");
-    must(saved.rows[0]?.title === "Concert from another app", "by its title");
-    must(saved.rows[0]?.url === "https://example.org/concert", "with the link from its notes");
+    const saved = JSON.parse(website("saved"));
+    console.log(saved);
+    must(saved.length === 1, "the instance has it, once");
+    must(saved[0].title === "Concert from another app", "by its title");
+    must(saved[0].url === "https://example.org/concert", "with the link from its notes");
 
-    // --- synced again, nothing is written ---
-    const before = eventsIn(calendar._id);
-    await tap("Sync now", { scroll: true });
-    await sleep(5000);
-    must(eventsIn(calendar._id) === before, "a second sync changes nothing in the calendar");
+    // --- going to it on the website, and an event that repeats ---
+    website("go");
+    website("repeat", new Date(start + 86_400_000).toISOString().slice(0, 10));
+    await syncNow();
+    screenshot("after-going");
+    const all = eventsIn(calendar._id);
+    console.log(all);
+    must(count(all, "title=Concert from another app") === 1, "going leaves one entry, not two");
+    must(!all.includes(inIt.replace(/^Row: \d+ /, "")), "and it is the event's own");
+    must(count(all, "title=Choir") === 3, "an event that repeats has an entry for each date");
+    await syncNow();
+    must(eventsIn(calendar._id) === all, "a second sync changes nothing in the calendar");
 
-    // --- disconnected on the website ---
-    await db.execute("DELETE FROM app_entry");
-    await db.execute("DELETE FROM app_device");
-    db.close();
+    // --- one date deleted in a calendar app stays away ---
+    const [, choir] = /_id=(\d+), title=Choir/.exec(all) ?? [];
+    phone(`content delete --uri content://com.android.calendar/events/${choir}`);
+    await syncNow();
+    const without = eventsIn(calendar._id);
+    must(count(without, "title=Choir") === 2, "a date deleted on the phone doesn't come back");
+
+    // --- disconnected on the website, and connected again ---
+    website("disconnect");
     await tap("Sync now", { scroll: true });
     await see("Connect again", { scroll: true });
     screenshot("connect-again");
-    must(eventsIn(calendar._id) === before, "nothing is removed when the phone is disconnected");
+    must(eventsIn(calendar._id) === without, "disconnecting removes nothing");
+    await tap("Connect again", { scroll: true });
+    await see("Connect this phone?", { seconds: 90 });
+    await tap("Connect", { scroll: true });
+    await see(/^Last synced/, { seconds: 90, scroll: true });
+    await syncNow();
+    must(eventsIn(calendar._id) === without, "nor does connecting again, to the same account");
+
+    // --- for the steps below: something another app added, and still there ---
+    insertEvent({ ...added, title: ["s", "Cinema from another app"], description: ["s", ""] });
+    await syncNow();
+    await see("Cinema from another app", { scroll: true });
+    screenshot("settings-synced");
   }
+  const still = withApi ? "Cinema from another app" : "Concert from another app";
 
   // --- back, and a restart ---
   phone("input keyevent KEYCODE_BACK");
@@ -282,7 +320,7 @@ try {
   close();
   open();
   await tap("App settings", { seconds: 120 });
-  await see("Concert from another app", { scroll: true });
+  await see(still, { scroll: true });
   must(ours().length === 1, "after a restart it is the same calendar, and no second one");
   phone("cmd uimode night yes");
   await sleep(3000);
