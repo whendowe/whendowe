@@ -52,6 +52,7 @@ export interface Env {
   OPERATOR_EMAILS?: string;
   INSTANCE_CONTACT?: string;
   APP_TEST_BUILDS?: string;
+  APP_VERSION?: string;
   GOOGLE_PUSH_CHANNELS?: string;
   MAIL_PROVIDER?: string;
   MAIL_FROM_ADDRESS?: string;
@@ -138,6 +139,7 @@ async function build(env: Env): Promise<Built> {
     OPERATOR_EMAILS: env.OPERATOR_EMAILS,
     INSTANCE_CONTACT: env.INSTANCE_CONTACT,
     APP_TEST_BUILDS: env.APP_TEST_BUILDS,
+    APP_VERSION: env.APP_VERSION,
     GOOGLE_PUSH_CHANNELS: env.GOOGLE_PUSH_CHANNELS,
   });
   refuseUnsafe(config);
@@ -178,6 +180,7 @@ async function build(env: Env): Promise<Built> {
     auth,
     oauth,
     publicGet,
+    version: config.APP_VERSION,
     ...(config.GOOGLE_PUSH_CHANNELS === "on" ? { poke } : {}),
   });
   return {

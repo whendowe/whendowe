@@ -104,6 +104,13 @@ export const configSchema = z.object({
   // Off by default: any app on a phone can claim that link, and only testers need it.
   APP_TEST_BUILDS: z.enum(["off", "on"]).default("off"),
 
+  // rc77: which version this is, a tag or a commit, for the log line of a page that failed. The
+  // deployment sets it; unset, the line says "unknown".
+  APP_VERSION: z
+    .string()
+    .regex(/^[\w.+-]{1,64}$/)
+    .optional(),
+
   // rc60, Node only. Without TOKEN_ENCRYPTION_KEY, the key is generated into this file on first
   // start and read from it after (deploy/node/key-file.ts): keep it in a volume of its own.
   KEY_FILE: z.string().min(1).default("/keys/token-key"),
