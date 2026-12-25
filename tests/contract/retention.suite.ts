@@ -297,6 +297,32 @@ export function runRetentionContract(makePort: () => Promise<StoragePort>): void
       expect(await left()).toEqual({ login: 0, session: 0, invite: 0, answer: 0, mail: 0 });
     });
 
+    it("a note in a plan stays twelve months after its last day, and a day for the zones, then goes", async () => {
+      const port = await makePort();
+      const lena = await findOrCreatePerson(port, "ret-note@example.org", { now: T0 });
+      const thread = await createThread(port, {
+        name: "Season",
+        tzid: "Europe/Prague",
+        creatorId: lena.id,
+        memberIds: [(await findOrCreatePerson(port, "ret-note-2@example.org", { now: T0 })).id],
+        now: T0,
+      });
+      for (const day of ["2101-11-01", "2101-10-31"])
+        await port.batch([
+          {
+            sql: `INSERT INTO plan_note (id, thread_id, author_id, first_day, last_day, body, private, created_at)
+                  VALUES (?, ?, ?, ?, ?, 'away', 0, ?)`,
+            params: [`ret-note-${day}`, thread.id, lena.id, day, day, T0],
+          },
+        ]);
+      await retentionPass(port, "2102-11-02T10:00:00.000Z");
+      const kept = await port.query({
+        sql: "SELECT last_day FROM plan_note WHERE thread_id = ?",
+        params: [thread.id],
+      });
+      expect(kept).toEqual([{ last_day: "2101-11-01" }]);
+    });
+
     it("who reads your answer, and Not for me, go once the event is over; the event stays", async () => {
       const port = await makePort();
       const kim = await findOrCreatePerson(port, "ret-kim@example.org", { now: T0 });
