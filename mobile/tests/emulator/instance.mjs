@@ -5,6 +5,7 @@
 //   node --import tsx mobile/tests/emulator/instance.mjs go             go to the one they saved
 //   node --import tsx mobile/tests/emulator/instance.mjs repeat <day>   a weekly event, three times
 //   node --import tsx mobile/tests/emulator/instance.mjs disconnect     disconnect their phones
+//   node --import tsx mobile/tests/emulator/instance.mjs sign-out       sign them out everywhere
 import { createClient } from "@libsql/client";
 import { disconnectPhone, listPhones } from "../../../src/app-api/device.js";
 import { stmt } from "../../../src/db/port.js";
@@ -13,6 +14,7 @@ import { createEvent } from "../../../src/events/event.js";
 import { go } from "../../../src/following/going.js";
 import { SAVED } from "../../../src/following/saved.js";
 import { followedEvent } from "../../../src/following/whats-on.js";
+import { revokeAllSessions } from "../../../src/people/session.js";
 
 const [what, day] = process.argv.slice(2);
 const client = createClient({ url: process.env.DATABASE_URL });
@@ -54,6 +56,9 @@ switch (what) {
   case "disconnect":
     for (const phone of await listPhones(storage, person.id, now))
       await disconnectPhone(storage, person.id, phone.id);
+    break;
+  case "sign-out":
+    await revokeAllSessions(storage, person.id, now);
     break;
   default:
     throw new Error(`no such thing to do: ${what}`);
