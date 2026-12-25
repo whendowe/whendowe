@@ -586,7 +586,7 @@ export function registerShareRoutes(app: Hono<AppEnv>, deps: ShareRouteDeps): vo
         q,
         token,
         { kind: "claim", access },
-        html`<div class="notice stack"><p><strong>Thanks — your answer is saved.</strong> This phone remembers you're ${claimedName(access)}.</p>
+        html`<div class="notice stack"><p><strong>Thanks — your answer is saved.</strong> This browser remembers you're ${claimedName(access)}.</p>
 <p><label>To change it from anywhere else, keep this link — it's yours, so don't share it:<br />
 <input readonly value="${keepLink(deps, token, claimedNow)}" class="wide" /></label></p></div>`,
         undefined,
