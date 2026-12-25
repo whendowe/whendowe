@@ -75,6 +75,18 @@ test.describe("event form", () => {
 });
 
 test.describe("poll form", () => {
+  test("nothing after 2200 can be picked: the server takes no later year", async ({ page }) => {
+    await page.clock.setFixedTime(new Date("2200-12-24T10:00:00+01:00"));
+    await page.goto(new URL("./.pages/poll-new.html", import.meta.url).href);
+    await expect(page.getByRole("button", { name: "Next month" })).toBeDisabled();
+    await expect(day(page, "Thu 1 Jan")).toBeDisabled();
+    const again = page.getByRole("button", { name: "Same again, +1 week" });
+    await day(page, "Wed 24 Dec").click();
+    await again.click();
+    expect(await value(page, "start_1")).toBe("2200-12-31T19:00");
+    await expect(again).toBeDisabled();
+  });
+
   test("times: two on one Friday, and asking which to remove", async ({ page }) => {
     const errors = await open(page, "poll-new");
     await picker(page).getByLabel("Starts").fill("18:00");

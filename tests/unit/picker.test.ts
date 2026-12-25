@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from "vitest";
+import { eventFieldsSchema } from "../../src/events/event.js";
+import { FIRST_YEAR, inRange, LAST_YEAR } from "../../src/events/range.js";
 import { GOOGLE_BUSY_UNAVAILABLE } from "../../src/people/capability.js";
 import { pickerAssets } from "../../src/web/picker.js";
 import { loadPicker, type Pick, type Poll } from "../property/picker-script.js";
@@ -57,6 +59,41 @@ describe("monthGrid: whole Monday-to-Sunday weeks", () => {
     expect(picker.isoWeek("2027-01-03")).toBe(53);
     expect(picker.isoWeek("2027-01-04")).toBe(1);
     expect(picker.isoWeek("2024-12-30")).toBe(1);
+  });
+});
+
+describe("the days it offers are those the server takes", () => {
+  const timed = (start: string, end: string) =>
+    eventFieldsSchema.safeParse({
+      title: "Session",
+      description: "",
+      location: "",
+      tzid: "Europe/Prague",
+      allDay: false,
+      startLocal: start,
+      endLocal: end,
+    }).success;
+
+  // Found by the nightly soak (2026-12-25), as shrunk: the poll picker wrote a day in 2201.
+  it("1 January 2201, on the calendar's last week of 2200, is not offered", () => {
+    const lastWeek = picker.monthGrid(LAST_YEAR, 11).at(-1);
+    expect(lastWeek?.days.filter((d) => picker.offered(d.key)).map((d) => d.key)).toEqual([
+      "2200-12-29",
+      "2200-12-30",
+      "2200-12-31",
+    ]);
+    expect(timed("2201-01-01T00:00", "2201-01-01T00:15")).toBe(false);
+    expect(timed("2200-12-31T23:59", "2201-01-01T00:14")).toBe(true);
+  });
+
+  it("every day around the first and last of those years, as the server has it", () => {
+    for (const year of [FIRST_YEAR - 1, FIRST_YEAR, LAST_YEAR, LAST_YEAR + 1]) {
+      for (let month = 0; month < 12; month += 1) {
+        for (const { key } of picker.monthGrid(year, month).flatMap((w) => w.days)) {
+          expect(picker.offered(key), key).toBe(inRange(key));
+        }
+      }
+    }
   });
 });
 

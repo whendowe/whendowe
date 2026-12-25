@@ -108,6 +108,10 @@ const PICKER_SCRIPT = html`<script>
     d.setUTCDate(d.getUTCDate() + 4 - day);
     return Math.ceil(((d - Date.UTC(d.getUTCFullYear(), 0, 1)) / 86400000 + 1) / 7);
   }
+  /* The first and last day the server takes (src/events/range.ts): no other is offered. */
+  var FIRST_DAY = "1900-01-01";
+  var LAST_DAY = "2200-12-31";
+  function offered(k) { return k >= FIRST_DAY && k <= LAST_DAY; }
   /** A month in whole Monday-to-Sunday weeks, borrowing days from its neighbours. */
   function monthGrid(year, month) {
     var first = isoDate(new Date(Date.UTC(year, month, 1)));
@@ -302,7 +306,7 @@ const PICKER_SCRIPT = html`<script>
   }
 
   globalThis.WhenDoWePicker = {
-    monthGrid: monthGrid, isoWeek: isoWeek, toFields: toFields, fromFields: fromFields,
+    offered: offered, monthGrid: monthGrid, isoWeek: isoWeek, toFields: toFields, fromFields: fromFields,
     summary: summary, dayLabel: dayLabel, lengthLabel: lengthLabel,
     pollRows: pollRows, pollFromRows: pollFromRows,
     spreadBusy: spreadBusy, clash: clash, busyText: busyText, busyDays: busyDays,
@@ -393,6 +397,8 @@ const PICKER_SCRIPT = html`<script>
       title.textContent = monthFmt.format(new Date(Date.UTC(view.year, view.month, 1)));
       grid.textContent = "";
       var weeks = monthGrid(view.year, view.month);
+      prev.disabled = weeks[0].days[0].key <= FIRST_DAY;
+      next.disabled = weeks[weeks.length - 1].days[6].key >= LAST_DAY;
       busy.load(weeks[0].days[0].key, weeks[weeks.length - 1].days[6].key);
       var busyOn = busy.days();
       note.textContent = busy.note();
@@ -406,6 +412,7 @@ const PICKER_SCRIPT = html`<script>
           var b = el("button", cls, String(parseDate(d.key).getUTCDate()));
           b.type = "button";
           b.setAttribute("aria-label", dayLabel(d.key));
+          b.disabled = !offered(d.key);
           paint(d.key, b);
           var spans = busyOn[d.key] || [];
           if (spans.length > 0) {
@@ -614,6 +621,7 @@ const PICKER_SCRIPT = html`<script>
     function options() { return poll.kind === DAYS ? sortDays(poll.days) : sortTimes(poll); }
     function startOf(t) { return t.own === null ? poll.start : t.own; }
     function endOf(t) { return fromMin(toMin(startOf(t)) + poll.length); }
+    function weekOn(o) { return addDays(poll.kind === DAYS ? o.to : o.date, 7); }
     function canAdd() { full = options().length >= max; return !full; }
     /**
      * The same option twice is one option: the server refuses a poll that repeats one.
@@ -687,7 +695,7 @@ const PICKER_SCRIPT = html`<script>
     again.addEventListener("click", function () {
       var opts = options();
       var last = opts[opts.length - 1];
-      if (!last || !canAdd()) { render(); return; }
+      if (!last || !offered(weekOn(last)) || !canAdd()) { render(); return; }
       var moved;
       if (poll.kind === DAYS) {
         moved = { from: addDays(last.from, 7), to: addDays(last.to, 7) };
@@ -731,7 +739,7 @@ const PICKER_SCRIPT = html`<script>
     function renderList() {
       var opts = options();
       count.textContent = opts.length === 1 ? "1 time" : opts.length + " times";
-      again.disabled = opts.length === 0;
+      again.disabled = opts.length === 0 || !offered(weekOn(opts[opts.length - 1]));
       list.textContent = "";
       if (opts.length === 0) {
         list.append(el("li", "wd-empty", poll.kind === DAYS ? "No stretches yet. Tap a first day, then a last day." : "No days picked yet. Tap days on the calendar."));
