@@ -99,6 +99,7 @@ it("cancelled, each link says so with the time it was, and offers nothing to add
     `<p class="decided"><strong>Cancelled:</strong> <a href="${f.event}">${TIME}</a> · Café &amp; Lisboa</p>`,
   );
   expect(own).not.toContain("In calendars");
+  expect(own).not.toContain("once the answers are in");
 
   // Restored, it is decided again, and can be added.
   expect((await f.act("restore")).status).toBe(303);
