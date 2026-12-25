@@ -132,9 +132,13 @@ export const STYLE = html`<style>
   .one, .needs ul { list-style: none; padding: 0; margin: 0; }
   .one > li, .needs li { padding: 10px 0; border-bottom: 1px solid var(--line); line-height: 24px; }
   .one > li.opt { border-bottom-style: dashed; }
-  .one > li.on.clash { opacity: .5; }
+  /* Dimmed by its colours, not faded: what it clashes with is said here, and still has to be read. */
+  .one > li.on.clash, .one > li.on.clash a, .one > li.on.clash button { color: var(--muted); }
+  .one > li.on.clash button { border-color: var(--line); }
+  .one > li.on.clash .when { font-weight: 400; }
   .one > li.on .when::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--fc);
     margin-right: 6px; vertical-align: 1px; }
+  .one > li.on.clash .when::before { opacity: .5; }
   .one .when { font-variant-numeric: tabular-nums; font-weight: 600; margin-right: .5rem; }
   .one .letter { display: inline-grid; place-items: center; box-sizing: border-box; width: 24px; height: 24px; margin-right: 8px;
     border: 2px solid var(--fg); border-radius: 7px; background: color-mix(in srgb, var(--fg) 16%, var(--paper));
