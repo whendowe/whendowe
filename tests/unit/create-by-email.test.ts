@@ -208,3 +208,13 @@ it("home starts with Ask when, the event form a quieter link, with no group need
   // The poll form is retired from home; its route stays for links already out.
   expect(text).not.toContain(`href="${POLLS_PATH}/new"`);
 });
+
+it("says that creating an event emails nobody, as it doesn't", async () => {
+  const b = await browser();
+  await addAccount(b, "ann@example.org");
+  const form = await (await b.request(`${EVENTS_PATH}/new`)).text();
+  expect(form).toContain("Creating it emails nobody");
+  const sent = b.sent.length;
+  await create(b, EVENTS_PATH, { ...NIGHT, pc_0: "e:bob@example.org", pt_0: "view", pv_0: "FULL" });
+  expect(b.sent.length).toBe(sent);
+});

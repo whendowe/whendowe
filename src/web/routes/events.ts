@@ -811,7 +811,9 @@ async function invitees(
 }
 
 const leadAlone = (noMail: boolean) =>
-  `Who is it for? They can answer from ${noMail ? "a link you copy for them" : "an emailed link"}, with no account.`;
+  noMail
+    ? "Who is it for? They can answer from a link you copy for them, with no account."
+    : "Who is it for? Creating it emails nobody: from its page you can email everyone a link to answer, with no account.";
 const leadFor = (m: GroupMembership) =>
   `Everyone in ${m.group.name} takes part, on their usual terms. Add anyone else here.`;
 const pollAlone = (noMail: boolean) =>
