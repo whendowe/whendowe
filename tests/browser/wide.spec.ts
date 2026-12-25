@@ -224,6 +224,35 @@ test("a guest's page is one column, its calendar with letters alone", async ({ p
 test.describe("without JavaScript (DESIGN rc15)", () => {
   test.use({ javaScriptEnabled: false });
 
+  for (const name of ["event", "event-guest"]) {
+    test(`${name}: the event beside its people, its notes beside its history`, async ({ page }) => {
+      const parts = page.locator(".wd-two > div");
+      for (const width of WIDE) {
+        await open(page, name, width);
+        await expect(parts).toHaveCount(4);
+        await expect(parts.nth(0)).toContainText("Are you coming?");
+        await expect(parts.nth(1)).toContainText("Taking part");
+        await expect(parts.nth(2)).toContainText("Notes");
+        await expect(parts.nth(3)).toContainText("History");
+        const [event, people] = [
+          box.parse(await parts.nth(0).boundingBox()),
+          box.parse(await parts.nth(1).boundingBox()),
+        ];
+        expect(people.x).toBeGreaterThan(event.x + event.width);
+        expect(people.y).toBe(event.y);
+        await inOrder(page, ".wd-two > div");
+        await fits(page);
+      }
+      for (const width of NARROW) {
+        await open(page, name, width);
+        const left = [];
+        for (const part of await parts.all()) left.push(box.parse(await part.boundingBox()).x);
+        expect(new Set(left).size).toBe(1);
+        await inOrder(page, ".wd-two > div");
+      }
+    });
+  }
+
   test("Ask's week and the names on the days need no script", async ({ page }) => {
     await open(page, "ask-hours", 1180);
     await expect(page.getByRole("button", { name: "Add 2026-11-02 12:00" })).toBeVisible();
