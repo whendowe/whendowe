@@ -21,7 +21,7 @@ import { addAccount, type Browser, browser, home, post } from "../property/one-b
 // their own tier, opt-outs dropped, the signed-in given a link.
 
 const NOW = "2101-12-01T09:00:00.000Z";
-const result = (b: Browser) => b.sent.filter((m) => m.subject.startsWith("Agreed:"));
+const result = (b: Browser) => b.sent.filter((m) => m.subject.startsWith("Decided:"));
 
 async function poll(b: Browser, names: readonly string[] = ["lea", "cat"]) {
   await addAccount(b, "mara@example.org");
@@ -102,7 +102,7 @@ it("the organizer's main button chooses the leader; it waits with Undo, then eve
       .sort(),
   ).toEqual(["cat@example.org", "lea@example.org", "mara@example.org"]);
   const lea = result(b).find((m) => m.to === "lea@example.org");
-  expect(lea?.subject).toBe('Agreed: "Pizza"');
+  expect(lea?.subject).toBe('Decided: "Pizza"');
   expect(lea?.text).toMatch(
     /^Guest \d+ chose Sat 17 Dec, 19:00–21:00 for "Pizza"\.\n\n- Pizza, Sat 17 Dec, 19:00–21:00, Ann's <flat>\n/,
   );
@@ -222,7 +222,7 @@ it("the result drops opt-outs through the app's seam, is at each reader's tier, 
   const e = await browser({
     now: () => NOW,
     mailFails: (m) => {
-      if (!m.subject.startsWith("Agreed:")) return null;
+      if (!m.subject.startsWith("Decided:")) return null;
       tried += 1;
       return new MailCapReachedError({ daily: 1, monthly: 1 });
     },
@@ -284,7 +284,7 @@ it("the runner refuses what it can't act on; one told is a person; a failed send
   const b = await browser({
     now: () => NOW,
     mailFails: (m) =>
-      m.subject.startsWith("Agreed:") && m.to === "cat@example.org" ? new Error("bounced") : null,
+      m.subject.startsWith("Decided:") && m.to === "cat@example.org" ? new Error("bounced") : null,
   });
   const f = await poll(b);
   for (const [threadId, args] of [

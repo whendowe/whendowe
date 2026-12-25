@@ -349,7 +349,7 @@ it("choosing says where the result is, not that it emailed anyone; with mail, as
       expect(h.sent).toEqual([]);
     } else {
       expect(said).toBe("Chosen. Emailed 3 people the result.");
-      expect(h.sent.filter((m) => m.subject.startsWith("Agreed:"))).toHaveLength(3);
+      expect(h.sent.filter((m) => m.subject.startsWith("Decided:"))).toHaveLength(3);
     }
   }
 });
