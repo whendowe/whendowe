@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, test } from "vitest";
-import { parseAddress, placeOf, shortAddress } from "../../src/address";
+import { parseAddress, placeOf, shortAddress, wayTo } from "../../src/address";
 
 describe("the instance's address", () => {
   test.each([
@@ -54,4 +54,14 @@ describe("where a link goes", () => {
   ])("%s: %s", (link, place) => {
     expect(placeOf(link, origin)).toBe(place);
   });
+});
+
+test("a page is opened again when it is the one there, or the last one asked for", () => {
+  const home = "https://w.example/";
+  const save = "https://w.example/save";
+  expect(wayTo(save, { at: home, given: home })).toBe("tell");
+  expect(wayTo(home, { at: home, given: home })).toBe("reload");
+  expect(wayTo(home, { at: home, given: save })).toBe("reload");
+  expect(wayTo(home, { at: save, given: home })).toBe("go");
+  expect(wayTo(home, { at: null, given: home })).toBe("go");
 });

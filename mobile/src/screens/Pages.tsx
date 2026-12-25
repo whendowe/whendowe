@@ -12,7 +12,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { WebView, type WebViewNavigation } from "react-native-webview";
-import { placeOf, shortAddress } from "../address";
+import { placeOf, shortAddress, wayTo } from "../address";
 import { LOOK } from "../share-waiting";
 import { asksForGoogleCalendar, signInNext } from "../sign-in";
 import { useColors } from "../theme";
@@ -79,6 +79,19 @@ export function Pages({
     if (looking !== null) web.current?.injectJavaScript(LOOK);
   }, [looking]);
 
+  /** The address the web view was last given, and the one it is at. */
+  const [given, setGiven] = useState(visit.url);
+  const at = useRef<string | null>(null);
+  const asked = useRef(visit);
+  useEffect(() => {
+    if (asked.current === visit) return;
+    asked.current = visit;
+    const way = wayTo(visit.url, { at: at.current, given });
+    if (way === "tell") setGiven(visit.url);
+    else if (way === "reload") web.current?.reload();
+    else web.current?.injectJavaScript(`location.assign(${JSON.stringify(visit.url)}); true;`);
+  }, [visit, given]);
+
   // A page still loading is waited for: what it runs could be cut off, and the code in it used up.
   const loaded = useRef(false);
   const ran = useRef<object | null>(null);
@@ -121,6 +134,7 @@ export function Pages({
   const stopped = useRef<string | null>(null);
   const moved = (page: WebViewNavigation) => {
     setCanGoBack(page.canGoBack);
+    at.current = page.url;
     if (takeLink(page.url)) return;
     const next = signInNext(page.url, origin);
     if (next === null && placeOf(page.url, origin) !== "outside") {
@@ -146,7 +160,7 @@ export function Pages({
       <WebView<object>
         key={run}
         ref={web}
-        source={{ uri: visit.url }}
+        source={{ uri: given }}
         style={{ backgroundColor: c.paper }}
         // Every link is judged by mayLoad: this list compares only how an address begins.
         originWhitelist={["*"]}
@@ -168,7 +182,10 @@ export function Pages({
         setSupportMultipleWindows={false}
         thirdPartyCookiesEnabled={false}
         setBuiltInZoomControls={false}
-        onRenderProcessGone={() => setRun((n) => n + 1)}
+        onRenderProcessGone={() => {
+          at.current = null;
+          setRun((n) => n + 1);
+        }}
         startInLoadingState
         renderLoading={() => (
           <View style={[StyleSheet.absoluteFill, { backgroundColor: c.paper }]} />
