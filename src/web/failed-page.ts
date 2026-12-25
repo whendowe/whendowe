@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { Context } from "hono";
 import { HTTPException } from "hono/http-exception";
-import { matchedRoutes } from "hono/route";
-import { html, renderPage, type Viewer } from "./layout.js";
+import type { TokenCipher } from "../crypto/tokens.js";
+import { daysAfter, sealFacts } from "../people/problem.js";
+import { type Html, html, PROBLEM_PATH, renderPage, type Viewer } from "./layout.js";
+import { pagePattern } from "./page-pattern.js";
 import { type AppEnv, viewerOf } from "./session.js";
 
 // A page that failed (DESIGN §10 *Report a problem*, rc77 B1): a page that says so with a short
@@ -18,16 +20,6 @@ export function problemCode(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(8));
   const letters = [...bytes].map((b) => LETTERS.charAt(b % LETTERS.length)).join("");
   return `${letters.slice(0, 4)}-${letters.slice(4)}`;
-}
-
-/** The address as the routes write it, "/event/:id": the last match that is a page, not a "*". */
-export function pagePattern(c: Context): string {
-  return (
-    matchedRoutes(c)
-      .map((r) => r.path)
-      .filter((path) => !path.includes("*"))
-      .at(-1) ?? "no page"
-  );
 }
 
 /**
@@ -85,12 +77,35 @@ export interface FailedPageOptions {
   readonly now: () => string;
   readonly version?: string | undefined;
   readonly log?: (line: string) => void;
+  /** Report this problem (B2); absent on an app without sign-in, which keeps no reports. */
+  readonly report?: { readonly cipher?: TokenCipher | undefined };
+}
+
+/**
+ * Report this problem: what the report needs, sealed into the form, so that nothing is stored
+ * unless it is sent. With no key only the code goes, and only someone signed in can report.
+ */
+async function reportForm(
+  line: FailedLine,
+  viewer: Viewer | null,
+  report: FailedPageOptions["report"],
+): Promise<Html | string> {
+  if (report === undefined || (report.cipher === undefined && viewer === null)) return "";
+  const facts = { page: line.page, at: line.at, code: line.code, version: line.version };
+  const field =
+    report.cipher === undefined
+      ? html`<input type="hidden" name="code" value="${line.code}" />`
+      : html`<input type="hidden" name="details" value="${await sealFacts(report.cipher, {
+          facts: { ...facts, browser: "not known", calendar: null },
+          until: daysAfter(line.at, 1),
+        })}" />`;
+  return html`<form method="post" action="${PROBLEM_PATH}">${field}<button type="submit">Report this problem</button></form>`;
 }
 
 /** Hono's onError: every error no route answered itself. */
 export function failedPage(options: FailedPageOptions) {
   const log = options.log ?? ((line: string) => console.error(line));
-  return (error: Error, c: Context<AppEnv>): Response => {
+  return async (error: Error, c: Context<AppEnv>): Promise<Response> => {
     // A refusal a middleware made on purpose (a body too large) is an answer, not a failure.
     if (error instanceof HTTPException) return error.getResponse();
     const code = problemCode();
@@ -109,6 +124,7 @@ export function failedPage(options: FailedPageOptions) {
     c.header("Cache-Control", "private, no-store");
     c.header("Referrer-Policy", "no-referrer");
     if (!wantsPage(c)) return c.text(`Something went wrong (${code})`, 500);
+    const viewer = viewerIfKnown(c);
     const reading = c.req.method === "GET" || c.req.method === "HEAD";
     return c.html(
       renderPage(
@@ -121,8 +137,9 @@ ${
     : html`<p>What you sent may not have been saved. Look before you send it again.</p>
 <p><a href="/">Go to the start page</a></p>`
 }
+${await reportForm(line, viewer, options.report).catch(() => "")}
 <p class="muted">If it keeps happening, tell whoever runs this WhenDoWe. This code helps them find it: <strong>${code}</strong></p>`,
-        viewerIfKnown(c),
+        viewer,
       ),
       500,
     );
