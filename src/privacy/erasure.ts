@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { z } from "zod";
-import { disconnectAllStatements } from "../app-api/device.js";
+import { disconnectAllStatement } from "../app-api/device.js";
 import { dropSignInStatement } from "../app-api/sign-in.js";
 import type { SqlStatement, StoragePort } from "../db/port.js";
 import { transitionStatements } from "../events/event.js";
@@ -389,8 +389,9 @@ export async function eraseAccount(
     { sql: "DELETE FROM directory_curator WHERE person_id = ?", params: [p] },
     { sql: "UPDATE directory_listing SET organizer_id = NULL WHERE organizer_id = ?", params: [p] },
     { sql: "UPDATE directory_log SET actor_id = NULL WHERE actor_id = ?", params: [p] },
-    // rc74: their phones, and what each added.
-    ...disconnectAllStatements(p),
+    // rc74: their phones, and what those added.
+    disconnectAllStatement(p),
+    { sql: "DELETE FROM app_entry WHERE person_id = ?", params: [p] },
     dropSignInStatement(p),
     // rc61: what they saved from pages, theirs alone.
     { sql: "DELETE FROM saved_event WHERE person_id = ?", params: [p] },
@@ -494,7 +495,7 @@ export async function requestDeletion(
     },
     // rc74: its phones too, for the same reason; keeping the account, they are connected again.
     // And a code that would still sign the app in.
-    ...disconnectAllStatements(personId),
+    disconnectAllStatement(personId),
     dropSignInStatement(personId),
   ]);
   const day = await pendingDeletion(storage, personId);

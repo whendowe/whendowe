@@ -338,14 +338,22 @@ export async function exportPerson(storage: StoragePort, personId: string, now: 
         [personId],
       )
     ).map((e) => ({ ...e, all_day: e.all_day === 1 })),
-    // rc74: the phones you connected, never their keys; what they added is among the saved
-    // events above, or an event of yours since.
+    // rc74: the phones you connected, never their keys. What they added is among the saved events
+    // above, or an event of yours since; of each, a random id and a day are kept.
     phones_connected: (await listPhones(storage, personId, now)).map((p) => ({
       name: p.name,
       connected_at: p.createdAt,
       last_used: p.usedOn,
-      events_added_on_it: p.added,
     })),
+    entries_your_phones_added: (
+      await all(
+        storage,
+        { id: z.string(), kept_until: z.string() },
+        `SELECT entry_id AS id, keep_until AS kept_until FROM app_entry
+         WHERE person_id = ? ORDER BY keep_until, entry_id`,
+        [personId],
+      )
+    ).map((e) => ({ ...e })),
     // rc71: the instance's directory — the calendars you added as their organizer, what you
     // asked for that still waits (a suggestion for a curator, or a code to be found), whether
     // you're named a curator, and the calendars you left out of your Around here. Never the
