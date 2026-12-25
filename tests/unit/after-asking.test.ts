@@ -165,29 +165,32 @@ it("while a choice waits its minute, the organizer's home says so in place of ch
   expect((await home(b)).text).not.toContain("Choosing");
 });
 
-it("home shows an option that waits for you past its 14 days, under them, until it is answered", async () => {
+it("home shows an option past its 14 days under its month, whether or not it waits for you (rc76)", async () => {
   const b = await browser({ now: () => NOW });
   const f = await ask(b, ["lea", "cat"]);
-  // Mara's own yes is in for both: the far one doesn't wait for her.
   const list = (text: string) =>
     text.slice(text.indexOf('data-view="list"'), text.indexOf('data-view="calendar"'));
   const letters = (text: string) =>
     [...list(text).matchAll(/<li class="opt">.*?<span class="letter">(\w)<\/span>/g)].map(
       (m) => m[1],
     );
-  expect(letters((await home(b)).text)).toEqual(["A"]);
+  // Mara's own yes is in for both: the far one doesn't wait for her.
+  expect(letters((await home(b)).text)).toEqual(["A", "B"]);
   const lea = b.another();
   await addAccount(lea, "lea@example.org");
   const text = (await home(lea)).text;
   expect(letters(text)).toEqual(["A", "B"]);
-  expect(list(text)).toMatch(/<span class="n">10<\/span>[\s\S]*<span class="n">18<\/span>/);
+  expect(list(text)).toMatch(/<span class="n">10<\/span>[\s\S]*<span class="when">\w+ 18 /);
+  expect(list(text)).toContain("· not answered");
   await castVote(b.storage, await f.access(f.people[0] ?? ""), {
     planId: f.b,
     answer: "no",
     now: NOW,
     arrival: SIGNED_IN,
   });
-  expect(letters((await home(lea)).text)).toEqual(["A"]);
+  const answered = list((await home(lea)).text);
+  expect(letters((await home(lea)).text)).toEqual(["A", "B"]);
+  expect(answered.slice(answered.indexOf(" 18 "))).toContain("· you: no");
 });
 
 // --- A guest --------------------------------------------------------------------------------
