@@ -2002,7 +2002,7 @@ export async function sendResultMail(
     try {
       await deps.mail.send({
         to: first.email,
-        subject: `Agreed: "${thread}"`,
+        subject: `Decided: "${thread}"`,
         cause: {
           kind: "from",
           senderId: access.personId,
