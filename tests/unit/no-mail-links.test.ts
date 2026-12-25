@@ -527,10 +527,10 @@ it("no page promises an email: the new-event and poll forms, and a yes that agre
   for (const noMail of [true, false]) {
     const h = await harness(noMail);
     const { mara } = await eventWithAnn(h);
-    const lead = noMail ? "a link you copy for them" : "an emailed link";
-    expect(await text(h, `${EVENTS_PATH}/new`, mara)).toContain(
-      `They can answer from ${lead}, with no account.`,
-    );
+    const lead = noMail
+      ? "They can answer from a link you copy for them, with no account."
+      : "Creating it emails nobody: from its page you can email everyone a link to answer, with no account.";
+    expect(await text(h, `${EVENTS_PATH}/new`, mara)).toContain(lead);
     expect(await text(h, "/polls/new", mara)).toContain(
       `they answer from ${lead}, no account needed`,
     );
