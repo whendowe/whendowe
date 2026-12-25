@@ -25,37 +25,36 @@ const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
 /** Whether the app has been opened, and should be there: in front or behind. */
 let running = false;
-/** Android's own record of what crashed since the log was cleared: empty when nothing did. */
-const crashes = () =>
-  adb("logcat", "-b", "crash", "-d")
-    .replace(/^-+ beginning of .*$/gm, "")
-    .trim();
+/**
+ * Android's own record of the app's crashes since the log was cleared: empty when there were none.
+ * Others crash too, uiautomator among them, and are only in the whole log. A record is the lines of
+ * one process, its own or, for native code, the one that reports on it, and it names the app.
+ */
+function crashes() {
+  const byProcess = new Map();
+  for (const line of adb("logcat", "-b", "crash", "-d", "-v", "threadtime").split("\n")) {
+    const pid = /^\S+ \S+ +(\d+) /.exec(line)?.[1];
+    if (pid !== undefined) byProcess.set(pid, [...(byProcess.get(pid) ?? []), line]);
+  }
+  return [...byProcess.values()]
+    .map((lines) => lines.join("\n"))
+    .filter((record) => record.includes(APP))
+    .join("\n");
+}
 /** Fail at once, saying why, when the app has died, whether or not Android started it again. */
 function mustLive() {
   if (!running) return;
   // pidof answers 1 for none, which adb passes on.
   const pid = phone(`pidof ${APP} || true`).trim();
   const crashed = crashes();
-  if (pid !== "" && !crashed.includes(APP)) return;
+  if (pid !== "" && crashed === "") return;
   running = false;
-  throw new Error(`the app died:\n${crashed || "(nothing in the crash log)"}\n${appLog()}`);
+  throw new Error(`the app died:\n${appLog() || "(nothing in the log)"}`);
 }
-/** What the app and Android's runtime said of it, from all that was logged. */
+/** What the app's own code logged, and its crashes. */
 const appLog = () =>
-  adb(
-    "logcat",
-    "-d",
-    "-v",
-    "time",
-    "-s",
-    "ReactNativeJS:V",
-    "ReactNative:W",
-    "AndroidRuntime:E",
-    "libc:F",
-    "DEBUG:F",
-  )
-    .split("\n")
-    .slice(-200)
+  [adb("logcat", "-d", "-v", "time", "-s", "ReactNativeJS:V", "ReactNative:W"), crashes()]
+    .map((text) => text.trim().split("\n").slice(-200).join("\n"))
     .join("\n");
 
 let shot = 0;
@@ -65,12 +64,15 @@ function screenshot(name) {
   writeFileSync(path.join(shots, `${String(shot).padStart(2, "0")}-${name}.png`), png);
 }
 
+/** The last description of the screen, for when something isn't in it. */
+let lastXml = "";
 /** What is on the screen: every node's words and middle. Empty while the screen is moving. */
 function nodes() {
   let xml;
   try {
     phone("rm -f /sdcard/ui.xml; uiautomator dump /sdcard/ui.xml");
     xml = phone("cat /sdcard/ui.xml");
+    lastXml = xml;
   } catch {
     return [];
   }
@@ -96,15 +98,55 @@ const says = (what) => (node) =>
   node.drawn && node.words.some((w) => (typeof what === "string" ? w === what : what.test(w)));
 const isKind = (kind) => (node) => node.drawn && node.kind === kind;
 
+/** Whether the phone is set to dark, for putting it back. */
+let night = "no";
+/**
+ * Have the web view describe its page anew. What uiautomator reads is a description that the web
+ * view keeps while it is being asked, and now and then one stops part of the way down the page and
+ * stays so. It is dropped once nobody has asked for some seconds; leaving the app and coming back,
+ * and at the second try drawing the page in the other colours, has all of it looked at again. The
+ * page itself is not loaded again, and nothing in it is touched.
+ */
+async function describeAnew(time) {
+  phone("input keyevent KEYCODE_HOME");
+  await sleep(8000);
+  phone(`am start -W -n ${APP}/.MainActivity`);
+  if (time > 1) {
+    phone(`cmd uimode night ${night === "no" ? "yes" : "no"}`);
+    await sleep(1000);
+    phone(`cmd uimode night ${night}`);
+  }
+  await sleep(1000);
+}
+/** How long to look at a web page before that, and between one time and the next. */
+const ANEW_AFTER_MS = 15_000;
+/** With less of the wait left than this, it isn't begun: there must be time to look after it. */
+const ANEW_TAKES_MS = 15_000;
+
 async function see(what, { match = says(what), seconds = 60, scroll = false } = {}) {
   const until = Date.now() + seconds * 1000;
   let last = [];
   let looks = 0;
+  let anew = 0;
+  let since = Date.now();
   while (Date.now() < until) {
     mustLive();
     last = nodes();
     const found = last.find(match);
-    if (found !== undefined) return found;
+    if (found !== undefined) {
+      if (anew > 0) console.log(`note: ${what} was there after the page was described anew`);
+      return found;
+    }
+    // Within the same wait, and only for a web page: what isn't on it is still not found.
+    const now = Date.now();
+    const due = now - since > ANEW_AFTER_MS && until - now > ANEW_TAKES_MS;
+    if (due && last.some(isKind("android.webkit.WebView"))) {
+      anew += 1;
+      console.log(`note: no ${what} on the web page so far; having it described anew (${anew})`);
+      await describeAnew(anew);
+      since = Date.now();
+      continue;
+    }
     // Down the screen for a while, then back up it: what is looked for may be either way.
     if (scroll) {
       const down = Math.floor(looks / 6) % 2 === 0;
@@ -114,8 +156,10 @@ async function see(what, { match = says(what), seconds = 60, scroll = false } = 
     await sleep(1000);
   }
   screenshot("not-found");
+  writeFileSync(path.join(shots, "not-found.xml"), lastXml);
   const words = last.flatMap((n) => n.words).filter((w) => w !== "");
-  throw new Error(`never saw ${what}. On the screen: ${JSON.stringify(words)}`);
+  const times = anew === 0 ? "" : ` (the page was described anew ${anew} times)`;
+  throw new Error(`never saw ${what}${times}. On the screen: ${JSON.stringify(words)}`);
 }
 async function tap(what, options) {
   const { x, y } = await see(what, options);
@@ -431,7 +475,11 @@ try {
     close();
     await open();
     await sleep(3000);
-    must(!nodes().some(says("Autumn concert")), "it is not opened a second time");
+    // By the page's title, which is there however little of the page is described.
+    const pages = (node) => isKind("android.webkit.WebView")(node) && says(/WhenDoWe/)(node);
+    const { words } = await see("a page of the instance's", { match: pages, seconds: 90 });
+    console.log(words);
+    must(!words.some((w) => w.startsWith("Save to")), "it is not opened a second time");
     must(website("saved") === savedBefore, "and nothing was saved");
     await tap("App settings", { seconds: 60 });
   }
@@ -445,6 +493,7 @@ try {
   await tap("App settings", { seconds: 120 });
   await see(still, { scroll: true });
   must(ours().length === 1, "after a restart it is the same calendar, and no second one");
+  night = "yes";
   phone("cmd uimode night yes");
   await sleep(3000);
   screenshot("settings-dark");
