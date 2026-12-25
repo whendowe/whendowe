@@ -39,6 +39,9 @@ phone's own calendars when the app that made them goes, and the next install doe
   page answers with the app's own link, which the web view hands over instead of opening.
 - `src/contract.ts` is a copy of the server's `src/app-api/contract.ts` until that is on this
   branch; `tests/unit/contract.test.ts` then holds the two to be the same.
+- `src/share.ts` takes a link and a title out of what another app shares, and opens the instance's
+  save form with them. Sharing saves nothing by itself. Signed out, `src/share-waiting.ts` keeps it for
+  up to an hour, in memory, and opens the form after signing in.
 - What is kept: `kept.json` and `memory.json` in the app's own storage, and the calendar's key in
   Android's protected storage (`src/keep.ts`).
 - `src/screens/` are the app's own three screens. Everything else is the website.
@@ -59,6 +62,7 @@ Firebase or Google Play services. No package runs an install script (`.npmrc`).
 | `expo-file-system` | The two small files the app keeps; `expo` brings it anyway |
 | `expo-constants` | The build's own name, id and version; `expo` brings it anyway |
 | `expo-font` | Puts the headlines' font in the app; `expo` brings it anyway |
+| `expo-sharing` | Puts the app in the share menu, and reads what was shared |
 | `expo-splash-screen` | The icon while the app starts, in place of Expo's |
 | `expo-crypto` | Random bytes and SHA-256 for connecting (PKCE), and ids |
 | `expo-secure-store` | Keeps the calendar's key, encrypted by Android |
