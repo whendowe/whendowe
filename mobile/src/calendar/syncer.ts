@@ -52,7 +52,6 @@ export async function syncOnce(): Promise<Outcome> {
     const done = await sync({
       home: instance,
       account: connection.account,
-      connection: connection.id,
       now: Date.now,
       phoneZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       makeId: randomUUID,

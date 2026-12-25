@@ -17,16 +17,17 @@ const added = z.object({
     .nullable(),
   /** Whether it may be sent: `ask` until the person has said so, for the account there is now. */
   send: z.enum(["yes", "ask", "no"]),
-  /** Done with: neither sent again nor removed. It is over, or an earlier connection's. */
+  /** Done with: neither sent again nor removed. It is over, or another account's. */
   done: z.boolean(),
 });
 export type Added = z.infer<typeof added>;
 
 export const memorySchema = z.object({
-  /** Whose events these are: the instance and what it calls the account (contract.ts). */
+  /**
+   * Whose all of this is: the instance and what it calls the account (contract.ts), the same
+   * when the phone is connected to it again.
+   */
   account: z.string(),
-  /** This connecting of the phone: the instance knows only what was sent since. */
-  connection: z.string(),
   /** Entries of the instance's events, by key (convert.ts keyOf): Android's id for each. */
   shown: z.record(z.string(), z.string()),
   /** Keys whose entry the app is about to remove: when it's missing, nobody hid it. */
@@ -40,8 +41,8 @@ export const memorySchema = z.object({
 });
 export type Memory = z.infer<typeof memorySchema>;
 
-export function newMemory(account: string, connection: string): Memory {
-  return { account, connection, shown: {}, leaving: [], making: {}, hidden: [], added: {} };
+export function newMemory(account: string): Memory {
+  return { account, shown: {}, leaving: [], making: {}, hidden: [], added: {} };
 }
 
 function without<T>(from: Readonly<Record<string, T>>, key: string): Record<string, T> {
@@ -106,7 +107,6 @@ export function sameMemory(a: Memory, b: Memory): boolean {
   const said = (m: Memory) =>
     JSON.stringify([
       m.account,
-      m.connection,
       ...[m.shown, m.making, m.added].map((r) => Object.entries(r).sort(byName)),
       ...[m.leaving, m.hidden].map((keys) => [...keys].sort()),
     ]);

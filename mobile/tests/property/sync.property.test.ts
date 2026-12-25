@@ -2,7 +2,12 @@
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { test } from "vitest";
-import type { AddedEvent, AppEvent, SavedResult } from "../../src/contract";
+import {
+  type AddedEvent,
+  type AppEvent,
+  entryIdSchema,
+  type SavedResult,
+} from "../../src/contract";
 import {
   addedOf,
   type Details,
@@ -22,12 +27,12 @@ import { propertySettings } from "./budget";
 
 // DESIGN §10 rc74: the sync, run through any order of events coming, changing (their dates too)
 // and going, time passing, people adding, changing and deleting entries, going to what they
-// saved, syncs that fail half-way or are cut off, syncs run twice, the phone being connected
-// again, and another account being connected. Held throughout:
+// saved, syncs that fail half-way or are cut off, syncs run twice, and another account being
+// connected, or the first one again. Held throughout:
 //   - no date of an event ever has a second entry;
 //   - an entry someone added is only ever removed once the instance has had it, and no longer
 //     lists it, and never for being over;
-//   - what an earlier connection saved is not sent again;
+//   - what another account saved is neither sent nor removed;
 //   - what was added under one account is not sent to another until the person has said so;
 //   - an entry deleted on the phone doesn't come back while its event has that date.
 // And once the failures stop, two syncs settle it: the third writes nothing.
@@ -41,16 +46,16 @@ function must(holds: boolean, what: string): asserts holds {
   if (!holds) throw new Error(what);
 }
 
-/** One account on the instance, as contract.ts describes it, and the phone connected to it now. */
+/** One account on the instance, as contract.ts describes it. */
 class Account {
   readonly events = new Map<string, AppEvent>();
-  /** What this connection sent: another one starts with none. */
-  had = new Map<string, { event: AddedEvent; stands: boolean }>();
+  readonly had = new Map<string, { event: AddedEvent; stands: boolean }>();
   /** The place of everything it ever had, which names the entry it came from. */
   readonly everHad = new Set<string | null>();
   full = false;
 
   save(now: number, entryId: string, event: AddedEvent): SavedResult {
+    must(entryIdSchema.safeParse(entryId).success, `sent the id ${entryId}, which stops them all`);
     const before = this.had.get(entryId);
     if (before !== undefined && !before.stands) return { entryId, result: "gone" };
     if (Date.parse(`${event.endLocal}Z`) - HOUR <= now)
@@ -74,7 +79,7 @@ const made = (error: unknown) => error instanceof Error && error.message.startsW
 class World {
   now = T0;
   accountId = 0;
-  connection = 0;
+  readonly accounts: Account[] = [];
   account = new Account();
   readonly entries = new Map<string, PhoneEntry>();
   /** Which event's date each entry the app made is for. The app itself is never told. */
@@ -87,7 +92,7 @@ class World {
   readonly away = new Set<string>();
   /** Keys whose entry a person ever deleted. */
   readonly deleted = new Set<string>();
-  /** Places of entries the app knew to be saved when the phone was connected again. */
+  /** Places of entries another account had saved, as far as the app knew. */
   readonly settled = new Set<string>();
   /** Places of entries that were there, not known to be saved, when another account came. */
   readonly unasked = new Set<string>();
@@ -136,21 +141,27 @@ class World {
     return [...this.entries.values()].filter((e) => !this.madeFor.has(e.id));
   }
 
-  connectAgain(): void {
-    const m = this.memory();
-    for (const e of this.others())
-      if ((m?.added[e.id]?.saved ?? null) !== null) this.settled.add(e.place);
-    this.connection += 1;
-    this.account.had = new Map();
-  }
-  connectAnother(): void {
-    const first = this.memory() === null;
-    this.connectAgain();
-    if (!first)
-      for (const e of this.others()) if (!this.settled.has(e.place)) this.unasked.add(e.place);
-    this.accountId += 1;
-    this.account = new Account();
+  /** Connect an account: a new one, or one the phone was connected to before. */
+  connect(next: number): void {
+    if (next === this.accountId) return;
+    this.accounts[this.accountId] = this.account;
+    this.accountId = next;
+    this.account = this.accounts[next] ?? new Account();
     this.away.clear();
+  }
+  /**
+   * The app takes note of another account, as its first sync for it writes its memory: what the one
+   * before left is that one's from here on. A sync that never got so far has changed nothing.
+   */
+  private takeOver(next: string): void {
+    const m = this.memory();
+    if (m === null || m.account === next) return;
+    for (const e of this.others()) {
+      const known = m.added[e.id];
+      if (known !== undefined && known.saved !== null) this.settled.add(e.place);
+      // Only what the account before had no word of: this one is asked about those.
+      else if (!this.settled.has(e.place)) this.unasked.add(e.place);
+    }
   }
   /** The person says whether the account there is now may have what waits. */
   answer(send: "yes" | "no"): void {
@@ -176,24 +187,28 @@ class World {
     return {
       home: HOME,
       account: String(this.accountId),
-      connection: String(this.connection),
       now: () => this.now,
       phoneZone: ZONE,
-      makeId: () => this.id("phone-"),
+      makeId: () => {
+        this.ids += 1;
+        return `00000000-0000-4000-8000-${String(this.ids).padStart(12, "0")}`;
+      },
       instance: {
         events: () =>
           failing(() => ({
             events: [...this.account.events.values()],
             saved: [...this.account.had]
               .filter(([, h]) => h.stands)
-              .map(([entryId]) => ({ entryId })),
+              .map(([entryId]) => ({ entryId }))
+              // Another of the account's phones added this one.
+              .concat({ entryId: "99999999-9999-4999-8999-999999999999" }),
           })),
         save: (entries) =>
           failing(() => {
             this.sent += entries.length;
             return entries.map((e) => {
               const place = e.event.location ?? "";
-              must(!this.settled.has(place), `${place} was saved before, and sent again`);
+              must(!this.settled.has(place), `${place} is another account's, and was sent`);
               must(!this.unasked.has(place), `${place} was sent to another account unasked`);
               return this.account.save(this.now, e.entryId, e.event);
             });
@@ -237,6 +252,7 @@ class World {
         read: async () => this.memory(),
         write: (memory) =>
           failing(() => {
+            this.takeOver(memory.account);
             this.memoryWrites += 1;
             this.memoryText = JSON.stringify(memory);
           }),
@@ -247,7 +263,7 @@ class World {
   private mayRemove(entry: PhoneEntry): void {
     const { place, title } = entry;
     must(this.account.everHad.has(place), `removed ${place}, which this account never had`);
-    must(!this.settled.has(place), `removed ${place}, which an earlier connection saved`);
+    must(!this.settled.has(place), `removed ${place}, which another account saved`);
     const copies = [...this.account.had.values()].filter((h) => h.event.location === place);
     must(!copies.some((h) => h.stands), `removed ${place}, which still stands`);
     const became = [...this.account.events.values()].some(
@@ -317,7 +333,7 @@ function step(tc: hegel.TestCase, w: World): void {
       tc,
       [...w.account.had].filter(([, h]) => h.stands),
     );
-  switch (drawInt(tc, 0, 13)) {
+  switch (drawInt(tc, 0, 12)) {
     case 0: {
       // A new event, or one that was listed before and is again: few ids, so that both are common.
       const id = `e${drawInt(tc, 0, 3)}`;
@@ -384,13 +400,10 @@ function step(tc: hegel.TestCase, w: World): void {
       w.now += drawInt(tc, 1, 40) * DAY_MS;
       break;
     case 11:
-      w.connectAgain();
-      break;
-    case 12:
       w.answer(drawInt(tc, 0, 1) === 0 ? "yes" : "no");
       break;
     default:
-      w.connectAnother();
+      w.connect(drawInt(tc, 0, 2));
   }
   w.account.age(w.now);
   w.forgetAway();

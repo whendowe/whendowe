@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { type AddedEvent, type AppEvent, type EventsResponse, MAX_ENTRIES } from "../contract";
+import {
+  type AddedEvent,
+  type AppEvent,
+  type EventsResponse,
+  entryIdSchema,
+  MAX_ENTRIES,
+} from "../contract";
 import {
   addedOf,
   type Details,
@@ -47,7 +53,6 @@ export interface PlanInput {
   /** The instance's address, for the link of an entry that has no page. */
   readonly home: string;
   readonly account: string;
-  readonly connection: string;
   /** Null when this calendar has never been synced. */
   readonly memory: Memory | null;
   /** The instance's answer, asked for after anything sent before was answered. */
@@ -60,7 +65,7 @@ export interface PlanInput {
   readonly now: number;
   /** The phone's zone, for an entry that names none. */
   readonly phoneZone: string;
-  /** A new id for an entry someone added: random, never used before. */
+  /** A new id for an entry someone added: a random UUID, never used before. */
   readonly makeId: () => string;
 }
 
@@ -86,8 +91,8 @@ function wantedOf(home: string, events: readonly AppEvent[], now: number): Map<s
 }
 
 export function plan(input: PlanInput): Plan {
-  const { home, account, connection, list, entries, now } = input;
-  const was = input.memory ?? newMemory(account, connection);
+  const { home, account, list, entries, now } = input;
+  const was = input.memory ?? newMemory(account);
   const makes: Write[] = [];
   const changes: Write[] = [];
   const removes: Write[] = [];
@@ -161,7 +166,7 @@ export function plan(input: PlanInput): Plan {
 
   const sorted = sortAdded(input, was, added);
   return {
-    memory: { account, connection, shown, leaving, making, hidden, added: sorted.memory },
+    memory: { account, shown, leaving, making, hidden, added: sorted.memory },
     // New entries before old ones go, so that going to a saved event never leaves a gap.
     writes: [...makes, ...changes, ...sorted.sends, ...removes, ...sorted.removes],
   };
@@ -172,7 +177,7 @@ export function plan(input: PlanInput): Plan {
  * never wanted, and one deleted after is saved, which the phone has no say in.
  */
 function sortAdded(input: PlanInput, was: Memory, entries: readonly PhoneEntry[]) {
-  const { account, connection, list, now, phoneZone, makeId } = input;
+  const { account, list, now, phoneZone, makeId } = input;
   const standing = new Set(list.saved.map((s) => s.entryId));
   /** The event it became, listed at the same time under the same name. */
   const wentTo = (e: PhoneEntry) =>
@@ -193,10 +198,17 @@ function sortAdded(input: PlanInput, was: Memory, entries: readonly PhoneEntry[]
       done: false,
     };
     let a = known;
-    // Another account: what was never sent is asked about before this one gets it.
-    if (was.account !== account) a = { ...a, send: "ask", refused: null };
-    // An earlier connection's: this one's list can't say what became of it, so it stays as it is.
-    if (was.connection !== connection && a.saved !== null) a = { ...a, done: true, send: "yes" };
+    if (was.account !== account) {
+      // Another account, and nothing is carried over to it. What the one before saved stays on the
+      // phone as it is; what was never saved is asked about before this one gets it.
+      if (a.saved !== null) a = { ...a, done: true };
+      else a = { ...a, entryId: makeId(), refused: null, send: "ask" };
+    }
+    if (!entryIdSchema.safeParse(a.entryId).success) {
+      // The instance refuses everything sent beside an id it doesn't take, so none is ever sent.
+      if (a.saved !== null) a = { ...a, done: true };
+      else a = { ...a, entryId: makeId() };
+    }
     if (!a.done && a.saved !== null && !standing.has(a.entryId)) {
       // The instance had it and no longer lists it: gone to, removed there, or over. One that is
       // over stays, as it would in any calendar, unless the event it became is there too.

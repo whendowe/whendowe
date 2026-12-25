@@ -289,7 +289,7 @@ describe("its entries", () => {
     };
     const added = { entryId: "p", saved: null, refused: null, send: "yes", done: false } as const;
     const memory = {
-      ...newMemory("a", "c"),
+      ...newMemory("a"),
       shown: { e1: "1" },
       added: {
         "2": { ...added, saved: event },

@@ -8,6 +8,8 @@ import { type PlanInput, plan } from "../../src/sync/plan";
 import { Ended, sync } from "../../src/sync/run";
 
 const HOME = "https://whendowe.example";
+/** An id as the phone makes them. */
+const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const NOW = Date.parse("2026-12-24T12:00:00Z");
 const START = Date.parse("2026-12-30T18:00:00Z");
 const entry: PhoneEntry = {
@@ -122,18 +124,17 @@ describe("the plan", () => {
   const base: PlanInput = {
     home: HOME,
     account: "a",
-    connection: "c1",
     memory: null,
     list: { events: [], saved: [] },
     entries: [],
     now: NOW,
     phoneZone: "UTC",
-    makeId: () => "p1",
+    makeId: () => uuid(2),
   };
   const sent = addedOf(entry, "UTC");
   if (sent === null) throw new Error("the entry can be sent");
-  const saved: Added = { entryId: "p1", saved: sent, refused: null, send: "yes", done: false };
-  const remembering = (more: Partial<Memory>): Memory => ({ ...newMemory("a", "c1"), ...more });
+  const saved: Added = { entryId: uuid(1), saved: sent, refused: null, send: "yes", done: false };
+  const remembering = (more: Partial<Memory>): Memory => ({ ...newMemory("a"), ...more });
 
   test("going to a saved event makes its entry before the added one goes", () => {
     const memory = remembering({ added: { "7": saved } });
@@ -154,17 +155,19 @@ describe("the plan", () => {
     expect(kinds).toEqual(["make", "remove"]);
   });
 
-  test("connected again to the same account: nothing is sent again, and nothing goes", () => {
-    const memory = remembering({ added: { "7": saved }, shown: { e1: "1" } });
-    const entries = [entryFor(event, "1"), entry];
-    const list = { events: [event], saved: [] };
-    expect(plan({ ...base, connection: "c2", memory, list, entries }).writes).toEqual([]);
+  test("an id the instance wouldn't take is never sent: it would stop everything beside it", () => {
+    const odd = { entryId: "p1", saved: null, refused: null, send: "yes", done: false } as const;
+    const memory = remembering({ added: { "7": odd, "8": { ...odd, saved: sent } } });
+    const entries = [entry, { ...entry, id: "8", title: "Changed" }];
+    expect(plan({ ...base, memory, entries }).writes).toEqual([
+      { kind: "send", entries: [{ entryId: uuid(2), event: sent }] },
+    ]);
   });
 
   test("another account: its predecessor's events go, and what was never sent is asked about", () => {
     const unsent = { ...entry, id: "8" };
     const memory = remembering({ added: { "7": saved }, shown: { e1: "1" } });
-    const other = { ...base, account: "b", connection: "c2" };
+    const other = { ...base, account: "b" };
     const entries = [entryFor(event, "1"), entry, unsent];
     const first = plan({ ...other, memory, entries });
     expect(first.writes).toEqual([{ kind: "remove", entry: "1", key: "e1" }]);
@@ -172,7 +175,7 @@ describe("the plan", () => {
     const now = { ...other, entries: [entry, unsent] };
     expect(plan({ ...now, memory: afterAsked(first.memory, "no") }).writes).toEqual([]);
     expect(plan({ ...now, memory: afterAsked(first.memory, "yes") }).writes).toEqual([
-      { kind: "send", entries: [{ entryId: "p1", event: sent }] },
+      { kind: "send", entries: [{ entryId: uuid(2), event: sent }] },
     ]);
   });
 
@@ -223,7 +226,7 @@ describe("the plan", () => {
   test("more than fifty are sent fifty at a time", () => {
     let n = 0;
     const entries = Array.from({ length: 120 }, (_, i) => ({ ...entry, id: String(i) }));
-    const { writes } = plan({ ...base, entries, makeId: () => `p${++n}` });
+    const { writes } = plan({ ...base, entries, makeId: () => uuid(++n) });
     expect(writes.map((w) => (w.kind === "send" ? w.entries.length : 0))).toEqual([50, 50, 20]);
   });
 });
@@ -235,21 +238,26 @@ describe("a sync", () => {
       entries,
       memory,
       listed: [] as AppEvent[],
+      saved: [] as { entryId: string }[],
+      sent: 0,
       writesAllowed: Number.POSITIVE_INFINITY,
       ended: false,
       run: () =>
         sync({
           home: HOME,
           account: "a",
-          connection: "c1",
           now: () => NOW,
           phoneZone: "UTC",
-          makeId: () => "p1",
+          makeId: () => uuid(1),
           instance: {
-            events: async () => ({ events: w.listed, saved: [] }),
-            save: async (_: readonly { entryId: string; event: AddedEvent }[]) => {
+            events: async () => {
               if (w.ended) throw new Ended();
-              return [];
+              return { events: w.listed, saved: w.saved };
+            },
+            save: async (all: readonly { entryId: string; event: AddedEvent }[]) => {
+              w.sent += all.length;
+              w.saved = all.map(({ entryId }) => ({ entryId }));
+              return all.map(({ entryId }) => ({ entryId, result: "saved" as const }));
             },
           },
           calendar: {
@@ -272,7 +280,7 @@ describe("a sync", () => {
     };
     return w;
   };
-  const shown = { ...newMemory("a", "c1"), shown: { e1: "1" } };
+  const shown = { ...newMemory("a"), shown: { e1: "1" } };
 
   test("cut off after an entry was removed: the event back, so is its entry", async () => {
     const w = world(shown, [entryFor(event, "1")]);
@@ -300,7 +308,7 @@ describe("a sync", () => {
   // Found by the property test at soak budget.
   test("an entry removed and made again is remembered last, which is nothing to write", async () => {
     const other = { ...event, id: "e2", url: `${HOME}/events/e2` };
-    const both = { ...newMemory("a", "c1"), shown: { e1: "1", e2: "9" } };
+    const both = { ...newMemory("a"), shown: { e1: "1", e2: "9" } };
     const w = world(both, [{ ...entryFor(event, "1"), repeats: true }, entryFor(other, "9")]);
     w.listed = [event, other];
     await w.run();
@@ -309,6 +317,30 @@ describe("a sync", () => {
     const before = w.memory;
     await w.run();
     expect(w.memory).toBe(before);
+  });
+
+  test("sent, gone to while disconnected, and connected again: one entry, sent once", async () => {
+    const w = world(null, [entry]);
+    await w.run();
+    w.ended = true;
+    await expect(w.run()).rejects.toBeInstanceOf(Ended);
+    w.saved = [];
+    w.listed = [{ ...event, title: "Concert" }];
+    w.ended = false;
+    await w.run();
+    expect([...w.entries.values()].map((e) => [e.id, e.title])).toEqual([["2", "Concert"]]);
+    expect(await w.run()).toEqual({ writes: 0, failed: 0 });
+    expect(w.sent).toBe(1);
+  });
+
+  test("changed after connecting again is an update, by the id it had", async () => {
+    const w = world(null, [entry]);
+    await w.run();
+    const [before] = w.saved;
+    w.entries.set("7", { ...entry, title: "Concert, moved" });
+    await w.run();
+    expect(w.saved).toEqual([before]);
+    expect(w.sent).toBe(2);
   });
 
   test("with a key that has ended stops there, and removes nothing", async () => {

@@ -73,10 +73,11 @@ describe("the calls", () => {
   });
 
   test("the key goes in its header, never with a cookie, never after a redirect", async () => {
-    const { asked, get } = answering(200, { events: [], saved: [{ entryId: "p1" }] });
+    const saved = [{ entryId: "3f1e7a52-9c0b-4d6e-8a41-5b7c2d9e0f13" }];
+    const { asked, get } = answering(200, { events: [], saved });
     expect(await instanceOf("https://a.example", "K", get).events()).toEqual({
       events: [],
-      saved: [{ entryId: "p1" }],
+      saved,
     });
     expect(asked[0]?.init).toMatchObject({ credentials: "omit", redirect: "error" });
     expect(asked[0]?.init?.headers).toMatchObject({ Authorization: "Bearer K" });

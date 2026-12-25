@@ -10,7 +10,6 @@ import { plan, type Write } from "./plan";
 export interface SyncPorts {
   readonly home: string;
   readonly account: string;
-  readonly connection: string;
   readonly now: () => number;
   readonly phoneZone: string;
   readonly makeId: () => string;
