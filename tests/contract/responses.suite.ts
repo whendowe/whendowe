@@ -208,6 +208,33 @@ export function runResponsesContract(makePort: () => Promise<StoragePort>): void
       ]);
     });
 
+    it("a cancelled event takes no more notes; restored, it does", async () => {
+      const port = await makePort();
+      const { dm, membership, ann } = await table(port, "note-cancelled");
+      const event = await createEvent(port, {
+        creatorId: dm.id,
+        group: membership,
+        fields: SESSION,
+        now: T0,
+      });
+      const note = async (body: string) =>
+        (
+          await addFeedback(port, await access(port, event.id, ann), {
+            arrival: SIGNED_IN,
+            body,
+            now: T0,
+          })
+        ).kind;
+      const cancel = async (cancelled: boolean) =>
+        setCancelled(port, await access(port, event.id, dm.id), { cancelled, now: T0 });
+      await cancel(true);
+      expect(await note("still coming")).toBe("closed");
+      await cancel(false);
+      expect(await note("coming after all")).toBe("recorded");
+      const { feedback } = await listResponses(port, await access(port, event.id, dm.id));
+      expect(feedback.map((n) => n.body)).toEqual(["coming after all"]);
+    });
+
     it("feedback has a per-person ceiling that parallel requests cannot overshoot", async () => {
       const port = await makePort();
       const { dm, membership, ann } = await table(port, "ceiling");
