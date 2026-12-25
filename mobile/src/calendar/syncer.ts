@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import * as BackgroundTask from "expo-background-task";
 import { randomUUID } from "expo-crypto";
-import * as TaskManager from "expo-task-manager";
 import { APP_ID, APP_NAME } from "../build";
 import { forgetKey, getKept, keep, readKey, readMemory, writeMemory } from "../keep";
 import { instanceOf } from "../sync/api";
@@ -9,7 +7,7 @@ import { Ended, sync } from "../sync/run";
 import { changeEntry, look, makeEntry, permission, removeEntry } from "./phone";
 
 // The sync with this phone and this instance: when the app is opened, on the button, and in the
-// background as Android allows.
+// background as Android allows (background.ts).
 
 export const MAKER = { id: APP_ID, name: APP_NAME };
 
@@ -80,28 +78,5 @@ export async function syncOnce(): Promise<Outcome> {
     keep({ connection: { ...connection, ended: true } });
     await forgetKey();
     return "ended";
-  }
-}
-
-const TASK = "whendowe-sync";
-const EVERY_MINUTES = 120;
-
-/** Called as the app's code loads, also when Android starts it with no screen. */
-export function defineBackgroundSync(): void {
-  TaskManager.defineTask(TASK, async () => {
-    const outcome = await alone(syncOnce);
-    return outcome === "failed"
-      ? BackgroundTask.BackgroundTaskResult.Failed
-      : BackgroundTask.BackgroundTaskResult.Success;
-  });
-}
-
-/** Ask Android to run it now and then while there is something to sync, and not otherwise. */
-export async function setBackgroundSync(on: boolean): Promise<void> {
-  try {
-    if (on) await BackgroundTask.registerTaskAsync(TASK, { minimumInterval: EVERY_MINUTES });
-    else await BackgroundTask.unregisterTaskAsync(TASK);
-  } catch {
-    // It is a convenience: without it, the calendar syncs when the app is opened.
   }
 }

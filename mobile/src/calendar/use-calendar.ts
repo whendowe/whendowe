@@ -6,8 +6,9 @@ import type { Kept } from "../kept";
 import type { PhoneEntry } from "../sync/convert";
 import { afterAsked, waiting } from "../sync/memory";
 import { addedIn, type Fate } from "./entries";
+import { setBackgroundSync } from "./optional";
 import { askPermission, look, makeCalendar, permission, removeCalendar } from "./phone";
-import { alone, MAKER, type Outcome, setBackgroundSync, syncOnce } from "./syncer";
+import { alone, MAKER, type Outcome, syncOnce } from "./syncer";
 
 // Turning the phone's calendar on and off, syncing it, and what is in it, for the settings.
 
