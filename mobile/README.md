@@ -32,6 +32,11 @@ phone's own calendars when the app that made them goes, and the next install doe
 
 - `src/calendar/phone.ts` is the only file that touches the phone's calendars, and only the one it
   made. `tests/unit/phone.test.ts` holds it to that.
+- `src/sync/` works out what to write (`plan.ts`) and writes it (`run.ts`), through ports, with no
+  React Native. A repeating event is one entry for each of its dates (`dates.ts`), for a month back
+  and a year ahead. Nothing calls it yet.
+- `src/contract.ts` is a copy of the server's `src/app-api/contract.ts`;
+  `tests/unit/contract.test.ts` holds the two to be the same.
 - `src/screens/` are the app's own three screens. Everything else is the website.
 - `assets/` is drawn by `scripts/icons.mjs` and `scripts/font.py` from the website's icon and font.
 
@@ -51,6 +56,7 @@ Firebase or Google Play services. No package runs an install script (`.npmrc`).
 | `expo-constants` | The build's own name, id and version; `expo` brings it anyway |
 | `expo-font` | Puts the headlines' font in the app; `expo` brings it anyway |
 | `expo-splash-screen` | The icon while the app starts, in place of Expo's |
+| `rrule` | A repeating event's dates, worked out as the server does; the same package and version |
 | `zod` | Checks what comes in, as in the server; the contract with the instance is written in it |
 | `typescript`, `@types/react`, `@types/node` | Types only |
 | `vitest`, `@hegeldev/hegel` | Unit and property tests, as at the root |
