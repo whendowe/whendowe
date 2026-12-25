@@ -1167,6 +1167,11 @@ function threadPage(
   const eventOf = (sid: string) => v.agreed.find((a) => a.sid === sid)?.eventId ?? "";
   const onDay = day === null ? [] : v.agreed.filter((a) => dayKeys(a).includes(day));
   const onTable = v.plans.filter((p) => p.status === "on_table");
+  // Nothing left for the organizer to decide, so not that they do once the answers are in.
+  const over =
+    onTable.length === 0 &&
+    v.plans.some((p) => p.status !== "draft") &&
+    !decidesByConsensus(v.access);
   const times = [...v.decided, ...timesOf(onTable, t.tzid), ...drawn(v, model, blocks)];
   const shown = showing(v, times);
   const groups: [string, Plan[]][] = [
@@ -1184,7 +1189,7 @@ function threadPage(
     html`<div class="head"><div><div class="l1">${t.name}</div><div class="l2">${v.access.members
       // An address only where shown: its owner chose to (rc21), or the thread is verified (rc42).
       .map((m) => (m.shown.email === null ? memberName(m) : `${memberName(m)} (${m.shown.email})`))
-      .join(", ")} · ${decideHint(v)}</div></div><span></span></div>
+      .join(", ")}${over ? "" : ` · ${decideHint(v)}`}</div></div><span></span></div>
 ${decidedLead(shown) ?? stepLine(v)}
 ${clockLine(times)}
 ${
