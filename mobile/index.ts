@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { registerRootComponent } from "expo";
 import { App } from "./src/App";
-import { defineBackgroundSync } from "./src/calendar/syncer";
+import { loadBackgroundSync } from "./src/calendar/optional";
 
-defineBackgroundSync();
+loadBackgroundSync();
 registerRootComponent(App);
