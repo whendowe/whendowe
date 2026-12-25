@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useEffect } from "react";
-import { BackHandler } from "react-native";
+import { BackHandler, StyleSheet, View } from "react-native";
 import { shortAddress } from "../address";
+import { useColors } from "../theme";
 import type { SigningInState } from "../use-signing-in";
 import { Button, Line, Screen, Title } from "./ui";
 
@@ -26,6 +27,7 @@ export function SignInScreen({
   readonly onPaste: () => void;
   readonly onClose: () => void;
 }) {
+  const c = useColors();
   useEffect(() => {
     const back = BackHandler.addEventListener("hardwareBackPress", () => {
       onClose();
@@ -36,17 +38,19 @@ export function SignInScreen({
   const why = WHY[state];
   const now = state === "now";
   return (
-    <Screen>
-      <Title>{now ? "Signing you in…" : "Sign in"}</Title>
-      {!now && (
-        <Line>
-          {`Your browser opens ${shortAddress(origin)}. Sign in there if you aren't already, then tap Continue in the app to come back here signed in.`}
-        </Line>
-      )}
-      {why !== undefined && <Line tone="bad">{why}</Line>}
-      {!now && <Button primary label="Open the browser" onPress={onBrowser} />}
-      {!now && <Button label="Paste a sign-in link" onPress={onPaste} />}
-      <Button label="Not now" onPress={onClose} />
-    </Screen>
+    <View style={[StyleSheet.absoluteFill, { backgroundColor: c.paper }]}>
+      <Screen>
+        <Title>{now ? "Signing you in…" : "Sign in"}</Title>
+        {!now && (
+          <Line>
+            {`Your browser opens ${shortAddress(origin)}. Sign in there if you aren't already, then tap Continue in the app to come back here signed in.`}
+          </Line>
+        )}
+        {why !== undefined && <Line tone="bad">{why}</Line>}
+        {!now && <Button primary label="Open the browser" onPress={onBrowser} />}
+        {!now && <Button label="Paste a sign-in link" onPress={onPaste} />}
+        <Button label="Not now" onPress={onClose} />
+      </Screen>
+    </View>
   );
 }
