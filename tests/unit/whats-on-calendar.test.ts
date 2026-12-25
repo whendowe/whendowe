@@ -230,8 +230,8 @@ it("carries only a month and a day into a link", () => {
   expect(listPath("clashes", "e1", true, "&view=calendar")).toBe(
     "/?show=on&clashes=1&around=1&view=calendar&went=e1#went",
   );
-  // Home's own list has no calendar to come back to here.
-  expect(listPath("all", null, false, "&view=calendar")).toBe("/");
+  // Home's own calendar too.
+  expect(listPath("all", null, false, "&view=calendar")).toBe("/?view=calendar");
 });
 
 it("has every row of the list, on the day the list has it, in the calendar's own zone", async () => {
