@@ -76,6 +76,8 @@ function drawPoll(tc: hegel.TestCase): Poll {
     const date = day(base)
       .add({ days: drawInt(tc, 0, 6) })
       .toString();
+    // Six days on may be in 2201, which the calendar shows but does not offer.
+    if (!picker.offered(date)) continue;
     const own = drawInt(tc, 0, 1) === 0 ? null : drawTime(tc);
     const effective = own ?? start;
     times.set(`${date}/${effective}`, { date, own: own === start ? null : own });
