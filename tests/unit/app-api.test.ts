@@ -21,6 +21,8 @@ import { addAccount, browser, home, post } from "../property/one-browser.js";
 // that answers 304, and nothing logged.
 
 const NOW = "2027-01-04T10:00:00.000Z";
+/** An entry's id, by a number: a UUID, as the contract has them. */
+const uid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const EVENTS = "/api/app/events";
 const SAVED = "/api/app/saved";
 
@@ -120,7 +122,7 @@ it("ends with Disconnect, and when the account's deletion is asked for", async (
   const { csrf } = await home(one.b);
   await one.b.request(DISCONNECT_PHONE_PATH, post({ csrf, phone: listed?.id ?? "" }));
   expect(await answer(await one.get())).toEqual([401, { error: "key" }]);
-  expect((await one.send({ entries: [{ entryId: "e1", event: GIG }] })).status).toBe(401);
+  expect((await one.send({ entries: [{ entryId: uid(1), event: GIG }] })).status).toBe(401);
   const two = await phone();
   await requestDeletion(two.b.storage, two.personId, NOW);
   expect((await two.get()).status).toBe(401);
@@ -208,16 +210,18 @@ it("what the phone added is in What's on, as text, and in the list as standing",
   const title = `<script>alert("x")</script>`;
   const res = await send({
     entries: [
-      { entryId: "e1", event: { ...GIG, title } },
-      { entryId: "e2", event: { ...GIG, title: "" } },
+      { entryId: uid(1), event: { ...GIG, title } },
+      { entryId: uid(2), event: { ...GIG, title: "" } },
     ],
   });
   expect(res.status).toBe(200);
   expect(savedResponseSchema.parse(await res.json()).results).toEqual([
-    { entryId: "e1", result: "saved" },
-    { entryId: "e2", result: "refused", why: "invalid" },
+    { entryId: uid(1), result: "saved" },
+    { entryId: uid(2), result: "refused", why: "invalid" },
   ]);
-  expect(eventsResponseSchema.parse(await (await get()).json()).saved).toEqual([{ entryId: "e1" }]);
+  expect(eventsResponseSchema.parse(await (await get()).json()).saved).toEqual([
+    { entryId: uid(1) },
+  ]);
   const page = await (await b.request(WHATS_ON_VIEW)).text();
   expect(page).toContain("&lt;script&gt;alert(&quot;x&quot;)");
   expect(page).not.toContain(title);
@@ -226,12 +230,20 @@ it("what the phone added is in What's on, as text, and in the list as standing",
 it("refuses a body that isn't one, too many or too long, whole and without its content", async () => {
   const { b, send } = await phone();
   const entry = (entryId: string) => ({ entryId, event: GIG });
-  const many = Array.from({ length: MAX_ENTRIES + 1 }, (_, i) => entry(`e${i}`));
+  const many = Array.from({ length: MAX_ENTRIES + 1 }, (_, i) => entry(uid(i)));
   for (const body of ["{", "", "[]", {}, { entries: [] }, { entries: many }, { entries: [GIG] }])
     expect(await answer(await send(body))).toEqual([422, { error: "body" }]);
-  for (const id of ["", "a b", "x".repeat(65), "'; DROP TABLE app_entry"])
+  for (const id of [
+    "",
+    "a b",
+    "1",
+    "e1",
+    uid(1).slice(1),
+    "00000000-0000-1000-8000-000000000001",
+    "'; DROP TABLE app_entry",
+  ])
     expect(await answer(await send({ entries: [entry(id)] }))).toEqual([422, { error: "body" }]);
-  const long = { entries: [entry("e1")], more: "secret".repeat(200_000) };
+  const long = { entries: [entry(uid(1))], more: "secret".repeat(200_000) };
   expect(await answer(await send(long))).toEqual([413, { error: "too_large" }]);
   expect(await b.storage.query(stmt("SELECT 1 FROM app_entry"))).toEqual([]);
   // The most the contract allows, in characters of three bytes, is taken.
@@ -243,7 +255,7 @@ it("refuses a body that isn't one, too many or too long, whole and without its c
     url: `https://x.example/${"u".repeat(LIMITS.url - 18)}`,
   };
   const full = Array.from({ length: MAX_ENTRIES }, (_, i) => ({
-    entryId: `f${i}`,
+    entryId: uid(i),
     event: { ...event, url: i === 0 ? event.url : null },
   }));
   const taken = savedResponseSchema.parse(await (await send({ entries: full })).json());
