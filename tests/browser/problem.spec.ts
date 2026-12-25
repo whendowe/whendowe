@@ -36,9 +36,7 @@ test("the report, with its link to copy", async ({ page }) => {
 test("a page that failed, with its code and a way to report it", async ({ page }) => {
   const errors = await open(page, "page-failed");
   await expect(page.getByRole("button", { name: "Report this problem" })).toBeVisible();
-  await expect(page).toHaveScreenshot("page-failed.png", {
-    fullPage: true,
-    mask: [page.locator("strong")],
-  });
+  await expect(page.getByText("K7QM-2XRD")).toBeVisible();
+  await expect(page).toHaveScreenshot("page-failed.png", { fullPage: true });
   expect(errors).toEqual([]);
 });
