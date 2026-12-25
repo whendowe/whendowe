@@ -5,11 +5,13 @@ import { type Html, html } from "./layout.js";
 // Views of a page (DESIGN §10 rc65, rc72): a small toggle of icons beside a page's heading,
 // plain links to the page in each view, switched in place by a script that keeps the choice on
 // this device, per page; and the calendar beside a list of days — a month of weeks drawn by the
-// server, whose days, tapped, list their rows under it.
+// server, whose days, tapped, list their rows under it. And a year of small months (rc76), each
+// one link to its month in that calendar.
 
 export const LIST_ICON = html`<svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M7 5h10M7 10h10M7 15h10M3 5h0M3 10h0M3 15h0"/></svg>`;
 export const TABLE_ICON = html`<svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><rect x="2.5" y="3.5" width="15" height="13" rx="2"/><path d="M2.5 8.5h15M8 8.5v8M12.5 8.5v8"/></svg>`;
 export const CALENDAR_ICON = html`<svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="2.5" y="4" width="15" height="13" rx="2"/><path d="M2.5 8.5h15M6.5 2v4M13.5 2v4"/></svg>`;
+export const YEAR_ICON = html`<svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="5.5" height="5.5" rx="1"/><rect x="11.5" y="3" width="5.5" height="5.5" rx="1"/><rect x="3" y="11.5" width="5.5" height="5.5" rx="1"/><rect x="11.5" y="11.5" width="5.5" height="5.5" rx="1"/></svg>`;
 
 /** One icon of a toggle: the view's name, its link, and whether it is the one shown. */
 export interface ViewLink {
@@ -41,7 +43,8 @@ export const VIEWS_STYLE = html`<style>
 // rc65, rc72: with the script, the icons switch the view in place and this device remembers the
 // choice, per page (data-views names it; the answer page's is answerView); a view asked for by
 // the link (data-chosen) wins over what is remembered. A part may be in two views (data-view
-// names both). A day of a calendar, tapped, lists its
+// names both). A view this page hasn't got (rc76: the year, on one month's page) is remembered
+// when its icon is pressed, whose link then leads to it. A day of a calendar, tapped, lists its
 // rows under it in place, and a form around it sends which (data-picked). A literal inside the
 // html tag, like the plan pages' scripts: no backtick, dollar-brace or backslash.
 const VIEW_SCRIPT = html`<script>
@@ -53,6 +56,7 @@ const VIEW_SCRIPT = html`<script>
     var links = box.querySelectorAll("[data-show]");
     var names = [];
     links.forEach(function (a) { names.push(a.getAttribute("data-show")); });
+    function has(view) { return box.querySelector("[data-view~='" + view + "']") !== null; }
     function show(view) {
       box.querySelectorAll("[data-view]").forEach(function (el) {
         el.hidden = el.getAttribute("data-view").split(" ").indexOf(view) < 0;
@@ -65,8 +69,7 @@ const VIEW_SCRIPT = html`<script>
     links.forEach(function (a) {
       a.addEventListener("click", function (ev) {
         var view = a.getAttribute("data-show");
-        ev.preventDefault();
-        show(view);
+        if (has(view)) { ev.preventDefault(); show(view); }
         try { localStorage.setItem(key, view); } catch (e) { return; }
       });
     });
@@ -86,7 +89,7 @@ const VIEW_SCRIPT = html`<script>
     });
     var kept = null;
     try { kept = localStorage.getItem(key); } catch (e) { kept = null; }
-    if (!box.hasAttribute("data-chosen") && kept !== null && names.indexOf(kept) >= 0) show(kept);
+    if (!box.hasAttribute("data-chosen") && kept !== null && names.indexOf(kept) >= 0 && has(kept)) show(kept);
   });
 })();
 </script>`;
@@ -333,5 +336,76 @@ export const CALENDAR_STYLE = html`<style>
     /* The question's page has a heading that stays at the top: nothing shows past its sides. */
     .pl:has(.calbox) > .head::before { content: ""; position: absolute; inset: 0; pointer-events: none;
       box-shadow: 0 0 0 100vmax var(--paper); clip-path: inset(0 -100vmax); }
+  }
+</style>`;
+
+/**
+ * Twelve small months from this one (rc76), for a calendar's page: the days with something on
+ * filled in, those before today muted. A month is one link, to itself in Calendar. It says its
+ * name and how many days are marked; the days themselves are a picture of that, too small to tap,
+ * and are not read out.
+ */
+export function yearCalendar(input: {
+  readonly today: string;
+  /** Whether each day has something on it, from the first of this month. */
+  readonly marked: readonly boolean[];
+  readonly href: (month: string) => string;
+  /** This instance has a Google client: say that its busy times aren't in this view. */
+  readonly google: boolean;
+}): Html {
+  const first = Temporal.PlainDate.from(`${input.today.slice(0, 7)}-01`);
+  const months: Html[] = [];
+  let before = 0;
+  for (let n = 0; n < 12; n++) {
+    const month = first.add({ months: n });
+    const key = month.toString().slice(0, 7);
+    const on = input.marked.slice(before, before + month.daysInMonth);
+    before += month.daysInMonth;
+    const count = on.filter((x) => x).length;
+    const days = on.map((x, i) => {
+      const day = `${key}-${String(i + 1).padStart(2, "0")}`;
+      const cls = `${x ? " on" : ""}${day < input.today ? " gone" : day === input.today ? " now" : ""}`;
+      // The first is under its weekday, Monday first, and the rest follow it.
+      const start = i === 0 ? html` style="grid-column:${month.dayOfWeek}"` : "";
+      return html`<i${cls === "" ? "" : html` class="${cls.trim()}"`}${start}>${i + 1}</i>`;
+    });
+    months.push(
+      html`<li><a href="${input.href(key)}"><strong>${MONTHS[month.month - 1] ?? ""} ${month.year}<span class="vh">,</span></strong> <span class="many">${
+        count === 0
+          ? "nothing on"
+          : html`${count === 1 ? "1 day" : `${count} days`}<span class="vh"> with something on</span>`
+      }</span><span class="ds" aria-hidden="true">${days}</span></a></li>`,
+    );
+  }
+  return html`<p class="muted">The days with something on are filled in. Tap a month to open it.${
+    input.google ? html` Your Google busy times aren't counted here.` : ""
+  }</p><ul class="year">${months}</ul>`;
+}
+
+/**
+ * The year's look (rc76): two months abreast, and four from where wide starts, out of the page's
+ * column as its calendar is (rc75). Letters grow with the reader's own size, but never past what
+ * the month's width holds (cqi), so there are two abreast on a phone at any size of text. A day
+ * with something on is a filled box, and one gone by an outlined one: never a colour alone.
+ */
+export const YEAR_STYLE = html`<style>
+  .year { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; list-style: none; margin: 16px 0; padding: 0; }
+  .year li { container-type: inline-size; }
+  .year a { display: block; box-sizing: border-box; height: 100%; padding: 8px; border: 1px solid var(--line); border-radius: 12px;
+    text-decoration: none; }
+  .year a:hover { border-color: var(--edge); }
+  .year strong { display: block; font-family: var(--display); font-size: min(1rem, 14cqi); line-height: 1.25; text-decoration: underline 1px;
+    text-underline-offset: 3px; }
+  .year .many { display: block; font-size: min(.875rem, 14cqi); line-height: 1.5; color: var(--muted); }
+  /* Days a whole number of pixels wide, so their boxes are sharp: the width less its padding, border and gaps. */
+  .year .ds { display: grid; grid-template-columns: repeat(7, round(down, (100cqi - 24px) / 7, 1px)); gap: 2px 1px; margin-top: 4px; }
+  .year i { box-sizing: border-box; border: 1px solid transparent; border-radius: 5px; font-style: normal; font-size: min(.75rem, 6.5cqi);
+    line-height: 20px; text-align: center; font-variant-numeric: tabular-nums; }
+  .year .on { background: var(--fg); color: var(--paper); font-weight: 700; }
+  .year .gone { color: var(--muted); }
+  .year .on.gone { background: none; border-color: var(--muted); }
+  .year .now { outline: 2px solid var(--fg); outline-offset: 1px; }
+  @media (width >= 60rem) {
+    .year { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px; margin: 16px calc((100% - min(68rem, 100vw - 2.5rem)) / 2); }
   }
 </style>`;

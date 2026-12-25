@@ -164,3 +164,12 @@ it("has no toggle where there is no list of events: nothing planned, not a membe
   expect(text).not.toContain("data-views=");
   expect(text).not.toContain("Dinner");
 });
+
+it("has no year (rc76): a link that asks for one shows the list", async () => {
+  const { b, at, make } = await table("bob@example.org", "FULL");
+  await make("Dinner", "2026-11-21T19:00", "2026-11-21T21:00");
+  const text = await page(b, `${at}?view=year`);
+  expect(text).toContain('<div data-view="list"><ul><li>');
+  expect(text).not.toContain('data-show="year"');
+  expect(text).not.toContain('class="year"');
+});
