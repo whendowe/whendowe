@@ -995,6 +995,37 @@ export function runPushTickContract(makePort: () => Promise<StoragePort>): void 
       expect((await t.access(once)).event.location).toBe("Park");
     });
 
+    it("a change in Google to an event cancelled here changes nothing, and its copy goes", async () => {
+      const t = await setUp(makePort, "pull-cancelled");
+      const dinner = await t.event();
+      await t.tick();
+      await t.read();
+      const id = await t.copyId(dinner);
+      await setCancelled(t.inner, await t.access(dinner), { cancelled: true, now: T0 });
+      const { revision } = (await t.access(dinner)).event;
+      t.google().fake.editByPerson(id, { location: "Park" });
+      expect((await t.read()).decisions).toEqual([{ eventId: dinner, reason: "removed" }]);
+      expect((await t.access(dinner)).event).toMatchObject({
+        location: "Ann's",
+        status: "cancelled",
+        revision,
+      });
+    });
+
+    it("Google refusing the grant while a date is put back marks the connection, as any refusal", async () => {
+      const t = await setUp(makePort, "pull-date-401");
+      const weekly = await t.event({ ...DINNER, rrule: "FREQ=WEEKLY;COUNT=4" });
+      await t.tick();
+      await t.read();
+      t.google().fake.editOccurrence(await t.copyId(weekly), "2101-11-28T18:00:00", { title: "x" });
+      t.google().failUpsert = new HttpError(401, "calendar event update", "unauthorized");
+      expect((await t.read()).outcome).toBe("auth_error");
+      const [conn] = await t.inner.query(
+        stmt("SELECT status FROM calendar_connection WHERE id = ?", t.connectionId),
+      );
+      expect(conn?.status).toBe("auth_error");
+    });
+
     it("a full listing never unsubscribes a copy that was never made in Google", async () => {
       const t = await setUp(makePort, "pull-unmade");
       const dinner = await t.event();
