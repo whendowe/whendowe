@@ -97,6 +97,11 @@ test("a day's dots and +N are of the rows left; an event on two days counts once
   await expect(page.locator(".busynote")).toHaveText("Your Google busy times are counted too.");
   await expect(day.locator(".dot")).toHaveCount(3);
   await expect(day.locator(".more")).toHaveCount(0);
+  // rc75: the days it draws again have each row's own name there, with its time.
+  const names = await day.locator(".nm").allTextContents();
+  expect(names).toHaveLength(3);
+  for (const name of names) expect(name).toMatch(/^\d\d:\d\d \S/);
+  expect(names).toContain("15:00 Workshop");
   await day.click();
   const rows = calendar(page).locator("[data-rows='2026-11-12']");
   await expect(rows.getByRole("link", { name: "Workshop" })).toBeVisible();

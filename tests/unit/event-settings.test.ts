@@ -69,12 +69,12 @@ const inOrder = (page: string, parts: readonly string[]) => {
 it("a name on a calendar's day says what its row does: Busy, and cancelled (rc75)", async () => {
   const { b, path } = await setUp();
   const month = "/?show=mine&view=calendar&m=2101-11";
-  expect(await text(b("bea"), month)).toContain('<span class="nm">Party</span>');
+  expect(await text(b("bea"), month)).toContain('<span class="nm">20:00 Party</span>');
   const cid = await text(b("cid"), month);
-  expect(cid).toContain('<span class="nm">Busy</span>');
+  expect(cid).toContain('<span class="nm">20:00 Busy</span>');
   expect(cid).not.toContain("Party");
   await send(b("ann"), `${path}/cancel`);
-  expect(await text(b("ann"), month)).toContain('<span class="nm">Party (cancelled)</span>');
+  expect(await text(b("ann"), month)).toContain('<span class="nm">20:00 Party (cancelled)</span>');
 });
 
 it("yours first, then the event's: its editor sets everything, a guest their own", async () => {

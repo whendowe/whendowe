@@ -201,8 +201,21 @@ function mark(m: Mark): Html {
 }
 
 /**
- * What a day is called with its names (rc75), at every width: "Friday 30 October: Session 14,
- * Social and 2 more" — those its marks show. What's on's script writes it again the same way.
+ * A name as a day has it (rc75): "19:00 Game night", its start on its own clock, as on its row.
+ * All day has no time, and a time of several days has it on its first.
+ */
+export function timedName(
+  when: { readonly allDay: boolean; readonly startLocal: string },
+  day: string,
+  name: string,
+): string {
+  if (when.allDay || when.startLocal.slice(0, 10) !== day) return name;
+  return `${when.startLocal.slice(11, 16)} ${name}`;
+}
+
+/**
+ * What a day is called with its names (rc75), at every width: "Friday 30 October: 19:00 Tea,
+ * 20:00 Social and 2 more" — those its marks show. What's on's script writes it again the same way.
  */
 export function dayCalled(date: string, marks: readonly Mark[]): string {
   const names = marks.slice(0, MAX_MARKS).flatMap((m) => (m.name === undefined ? [] : [m.name]));
