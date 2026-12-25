@@ -183,8 +183,9 @@ export function runAppDevicesContract(makePort: () => Promise<StoragePort>): voi
       });
       await port.batch([
         stmt(
-          "INSERT INTO app_entry (device_id, entry_id, saved_id) VALUES (?, 'e1', ?)",
-          id,
+          `INSERT INTO app_entry (person_id, entry_id, saved_id, keep_until)
+           VALUES (?, 'e1', ?, '2027-02-02')`,
+          ann,
           saved,
         ),
       ]);
@@ -195,10 +196,12 @@ export function runAppDevicesContract(makePort: () => Promise<StoragePort>): voi
       const left = (table: "entry" | "saved") =>
         port.query(
           table === "entry"
-            ? stmt("SELECT 1 FROM app_entry WHERE device_id = ?", id)
+            ? stmt("SELECT 1 FROM app_entry WHERE person_id = ?", ann)
             : stmt("SELECT 1 FROM saved_event WHERE id = ?", saved),
         );
-      expect(await left("entry")).toEqual([]);
+      // What it added is remembered, for the phone to be connected again; not the phone.
+      expect(await rows(port, ann)).toEqual([]);
+      expect(await left("entry")).toHaveLength(1);
       expect(await left("saved")).toHaveLength(1);
     });
 
@@ -209,16 +212,25 @@ export function runAppDevicesContract(makePort: () => Promise<StoragePort>): voi
       const key = await connectPhone(port, ann);
       const bobs = await connectPhone(port, bob, T0, "Bob's");
       expect((await exportPerson(port, ann, T0)).phones_connected).toEqual([
-        { name: "Pixel 9", connected_at: T0, last_used: "2027-01-04", events_added_on_it: 0 },
+        { name: "Pixel 9", connected_at: T0, last_used: "2027-01-04" },
       ]);
       await requestDeletion(port, ann, T0);
       expect(await phoneOf(port, key, T0)).toBeNull();
       await keepOwnAccount(port, ann);
       expect(await phoneOf(port, key, T0)).toBeNull();
       const again = await connectPhone(port, ann);
+      await port.batch([
+        stmt(
+          "INSERT INTO app_entry (person_id, entry_id, keep_until) VALUES (?, 'e1', '2027-02-02')",
+          ann,
+        ),
+      ]);
       await eraseAccount(port, ann, { now: T0 });
       expect(await phoneOf(port, again, T0)).toBeNull();
       expect(await rows(port, ann)).toEqual([]);
+      expect(await port.query(stmt("SELECT 1 FROM app_entry WHERE person_id = ?", ann))).toEqual(
+        [],
+      );
       expect(await phoneOf(port, bobs, T0)).not.toBeNull();
     });
   });

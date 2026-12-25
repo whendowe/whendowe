@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { z } from "zod";
-import { PHONES_OVER, phonesOverParams, phonesOverStatements } from "../app-api/device.js";
+import { PHONES_OVER, phonesOverParams } from "../app-api/device.js";
 import { type SqlStatement, type StoragePort, stmt } from "../db/port.js";
 import {
   ASK_DRAFT_KEEP_DAYS,
@@ -462,7 +462,16 @@ async function expired(storage: StoragePort, now: string): Promise<number> {
     // rc61: an event saved from a page goes once it is over.
     { flag: "saved", stmt: stmt(`DELETE FROM saved_event WHERE ${SAVED_OVER}`, now) },
     // rc74: a phone not used for 180 days, or that never finished connecting.
-    ...phonesOverStatements(now).map((s) => ({ flag: "phone", stmt: s })),
+    {
+      flag: "phone",
+      stmt: stmt(`DELETE FROM app_device WHERE ${PHONES_OVER}`, ...phonesOverParams(now)),
+    },
+    // rc74: what a phone added and is gone, once its event's day is past: sent again, it would be
+    // refused as over.
+    {
+      flag: "entry",
+      stmt: stmt("DELETE FROM app_entry WHERE saved_id IS NULL AND keep_until < date(?)", now),
+    },
     // rc74: a code for Continue in the app that nobody used.
     {
       flag: "signin",
@@ -490,6 +499,8 @@ async function expired(storage: StoragePort, now: string): Promise<number> {
               AS followed,
             EXISTS (SELECT 1 FROM saved_event WHERE ${SAVED_OVER}) AS saved,
             EXISTS (SELECT 1 FROM app_device WHERE ${PHONES_OVER}) AS phone,
+            EXISTS (SELECT 1 FROM app_entry WHERE saved_id IS NULL AND keep_until < date(?))
+              AS entry,
             EXISTS (SELECT 1 FROM app_sign_in WHERE code_until < ?) AS signin`,
     params: [
       dayAgo,
@@ -510,6 +521,7 @@ async function expired(storage: StoragePort, now: string): Promise<number> {
       cutoff(now, DIRECTORY_LOG_DAYS),
       now,
       ...phonesOverParams(now),
+      now,
       dayAgo,
     ],
   });

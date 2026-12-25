@@ -3,14 +3,16 @@ import { ZodError, z } from "zod";
 import { type SqlStatement, type StoragePort, stmt } from "../db/port.js";
 import { type CheckedSaved, checkSaved } from "../following/saved.js";
 import { uuidv7 } from "../ids.js";
+import { addDays } from "../plans/weeks.js";
 import { addedEventSchema, type SavedResult, type savedRequestSchema } from "./contract.js";
 import type { Phone } from "./device.js";
 
 // POST /api/app/saved (DESIGN §10 rc74): what was added to the phone's WhenDoWe calendar, as
 // events saved from a page are (rc61, following/saved.ts): the same checks, the same row. What
-// is new is app_entry, which says what each of the phone's entries became, so that the same one
-// again updates it, and one gone to or removed since is never brought back. That row outlives
-// the saved event and holds nothing about it.
+// is new is app_entry, which says what each entry became, so that the same one again updates it,
+// and one gone to or removed since is never brought back. It is kept for the person, by the random
+// id the phone made: a phone connected again finds its entries, and nobody else's are ever read or
+// written. That row outlives the saved event and holds nothing about it but the day it was over.
 //
 // A request is read, planned and written whole: two reads and one batch of a few statements,
 // however many entries it has, as a Worker may only ask the database so often in one request.
@@ -59,13 +61,20 @@ const pageOf = (r: SavedRow) => (r.url === null ? null : JSON.stringify([r.url, 
 interface Before {
   /** The saved event each entry is; null when that is gone. An entry not here is new. */
   readonly links: ReadonlyMap<string, string | null>;
+  /** Until when each is kept. */
+  readonly until: ReadonlyMap<string, string>;
   readonly rows: readonly SavedRow[];
   /** Entries this person's phones have added, all told. */
   readonly added: number;
 }
 
-const COUNT_ADDED = `(SELECT count(*) FROM app_entry c JOIN app_device d ON d.id = c.device_id
-  WHERE d.person_id = ?)`;
+const COUNT_ADDED = "(SELECT count(*) FROM app_entry c WHERE c.person_id = ?)";
+
+/** The first day the purge pass counts an event as over (purge.ts SAVED_OVER), and takes it. */
+const keepUntil = (r: SavedRow) => {
+  const day = r.end_local.slice(0, 10);
+  return r.all_day === 1 ? day : addDays(day, 1);
+};
 
 async function readBefore(
   storage: StoragePort,
@@ -78,28 +87,32 @@ async function readBefore(
   );
   const linked = await storage.query(
     stmt(
-      `SELECT e.entry_id, s.id AS saved_id, ${COUNT_ADDED} AS added
+      `SELECT e.entry_id, e.keep_until, s.id AS saved_id, ${COUNT_ADDED} AS added
        FROM (SELECT 1) LEFT JOIN app_entry e
-         ON e.device_id = ? AND e.entry_id IN (SELECT value FROM json_each(?))
+         ON e.person_id = ? AND e.entry_id IN (SELECT value FROM json_each(?))
        LEFT JOIN saved_event s ON s.id = e.saved_id AND s.person_id = ?`,
       phone.personId,
-      phone.id,
+      phone.personId,
       ids,
       phone.personId,
     ),
   );
   const links = new Map<string, string | null>();
+  const until = new Map<string, string>();
   let added = 0;
   for (const raw of linked) {
     const r = z
       .object({
         entry_id: z.string().nullable(),
+        keep_until: z.string().nullable(),
         saved_id: z.string().nullable(),
         added: z.number(),
       })
       .parse(raw);
     added = r.added;
-    if (r.entry_id !== null) links.set(r.entry_id, r.saved_id);
+    if (r.entry_id === null || r.keep_until === null) continue;
+    links.set(r.entry_id, r.saved_id);
+    until.set(r.entry_id, r.keep_until);
   }
   const rows = await storage.query(
     stmt(
@@ -111,7 +124,7 @@ async function readBefore(
       urls,
     ),
   );
-  return { links, rows: rows.map((r) => savedRow.parse(r)), added };
+  return { links, until, rows: rows.map((r) => savedRow.parse(r)), added };
 }
 
 type Refused = "over" | "invalid";
@@ -185,7 +198,13 @@ function planOf(
     a !== undefined && JSON.stringify(savedRow.parse(a)) === JSON.stringify(savedRow.parse(b));
   const made = [...rows.values()].filter((r) => !were.has(r.id));
   const changed = [...rows.values()].filter((r) => were.has(r.id) && !same(were.get(r.id), r));
-  const relinked = [...links].filter(([entry, id]) => before.links.get(entry) !== id);
+  const linked = [...links].flatMap(([entry, id]) => {
+    const row = id === null ? undefined : rows.get(id);
+    return row === undefined ? [] : [[entry, row.id, keepUntil(row)] as const];
+  });
+  const relinked = linked.filter(
+    ([entry, id, until]) => before.links.get(entry) !== id || before.until.get(entry) !== until,
+  );
   return {
     results,
     statements: writes(phone, { added, made, changed, relinked, left: [...left] }, now),
@@ -198,7 +217,8 @@ function writes(
     readonly added: readonly string[];
     readonly made: readonly SavedRow[];
     readonly changed: readonly SavedRow[];
-    readonly relinked: readonly (readonly [string, string | null])[];
+    /** Each entry, the saved event it is, and until when it is kept. */
+    readonly relinked: readonly (readonly [string, string, string])[];
     readonly left: readonly string[];
   },
   now: string,
@@ -209,9 +229,9 @@ function writes(
     // insert, and the whole batch fails. So does an entry another request added meanwhile.
     out.push(
       stmt(
-        `INSERT INTO app_entry (device_id, entry_id)
-         SELECT ?, CASE WHEN ${COUNT_ADDED} + ? <= ? THEN value END FROM json_each(?)`,
-        phone.id,
+        `INSERT INTO app_entry (person_id, entry_id, keep_until)
+         SELECT ?, CASE WHEN ${COUNT_ADDED} + ? <= ? THEN value END, '' FROM json_each(?)`,
+        phone.personId,
         phone.personId,
         w.added.length,
         MAX_ADDED,
@@ -266,12 +286,13 @@ function writes(
   if (w.relinked.length > 0)
     out.push(
       stmt(
-        `UPDATE app_entry SET saved_id =
-           (SELECT s.id FROM saved_event s WHERE s.id = json_extract(j.value, '$[1]'))
+        `UPDATE app_entry SET keep_until = json_extract(j.value, '$[2]'), saved_id =
+           (SELECT s.id FROM saved_event s
+            WHERE s.id = json_extract(j.value, '$[1]') AND s.person_id = app_entry.person_id)
          FROM json_each(?) AS j
-         WHERE app_entry.device_id = ? AND app_entry.entry_id = json_extract(j.value, '$[0]')`,
+         WHERE app_entry.person_id = ? AND app_entry.entry_id = json_extract(j.value, '$[0]')`,
         JSON.stringify(w.relinked),
-        phone.id,
+        phone.personId,
       ),
     );
   if (w.left.length > 0)
