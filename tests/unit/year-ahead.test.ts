@@ -227,3 +227,22 @@ it("months are in order, and rows in the order they start", () => {
     ["2027-03", ["01", "04"]],
   ]);
 });
+
+it("on the calendar, Going and Undo come back to the day pressed, however far ahead", async () => {
+  const { b, csrf } = await ann();
+  const e = (await save(b, csrf, "Summer fest", "2027-06-12")).split("e=")[1] ?? "";
+  const calendar = "/?view=calendar&m=2027-06&day=2027-06-12";
+  const row = { csrf, e, from: "all", m: "2027-06", day: "2027-06-12" };
+  expect(await (await b.request(calendar)).text()).toContain(
+    '<input type="hidden" name="m" value="2027-06" /><input type="hidden" name="day" value="2027-06-12" />',
+  );
+  const res = await b.request(`${WHATS_ON_PATH}/saved/going`, post(row));
+  const back = res.headers.get("location") ?? "";
+  expect(back).toMatch(/^\/\?view=calendar&m=2027-06&day=2027-06-12&went=[0-9a-f-]{36}#went$/);
+  // One place to land, on that day of the calendar.
+  const text = await (await b.request(back.replace("#went", ""))).text();
+  expect(text.split('id="went"').length - 1).toBe(1);
+  expect(text.indexOf('id="went"')).toBeGreaterThan(text.indexOf('data-rows="2027-06-12"'));
+  const undone = await b.request(`${WHATS_ON_PATH}/saved/undo`, post(row));
+  expect(undone.headers.get("location")).toBe(calendar);
+});

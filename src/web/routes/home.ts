@@ -236,7 +236,7 @@ interface RowContext {
   readonly undo: { readonly calendarId: string; readonly uid: string } | null;
   /** rc71 D4: What's on shows what's around here, to come back to after Going or Undo. */
   readonly around: boolean;
-  /** rc72: the day of What's on's calendar a row is under, and its weeks, to come back to. */
+  /** rc72: the day of the calendar a row is under, and its weeks, to come back to. */
   readonly calendar?: { readonly m: string; readonly day: string };
   /** rc72: false where the row is drawn again, out of view: a page has one #went. */
   readonly anchor?: boolean;
@@ -635,6 +635,7 @@ function calendarOf(input: {
   const today = now.slice(0, 10);
   const { m: asked, day } = askedOf(view);
   const m = asked ?? day ?? today;
+  const picked = day ?? (asked === null ? today : null);
   const { start, end } = shownOf(m);
   const first = start.toString();
   const last = end.toString();
@@ -646,15 +647,23 @@ function calendarOf(input: {
   const days = calendarDays(
     rows.map((r) => ({ row: r, days: daysOf(r.when, first, last) })),
     now,
-    { mark: markOf, draw: (r) => row(r, input.ctx) },
+    {
+      mark: markOf,
+      draw: (r, d) =>
+        row(r, {
+          ...input.ctx,
+          calendar: { m, day: d },
+          anchor: view.view === "calendar" && d === picked,
+        }),
+    },
   );
   const base = view.show === "mine" ? `${MINE}&` : "/?";
   return monthCalendar({
     m,
     today,
     days,
-    picked: day ?? (asked === null ? today : null),
-    href: (to, picked) => `${base}view=calendar&m=${to}${picked === null ? "" : `&day=${picked}`}`,
+    picked,
+    href: (to, on) => `${base}view=calendar&m=${to}${on === null ? "" : `&day=${on}`}`,
     roomy: true,
   });
 }
@@ -820,6 +829,7 @@ export async function homeList(deps: HomeDeps, me: SignedIn, view: HomeView): Pr
 
   // rc72: the list, or the same days as a calendar, chosen by the icons beside the heading.
   const shown: HomeShows = view.view ?? "list";
+  const listCtx = { ...ctx, anchor: shown === "list" };
   const inView = (v: HomeShows) => html` data-view="${v}"${shown === v ? "" : html` hidden`}`;
   const listHref = show === "mine" ? MINE : "/";
   const calendarHref = `${show === "mine" ? `${MINE}&` : "/?"}view=calendar`;
@@ -845,13 +855,13 @@ export async function homeList(deps: HomeDeps, me: SignedIn, view: HomeView): Pr
         ? html`<p class="muted">Nothing in the next ${LIST_DAYS} days.</p>`
         : days.map(
             (d) =>
-              html`<h2 class="day">${dayTitle(d.day, d.rows[0]?.when.tzid ?? null, now)}</h2><ul class="one">${d.rows.map((r) => row(r, ctx))}</ul>`,
+              html`<h2 class="day">${dayTitle(d.day, d.rows[0]?.when.tzid ?? null, now)}</h2><ul class="one">${d.rows.map((r) => row(r, listCtx))}</ul>`,
           )
   }
 ${months.map(({ month, rows }) => {
   const name = MONTHS[Number(month.slice(5)) - 1] ?? "";
   const year = month.slice(0, 4);
-  return html`<h2 class="day">${name}${year === now.slice(0, 4) ? "" : ` ${year}`}</h2><ul class="one">${rows.map((r) => row(r, { ...ctx, month: { name, dates: r.dates ?? 1 } }))}</ul>`;
+  return html`<h2 class="day">${name}${year === now.slice(0, 4) ? "" : ` ${year}`}</h2><ul class="one">${rows.map((r) => row(r, { ...listCtx, month: { name, dates: r.dates ?? 1 } }))}</ul>`;
 })}
 ${folded.length === 0 ? "" : html`<details><summary>Later (${folded.length})</summary>${items(folded.map((f) => f.line))}</details>`}
 ${split.past.length === 0 ? "" : html`<details><summary>Past (${split.past.length})</summary>${summaries(split.past)}</details>`}`;
