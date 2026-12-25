@@ -247,15 +247,15 @@ it("escapes a hostile page wherever it is drawn, and keeps no script as its link
   expect(noLink).not.toContain("javascript:");
 });
 
-/** Under "Saved, further ahead", and what is before it. */
+/** From the first month after the days (rc76), and what is before it. */
 const further = (text: string) => {
-  const at = text.indexOf("Saved, further ahead</h2>");
+  const at = text.indexOf('<h2 class="day later">');
   return at < 0
     ? { before: text, ahead: "" }
     : { before: text.slice(0, at), ahead: text.slice(at) };
 };
 
-it("past What's on's reach, it is at the end of its list, soonest first, and not in its calendar", async () => {
+it("past What's on's days, it is under its month's line (rc76), and in the calendar of that month", async () => {
   const { b, csrf } = await signedIn();
   const save = async (title: string, over: Partial<typeof GIG>) =>
     (await b.request(SAVE_PATH, post({ csrf, ...GIG, title, ...over }))).headers.get("location") ??
@@ -269,15 +269,19 @@ it("past What's on's reach, it is at the end of its list, soonest first, and not
   const alone = further(await text(WHATS_ON_VIEW));
   expect(alone.before).toContain("follow and the events you saved, when you're free");
   expect(alone.before).toContain(
-    "Nothing on from now to the end of December from the calendars you follow or the events you saved.",
+    `<p class="muted" data-none>Nothing on when you're free from now to the end of December.</p>`,
   );
   expect(alone.before).not.toContain("/whats-on/saved?e=");
   expect(alone.ahead.indexOf(january)).toBeGreaterThan(0);
   expect(alone.ahead.indexOf(january)).toBeLessThan(alone.ahead.indexOf(march));
-  expect(alone.ahead).toContain('<span class="when">Friday 1 January 2027 · All day</span>');
-  expect(alone.ahead).toContain('<span class="when">Thursday 4 March 2027 · 19:00–22:00</span>');
+  expect(alone.ahead).toContain('<span class="when">Fri 1 Jan · All day</span>');
+  expect(alone.ahead).toContain('<span class="when">Thu 4 Mar · 19:00–22:00</span>');
   expect(alone.ahead).toContain(`<a href="${march}">Spring ball</a>`);
   expect(alone.ahead).toContain("· Saved · from venue.example");
+  expect(alone.ahead).toContain(
+    '<a href="/?show=on&amp;m=2027-01">January 2027 · 1 event</a></h2>',
+  );
+  expect(alone.ahead).toContain('<a href="/?show=on&amp;m=2027-03">March 2027 · 1 event</a></h2>');
 
   // The last evening within reach is on its day, not ahead; the rest stay after it.
   const eve = await save("Eve", { day: "2026-12-31" });
@@ -288,18 +292,20 @@ it("past What's on's reach, it is at the end of its list, soonest first, and not
   expect(both.ahead).toContain(march);
   // A list of their own: outside what the page's script counts, and hidden with the list.
   const at = both.before.lastIndexOf("<div data-view=");
-  expect(both.before.slice(at)).toBe('<div data-view="list"><h2 class="day">');
-  const calendar = further(await text(`${WHATS_ON_VIEW}&view=calendar&m=2027-03-04`));
-  expect(calendar.before).not.toContain(march);
-  expect(calendar.before.slice(calendar.before.lastIndexOf("<div data-view="))).toBe(
-    '<div data-view="list" hidden><h2 class="day">',
+  expect(both.before.slice(at)).toBe('<div data-view="list">');
+  const now = further(await text(`${WHATS_ON_VIEW}&view=calendar`));
+  expect(now.before).not.toContain(march);
+  expect(now.before.slice(now.before.lastIndexOf("<div data-view="))).toBe(
+    '<div data-view="list" hidden>',
   );
+  const calendar = await text(`${WHATS_ON_VIEW}&view=calendar&m=2027-03`);
+  expect(calendar.slice(calendar.indexOf('data-view="calendar"'))).toContain(march);
   // Nor in Mine, nor among what people you know are going to; home has it by month (rc76).
   for (const path of ["/?show=mine", `${WHATS_ON_VIEW}&known=1`])
     expect(await text(path), path).not.toContain(march);
 });
 
-it("one ahead isn't said to clash, nor counted as one", async () => {
+it("one ahead says what it clashes with, and is never counted as left out (rc76)", async () => {
   const { b, csrf } = await signedIn();
   const ann = await findOrCreatePerson(b.storage, "ann@example.org", { now: NOW });
   await createEvent(b.storage, {
@@ -321,14 +327,14 @@ it("one ahead isn't said to clash, nor counted as one", async () => {
   const text = await (await b.request(WHATS_ON_VIEW)).text();
   expect(text).toContain('<p data-clash-toggle="0" hidden>');
   expect(further(text).ahead).toContain("Spring ball");
-  expect(further(text).ahead).not.toContain("Clashes with");
+  expect(further(text).ahead).toContain("Clashes with Dinner");
 });
 
 it("with nothing saved, What's on says nothing of it", async () => {
   const { b } = await signedIn();
   const text = await (await b.request(WHATS_ON_VIEW)).text();
   expect(text).not.toContain("you saved");
-  expect(text).not.toContain("further ahead");
+  expect(further(text).ahead).toBe("");
 });
 
 it("nobody else finds it: not its sheet, nor Remove; and Remove takes the CSRF token", async () => {
@@ -452,5 +458,5 @@ it("one further ahead has the same buttons; Going opens it as your event", async
   expect(ahead).toContain(`action="${WHATS_ON_PATH}/saved/invite"`);
   const res = await b.request(`${WHATS_ON_PATH}/saved/going`, post({ csrf, e: id, from: "on" }));
   expect(res.headers.get("location")).toMatch(/^\/events\/[0-9a-f-]{36}$/);
-  expect(await (await b.request(WHATS_ON_VIEW)).text()).not.toContain("further ahead");
+  expect(further(await (await b.request(WHATS_ON_VIEW)).text()).ahead).toBe("");
 });

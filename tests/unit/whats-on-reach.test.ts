@@ -3,7 +3,6 @@ import { expect, it } from "vitest";
 import { createEvent } from "../../src/events/event.js";
 import { busyQuerySchema } from "../../src/feeds/busy.js";
 import type { PublicGet } from "../../src/following/fetch.js";
-import { KEEP_DAYS } from "../../src/following/read.js";
 import { busyRange, whatsOnUntil } from "../../src/following/whats-on.js";
 import { findOrCreatePerson } from "../../src/people/person.js";
 import { FOLLOWING_PATH } from "../../src/web/routes/following.js";
@@ -21,11 +20,9 @@ it("reaches to the end of next month, in UTC days, at most 62 of them", () => {
   expect(whatsOnUntil("2026-12-31T23:59:59.000Z")).toBe("2027-02-01T00:00:00Z");
   expect(whatsOnUntil("2027-01-31T08:00:00.000Z")).toBe("2027-03-01T00:00:00Z");
   expect(reachText("2027-02-01T00:00:00Z")).toBe("the end of January");
-  // The longest: from the 1st of a 31-day month whose next month has 31, kept that far.
+  // The longest: from the 1st of a 31-day month whose next month has 31.
   const from = Date.parse("2026-12-01T00:00:00Z");
-  expect((Date.parse(whatsOnUntil("2026-12-01T00:00:00.000Z")) - from) / 86_400_000).toBe(
-    KEEP_DAYS,
-  );
+  expect((Date.parse(whatsOnUntil("2026-12-01T00:00:00.000Z")) - from) / 86_400_000).toBe(62);
 });
 
 it("asks for its busy times a day either side, and the longest is still one request", () => {
@@ -47,7 +44,7 @@ const FEED = [
     // A fortnight and more away: past home's days, within What's on's.
     ["UID:party", "DTSTART:20261230T180000Z", "DTEND:20261230T220000Z", "SUMMARY:Party"],
     ["UID:eve", "DTSTART;VALUE=DATE:20261231", "DTEND;VALUE=DATE:20270101", "SUMMARY:Eve"],
-    // Next year: past the end of next month.
+    // Next year: past the end of next month, so on its month's line (rc76).
     ["UID:newyear", "DTSTART;VALUE=DATE:20270101", "DTEND;VALUE=DATE:20270102", "SUMMARY:Day one"],
   ].flatMap((e) => ["BEGIN:VEVENT", ...e, "END:VEVENT"]),
   "END:VCALENDAR",

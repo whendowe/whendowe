@@ -264,7 +264,7 @@ it("the curators' page is for curators only: 404 for members and for anyone sign
     '<strong>Swing school</strong> <span class="muted">· Brno · dance, swing</span>',
   );
   expect(text).toContain("Suggested by ann@example.org");
-  expect(text).toContain("1 event in the next 62 days");
+  expect(text).toContain("1 event in the next 366 days");
   expect(text).toContain(`action="${CURATE_PATH}/${id}/approve"`);
   expect(op.writes).toBe(w);
 });
