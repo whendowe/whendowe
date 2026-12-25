@@ -129,6 +129,51 @@ test("Hours is a week where there is room, its days tapped and its grips dragged
   await expect(page.getByRole("button", { name: "Earlier week" })).toBeHidden();
 });
 
+for (const name of [
+  "home-calendar",
+  "whats-on-calendar",
+  "whats-on-calendar-festival",
+  "group-calendar",
+  "plan-thread-calendar",
+]) {
+  test(`${name}: names on the days, and the day picked beside the month`, async ({ page }) => {
+    const names = page.locator(".cal .nm").filter({ visible: true });
+    for (const width of WIDE) {
+      const errors = await open(page, name, width);
+      await expect(names).not.toHaveCount(0);
+      const month = await at(page, ".cal");
+      const day = await at(page, "#cal-day");
+      expect(day.x).toBeGreaterThan(month.x + month.width);
+      // As far out on one side as on the other, and the rest of the page in its one column.
+      const all = await at(page, ".calbox");
+      const column = await at(page, "header.wd-top");
+      expect(column.width).toBe(544);
+      expect(Math.abs(column.x - all.x - (all.x + all.width - column.x - 544))).toBeLessThanOrEqual(
+        1,
+      );
+      await fits(page);
+      await lengthen(page, ".cal .nm");
+      await fits(page);
+      // Seven days as wide as each other still, and no name past its own day.
+      const week = z
+        .array(z.number())
+        .parse(
+          await page.evaluate(
+            `[...document.querySelectorAll(".calbox .wkrow:not(.head) > *")].map((d) => d.scrollWidth - d.clientWidth)`,
+          ),
+        );
+      expect(Math.max(...week)).toBeLessThanOrEqual(0);
+      expect(errors).toEqual([]);
+    }
+    for (const width of NARROW) {
+      await open(page, name, width);
+      await expect(names).toHaveCount(0);
+      const month = await at(page, ".cal");
+      expect((await at(page, "#cal-day")).y).toBeGreaterThanOrEqual(month.y + month.height);
+    }
+  });
+}
+
 test("the days stay beside the options and people as these scroll by", async ({ page }) => {
   await open(page, "ask", 1280);
   await page.getByRole("button", { name: "Throw this question away" }).scrollIntoViewIfNeeded();
@@ -140,11 +185,49 @@ test("the days stay beside the options and people as these scroll by", async ({ 
   await expect(page.locator(".ask-when h2")).not.toBeInViewport();
 });
 
+test("the question's heading, staying at the top, lets nothing show past its sides", async ({
+  page,
+}) => {
+  await open(page, "plan-thread-calendar", 1280);
+  // Left of the column, 200 px of the page with nothing on it: beside the page's own header.
+  const blank = await page.screenshot({ clip: { x: 120, y: 20, width: 200, height: 30 } });
+  // The days' names scrolled up to behind the heading.
+  await page.evaluate(
+    `window.scrollTo(0, document.querySelector(".calbox .wkrow:not(.head)").getBoundingClientRect().top + window.scrollY - 10)`,
+  );
+  const head = await at(page, ".pl > .head");
+  expect(head.y).toBe(0);
+  expect(head.height).toBeGreaterThanOrEqual(35);
+  const beside = await page.screenshot({ clip: { x: 120, y: 5, width: 200, height: 30 } });
+  expect(beside.equals(blank)).toBe(true);
+});
+
+test("choosing Calendar or List moves nothing above them", async ({ page }) => {
+  await open(page, "home", 1440);
+  const views = page.getByRole("group", { name: "View" });
+  const before = [await at(page, ".views"), await at(page, "h1"), await at(page, ".start")];
+  await views.getByRole("link", { name: "Calendar" }).click();
+  await expect(page.locator(".calbox")).toBeVisible();
+  expect([await at(page, ".views"), await at(page, "h1"), await at(page, ".start")]).toEqual(
+    before,
+  );
+});
+
+test("a guest's page is one column, its calendar with letters alone", async ({ page }) => {
+  const errors = await open(page, "share-calendar", 1440);
+  expect((await at(page, ".pl")).width).toBe(544);
+  expect((await at(page, ".cal")).width).toBe(544);
+  await expect(page.locator(".calbox, .nm, .wd-roomy")).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
 test.describe("without JavaScript (DESIGN rc15)", () => {
   test.use({ javaScriptEnabled: false });
 
-  test("Ask's week needs no script", async ({ page }) => {
+  test("Ask's week and the names on the days need no script", async ({ page }) => {
     await open(page, "ask-hours", 1180);
     await expect(page.getByRole("button", { name: "Add 2026-11-02 12:00" })).toBeVisible();
+    await open(page, "group-calendar", 1180);
+    await expect(page.locator(".cal .nm").filter({ visible: true })).not.toHaveCount(0);
   });
 });
