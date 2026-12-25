@@ -11,10 +11,6 @@ on:
       - "mobile/**"
       - "src/app-api/contract.ts"
       - ".github/workflows/mobile.yml"
-  # TEMPORARY, until this file is on main, where workflow_dispatch needs it to be. Remove before
-  # the release.
-  push:
-    branches: ["feat/rc74-**"]
   workflow_dispatch:
 
 permissions:
