@@ -188,14 +188,19 @@ it("keeps Mine to yours, and its links on Mine", async () => {
 
 it("reads a link carrying anything as this week, and says how many more than three a day has", async () => {
   const { b, ann: id } = await ann();
-  for (const t of ["Lunch", "Tea", "Drinks"])
-    await mine(b, id, t, "2026-11-22T12:00", "2026-11-22T13:00");
+  // Each at a time of its own: those that start together have no order to look for.
+  for (const [t, h] of [
+    ["Lunch", "12"],
+    ["Tea", "15"],
+    ["Drinks", "17"],
+  ] as const)
+    await mine(b, id, t, `2026-11-22T${h}:00`, `2026-11-22T${h}:30`);
   await mine(b, id, "Supper", "2026-11-22T19:00", "2026-11-22T20:00");
   const text = await page(b, "/?view=calendar&m=nonsense&day=2026-02-31");
   expect(text).toContain("<strong>November – December 2026</strong>");
   expect(text).toContain('data-pick="2026-11-21" aria-current="true"');
   expect(text).toContain(
-    'aria-label="Tomorrow · Sunday 22 November: 12:00 Lunch, 12:00 Tea, 12:00 Drinks and 1 more"><b>22</b><span class="marks"><i class="dot"></i><span class="nm">12:00 Lunch</span><i class="dot"></i><span class="nm">12:00 Tea</span><i class="dot"></i><span class="nm">12:00 Drinks</span><span class="more">+1</span></span>',
+    'aria-label="Tomorrow · Sunday 22 November: 12:00 Lunch, 15:00 Tea, 17:00 Drinks and 1 more"><b>22</b><span class="marks"><i class="dot"></i><span class="nm">12:00 Lunch</span><i class="dot"></i><span class="nm">15:00 Tea</span><i class="dot"></i><span class="nm">17:00 Drinks</span><span class="more">+1</span></span>',
   );
 });
 
