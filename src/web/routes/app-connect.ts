@@ -150,7 +150,8 @@ export function phonesSection(csrf: string, phones: readonly ConnectedPhone[]): 
   <input type="hidden" name="csrf" value="${csrf}" />
   <input type="hidden" name="phone" value="${p.id}" />
   <button type="submit">Disconnect<span class="wd-sr"> ${p.name}</span></button></form></li>`,
-  )}</ul>`;
+  )}</ul>
+<p class="muted">Disconnecting stops a phone at once. What you saved from it stays in What's on. Of each entry it added we keep only a number and a date, until a few days after the event, so that connecting again adds nothing twice.</p>`;
 }
 
 export function registerAppConnectRoutes(app: Hono<AppEnv>, deps: AppConnectDeps): void {
