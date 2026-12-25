@@ -557,12 +557,10 @@ async function whatsOnList(deps: HomeDeps, me: SignedIn, view: HomeView): Promis
       : savedAhead(deps.storage, me.personId, `${span.last}T00:00:00Z`),
   ]);
   const at = instants();
-  const yours = namedBusy(
-    eventsBetween(
-      events,
-      plusDays(span.since.slice(0, 10), -1),
-      plusDays(span.until.slice(0, 10), 1),
-    ),
+  const yours = yoursNamed(
+    events,
+    found,
+    { first: plusDays(span.since.slice(0, 10), -1), last: plusDays(span.until.slice(0, 10), 1) },
     at,
   );
   // rc76: by its own day, each is in these days, or counted in one month after them.
@@ -907,6 +905,23 @@ function offered(onTable: readonly Plan[]): string {
   return `${onTable.length} ${onTable.length === 1 ? word.slice(0, -1) : word}`;
 }
 
+/**
+ * Yours, by name, on the days `on` and for as long as anything `found` that clashes goes on: it
+ * clashes with what is on in its last week too (rc76).
+ */
+function yoursNamed(
+  events: readonly EventAccess[],
+  found: readonly OnEvent[],
+  on: { readonly first: string; readonly last: string },
+  at: InstantOf,
+): NamedBusy[] {
+  const last = found
+    .filter((e) => e.clashes)
+    .map((e) => plusDays(e.endLocal.slice(0, 10), 1))
+    .reduce((a, b) => (b > a ? b : a), on.last);
+  return namedBusy(eventsBetween(events, on.first, last), at);
+}
+
 /** What you saved past the days, as rows (rc76), saying what of yours each clashes with. */
 function savedRowsOf(
   ahead: readonly OnEvent[],
@@ -997,7 +1012,9 @@ export async function homeList(deps: HomeDeps, me: SignedIn, view: HomeView): Pr
   const split = splitEvents(events, now);
   // Your scheduled events in the days, as busy times, to name what something on clashes with.
   const at = instants();
-  const yours = namedBusy(split.soon, at);
+  const today = now.slice(0, 10);
+  const listDays = { first: plusDays(today, -1), last: plusDays(listUntil(now).slice(0, 10), 1) };
+  const yours = yoursNamed(events, followed, listDays, at);
   const on = followed
     // One you're going to is your event now, listed as one: never twice (rc62).
     .filter((e) => !goes(e))
