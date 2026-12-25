@@ -246,3 +246,12 @@ it("on the calendar, Going and Undo come back to the day pressed, however far ah
   const undone = await b.request(`${WHATS_ON_PATH}/saved/undo`, post(row));
   expect(undone.headers.get("location")).toBe(calendar);
 });
+
+it("a saved event's own page says what it clashes with, as its row does", async () => {
+  const { b, id, csrf } = await ann();
+  await make(b, id, "Dinner", "2027-06-12");
+  const fest = await save(b, csrf, "Summer fest", "2027-06-12");
+  const free = await save(b, csrf, "Quiet day", "2027-06-19");
+  expect(await (await b.request(fest)).text()).toContain("Clashes with Dinner.");
+  expect(await (await b.request(free)).text()).not.toContain("Clashes with");
+});
