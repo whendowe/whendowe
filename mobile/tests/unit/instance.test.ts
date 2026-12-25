@@ -56,8 +56,23 @@ test("no answer is told apart", async () => {
 });
 
 test("what is kept survives a round trip, and a file that is no good is nothing kept", () => {
-  const kept = { instance: "https://a.example", calendar: "3", readAt: "2026-12-24T12:00:00.000Z" };
+  const kept = {
+    instance: "https://a.example",
+    calendar: "3",
+    connection: { account: "https://a.example abc", id: "c1", ended: false },
+    syncedAt: "2026-12-24T12:00:00.000Z",
+  };
   expect(parseKept(JSON.stringify(kept))).toEqual(kept);
   for (const text of [null, "", "{", "[]", '{"instance":3}'])
     expect(parseKept(text)).toEqual(NOTHING_KEPT);
+});
+
+test("what the first builds kept, before there was anything to connect, is still read", () => {
+  const before = { instance: "https://a.example", calendar: "3", readAt: null };
+  expect(parseKept(JSON.stringify(before))).toEqual({
+    instance: "https://a.example",
+    calendar: "3",
+    connection: null,
+    syncedAt: null,
+  });
 });

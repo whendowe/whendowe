@@ -1,8 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { readdirSync, readFileSync } from "node:fs";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { entriesOf, whenOf } from "../../src/calendar/entries";
-import { look, makeCalendar, removeCalendar } from "../../src/calendar/phone";
+import { addedIn, entriesOf, whenOf } from "../../src/calendar/entries";
+import {
+  changeEntry,
+  look,
+  makeCalendar,
+  makeEntry,
+  removeCalendar,
+  removeEntry,
+} from "../../src/calendar/phone";
+import type { Details } from "../../src/sync/convert";
+import { newMemory } from "../../src/sync/memory";
 
 // The app reads and writes only the calendar it made (DESIGN §10 rc74). The phone here has other
 // people's calendars too, and notes every one that is listed or deleted.
@@ -19,6 +28,9 @@ const phone = vi.hoisted(() => ({
   listed: [] as string[],
   deleted: [] as string[],
   events: [] as unknown[],
+  /** Events by id, of every calendar on the phone. */
+  byId: new Map<string, object>(),
+  touched: [] as string[],
   broken: false,
 }));
 
@@ -29,6 +41,11 @@ vi.mock("expo-calendar", () => {
     listEvents: async () => {
       phone.listed.push(c.id);
       return phone.events;
+    },
+    createEvent: async (details: object) => {
+      const id = String(100 + phone.byId.size);
+      phone.byId.set(id, { ...details, id, calendarId: c.id });
+      return { id };
     },
     delete: async () => {
       phone.deleted.push(c.id);
@@ -53,6 +70,22 @@ vi.mock("expo-calendar", () => {
         return Object.setPrototypeOf(phone.calendars.get(id) ?? null, Object.prototype);
       },
     },
+    ExpoCalendarEvent: {
+      get: async (id: string) => {
+        const event = Object.setPrototypeOf(phone.byId.get(id) ?? null, Object.prototype);
+        return {
+          ...event,
+          update: async (details: object) => {
+            phone.touched.push(id);
+            phone.byId.set(id, { ...event, ...details });
+          },
+          delete: async () => {
+            phone.touched.push(id);
+            phone.byId.delete(id);
+          },
+        };
+      },
+    },
   };
 });
 
@@ -71,6 +104,8 @@ beforeEach(() => {
   phone.listed = [];
   phone.deleted = [];
   phone.events = [];
+  phone.byId.clear();
+  phone.touched = [];
   phone.broken = false;
 });
 
@@ -122,6 +157,75 @@ describe("the phone's calendar", () => {
     expect(phone.listed).toEqual([]);
   });
 
+  const details: Details = {
+    title: "Dinner",
+    place: "",
+    notes: "https://a.example/events/e1",
+    allDay: false,
+    start: NOW.getTime(),
+    end: NOW.getTime() + 3_600_000,
+    zone: "Europe/Prague",
+  };
+
+  test("an entry is made, found again by its id outside the listed years, changed and removed", async () => {
+    const id = await makeCalendar(ME);
+    const entry = await makeEntry(id, ME, details);
+    const at = { startDate: new Date(details.start), endDate: new Date(details.end) };
+    expect(phone.byId.get(entry)).toMatchObject({
+      title: "Dinner",
+      ...at,
+      timeZone: "Europe/Prague",
+    });
+    const seen = await look(id, ME, NOW, [entry, "404"]);
+    expect(seen).toEqual({ kind: "there", entries: [{ ...details, id: entry, repeats: false }] });
+    await changeEntry(id, entry, { ...details, allDay: true, zone: null, title: "Lunch" });
+    expect(phone.byId.get(entry)).toMatchObject({ title: "Lunch", allDay: true, timeZone: "UTC" });
+    await removeEntry(id, entry);
+    expect(phone.byId.size).toBe(0);
+  });
+
+  test("an event in another calendar is not read, changed or removed by its id", async () => {
+    const id = await makeCalendar(ME);
+    phone.byId.set("5", {
+      id: "5",
+      calendarId: "1",
+      title: "Private",
+      startDate: NOW,
+      endDate: NOW,
+    });
+    expect(await look(id, ME, NOW, ["5"])).toEqual({ kind: "there", entries: [] });
+    await expect(changeEntry(id, "5", details)).rejects.toThrow("gone");
+    await removeEntry(id, "5");
+    expect(phone.touched).toEqual([]);
+  });
+
+  test("one that repeats begins on its first date, not the first in the listed years", async () => {
+    const id = await makeCalendar(ME);
+    const first = new Date("2020-01-06T18:00:00Z");
+    const rule = { recurrenceRule: { frequency: "weekly" }, title: "Choir", timeZone: "UTC" };
+    // Android gives a repeating event a length in place of an end.
+    phone.byId.set("7", { id: "7", calendarId: id, ...rule, startDate: first, endDate: first });
+    phone.events = [
+      {
+        id: "7",
+        ...rule,
+        startDate: "2026-12-21T18:00:00.000Z",
+        endDate: "2026-12-21T20:00:00.000Z",
+      },
+      {
+        id: "7",
+        ...rule,
+        startDate: "2026-12-28T18:00:00.000Z",
+        endDate: "2026-12-28T20:00:00.000Z",
+      },
+    ];
+    expect(await look(id, ME, NOW)).toMatchObject({
+      entries: [
+        { id: "7", repeats: true, start: first.getTime(), end: first.getTime() + 7_200_000 },
+      ],
+    });
+  });
+
   test("only calendar/phone.ts uses expo-calendar, and never what takes in other calendars", () => {
     const src = new URL("../../src/", import.meta.url);
     const using = readdirSync(src, { recursive: true, encoding: "utf8" })
@@ -140,6 +244,7 @@ describe("the phone's calendar", () => {
       "createCalendar",
       "EntityTypes",
       "ExpoCalendar",
+      "ExpoCalendarEvent",
       "getCalendarPermissions",
       "requestCalendarPermissions",
     ]);
@@ -147,33 +252,19 @@ describe("the phone's calendar", () => {
 });
 
 describe("its entries", () => {
-  const at = (iso: string) => new Date(iso);
+  const at = (iso: string) => Date.parse(iso);
+  const hour = { startDate: "2026-12-25T10:00:00.000Z", endDate: "2026-12-25T11:00:00.000Z" };
 
   test("each once, soonest first, with what other apps leave out", () => {
+    const later = { startDate: "2026-12-26T10:00:00.000Z", endDate: "2026-12-26T11:00:00.000Z" };
     const list = entriesOf([
-      {
-        id: "2",
-        title: null,
-        startDate: "2026-12-26T10:00:00.000Z",
-        endDate: "2026-12-26T11:00:00.000Z",
-      },
-      {
-        id: "1",
-        title: " A ",
-        location: "B",
-        startDate: "2026-12-25T10:00:00.000Z",
-        endDate: "2026-12-25T11:00:00.000Z",
-      },
-      {
-        id: "2",
-        title: null,
-        startDate: "2027-01-02T10:00:00.000Z",
-        endDate: "2027-01-02T11:00:00.000Z",
-      },
+      { id: "2", title: null, ...later },
+      { id: "1", title: " A ", location: "B", timeZone: "Europe/Prague", ...hour },
+      { id: "2", title: null, startDate: "2027-01-02T10:00:00.000Z", endDate: later.endDate },
     ]);
-    expect(list.map((e) => [e.id, e.title, e.place])).toEqual([
-      ["1", "A", "B"],
-      ["2", "Untitled", ""],
+    expect(list.map((e) => [e.id, e.title, e.place, e.zone])).toEqual([
+      ["1", " A ", "B", "Europe/Prague"],
+      ["2", "", "", null],
     ]);
   });
 
@@ -183,8 +274,49 @@ describe("its entries", () => {
     ).toThrow();
   });
 
+  test("the settings list what others added, and what became of it", () => {
+    const one = (id: string, title = "A") => ({ id, title, ...hour });
+    const entries = entriesOf([one("1"), one("2"), one("3"), one("4", " "), one("5"), one("6")]);
+    const event = {
+      title: "A",
+      location: null,
+      description: null,
+      url: null,
+      allDay: false,
+      startLocal: "2026-12-25T10:00:00",
+      endLocal: "2026-12-25T11:00:00",
+      tzid: "UTC",
+    };
+    const added = { entryId: "p", saved: null, refused: null, send: "yes", done: false } as const;
+    const memory = {
+      ...newMemory("a"),
+      shown: { e1: "1" },
+      added: {
+        "2": { ...added, saved: event },
+        "3": { ...added, refused: { event, why: "over" as const } },
+        "5": { ...added, send: "ask" as const },
+      },
+    };
+    expect(addedIn(entries, memory).map((a) => [a.entry.id, a.fate])).toEqual([
+      ["2", "saved"],
+      ["3", "over"],
+      ["4", "untitled"],
+      ["5", "asking"],
+      ["6", "waiting"],
+    ]);
+    expect(addedIn(entries, null)).toHaveLength(6);
+  });
+
   test("say when, in the phone's zone; all day by its own dates", () => {
-    const e = { id: "1", title: "", place: "", notes: "", allDay: false };
+    const e = {
+      id: "1",
+      title: "",
+      place: "",
+      notes: "",
+      allDay: false,
+      zone: null,
+      repeats: false,
+    };
     const start = at("2026-12-30T23:30:00Z");
     expect(whenOf({ ...e, start, end: at("2026-12-31T01:00:00Z") }, "en-GB", "Europe/Prague")).toBe(
       "Thu, 31 Dec 2026, 0:30 – 2:00",

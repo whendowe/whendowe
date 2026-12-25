@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { useCallback, useState } from "react";
+import { useCallback, useState, useSyncExternalStore } from "react";
 import { StatusBar, StyleSheet, useColorScheme, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
+import { alone } from "./calendar/syncer";
 import { useCalendar } from "./calendar/use-calendar";
-import { readKept, writeKept } from "./keep";
-import type { Kept } from "./kept";
+import { forgetKey, getKept, keep, onKept } from "./keep";
 import { AddressScreen } from "./screens/AddressScreen";
 import { Pages } from "./screens/Pages";
 import { SettingsScreen } from "./screens/SettingsScreen";
 import { useColors } from "./theme";
+import { useConnecting } from "./use-connecting";
 
 // The app (DESIGN §10 *An app for the phone*, rc74): the instance's own pages, and over them the
 // two screens the website can't have, its address and the phone's calendar.
@@ -24,14 +25,35 @@ export function App() {
 function Screens() {
   const c = useColors();
   const dark = useColorScheme() === "dark";
-  const [kept, setKept] = useState(readKept);
+  const kept = useSyncExternalStore(onKept, getKept);
   const [over, setOver] = useState<"settings" | "address" | null>(null);
-  const keep = useCallback((change: Partial<Kept>) => {
-    // The file first: what couldn't be written is not then shown as kept.
-    writeKept({ ...readKept(), ...change });
-    setKept((was) => ({ ...was, ...change }));
+  const [visit, setVisit] = useState({ url: `${kept.instance ?? ""}/` });
+  const calendar = useCalendar(kept);
+
+  const openPage = useCallback((url: string) => {
+    setVisit({ url });
+    setOver(null);
   }, []);
-  const calendar = useCalendar(kept, keep);
+  // Back to where it was asked for, with the pages at home beneath.
+  const connected = useCallback(() => {
+    setVisit({ url: `${getKept().instance ?? ""}/` });
+    setOver("settings");
+  }, []);
+  const connecting = useConnecting(kept.instance, openPage, connected);
+
+  const choose = (instance: string, page: string) => {
+    const show = () => {
+      setVisit({ url: instance + page });
+      setOver(null);
+    };
+    if (instance === kept.instance) return show();
+    // The key is another instance's. What is in the calendar stays until an account is connected.
+    void alone(async () => {
+      await forgetKey();
+      keep({ instance, connection: null, syncedAt: null });
+      show();
+    });
+  };
 
   return (
     <View style={[styles.all, { backgroundColor: c.paper }]}>
@@ -39,10 +61,7 @@ function Screens() {
       {kept.instance === null || over === "address" ? (
         <AddressScreen
           now={kept.instance}
-          onFound={(instance) => {
-            keep({ instance });
-            setOver(null);
-          }}
+          onFound={choose}
           onCancel={kept.instance === null ? null : () => setOver(null)}
         />
       ) : (
@@ -50,9 +69,11 @@ function Screens() {
           <Pages
             key={kept.instance}
             origin={kept.instance}
+            visit={visit}
+            takeLink={connecting.takeLink}
             covered={over === "settings"}
             onSettings={() => {
-              calendar.read();
+              calendar.refresh();
               setOver("settings");
             }}
             onAddress={() => setOver("address")}
@@ -61,6 +82,10 @@ function Screens() {
             <SettingsScreen
               origin={kept.instance}
               calendar={calendar}
+              connection={kept.connection}
+              syncedAt={kept.syncedAt}
+              connecting={connecting.state}
+              onConnect={() => void connecting.connect()}
               onAddress={() => setOver("address")}
               onClose={() => setOver(null)}
             />

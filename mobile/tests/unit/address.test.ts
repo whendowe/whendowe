@@ -4,12 +4,12 @@ import { parseAddress, placeOf, shortAddress } from "../../src/address";
 
 describe("the instance's address", () => {
   test.each([
-    ["whendowe.example.org", "https://whendowe.example.org"],
-    ["  https://WhenDoWe.example.org/events/1?x=y#z ", "https://whendowe.example.org"],
-    ["whendowe.example.org:8443", "https://whendowe.example.org:8443"],
-    ["https://whendowe.example.org:443/", "https://whendowe.example.org"],
-  ])("%s", (typed, origin) => {
-    expect(parseAddress(typed, false)).toEqual({ ok: true, origin });
+    ["whendowe.example.org", "https://whendowe.example.org", "/"],
+    [" https://WhenDoWe.example.org/a/1?x=y#z ", "https://whendowe.example.org", "/a/1?x=y#z"],
+    ["whendowe.example.org:8443", "https://whendowe.example.org:8443", "/"],
+    ["https://whendowe.example.org:443/", "https://whendowe.example.org", "/"],
+  ])("%s", (typed, origin, page) => {
+    expect(parseAddress(typed, false)).toEqual({ ok: true, origin, page });
   });
 
   test.each([
@@ -26,6 +26,7 @@ describe("the instance's address", () => {
     expect(parseAddress("http://10.0.2.2:8080/", true)).toEqual({
       ok: true,
       origin: "http://10.0.2.2:8080",
+      page: "/",
     });
   });
 
