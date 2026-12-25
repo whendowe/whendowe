@@ -1,6 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+
+import { appendFile } from "node:fs/promises";
+import path from "node:path";
 import type { ConfigContext, ExpoConfig } from "expo/config";
-import { AndroidConfig, withAndroidManifest, withAndroidStyles } from "expo/config-plugins";
+import {
+  AndroidConfig,
+  withAndroidManifest,
+  withAndroidStyles,
+  withDangerousMod,
+} from "expo/config-plugins";
 
 // The app as Android sees it (DESIGN §10 *An app for the phone*, rc74). `expo prebuild` writes the
 // Android project from this; Gradle reads it again for what the app knows of itself, so APP_BUILD
@@ -13,6 +21,15 @@ const versionCode = Number(process.env.APP_VERSION_CODE ?? "1");
 
 /** The brand colour the icon stands on; the test build's stands on ink. */
 const GROUND = release ? "#c23a1f" : "#121212";
+
+/**
+ * For the release build's shrinker (R8). Android's WorkManager, which the background sync runs on,
+ * makes its database by reflection as the app's process starts, before any of our code. Room 2.6,
+ * which it comes with, says to keep the class and not its constructor; since AGP 9 that no longer
+ * keeps the constructor, and the app dies at every start. This is Room 2.7's own rule for it: this
+ * can go once WorkManager comes with that.
+ */
+const KEEP = "-keep class * extends androidx.room.RoomDatabase { void <init>(); }";
 
 export default ({ config }: ConfigContext): ExpoConfig => {
   const app: ExpoConfig = {
@@ -65,8 +82,16 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     });
     return c;
   });
+  const kept = withDangerousMod(styled, [
+    "android",
+    async (c) => {
+      const rules = path.join(c.modRequest.platformProjectRoot, "app/proguard-rules.pro");
+      await appendFile(rules, `\n# From app.config.ts, which says why.\n${KEEP}\n`);
+      return c;
+    },
+  ]);
   // Said either way: a library's manifest must not decide it.
-  return withAndroidManifest(styled, (c) => {
+  return withAndroidManifest(kept, (c) => {
     for (const application of c.modResults.manifest.application ?? [])
       application.$["android:usesCleartextTraffic"] = release ? "false" : "true";
     return c;
