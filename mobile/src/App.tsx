@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { useCallback, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { StatusBar, StyleSheet, useColorScheme, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { alone } from "./calendar/syncer";
@@ -8,8 +8,10 @@ import { forgetKey, getKept, keep, onKept } from "./keep";
 import { AddressScreen } from "./screens/AddressScreen";
 import { Pages } from "./screens/Pages";
 import { SettingsScreen } from "./screens/SettingsScreen";
+import { savePage } from "./share";
 import { useColors } from "./theme";
 import { useConnecting } from "./use-connecting";
+import { useShared } from "./use-shared";
 
 // The app (DESIGN §10 *An app for the phone*, rc74): the instance's own pages, and over them the
 // two screens the website can't have, its address and the phone's calendar.
@@ -40,6 +42,14 @@ function Screens() {
     setOver("settings");
   }, []);
   const connecting = useConnecting(kept.instance, openPage, connected);
+
+  // Something shared to the app opens the save form. With no instance yet, it waits for one.
+  const { shared, taken } = useShared();
+  useEffect(() => {
+    if (shared === null || kept.instance === null) return;
+    taken();
+    openPage(savePage(kept.instance, shared));
+  }, [shared, taken, kept.instance, openPage]);
 
   const choose = (instance: string, page: string) => {
     const show = () => {
