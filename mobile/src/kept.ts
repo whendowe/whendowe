@@ -32,6 +32,11 @@ export const NOTHING_KEPT: Kept = {
   syncedAt: null,
 };
 
+/** The calendar is on and no account is connected to it, so nothing added to it is saved. */
+export function mustConnect(kept: Kept): boolean {
+  return kept.calendar !== null && (kept.connection === null || kept.connection.ended);
+}
+
 /** The file's text, or nothing kept when there is none or it can't be read. */
 export function parseKept(text: string | null): Kept {
   if (text === null) return NOTHING_KEPT;
