@@ -171,6 +171,11 @@ async function syncNow() {
 }
 
 const open = () => phone(`am start -W -n ${APP}/.MainActivity`);
+/** What another app's share menu does with a text. */
+const share = (text) =>
+  phone(
+    `am start -W -n ${APP}/.MainActivity -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT '${text}'`,
+  );
 const close = () => phone(`am force-stop ${APP}`);
 
 try {
@@ -320,6 +325,25 @@ try {
     await syncNow();
     await see("Theatre from another app", { scroll: true });
     screenshot("settings-synced");
+
+    // --- a link shared from another app opens the save form, and saves nothing by itself ---
+    const targets = phone(
+      "cmd package query-activities --brief -a android.intent.action.SEND -t text/plain",
+    );
+    must(targets.includes(APP), "the app is in the share menu");
+    const savedBefore = website("saved");
+    share("Winter concert https://example.org/winter?a=1&b=2");
+    await see("Save to What's on", { seconds: 90 });
+    await see("Winter concert", { scroll: true });
+    screenshot("shared-link");
+    await see("https://example.org/winter?a=1&b=2", { scroll: true });
+    close();
+    share("https://example.org/spring");
+    await see("Save to What's on", { seconds: 120 });
+    await see("https://example.org/spring", { scroll: true });
+    screenshot("shared-link-cold");
+    must(website("saved") === savedBefore, "sharing alone saves nothing");
+    await tap("App settings", { seconds: 60 });
   }
   const still = withApi ? "Theatre from another app" : "Concert from another app";
 
