@@ -10,6 +10,7 @@ import { Pages } from "./screens/Pages";
 import { SettingsScreen } from "./screens/SettingsScreen";
 import { useColors } from "./theme";
 import { useConnecting } from "./use-connecting";
+import { useShared } from "./use-shared";
 
 // The app (DESIGN §10 *An app for the phone*, rc74): the instance's own pages, and over them the
 // two screens the website can't have, its address and the phone's calendar.
@@ -41,6 +42,9 @@ function Screens() {
   }, []);
   const connecting = useConnecting(kept.instance, openPage, connected);
 
+  // Something shared to the app opens the save form, once there is an instance and somebody signed in.
+  const { looking, look } = useShared(kept.instance, openPage);
+
   const choose = (instance: string, page: string) => {
     const show = () => {
       setVisit({ url: instance + page });
@@ -71,6 +75,8 @@ function Screens() {
             origin={kept.instance}
             visit={visit}
             takeLink={connecting.takeLink}
+            looking={looking}
+            onLook={look}
             covered={over === "settings"}
             onSettings={() => {
               calendar.refresh();
