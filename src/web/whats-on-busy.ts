@@ -15,6 +15,9 @@ import { html } from "./layout.js";
 // calendar days (data-dots) have their dots drawn again from the rows left: a day with none
 // left is a day with nothing on it. The settings' links also keep the view shown.
 //
+// rc76: what you saved (data-keep) is never taken out: it is marked, whatever is shown. And an
+// event only on the calendar, on a day beside the month listed, is hidden but not counted.
+//
 // Only timed busy times are used. Google's are always timed (busyFromSpans); whole days are
 // your own WhenDoWe events, which the server counted already, so an all-day event — which
 // clashes only with whole days (rc58) — is never touched here.
@@ -138,37 +141,41 @@ const SCRIPT = html`<script>
       }
       var list = spans(data.busy);
       if (list.length === 0) return;
-      var items = box.querySelectorAll("li[data-start]:not(.clash):not([data-going])"), met = [];
+      var items = box.querySelectorAll("li[data-start]:not(.clash):not([data-going])"), met = [], marked = false;
       for (var i = 0; i < items.length; i++) {
         var li = items[i];
         if (!clashes(list, li.getAttribute("data-start"), li.getAttribute("data-end"))) continue;
-        // The event's own link says which it is, wherever it is listed.
-        var link = li.querySelector("a"), which = link ? link.getAttribute("href") : "";
-        if (met.indexOf(which) < 0) met.push(which);
+        marked = true;
         li.classList.add("clash");
-        if (showing) {
+        if (showing || li.hasAttribute("data-keep")) {
           var note = document.createElement("span");
           note.className = "muted";
           note.textContent = "· Busy in Google";
           // rc72 P1: on the row's text line, before its buttons' own line.
           var acts = li.querySelector(".acts");
           if (acts) acts.before(" ", note); else li.append(" ", note);
-        } else li.hidden = true;
+          continue;
+        }
+        li.hidden = true;
+        if (!li.closest("[data-view=list]")) continue;
+        // The event's own link says which it is.
+        var link = li.querySelector("a"), which = link ? link.getAttribute("href") : "";
+        if (met.indexOf(which) < 0) met.push(which);
       }
-      if (met.length === 0) return;
+      if (!marked) return;
       if (calendar) calendar.querySelectorAll("[data-pick]").forEach(redraw);
       if (showing) return;
       var left = 0, days = box.querySelectorAll("ul.one");
       for (var d = 0; d < days.length; d++) {
         var open = days[d].querySelectorAll("li:not([hidden])").length;
-        left += open;
+        if (days[d].closest("[data-view=list]")) left += open;
         if (open > 0) continue;
         days[d].hidden = true;
         var h = days[d].previousElementSibling;
         if (h && h.tagName === "H2") h.hidden = true;
       }
       var toggle = box.querySelector("[data-clash-toggle]");
-      if (toggle) {
+      if (toggle && met.length > 0) {
         toggle.querySelector("[data-clash-count]").textContent =
           countText(Number(toggle.getAttribute("data-clash-toggle")) + met.length);
         toggle.hidden = false;

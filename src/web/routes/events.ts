@@ -89,7 +89,7 @@ import { decideSuggestion, listSuggestions, suggestGuest } from "../../events/su
 import { isOpen, listTells, mayTell, takeBack, tellOn, toldBy } from "../../events/tell.js";
 import type { Busy } from "../../feeds/busy.js";
 import { calendarNameFor, cancelledBy } from "../../following/going.js";
-import { clashes, type OnEvent } from "../../following/whats-on.js";
+import { clashDays, clashes, type OnEvent } from "../../following/whats-on.js";
 import type { HeldRunner } from "../../held.js";
 import { MailCapReachedError } from "../../mail/capped.js";
 import type { MailPort } from "../../mail/port.js";
@@ -289,16 +289,11 @@ export function clashNames(e: OnEvent, yours: readonly NamedBusy[]): string[] {
 
 /**
  * The same for one however far ahead, from all your events (rc76). Only your dates around its own
- * are looked at: a year of every series would be a lot to work out each time.
+ * (clashDays) are looked at: a year of every series would be a lot to work out each time.
  */
-export function clashesNear(e: OnEvent, events: readonly EventAccess[]): string[] {
-  // Its day may be a day off yours, in another zone.
-  const near = (local: string, days: number) =>
-    Temporal.PlainDate.from(local.slice(0, 10)).add({ days }).toString();
-  return clashNames(
-    e,
-    namedBusy(eventsBetween(events, near(e.startLocal, -1), near(e.endLocal, 1))),
-  );
+export function namesNear(e: OnEvent, events: readonly EventAccess[], now: string): string[] {
+  const days = clashDays(e, now);
+  return days === null ? [] : clashNames(e, namedBusy(eventsBetween(events, days.from, days.to)));
 }
 
 /** "Clashes with Board games", or, with nothing of yours to name, "with something of yours". */

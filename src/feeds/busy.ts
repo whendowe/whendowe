@@ -103,6 +103,44 @@ export async function ownBusy(
   return busy;
 }
 
+/** One of your agreed events, or a date of a series, by its own wall clock (rc76). */
+export interface OwnTime {
+  readonly allDay: boolean;
+  readonly startLocal: string;
+  readonly endLocal: string;
+  readonly tzid: string | null;
+}
+
+/**
+ * What ownBusy counts, from the day `from` to the day `to`, each by its own wall clock and with no
+ * instant worked out: a year of it (rc76) costs next to nothing until two times are compared.
+ */
+export async function ownTimes(
+  storage: StoragePort,
+  personId: string,
+  days: { readonly from: string; readonly to: string },
+  now: string,
+): Promise<OwnTime[]> {
+  const before = `${Temporal.PlainDate.from(days.to).add({ days: 1 }).toString()}T00:00`;
+  const entries = await feedEntries(
+    storage,
+    { personId, groupId: null },
+    { now, eventUrl: () => "" },
+  );
+  return entries
+    .filter((e) => e.status === "scheduled")
+    .flatMap((e) =>
+      upcomingOccurrences({ ...e, exdates: [] }, `${days.from}T00:00`, MAX_OCCURRENCES, before).map(
+        (o) => ({
+          allDay: e.allDay,
+          startLocal: o.startLocal,
+          endLocal: o.endLocal,
+          tzid: e.tzid,
+        }),
+      ),
+    );
+}
+
 /** The instants a query's days run between, in its zone: the first midnight to the last. */
 export function rangeOf(query: BusyQuery): { readonly start: string; readonly end: string } {
   const at = (d: Temporal.PlainDate) => d.toZonedDateTime(query.tz).toInstant().toString();
