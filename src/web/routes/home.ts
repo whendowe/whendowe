@@ -804,7 +804,7 @@ export async function homeList(deps: HomeDeps, me: SignedIn, view: HomeView): Pr
   const months = byMonth(later);
   // After the year, folded: your events, and what you saved.
   const folded = [
-    ...after.map((a) => ({ start: a.event.startLocal, line: eventSummary(a) })),
+    ...after.map((a) => ({ start: a.event.startLocal, line: eventSummary(a, now) })),
     ...saved
       .filter((r) => !inYear(r))
       .map((r) => ({
@@ -820,7 +820,7 @@ export async function homeList(deps: HomeDeps, me: SignedIn, view: HomeView): Pr
     folded.length === 0;
   const range = busyRange(now, listUntil(now));
   const ctx = await rowContext(deps, me, "all", view.went);
-  const summaries = (list: readonly EventAccess[]) => items(list.map(eventSummary));
+  const summaries = (list: readonly EventAccess[]) => items(list.map((a) => eventSummary(a, now)));
 
   // rc72: the list, or the same days as a calendar, chosen by the icons beside the heading.
   const shown: HomeShows = view.view ?? "list";

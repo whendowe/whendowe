@@ -117,7 +117,7 @@ import { knownAddresses, listKnownPeople } from "../../people/known.js";
 import { appearanceIn, findPersonById, normalizeEmail, type Shown } from "../../people/person.js";
 import { createPollThread } from "../../plans/plan.js";
 import { findThreadForMember, ThreadInputError } from "../../plans/thread.js";
-import { shortDay, spanText, whenText } from "../../plans/weeks.js";
+import { dayLabel, shortDay, spanText, whenText } from "../../plans/weeks.js";
 import { retainDaysSchema } from "../../privacy/retention.js";
 import {
   mailTrailOf,
@@ -452,13 +452,18 @@ function nextDates(event: CanonicalEvent, now: string, count: number): (Html | s
   );
 }
 
-/** One line for a list, at the viewer's tier. */
-export function eventSummary(access: EventAccess): Html {
+/** One line for a list, at the viewer's tier; its year too, given `now`, when it isn't this one. */
+export function eventSummary(access: EventAccess, now: string | null = null): Html {
   const { event, participation } = access;
   const title = titleFor(event, participation);
   // In a list, the day as every other list shows it ("Fri 4 Dec, 19:00–21:00"); the event's
   // page keeps its time zone.
-  const when = whenText(event);
+  const first = dayLabel(event.startLocal.slice(0, 10));
+  const year = event.startLocal.slice(0, 4);
+  const when =
+    now === null || year === now.slice(0, 4)
+      ? whenText(event)
+      : whenText(event).replace(first, `${first} ${year}`);
   const repeats = event.rrule === null ? "" : ` · ↻ ${describeRRule(event.rrule)}`;
   return html`<a href="${EVENTS_PATH}/${event.id}">${title}</a>${statusBadge(access)} <span class="muted">· ${when}${repeats}</span>`;
 }
