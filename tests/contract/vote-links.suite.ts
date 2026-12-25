@@ -534,6 +534,33 @@ export function runVoteLinksContract(makePort: () => Promise<StoragePort>): void
       ).toEqual({ kind: "closed" });
     });
 
+    it("asked again after it lapsed, everyone is asked afresh: an old yes doesn't count", async () => {
+      const port = await makePort();
+      const f = await poll(port, "agree-afresh");
+      await setThreadVerified(port, await f.as(f.mara.id), T0);
+      const yes = async (personId: string, requestId: string, now: string) =>
+        answerThreadRequest(port, await f.as(personId), {
+          requestId,
+          answer: "yes",
+          via: "session",
+          now,
+        });
+      const first = await askThreadEveryone(port, await f.as(f.mara.id), { now: T0 });
+      if (first.kind !== "asked") throw new Error(first.kind);
+      await yes(f.ana.id, first.requestId, T0);
+      const past = new Date(Date.parse(T0) + THREAD_REQUEST_TTL_MS).toISOString();
+      const second = await askThreadEveryone(port, await f.as(f.mara.id), { now: past });
+      if (second.kind !== "asked") throw new Error(second.kind);
+      const [, open] = await listThreadRequests(port, await f.as(f.ana.id), past);
+      expect([...(open?.waitingFor ?? [])].sort()).toEqual([f.ana.id, f.david.id].sort());
+      // David's yes alone doesn't stop verifying: Ana's was to the first question.
+      expect(await yes(f.david.id, second.requestId, past)).toEqual({
+        kind: "recorded",
+        outcome: null,
+      });
+      expect((await f.as(f.mara.id)).thread.verifiedAt).toBe(T0);
+    });
+
     it("everyone agrees in a thread (rc42): it lapses after 14 days; alone, asking is agreeing; it goes with the thread", async () => {
       const port = await makePort();
       const f = await poll(port, "agree-lapse");

@@ -5,19 +5,25 @@ import {
   createEvent,
   type EventAccess,
   type EventFieldsInput,
+  editEvent,
   findEventForParticipant,
   listHistory,
 } from "../../src/events/event.js";
-import { addParticipant, listParticipants } from "../../src/events/participation.js";
+import {
+  addParticipant,
+  leaveEvent,
+  listParticipantChanges,
+  listParticipants,
+} from "../../src/events/participation.js";
 import { proposeChange } from "../../src/events/proposal.js";
 import { addFeedback, issueResponseLinks, SIGNED_IN } from "../../src/events/response.js";
-import { createGroup, findGroupForMember } from "../../src/people/group.js";
+import { createGroup, findGroupForMember, leaveGroup } from "../../src/people/group.js";
 import { acceptInvite, createInvite } from "../../src/people/invite.js";
 import { issueLoginToken } from "../../src/people/login.js";
 import { findOrCreatePerson } from "../../src/people/person.js";
 import { createSession, resolveAccounts } from "../../src/people/session.js";
 import { addDraftEvent, castVote, sendDraft, startDraft } from "../../src/plans/plan.js";
-import { createThread, findThreadForMember } from "../../src/plans/thread.js";
+import { createThread, findThreadForMember, leaveThread } from "../../src/plans/thread.js";
 import {
   DELETION_WAIT_MS,
   deleteNow,
@@ -288,6 +294,81 @@ export function runErasureContract(makePort: () => Promise<StoragePort>): void {
       const again = await findOrCreatePerson(port, f.tom.email, { now: T1 });
       expect(again.id).not.toBe(f.tom.id);
       expect(await findEventForParticipant(port, f.shared.id, again.id)).toBeNull();
+    });
+
+    it("someone who had left everything before is gone from its history too", async () => {
+      const port = await makePort();
+      const person = (who: string) =>
+        findOrCreatePerson(port, `er-${who}-left@example.org`, { now: T0 });
+      const [mara, tom] = [await person("mara"), await person("tom")];
+      // He edited her event, then left it.
+      const event = await createEvent(port, {
+        creatorId: mara.id,
+        group: null,
+        fields: DINNER,
+        now: T0,
+        people: [{ personId: tom.id, editTier: "edit", visibility: "FULL" }],
+      });
+      await editEvent(port, await access(port, event.id, tom.id), {
+        fields: { ...DINNER, location: "The park" },
+        expectedRevision: 1,
+        actorId: tom.id,
+        now: T0,
+      });
+      await leaveEvent(port, await access(port, event.id, tom.id), { now: T0 });
+      // He made a group, and a plan sent in a thread, and left both to Mara.
+      const group = await createGroup(port, { name: "Jam crew", creatorId: tom.id, now: T0 });
+      const thread = await createThread(port, {
+        name: "Season",
+        tzid: "Europe/Prague",
+        creatorId: tom.id,
+        memberIds: [mara.id],
+        now: T0,
+      });
+      const inThread = async () => {
+        const a = await findThreadForMember(port, thread.id, tom.id);
+        if (a === null) throw new Error("member");
+        return a;
+      };
+      await startDraft(port, await inThread(), {
+        fromId: null,
+        rest: false,
+        replace: false,
+        now: T0,
+      });
+      await addDraftEvent(port, await inThread(), {
+        title: "Camp",
+        allDay: true,
+        startLocal: "2101-11-07",
+        endLocal: "2101-11-14",
+        who: [tom.id],
+        now: T0,
+      });
+      await sendDraft(port, await inThread(), { now: T0 });
+      await leaveThread(port, await inThread(), T0);
+      await port.batch([
+        {
+          sql: "INSERT INTO group_member (group_id, person_id, role, joined_at) VALUES (?, ?, 'member', ?)",
+          params: [group.id, mara.id, T0],
+        },
+      ]);
+      const membership = await findGroupForMember(port, group.id, tom.id);
+      if (membership === null) throw new Error("membership");
+      await leaveGroup(port, membership, tom.id, T0);
+      expect(await everywhere(port)).toContain(tom.id);
+
+      await eraseAccount(port, tom.id, { now: T1 });
+      const after = await everywhere(port);
+      expect(after).not.toContain(tom.id);
+      expect(after).not.toContain(tom.email);
+      // What he changed stays, by a former member; Mara keeps the event, the group and the plan.
+      const mine = await access(port, event.id, mara.id);
+      expect((await listHistory(port, mine)).map((h) => h.actor?.name)).toContain(FORMER_MEMBER);
+      const [left] = await listParticipantChanges(port, mine);
+      expect(left).toMatchObject({ action: "removed", person: { name: FORMER_MEMBER } });
+      expect(left?.actorId).toBe(left?.personId); // left, not removed by someone
+      expect(await findGroupForMember(port, group.id, mara.id)).not.toBeNull();
+      expect(await findThreadForMember(port, thread.id, mara.id)).not.toBeNull();
     });
 
     it("a restore from backup is undone: the person is erased again", async () => {
