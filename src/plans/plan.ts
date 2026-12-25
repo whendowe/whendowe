@@ -2,7 +2,7 @@
 import { z } from "zod";
 import { diff } from "../changelog.js";
 import type { SqlStatement, StoragePort } from "../db/port.js";
-import { type EventFieldsInput, eventFieldsSchema, flatten, isTimeZone } from "../events/event.js";
+import { type EventFieldsInput, eventFieldsSchema, flatten } from "../events/event.js";
 import { groupDefaults } from "../events/participation.js";
 import {
   type Answer,
@@ -11,7 +11,7 @@ import {
   PollInputError,
   validateCandidates,
 } from "../events/poll.js";
-import { endInRange, inRange } from "../events/range.js";
+import { endInRange, inRange, isTimeZone } from "../events/range.js";
 import { type Arrival, arrivalOf } from "../events/response.js";
 import { uuidv7 } from "../ids.js";
 import type { GroupMembership } from "../people/group.js";
