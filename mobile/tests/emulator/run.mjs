@@ -8,6 +8,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { readPage } from "./page.mjs";
 
 const [apk, shots] = process.argv.slice(2);
 if (apk === undefined || shots === undefined) throw new Error("usage: run.mjs <apk> <shots>");
@@ -90,6 +91,7 @@ function nodes() {
       x: Math.round((l + r) / 2),
       y: Math.round((t + b) / 2),
       drawn: r > l && b > t,
+      box: { l, t, r, b },
     };
   });
 }
@@ -98,55 +100,15 @@ const says = (what) => (node) =>
   node.drawn && node.words.some((w) => (typeof what === "string" ? w === what : what.test(w)));
 const isKind = (kind) => (node) => node.drawn && node.kind === kind;
 
-/** Whether the phone is set to dark, for putting it back. */
-let night = "no";
-/**
- * Have the web view describe its page anew. What uiautomator reads is a description that the web
- * view keeps while it is being asked, and now and then one stops part of the way down the page and
- * stays so. It is dropped once nobody has asked for some seconds; leaving the app and coming back,
- * and at the second try drawing the page in the other colours, has all of it looked at again. The
- * page itself is not loaded again, and nothing in it is touched.
- */
-async function describeAnew(time) {
-  phone("input keyevent KEYCODE_HOME");
-  await sleep(8000);
-  phone(`am start -W -n ${APP}/.MainActivity`);
-  if (time > 1) {
-    phone(`cmd uimode night ${night === "no" ? "yes" : "no"}`);
-    await sleep(1000);
-    phone(`cmd uimode night ${night}`);
-  }
-  await sleep(1000);
-}
-/** How long to look at a web page before that, and between one time and the next. */
-const ANEW_AFTER_MS = 15_000;
-/** With less of the wait left than this, it isn't begun: there must be time to look after it. */
-const ANEW_TAKES_MS = 15_000;
-
 async function see(what, { match = says(what), seconds = 60, scroll = false } = {}) {
   const until = Date.now() + seconds * 1000;
   let last = [];
   let looks = 0;
-  let anew = 0;
-  let since = Date.now();
   while (Date.now() < until) {
     mustLive();
     last = nodes();
     const found = last.find(match);
-    if (found !== undefined) {
-      if (anew > 0) console.log(`note: ${what} was there after the page was described anew`);
-      return found;
-    }
-    // Within the same wait, and only for a web page: what isn't on it is still not found.
-    const now = Date.now();
-    const due = now - since > ANEW_AFTER_MS && until - now > ANEW_TAKES_MS;
-    if (due && last.some(isKind("android.webkit.WebView"))) {
-      anew += 1;
-      console.log(`note: no ${what} on the web page so far; having it described anew (${anew})`);
-      await describeAnew(anew);
-      since = Date.now();
-      continue;
-    }
+    if (found !== undefined) return found;
     // Down the screen for a while, then back up it: what is looked for may be either way.
     if (scroll) {
       const down = Math.floor(looks / 6) % 2 === 0;
@@ -158,12 +120,90 @@ async function see(what, { match = says(what), seconds = 60, scroll = false } = 
   screenshot("not-found");
   writeFileSync(path.join(shots, "not-found.xml"), lastXml);
   const words = last.flatMap((n) => n.words).filter((w) => w !== "");
-  const times = anew === 0 ? "" : ` (the page was described anew ${anew} times)`;
-  throw new Error(`never saw ${what}${times}. On the screen: ${JSON.stringify(words)}`);
+  throw new Error(`never saw ${what}. On the screen: ${JSON.stringify(words)}`);
 }
 async function tap(what, options) {
   const { x, y } = await see(what, options);
   phone(`input tap ${x} ${y}`);
+  await sleep(500);
+}
+
+// --- the pages inside, which are read from the page itself (page.mjs) ---
+
+/** The web view of the app that runs now, as a port of this machine. */
+let devtools = { pid: "", port: 0 };
+function devtoolsPort() {
+  const pid = phone(`pidof ${APP}`).trim();
+  if (devtools.pid !== pid)
+    devtools = {
+      pid,
+      port: Number(adb("forward", "tcp:0", `localabstract:webview_devtools_remote_${pid}`)),
+    };
+  return devtools.port;
+}
+/**
+ * The web view as it is on the screen, and what its page shows. An error while the page loads, or
+ * while the app's own screens are over it: then uiautomator doesn't see the web view either.
+ */
+async function pageNow() {
+  const view = nodes().find(isKind("android.webkit.WebView"));
+  if (view === undefined) throw new Error("the web view isn't in sight");
+  const page = await readPage(devtoolsPort(), INSTANCE);
+  const { l, t, r, b } = view.box;
+  if (Math.abs(page.width - (r - l)) > 4)
+    throw new Error(`the page is ${page.width} wide, and its place on the screen ${r - l}`);
+  const items = page.items.map((i) => ({ ...i, x: l + i.x, y: t + i.y }));
+  return { ...page, items, box: { l, t, r, b } };
+}
+/**
+ * Wait for something on the page by its role and its words, a field by its label and what is in
+ * it, and scroll to it with a finger. It has to be where a finger can reach it, and to stay there.
+ */
+async function onPage(role, name, { value, seconds = 60 } = {}) {
+  const until = Date.now() + seconds * 1000;
+  const what = `the ${role} "${name}"${value === undefined ? "" : ` with "${value}" in it`}`;
+  let page;
+  let wrong;
+  let before;
+  while (Date.now() < until) {
+    mustLive();
+    try {
+      page = await pageNow();
+      wrong = undefined;
+    } catch (error) {
+      wrong = error.message;
+      before = undefined;
+      await sleep(1000);
+      continue;
+    }
+    const found = page.items.find(
+      (i) => i.role === role && i.name === name && (value === undefined || i.value === value),
+    );
+    if (found?.reachable) {
+      if (before?.x === found.x && before?.y === found.y) return found;
+      before = found;
+      await sleep(300);
+      continue;
+    }
+    before = undefined;
+    if (found !== undefined) {
+      const x = Math.round((page.box.l + page.box.r) / 2);
+      phone(
+        `input swipe ${x} ${found.below ? "1300" : "800"} ${x} ${found.below ? "800" : "1300"} 300`,
+      );
+    }
+    await sleep(1000);
+  }
+  screenshot("not-found");
+  writeFileSync(path.join(shots, "not-found.json"), JSON.stringify(page ?? null, null, 2));
+  const there = page?.items.map((i) => `${i.role} "${i.name}"${i.value ? ` = "${i.value}"` : ""}`);
+  throw new Error(
+    `never saw ${what}. Last: ${wrong ?? "the page was read"}. On ${page?.path}: ${there?.join(", ")}`,
+  );
+}
+async function tapOnPage(role, name, options) {
+  const { x, y } = await onPage(role, name, options);
+  phone(`input tap ${Math.round(x)} ${Math.round(y)}`);
   await sleep(500);
 }
 
@@ -273,6 +313,9 @@ try {
   // Room for all of the run, and none of what the emulator said as it booted.
   adb("logcat", "-G", "16M");
   adb("logcat", "-b", "all", "-c");
+  // On such a system image web views can be read over DevTools, whatever the app says. The app says
+  // nothing: on anybody's phone its pages can't be.
+  must(phone("getprop ro.debuggable").trim() === "1", "the emulator's system is a debuggable one");
   adb("install", "-r", apk);
 
   // --- the address, and the pages ---
@@ -298,8 +341,8 @@ try {
   // The page's own words, which reach here only through the WebView.
   const page = (await (await fetch(`http://localhost:${PORT}/`)).text()).match(/<h1[^>]*>([^<]+)</);
   if (withApi) {
-    await see("Make this instance yours", { seconds: 90 });
-    await tap("the first field", { match: isKind("android.widget.EditText") });
+    await onPage("heading", "Make this instance yours", { seconds: 90 });
+    await tapOnPage("field", "Your name");
     await sleep(1000);
     phone("input text Ada");
     // To the next field: the keyboard is over the page now, and may have moved it.
@@ -307,7 +350,7 @@ try {
     phone("input text ada@example.org");
     phone("input keyevent KEYCODE_ENTER");
     await sleep(3000);
-  } else if (page?.[1] !== undefined) await see(page[1].trim(), { seconds: 90 });
+  } else if (page?.[1] !== undefined) await onPage("heading", page[1].trim(), { seconds: 90 });
   await sleep(3000);
   screenshot("pages");
 
@@ -358,9 +401,9 @@ try {
   if (withApi) {
     // --- connecting, and what was added is saved ---
     await tap("Connect", { scroll: true });
-    await see("Connect this phone?", { seconds: 90 });
+    await onPage("heading", "Connect this phone?", { seconds: 90 });
     screenshot("connect-page");
-    await tap("Connect", { scroll: true });
+    await tapOnPage("button", "Connect");
     await see(/^Last synced/, { seconds: 90, scroll: true });
     screenshot("connected");
     await see("Saved to What's on", { scroll: true });
@@ -416,8 +459,8 @@ try {
     must(eventsIn(calendar._id) === before, "disconnecting removes nothing");
     website("go");
     await tap("Connect again", { scroll: true });
-    await see("Connect this phone?", { seconds: 90 });
-    await tap("Connect", { scroll: true });
+    await onPage("heading", "Connect this phone?", { seconds: 90 });
+    await tapOnPage("button", "Connect");
     await see(/^Last synced/, { seconds: 90, scroll: true });
     await syncNow();
     const again = eventsIn(calendar._id);
@@ -439,14 +482,14 @@ try {
     must(targets.includes(APP), "the app is in the share menu");
     const savedBefore = website("saved");
     await share("Winter concert https://example.org/winter?a=1&b=2");
-    await see("Save to What's on", { seconds: 90 });
-    await see("Winter concert", { scroll: true });
+    await onPage("heading", "Save to What's on", { seconds: 90 });
+    await onPage("field", "Title", { value: "Winter concert" });
     screenshot("shared-link");
-    await see("https://example.org/winter?a=1&b=2", { scroll: true });
+    await onPage("field", "Link", { value: "https://example.org/winter?a=1&b=2" });
     close();
     await share("https://example.org/spring");
-    await see("Save to What's on", { seconds: 120 });
-    await see("https://example.org/spring", { scroll: true });
+    await onPage("heading", "Save to What's on", { seconds: 120 });
+    await onPage("field", "Link", { value: "https://example.org/spring" });
     screenshot("shared-link-cold");
     must(website("saved") === savedBefore, "sharing alone saves nothing");
 
@@ -454,7 +497,7 @@ try {
     website("sign-out");
     close();
     await share("Autumn concert https://example.org/autumn");
-    await see("Sign in to save this", { seconds: 120 });
+    await onPage("heading", "Sign in to save this", { seconds: 120 });
     screenshot("shared-signed-out");
     const signIn = execFileSync(
       "node",
@@ -467,19 +510,18 @@ try {
     phone("input keycombination 113 29");
     phone(`input text '${/https?:\/\/\S+/.exec(signIn)?.[0]}'`);
     phone("input keyevent KEYCODE_ENTER");
-    await tap("Continue", { seconds: 90 });
-    await see("Save to What's on", { seconds: 90 });
-    await see("Autumn concert", { scroll: true });
-    await see("https://example.org/autumn", { scroll: true });
+    await tapOnPage("button", "Continue", { seconds: 90 });
+    await onPage("heading", "Save to What's on", { seconds: 90 });
+    await onPage("field", "Title", { value: "Autumn concert" });
+    await onPage("field", "Link", { value: "https://example.org/autumn" });
     screenshot("shared-after-signing-in");
     close();
     await open();
-    await sleep(3000);
-    // By the page's title, which is there however little of the page is described.
-    const pages = (node) => isKind("android.webkit.WebView")(node) && says(/WhenDoWe/)(node);
-    const { words } = await see("a page of the instance's", { match: pages, seconds: 90 });
-    console.log(words);
-    must(!words.some((w) => w.startsWith("Save to")), "it is not opened a second time");
+    await onPage("heading", "Your events", { seconds: 90 });
+    // It would be opened as soon as this page had loaded, for somebody signed in.
+    await sleep(5000);
+    await onPage("heading", "Your events");
+    must((await pageNow()).path === "/", "it is not opened a second time");
     must(website("saved") === savedBefore, "and nothing was saved");
     await tap("App settings", { seconds: 60 });
   }
@@ -493,7 +535,6 @@ try {
   await tap("App settings", { seconds: 120 });
   await see(still, { scroll: true });
   must(ours().length === 1, "after a restart it is the same calendar, and no second one");
-  night = "yes";
   phone("cmd uimode night yes");
   await sleep(3000);
   screenshot("settings-dark");
