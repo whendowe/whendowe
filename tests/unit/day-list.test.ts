@@ -146,7 +146,7 @@ describe("dayOf and byDay", () => {
 });
 
 describe("splitEvents", () => {
-  it("puts each event in the days, later or past; the past most recent first", () => {
+  it("puts each event in the days or past, or neither; the past most recent first", () => {
     const split = splitEvents(
       [
         access("old", { start: "2101-10-01T19:00", end: "2101-10-01T20:00" }),
@@ -157,11 +157,10 @@ describe("splitEvents", () => {
       NOW,
     );
     expect(split.soon.map((s) => s.access.event.id)).toEqual(["soon"]);
-    expect(split.later.map((a) => a.event.id)).toEqual(["next-month"]);
     expect(split.past.map((a) => a.event.id)).toEqual(["older-but-later-listed", "old"]);
   });
 
-  it("lists a series on each of its days in the 14, and not later as well", () => {
+  it("lists a series on each of its days in the 14", () => {
     // Weekly on Tuesdays from 2101-11-01 (a Tuesday): the 1st, 8th and 15th — the 15th's 19:00
     // is past the 14 days (they end at 10:00 on the 15th).
     const split = splitEvents(
@@ -178,7 +177,6 @@ describe("splitEvents", () => {
       "2101-11-01T19:00:00",
       "2101-11-08T19:00:00",
     ]);
-    expect(split.later).toEqual([]);
     expect(split.past).toEqual([]);
   });
 
@@ -201,7 +199,7 @@ describe("splitEvents", () => {
     ]);
   });
 
-  it("puts a series with nothing in the days later, once, and one that has ended in the past", () => {
+  it("puts a series that has ended in the past, and not one that starts later", () => {
     const split = splitEvents(
       [
         access("starts-later", {
@@ -218,7 +216,6 @@ describe("splitEvents", () => {
       NOW,
     );
     expect(split.soon).toEqual([]);
-    expect(split.later.map((a) => a.event.id)).toEqual(["starts-later"]);
     expect(split.past.map((a) => a.event.id)).toEqual(["done"]);
   });
 });

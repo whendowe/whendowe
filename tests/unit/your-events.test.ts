@@ -74,8 +74,8 @@ it("lists what is being decided first, then what's coming soonest first, then th
   const before = b.writes;
   const text = (await home(b)).text;
   expect(b.writes).toBe(before);
-  // rc62: the next 14 days by day; "Later" (a month away) and the past folded after them.
-  const order = ["Needs you", "When next?", "Sooner", "Later (1)", ">Later</a>", "Past (1)"];
+  // rc62: the next 14 days by day; then by month (rc76), and the past folded after them.
+  const order = ["Needs you", "When next?", "Sooner", ">December</h2>", ">Later</a>", "Past (1)"];
   const positions = order.map((s) => text.indexOf(s));
   expect(
     positions.every((p) => p >= 0),

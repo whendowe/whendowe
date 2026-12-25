@@ -255,7 +255,7 @@ const further = (text: string) => {
     : { before: text.slice(0, at), ahead: text.slice(at) };
 };
 
-it("past What's on's reach, it is at the end of its list, soonest first, and only there", async () => {
+it("past What's on's reach, it is at the end of its list, soonest first, and not in its calendar", async () => {
   const { b, csrf } = await signedIn();
   const save = async (title: string, over: Partial<typeof GIG>) =>
     (await b.request(SAVE_PATH, post({ csrf, ...GIG, title, ...over }))).headers.get("location") ??
@@ -294,8 +294,8 @@ it("past What's on's reach, it is at the end of its list, soonest first, and onl
   expect(calendar.before.slice(calendar.before.lastIndexOf("<div data-view="))).toBe(
     '<div data-view="list" hidden><h2 class="day">',
   );
-  // Not on home, nor among what people you know are going to.
-  for (const path of ["/", "/?view=calendar", `${WHATS_ON_VIEW}&known=1`])
+  // Nor in Mine, nor among what people you know are going to; home has it by month (rc76).
+  for (const path of ["/?show=mine", `${WHATS_ON_VIEW}&known=1`])
     expect(await text(path), path).not.toContain(march);
 });
 
