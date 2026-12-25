@@ -133,6 +133,7 @@ const app = createApp({
   auth,
   oauth,
   publicGet,
+  version: config.APP_VERSION,
   ...(config.GOOGLE_PUSH_CHANNELS === "on"
     ? {
         poke: (connectionId: string) => {
