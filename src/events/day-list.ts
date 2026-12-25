@@ -7,7 +7,8 @@ import { readable } from "./range.js";
 import { needsAcknowledgment } from "./response.js";
 
 // Home's one list (DESIGN §10 rc62): what needs you, then the next 14 days by day — your
-// events and the options of open questions you're in — then your later events, then the past.
+// events and the options of open questions you're in — then by month for a year (rc76), then
+// your later events, then the past.
 // Pure: it places what it is given and reads nothing. Times are each item's own wall clock in
 // its own zone, as the pages draw them; a time with no zone is read as UTC.
 
@@ -125,15 +126,13 @@ function dated(allDay: boolean, tzid: string | null, startLocal: string, endLoca
 export interface EventsSplit {
   /** One row per event, or per occurrence of a series, in the days before `until`. */
   readonly soon: readonly { readonly access: EventAccess; readonly when: Dated }[];
-  /** After the days: soonest first. A series with nothing in the days, once. */
-  readonly later: readonly EventAccess[];
   /** Over: most recent first. A series with nothing left to come. */
   readonly past: readonly EventAccess[];
 }
 
 /**
- * Your events placed: in the days before `until` (home's, by default), later, or past (rc62).
- * `events` in start order.
+ * Your events placed: in the days before `until` (home's, by default), or past (rc62); what is
+ * after the days is eventsAhead's (rc76). `events` in start order.
  */
 export function splitEvents(
   events: readonly EventAccess[],
@@ -141,7 +140,6 @@ export function splitEvents(
   until: string = listUntil(now),
 ): EventsSplit {
   const soon: { access: EventAccess; when: Dated }[] = [];
-  const later: EventAccess[] = [];
   const past: EventAccess[] = [];
   const from = Temporal.Instant.from(now);
   for (const access of events) {
@@ -151,8 +149,7 @@ export function splitEvents(
       const when = dated(e.allDay, e.tzid, e.startLocal, e.endLocal);
       const place = placeOf(when, now, until);
       if (place === "soon") soon.push({ access, when });
-      else if (place === "later") later.push(access);
-      else past.push(access);
+      else if (place === "past") past.push(access);
       continue;
     }
     const series = { ...e, exdates: [] };
@@ -164,10 +161,84 @@ export function splitEvents(
     );
     for (const when of inDays) soon.push({ access, when });
     if (inDays.length > 0) continue;
-    if (upcomingOccurrences(series, fromLocal, 1).length > 0) later.push(access);
-    else past.push(access);
+    if (upcomingOccurrences(series, fromLocal, 1).length === 0) past.push(access);
   }
-  return { soon, later, past: past.reverse() };
+  return { soon, past: past.reverse() };
+}
+
+/** The most dates of one series in the year's months: a daily one has fewer than this. */
+const MAX_YEAR = 400;
+
+/**
+ * The end of the year home's months go through (rc76): this month and the eleven after it. An
+ * instant, in UTC days as whatsOnUntil's.
+ */
+export function yearUntil(now: string): string {
+  const today = Temporal.Instant.from(now).toZonedDateTimeISO("UTC").toPlainDate();
+  return today.with({ day: 1 }).add({ years: 1 }).toZonedDateTime("UTC").toInstant().toString();
+}
+
+/** An event in one month after the days: its first date there, and how many it has there. */
+export interface InMonth {
+  readonly access: EventAccess;
+  readonly when: Dated;
+  readonly dates: number;
+}
+
+export interface EventsAhead {
+  /** After the 14 days and before the year ends: a series once for each month it is in. */
+  readonly months: readonly InMonth[];
+  /** After the year: a series with nothing before then, once. */
+  readonly after: readonly EventAccess[];
+}
+
+/** Your events after home's 14 days (rc76): by month for the year, then what is after it. */
+export function eventsAhead(events: readonly EventAccess[], now: string): EventsAhead {
+  const months: InMonth[] = [];
+  const after: EventAccess[] = [];
+  const until = Temporal.Instant.from(listUntil(now));
+  const end = yearUntil(now);
+  for (const access of events) {
+    const e = access.event;
+    if (!readable(e)) continue;
+    if (e.rrule === null) {
+      const when = dated(e.allDay, e.tzid, e.startLocal, e.endLocal);
+      if (placeOf(when, now) !== "later") continue;
+      if (placeOf(when, now, end) === "soon") months.push({ access, when, dates: 1 });
+      else after.push(access);
+      continue;
+    }
+    const series = { ...e, exdates: [] };
+    const fromLocal = wallAt(until, e.tzid);
+    const endLocal = wallAt(Temporal.Instant.from(end), e.tzid);
+    const inMonth = new Map<string, { when: Dated; dates: number }>();
+    for (const o of upcomingOccurrences(series, fromLocal, MAX_YEAR, endLocal)) {
+      // One going on as the days end began in them, and is listed there.
+      if (o.startLocal < fromLocal) continue;
+      const month = o.startLocal.slice(0, 7);
+      const first = inMonth.get(month);
+      if (first === undefined)
+        inMonth.set(month, { when: dated(e.allDay, e.tzid, o.startLocal, o.endLocal), dates: 1 });
+      else first.dates++;
+    }
+    for (const m of inMonth.values()) months.push({ access, ...m });
+    if (inMonth.size > 0) continue;
+    const [next] = upcomingOccurrences(series, wallAt(Temporal.Instant.from(now), e.tzid), 1);
+    if (next !== undefined && next.startLocal >= endLocal) after.push(access);
+  }
+  return { months, after };
+}
+
+/** Rows grouped by the month each starts in, "2027-03", and in the order they start. */
+export function byMonth<T extends { readonly when: Dated }>(
+  rows: readonly T[],
+): { readonly month: string; readonly rows: readonly T[] }[] {
+  const months = new Map<string, T[]>();
+  for (const r of [...rows].sort((a, b) => a.when.startLocal.localeCompare(b.when.startLocal))) {
+    const month = r.when.startLocal.slice(0, 7);
+    months.set(month, [...(months.get(month) ?? []), r]);
+  }
+  return [...months].map(([month, rs]) => ({ month, rows: rs }));
 }
 
 /** The most occurrences of one series on a calendar's days: a daily one over five weeks. */

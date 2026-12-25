@@ -361,7 +361,7 @@ function startsAfter(e: OnEvent, until: Temporal.Instant): boolean {
 /**
  * What `personId` saved from pages that whatsOn leaves out as past `until` (rc61), soonest
  * first: often months ahead, and nothing else would lead to it. Your events aren't looked at
- * that far, so none is said to clash. Reads only.
+ * here, so none is said to clash; home looks (rc76). Reads only.
  */
 export async function savedAhead(
   storage: StoragePort,
