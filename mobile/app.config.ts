@@ -46,6 +46,8 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     plugins: [
       ["expo-secure-store", { configureAndroidBackup: false }],
       "expo-calendar",
+      // A link or a text shared from another app (src/share.ts); no pictures or files.
+      ["expo-sharing", { android: { enabled: true, singleShareMimeTypes: ["text/plain"] } }],
       ["expo-font", { fonts: ["./assets/fonts/SpaceGrotesk-Bold.ttf"] }],
       [
         "expo-splash-screen",
