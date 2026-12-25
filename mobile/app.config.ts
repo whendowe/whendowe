@@ -36,6 +36,8 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     ...config,
     name: release ? "WhenDoWe" : "WhenDoWe Test",
     slug: "whendowe",
+    // What the browser comes back with after signing in (src/sign-in.ts).
+    scheme: release ? "whendowe" : "whendowe-dev",
     version: "0.1.0",
     userInterfaceStyle: "automatic",
     icon: release ? "./assets/icon.png" : "./assets/icon-test.png",

@@ -14,6 +14,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { WebView, type WebViewNavigation } from "react-native-webview";
 import { placeOf, shortAddress } from "../address";
 import { LOOK } from "../share-waiting";
+import { asksForGoogleCalendar, signInNext } from "../sign-in";
 import { useColors } from "../theme";
 import { Button, Line, Screen, Title } from "./ui";
 
@@ -24,6 +25,18 @@ function openOutside(link: string): void {
   Linking.openURL(link).catch(() => Alert.alert("Nothing on this phone opens that link."));
 }
 
+/** Google lets nobody in on a page inside an app, and the browser may not be signed in. */
+function explainGoogleCalendar(origin: string): void {
+  Alert.alert(
+    "Connect Google Calendar in the browser",
+    "Google doesn't allow this inside an app. Your account page opens in the browser: sign in there with the same account, and press Connect Google Calendar.",
+    [
+      { text: "Not now", style: "cancel" },
+      { text: "Open the browser", onPress: () => openOutside(`${origin}/account`) },
+    ],
+  );
+}
+
 /** The instance's own pages (DESIGN §10 rc74), and below them which instance it is and the settings. */
 export function Pages({
   origin,
@@ -31,7 +44,9 @@ export function Pages({
   covered,
   takeLink,
   looking,
-  onLook,
+  onMessage,
+  script,
+  onSignIn,
   onSettings,
   onAddress,
 }: {
@@ -42,8 +57,13 @@ export function Pages({
   readonly takeLink: (link: string) => boolean;
   /** While it is something, each page that loads, and the one there now, is looked at (LOOK). */
   readonly looking: object | null;
-  readonly onLook: (message: string) => void;
-  /** The settings are over the pages, which stay as they were beneath. */
+  /** What a page said: to LOOK, or to `script`. */
+  readonly onMessage: (message: string) => void;
+  /** To run in a page of the instance's, once: in the one there is, or the next to load. */
+  readonly script: { readonly text: string } | null;
+  /** A page led to signing in, and to this path after it. */
+  readonly onSignIn: (next: string) => void;
+  /** A screen of the app's is over the pages, which stay as they were beneath. */
   readonly covered: boolean;
   readonly onSettings: () => void;
   readonly onAddress: () => void;
@@ -59,6 +79,16 @@ export function Pages({
     if (looking !== null) web.current?.injectJavaScript(LOOK);
   }, [looking]);
 
+  // A page still loading is waited for: what it runs could be cut off, and the code in it used up.
+  const loaded = useRef(false);
+  const ran = useRef<object | null>(null);
+  const runScript = useCallback(() => {
+    if (script === null || ran.current === script || !loaded.current) return;
+    ran.current = script;
+    web.current?.injectJavaScript(script.text);
+  }, [script]);
+  useEffect(runScript, [runScript]);
+
   useEffect(() => {
     if (covered || !canGoBack) return;
     const back = BackHandler.addEventListener("hardwareBackPress", () => {
@@ -71,11 +101,19 @@ export function Pages({
   const mayLoad = useCallback(
     ({ url }: { readonly url: string }) => {
       if (takeLink(url)) return false;
+      const next = signInNext(url, origin);
+      if (next !== null) {
+        onSignIn(next);
+        return false;
+      }
       const place = placeOf(url, origin);
-      if (place === "outside") openOutside(url);
+      if (place === "outside") {
+        if (asksForGoogleCalendar(url)) explainGoogleCalendar(origin);
+        else openOutside(url);
+      }
       return place === "here";
     },
-    [origin, takeLink],
+    [origin, takeLink, onSignIn],
   );
 
   // Android asks `mayLoad` before a page loads, but not always: not when the app is slow to
@@ -84,7 +122,8 @@ export function Pages({
   const moved = (page: WebViewNavigation) => {
     setCanGoBack(page.canGoBack);
     if (takeLink(page.url)) return;
-    if (placeOf(page.url, origin) !== "outside") {
+    const next = signInNext(page.url, origin);
+    if (next === null && placeOf(page.url, origin) !== "outside") {
       stopped.current = null;
       return;
     }
@@ -93,7 +132,9 @@ export function Pages({
     stopped.current = page.url;
     web.current?.stopLoading();
     if (page.canGoBack) web.current?.goBack();
-    openOutside(page.url);
+    if (next !== null) onSignIn(next);
+    else if (asksForGoogleCalendar(page.url)) explainGoogleCalendar(origin);
+    else openOutside(page.url);
   };
 
   return (
@@ -113,9 +154,14 @@ export function Pages({
         onNavigationStateChange={moved}
         // Where Android wasn't stopped in time, it says it can't open the app's link: the same link.
         onError={({ nativeEvent }) => void takeLink(nativeEvent.url)}
-        // The only thing a page can say to the app: what LOOK read off it.
-        onMessage={({ nativeEvent }) => onLook(nativeEvent.data)}
+        // All a page can say to the app: what LOOK read off it, and how signing in went.
+        onMessage={({ nativeEvent }) => onMessage(nativeEvent.data)}
+        onLoadStart={() => {
+          loaded.current = false;
+        }}
         onLoadEnd={() => {
+          loaded.current = true;
+          runScript();
           if (looking !== null) web.current?.injectJavaScript(LOOK);
         }}
         // A link meant for a new tab opens like any other, rather than in a window nobody sees.
