@@ -539,6 +539,8 @@ try {
       "echo 'chrome --disable-fre --no-first-run --no-default-browser-check' > /data/local/tmp/chrome-command-line",
     );
     phone(`am set-debug-app --persistent ${BROWSER}`);
+    // Or the first page is covered by its asking to send notifications.
+    phone(`pm grant ${BROWSER} android.permission.POST_NOTIFICATIONS`);
     for (const stopped of [false, true]) {
       website("sign-out");
       close();
@@ -548,6 +550,9 @@ try {
         { env, encoding: "utf8" },
       );
       browse(/https?:\/\/\S+/.exec(link)?.[0]);
+      await sleep(5000);
+      const asks = nodes().find(says("No thanks"));
+      if (asks !== undefined) phone(`input tap ${asks.x} ${asks.y}`);
       await tapOnPage("button", "Continue", { seconds: 120, where: BROWSER });
       await onPage("heading", "Your events", { seconds: 90, where: BROWSER });
       await open();
