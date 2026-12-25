@@ -9,6 +9,7 @@ import type { CalendarGrants } from "../privacy/erasure.js";
 import { suppressingMailPort } from "../privacy/suppression.js";
 import { reconnectMailPass } from "../reconcile/tick.js";
 import { securityHeaders } from "./csp.js";
+import { failedPage, missingPage } from "./failed-page.js";
 import { ACCOUNT_PATH, html } from "./layout.js";
 import { registerAccountRoutes } from "./routes/account.js";
 import { registerAppApiRoutes } from "./routes/app-api.js";
@@ -63,6 +64,8 @@ export interface AppOptions {
    * at once; absent, a new follow is read in the six-hourly pass.
    */
   readonly publicGet?: PublicGet;
+  /** rc77: which version runs, for the log line of a page that failed. */
+  readonly version?: string | undefined;
 }
 
 /** Someone with no handle shows as "Guest …" to everyone: ask them, once, on home (§10 rc21). */
@@ -132,6 +135,14 @@ export function createApp(options: AppOptions = {}): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
   const { oauth } = options;
   const auth = options.auth === undefined ? undefined : withOptOut(options.auth);
+  // rc77: a page that fails says so, with a code that is in the log.
+  app.onError(
+    failedPage({
+      now: auth?.now ?? (() => new Date().toISOString()),
+      version: options.version,
+    }),
+  );
+  app.notFound(missingPage);
   // First, so every response — errors and redirects included — carries them (§13 rc21).
   app.use(securityHeaders());
   // rc64: the self-hosted font, ahead of the session — a font request reads no cookie or storage.

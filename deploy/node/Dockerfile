@@ -26,6 +26,9 @@ RUN printf '#!/bin/sh\nexec node /app/dist/deploy/node/cli.js setup-link "$@"\n'
 # there starts with this ownership.
 RUN mkdir -p /data /keys && chown node:node /data /keys && chmod 700 /keys
 ENV DATABASE_URL=file:/data/whendowe.db KEY_FILE=/keys/token-key
+# rc77: named in the log line of a page that failed; empty means unknown.
+ARG VERSION=unknown
+ENV APP_VERSION=$VERSION
 USER node
 EXPOSE 8080
 # Migrate-then-serve: same plain .sql migrations wrangler applies on Cloudflare.
