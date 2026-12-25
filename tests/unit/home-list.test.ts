@@ -32,7 +32,7 @@ function poll(b: Browser, creatorId: string, others: string[], title = "When nex
     fields: { title, description: null, location: null, allDay: false, tzid: "Europe/Prague" },
     candidates: [
       { startLocal: "2101-11-03T19:00", endLocal: "2101-11-03T22:00" },
-      // Past the 14 days: on the question's page, not here.
+      // Past the 14 days: under its month (rc76).
       { startLocal: "2101-11-20T19:00", endLocal: "2101-11-20T22:00" },
     ],
     people: others,
@@ -192,7 +192,9 @@ it("says when nothing is in the 14 days but something is later", async () => {
   const text = (await home(b)).text;
   expect(text).toContain("Nothing in the next 14 days.");
   expect(text).not.toContain("Nothing planned yet");
-  expect(text).not.toContain('class="day"');
+  // rc76: under its month, with its date, and no day of its own.
+  expect(listView(text)).toContain('<h2 class="day">December</h2>');
+  expect(listView(text).split('class="day"').length - 1).toBe(1);
 });
 
 it("sends the old Plans page to home, showing what's yours", async () => {
@@ -243,7 +245,10 @@ it("marks a repeating event's days with how it repeats", async () => {
   );
   expect(res.status, await res.clone().text()).toBe(303);
   const text = (await home(b)).text;
-  expect(listView(text).split("↻ Every week").length - 1).toBe(2); // the 2nd and the 9th
+  const [days = "", months = ""] = listView(text).split('<h2 class="day">November</h2>');
+  expect(days.split("↻ Every week").length - 1).toBe(2); // the 2nd and the 9th
+  // rc76: then once in each month of the year, November to October.
+  expect(months.split("↻ Every week").length - 1).toBe(12);
 });
 
 describe("a row's time", () => {
