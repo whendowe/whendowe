@@ -8,12 +8,15 @@ import { forgetKey, getKept, keep, onKept } from "./keep";
 import { AddressScreen } from "./screens/AddressScreen";
 import { Pages } from "./screens/Pages";
 import { SettingsScreen } from "./screens/SettingsScreen";
+import { SignInScreen } from "./screens/SignInScreen";
+import { signInNext } from "./sign-in";
 import { useColors } from "./theme";
 import { useConnecting } from "./use-connecting";
 import { useShared } from "./use-shared";
+import { useSigningIn } from "./use-signing-in";
 
 // The app (DESIGN §10 *An app for the phone*, rc74): the instance's own pages, and over them the
-// two screens the website can't have, its address and the phone's calendar.
+// screens the website can't have: its address, the phone's calendar, and signing in.
 
 export function App() {
   return (
@@ -27,7 +30,7 @@ function Screens() {
   const c = useColors();
   const dark = useColorScheme() === "dark";
   const kept = useSyncExternalStore(onKept, getKept);
-  const [over, setOver] = useState<"settings" | "address" | null>(null);
+  const [over, setOver] = useState<"settings" | "address" | "sign-in" | null>(null);
   const [visit, setVisit] = useState({ url: `${kept.instance ?? ""}/` });
   const calendar = useCalendar(kept);
 
@@ -42,13 +45,18 @@ function Screens() {
   }, []);
   const connecting = useConnecting(kept.instance, openPage, connected);
 
+  const showSignIn = useCallback(() => setOver("sign-in"), []);
+  const signingIn = useSigningIn(kept.instance, showSignIn, openPage);
+
   // Something shared to the app opens the save form, once there is an instance and somebody signed in.
   const { looking, look } = useShared(kept.instance, openPage);
 
   const choose = (instance: string, page: string) => {
     const show = () => {
-      setVisit({ url: instance + page });
-      setOver(null);
+      const next = signInNext(instance + page, instance);
+      setVisit({ url: instance + (next === null ? page : "/") });
+      if (next === null) setOver(null);
+      else signingIn.ask(next);
     };
     if (instance === kept.instance) return show();
     // The key is another instance's. What is in the calendar stays until an account is connected.
@@ -76,14 +84,27 @@ function Screens() {
             visit={visit}
             takeLink={connecting.takeLink}
             looking={looking}
-            onLook={look}
-            covered={over === "settings"}
+            onMessage={(message) => {
+              if (!signingIn.hear(message)) look(message);
+            }}
+            script={signingIn.script}
+            onSignIn={signingIn.ask}
+            covered={over !== null}
             onSettings={() => {
               calendar.refresh();
               setOver("settings");
             }}
             onAddress={() => setOver("address")}
           />
+          {over === "sign-in" && (
+            <SignInScreen
+              origin={kept.instance}
+              state={signingIn.state}
+              onBrowser={() => void signingIn.openBrowser()}
+              onPaste={() => setOver("address")}
+              onClose={() => setOver(null)}
+            />
+          )}
           {over === "settings" && (
             <SettingsScreen
               origin={kept.instance}
