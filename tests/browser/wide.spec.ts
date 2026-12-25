@@ -202,12 +202,43 @@ test("the question's heading, staying at the top, lets nothing show past its sid
   expect(beside.equals(blank)).toBe(true);
 });
 
-test("choosing Calendar or List moves nothing above them", async ({ page }) => {
+for (const name of ["home-year", "whats-on-year"]) {
+  test(`${name}: four months abreast where there is room, two where there isn't`, async ({
+    page,
+  }) => {
+    const months = page.locator(".year > li");
+    for (const [widths, abreast] of [
+      [WIDE, 4],
+      [NARROW, 2],
+    ] as const)
+      for (const width of widths) {
+        const errors = await open(page, name, width);
+        const boxes: z.infer<typeof box>[] = [];
+        for (const m of await months.all()) boxes.push(box.parse(await m.boundingBox()));
+        expect(boxes.filter((b) => b.y === boxes[0]?.y)).toHaveLength(abreast);
+        // As far out on one side as on the other, and the rest of the page in its one column.
+        const year = await at(page, ".year");
+        const column = await at(page, "header.wd-top");
+        const right = year.x + year.width - column.x - column.width;
+        expect(Math.abs(column.x - year.x - right)).toBeLessThanOrEqual(1);
+        expect(column.width).toBeLessThanOrEqual(544);
+        await fits(page);
+        expect(errors).toEqual([]);
+      }
+  });
+}
+
+test("choosing Calendar, Year or List moves nothing above them", async ({ page }) => {
   await open(page, "home", 1440);
   const views = page.getByRole("group", { name: "View" });
   const before = [await at(page, ".views"), await at(page, "h1"), await at(page, ".start")];
   await views.getByRole("link", { name: "Calendar" }).click();
   await expect(page.locator(".calbox")).toBeVisible();
+  expect([await at(page, ".views"), await at(page, "h1"), await at(page, ".start")]).toEqual(
+    before,
+  );
+  await views.getByRole("link", { name: "Year" }).click();
+  await expect(page.locator(".year")).toBeVisible();
   expect([await at(page, ".views"), await at(page, "h1"), await at(page, ".start")]).toEqual(
     before,
   );

@@ -622,6 +622,11 @@ if (jam.status !== 303) throw new Error(`Saving answered ${jam.status}`);
 for (const [name, path] of [
   ["saved-sheet", jam.headers.get("location") ?? ""],
   ["whats-on-saved", WHATS_ON_VIEW],
+  // rc76: the year on both pages, with the one saved months ahead in it; and one month of each.
+  ["home-year", "/?view=year"],
+  ["whats-on-year", `${WHATS_ON_VIEW}&view=year`],
+  ["home-month", "/?view=calendar&m=2026-11"],
+  ["whats-on-month", `${WHATS_ON_VIEW}&m=2026-11`],
 ] as const) {
   const res = await app.request(path, { headers: { cookie } });
   if (res.status !== 200) throw new Error(`${path} answered ${res.status}`);
