@@ -4,6 +4,7 @@ import { Temporal } from "temporal-polyfill";
 import { ZodError } from "zod";
 import { groupDefaults, UnreachableAddressError } from "../../events/participation.js";
 import { PollInputError } from "../../events/poll.js";
+import { withinYear } from "../../events/range.js";
 import { holdAction } from "../../held.js";
 import { uuidv7 } from "../../ids.js";
 import { findGroupForMember, listMembers } from "../../people/group.js";
@@ -742,10 +743,12 @@ function drawn(e: AskBody["options"][number][number], title: string): PlanEventL
 
 /** An option's events as the week rows draw them: those with a time to draw. */
 function drawnOf(body: AskBody, o: AskBody["options"][number] | undefined): PlanEventLike[] {
-  return (o ?? []).flatMap((e) => {
+  const events = (o ?? []).flatMap((e) => {
     const d = drawn(e, body.title);
     return d === null ? [] : [d];
   });
+  // Longer than an option may be: Ask says so, and its weeks aren't drawn.
+  return withinYear(events) ? events : [];
 }
 
 /**
