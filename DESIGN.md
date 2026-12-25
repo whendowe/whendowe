@@ -153,9 +153,19 @@ whendowe/
   migrations/                  # plain .sql — applied by wrangler d1 migrations OR the node runner
   scripts/                     # developer/agent helpers; never part of the build or the gate
     watch-pr-checks.sh         # stream PR check results until they settle (gh + jq)
+    browser.sh                 # the browser tier in the pinned image (§9 rc16)
+    mutate-changed.sh          # StrykerJS over the src/ files a branch changes
+    font-module.mjs, icons.mjs # (rc64, rc66) write the font and icon modules under src/web/ from their source files
   src/
     config.ts                  # zod-parsed env
     ids.ts                     # UUIDv7 for text primary keys, generated in app code (schema.ts convention)
+    app-api/                   # (rc74) the phone app's part: what it may ask, and with what
+      contract.ts              # the zod schemas of what the app and an instance say to each other, and nothing else: both import it
+      code.ts                  # one-time codes for the app: hashed, two minutes, tied to the app that asked by PKCE
+      device.ts                # connected phones: from a code to a key, which phone a key is, its day of use, Disconnect
+      events.ts                # GET /api/app/events' answer: your own feed's entries as a phone's calendar needs them
+      saved.ts                 # what a phone added as saved events, once each: read, planned and written in a few calls
+      sign-in.ts               # Continue in the app's code: one per account, apart from the phones'
     recurrence.ts              # validated RRULE subset + occurrence expansion (rrule-floating + temporal)
     crypto/
       base64.ts                # base64 / base64url over the btoa/atob globals (platform-blind)
@@ -187,6 +197,7 @@ whendowe/
       suggestion.ts            # (rc69) people a guest suggests bringing, waiting for an editor; the person suggested hears nothing until invited
       tell.ts                  # (rc70) who else may read someone's answer: tells, Take back, the reply back, and the one read check
       day-list.ts              # (rc62) pure: your events, open options and what's on -> Needs you, 14 days by day, Later
+      range.ts                 # the years and time zones an event may have, and which stored times a list can hold
     plans/                     # Plans (§10 rc19): several events proposed and accepted as one
       thread.ts                # threads and their members; the access gate (findThreadForMember)
       plan.ts                  # drafts, sending, votes, deciding, accept (writes canonical events), withdraw
@@ -214,6 +225,7 @@ whendowe/
       whats-on.ts              # (rc58) what's on in the next two weeks from what you and your groups follow, each event once; which overlap your busy times
       going.ts                 # (rc59) Going: a followed event made yours, and yours following it until you change it
       directory.ts             # (rc71) the instance's directory: listings, suggestions, an organizer's code, curators, the log; the one Around here check
+      organizer.ts             # (rc71) an organizer's calendar in the directory: the code to put in it, found by the instance's own reads, and their listing
       saved.ts                 # (rc61) events saved from a page: save, update, remove, Going; a maybe in What's on
     oauth/
       pkce.ts                  # RFC 7636 verifier/challenge (S256 only) + state nonce (§13)
@@ -247,6 +259,10 @@ whendowe/
       ask-drag.ts              # (rc47) the Ask page's drag: turns a finished drag into the form's own POST; no state of its own
       whats-on-busy.ts         # (rc58) the What's on page's script: asks GET /busy and takes out, or marks, what overlaps Google's busy times; no state of its own
       bookmarklet.ts           # (rc61) Add to WhenDoWe: reads the page it is pressed on (schema.org Event, Facebook's page data, Open Graph) and opens GET /save; never fetches
+      views.ts                 # (rc65, rc72) the toggle of icons between a page's views, and the calendar beside a list of days
+      coming.ts                # (rc73) once a question is decided, whether you're coming, on a vote link or a shared link: three buttons, and who's coming
+      change-words.ts          # (rc73) pure: an event's changes in words ("moved it from Tue 29 Dec …"), never a field's own name
+      settings-page.ts         # (rc73) the frame of a settings page: yours first, then everyone's, and why a form was refused
       people-picker.ts         # (rc48) the people picker: chips as plain form fields, read and drawn; one component for Ask, events and groups
       picture-shrink.ts        # (rc68) the account and group pages' script: the chosen photo's middle square drawn at 256 px and sent as JPEG; no state of its own
       fonts/                   # (rc64) Space Grotesk's Latin and Latin Extended woff2 files and their OFL.txt, pinned to an upstream release
@@ -259,16 +275,23 @@ whendowe/
         hooks.ts               # (rc53) POST /hooks/google: a push notification — check the channel and its secret, coalesce, start the read; no session, no CSRF
         auth.ts                # magic-link request + confirm (GET renders, POST acts — §13), sign-out
         groups.ts              # create group, invite, accept invite
+        group-settings.ts      # (rc73) a group's settings: yours, then what its organizers set for everyone; the POSTs are in groups.ts and feeds.ts
         home.ts                # (rc62) home: the one list and its filters; the old Plans and What's on pages redirect here
         events.ts              # create/view/edit; the people on an event; polls; history
+        event-settings.ts      # (rc73) an event's settings: yours, then what its editors set for everyone; the POSTs are in events.ts
         respond.ts             # token-link responses: vote / attend / acknowledge with no account (MVP-2)
         plans.ts               # threads, plans, drafts and their editor forms (rc19)
         ask.ts                 # (rc46) the Ask when page: Days view, lettered options, the sheet, Undo
         share.ts               # the shared-link page: vote signed in, or claim a name; Open Graph tags (rc25)
         account.ts             # your handle, export, delete your account; the opt-out page for email recipients (rc21)
+        sessions.ts            # (rc60) where you're signed in, and Sign out beside each
+        app-connect.ts         # (rc74) GET/POST /app/connect, Connect this phone; the account page's connected phones, and Disconnect
+        app-continue.ts        # (rc74) GET/POST /app/continue, Continue in the app; POST /app/session, its code for a session's cookie
+        app-api.ts             # (rc74) /api/app/*: the code for a key, and the two calls a key can make; no cookie, no session
         following.ts           # (rc56) the calendars you and your groups follow: paste a link, rename, recolour, stop
         whats-on.ts            # (rc58) what's on when you're free, and a followed event's sheet: Invite people starts an Ask
         directory.ts           # (rc71) the directory page: suggest, add your own with a code; the curators' page and its log
+        organize.ts            # (rc71) an organizer's page: a code for a calendar they run, those waiting, and the calendars they listed
         save.ts                # (rc61) GET /save renders what the bookmarklet read as a form; the POST saves it to What's on
         operator.ts            # the operator page (rc43): who has which capability; grant and revoke by address; (rc60) the database's operators
         setup.ts               # (rc60) the setup link's page: Make me the owner (GET renders, POST acts), and the address check
@@ -292,6 +315,7 @@ whendowe/
     node/
       server.ts                # @hono/node-server + in-process scheduler
       public-address.ts        # (rc57) a followed link's host is public: checked in the lookup the connection itself uses, so a second answer can't differ
+      migrate.ts               # applies migrations/ as wrangler does, tracked in the same table
       cli.ts                   # (rc60) setup-link and sign-in-link: print a link to the terminal that ran them, never to the log
       key-file.ts              # (rc60) the encryption key, generated on first start into its own volume when unset
       Dockerfile
@@ -4195,7 +4219,9 @@ app adds only what a website can't do on a phone.
     phone's browser and comes back to the app signed in. **Continue in the app**, a page of the
     instance shown there once signed in, makes a one-time code by POST, tied to the app that asked by
     the same PKCE as *Connect this phone*; the app exchanges it for an ordinary session, `via`
-    `device` (rc60), listed and revocable like any other. The browser keeps its own session.
+    `app`, listed and revocable like any other. The browser keeps its own session. One code waits
+    per account, and it is of a kind of its own: a code for a session and one for a calendar key
+    can't be exchanged for each other. Signing out anywhere ends a code still waiting.
   - *Links to the instance* from mail or a chat open in the app where Android lets it, and answer as
     they do in the browser. Which links Android gives an app depends on the instance's address, so
     this is offered in settings, not promised.
@@ -4237,15 +4263,35 @@ its own that can do two things only, and never opens a page:
 - **Connect this phone** is a page of the instance. `GET /app/connect` shows what the phone will be able
   to do and the phone's name; the POST, with the CSRF token, makes a one-time code, good for two
   minutes, and hands it to the app. The app exchanges it with the secret whose hash it gave at the
-  start (PKCE, S256), so a code another app picks up is worthless.
+  start (PKCE, S256), so an app that only picks up the code can't use it. PKCE does not stop an app
+  that opens the page itself, with a challenge of its own, and also claims the app's link, as any
+  Android app may. Against that there is the person: the page says what is being let in and to go
+  on only if they just asked for it, and the account page lists it, to end it. To try on a phone:
+  handing the code over by an `intent://` link that names the app's package, so that Android gives
+  it to that app alone.
+- **Test builds** of the app have a link of their own (`whendowe-dev:`), and are let in only where the
+  instance sets `APP_TEST_BUILDS=on`. It is off unless set.
 - **The key** is random, kept only as a hash here and in the phone's protected storage there. It is
   listed on the account page beside *Where you're signed in*, with **Disconnect**. It ends after 180
-  days without use, on Disconnect, and with the account. Using it writes at most once a day.
-- `GET /api/app/events`: your events, and which saved events came from this phone and still stand.
-  It changes nothing, answers 304 when nothing changed, and is never cached by anything between.
-- `POST /api/app/saved`: up to 50 entries, each with an id the phone made. The same id again updates
-  what it made before instead of making a second; one that became an event, or was removed, stays
-  so. One that is over is refused, by itself.
+  days without use, on Disconnect, when the account's deletion is asked for, and with the account.
+  Using it writes at most once a day. An account has at most ten phones connected.
+- With the key comes `account`, a mark of the account: a hash that says nothing about it, the same
+  each time, so that the app knows whether it was connected again to the same one.
+- **What Disconnect does, and what it keeps.** The key stops working at once, and the phone's row
+  goes, its name and when it was used with it. Nothing on the phone can be reached from here: the app
+  learns of it the next time it asks. *Kept, because they are yours:* the events you saved from the
+  phone, in What's on, until you remove them, go to them, or they are over. *Kept, so that the same
+  phone connected again adds nothing twice:* for each entry the phone added, the random id the phone
+  gave it and the day its event is over, with no title, place or phone's name. It goes two or three
+  days after that day, so an event a year ahead is remembered for a year; or with the account, if
+  that is sooner. The export lists it.
+- `GET /api/app/events`: your events, and which of the entries the account's phones added still stand
+  as saved events. It changes nothing, answers 304 when nothing changed, and is never cached by
+  anything between. An event no phone's calendar could hold is left out, so it never costs the list.
+- `POST /api/app/saved`: up to 50 entries, each with a random UUID the phone made for it. The same id
+  again updates what it made before instead of making a second; one that became an event, or was
+  removed, stays so. One that is over is refused, by itself. Entries belong to the account, not to
+  one connection. An account's phones add at most 2000 between them, counting those still kept.
 - The two read only `Authorization: Bearer`, never a cookie, so there is no CSRF to guard; a cookie
   alone gets 401. Every body is checked by zod with the limits the save form has. Neither the key
   nor any event's content is logged (§14).
@@ -4264,13 +4310,21 @@ CREATE TABLE app_device (              -- a phone let in to the calendar part
     code_until    text,
     created_at    text NOT NULL,
     used_on       text                 -- the day it was last used
+);                                     -- and an index on person_id
+CREATE TABLE app_entry (               -- what a person's phones added, and what it became
+    person_id     text NOT NULL REFERENCES person(id) ON DELETE CASCADE,
+    entry_id      text NOT NULL,       -- the phone's own id for it, a random UUID
+    saved_id      text REFERENCES saved_event(id) ON DELETE SET NULL,  -- null: gone to, removed or over
+    keep_until    text NOT NULL,       -- the day its event is over; a gone one goes after it
+    PRIMARY KEY (person_id, entry_id)
+);                                     -- and an index on saved_id
+CREATE TABLE app_sign_in (             -- Continue in the app: a code waiting to be used
+    person_id     text PRIMARY KEY REFERENCES person(id) ON DELETE CASCADE,
+    code_hash     text NOT NULL UNIQUE,
+    challenge     text NOT NULL,       -- PKCE S256
+    code_until    text NOT NULL
 );
-CREATE TABLE app_entry (               -- what a phone added, and what it became
-    device_id     text NOT NULL REFERENCES app_device(id) ON DELETE CASCADE,
-    entry_id      text NOT NULL,       -- the phone's own id for it
-    saved_id      text REFERENCES saved_event(id) ON DELETE SET NULL,  -- null: gone to, or removed
-    PRIMARY KEY (device_id, entry_id)
-);
+-- session.via (rc42, rc60) gains app; it is free text, so no CHECK changes.
 ```
 
 **How it is built.**
