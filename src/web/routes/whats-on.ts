@@ -64,8 +64,8 @@ export function fromOf(value: unknown): From | null {
 
 /**
  * The list a row was in, with the event Going made, when it made one, to say so there; and in
- * What's on, with what's around here still shown when it was (rc71 D4), and its calendar when
- * the row was in that (rc72, calendarQuery).
+ * What's on, with what's around here still shown when it was (rc71 D4); and the list's calendar
+ * when the row was in that (rc72, calendarQuery).
  */
 export function listPath(
   from: From,
@@ -74,13 +74,14 @@ export function listPath(
   calendar = "",
 ): string {
   const on = from === "on" ? WHATS_ON_VIEW : `${WHATS_ON_VIEW}&clashes=1`;
-  const path = from === "all" ? "/" : `${on}${around ? "&around=1" : ""}${calendar}`;
+  const home = calendar === "" ? "/" : `/?${calendar.slice(1)}`;
+  const path = from === "all" ? home : `${on}${around ? "&around=1" : ""}${calendar}`;
   if (went === null) return path;
-  return `${path}${from === "all" ? "?" : "&"}went=${encodeURIComponent(went)}#went`;
+  return `${path}${path === "/" ? "?" : "&"}went=${encodeURIComponent(went)}#went`;
 }
 
 /**
- * What's on's calendar in a link (rc72): the weeks or month it shows and the day picked, each
+ * A calendar in a link (rc72): the weeks or month it shows and the day picked, each
  * only when it is one. From a row's form it is there only when the row was in the calendar.
  */
 export function calendarQuery(m: unknown, day: unknown): string {
