@@ -100,13 +100,22 @@ function evaluate(url, expression) {
   });
 }
 
-/** What the one page of that origin shows; an error when there is none, or it is still loading. */
+/**
+ * What the one page of that origin shows; an error when there is none, or it is still loading. A
+ * browser has one for each tab, and the one in front is the one that isn't hidden.
+ */
 export async function readPage(port, origin) {
   const pages = (await targets(port)).filter(
     (t) => t.type === "page" && t.url.startsWith(`${origin}/`),
   );
-  if (pages.length !== 1) throw new Error(`${pages.length} pages of the instance's`);
-  const page = await evaluate(`ws://127.0.0.1:${port}/devtools/page/${pages[0].id}`, `(${look})()`);
+  const at = (page) => `ws://127.0.0.1:${port}/devtools/page/${page.id}`;
+  const shown = [];
+  // A tab behind may have been put to sleep, and says nothing.
+  for (const page of pages)
+    if (pages.length === 1 || !(await evaluate(at(page), "document.hidden").catch(() => true)))
+      shown.push(page);
+  if (shown.length !== 1) throw new Error(`${shown.length} pages of the instance's in front`);
+  const page = await evaluate(at(shown[0]), `(${look})()`);
   if (!page.loaded) throw new Error("the page is still loading");
   return page;
 }
