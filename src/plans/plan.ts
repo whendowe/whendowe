@@ -11,7 +11,7 @@ import {
   PollInputError,
   validateCandidates,
 } from "../events/poll.js";
-import { endInRange, inRange } from "../events/range.js";
+import { endInRange, inRange, withinYear } from "../events/range.js";
 import { type Arrival, arrivalOf } from "../events/response.js";
 import { uuidv7 } from "../ids.js";
 import type { GroupMembership } from "../people/group.js";
@@ -464,6 +464,11 @@ export function normalizeWho(access: ThreadAccess, who: readonly string[]): stri
   return picked.sort();
 }
 
+/** Refuse a plan that would take more than a year, as a question's option (§10). */
+function checkSpan(events: readonly Pick<PlanEventLike, "startLocal" | "endLocal">[]): void {
+  if (!withinYear(events)) throw new PlanInputError("A plan can cover at most a year.");
+}
+
 /** Validate a plan event exactly as an event's own fields are (same schema, same messages). */
 export function validatePlanEvent(
   access: ThreadAccess,
@@ -601,6 +606,7 @@ export async function addDraftEvent(
   const draft = await findDraft(storage, access);
   if (draft === null) return { kind: "no_draft" };
   if (draft.events.length >= MAX_PLAN_EVENTS) return { kind: "full" };
+  checkSpan([...draft.events, fields]);
   const sid = (input.newSid ?? (() => uuidv7()))();
   await storage.batch([insertEvent(draft.id, { ...fields, sid }), touchDraft(access, input.now)]);
   return { kind: "saved", sid };
@@ -622,6 +628,7 @@ export async function bringBack(
   const e = base?.events.find((x) => x.sid === input.sid);
   if (e === undefined || draft.events.some((x) => x.sid === input.sid)) return { kind: "no_draft" };
   if (draft.events.length >= MAX_PLAN_EVENTS) return { kind: "full" };
+  checkSpan([...draft.events, e]);
   await storage.batch([insertEvent(draft.id, e), touchDraft(access, input.now)]);
   return { kind: "saved", sid: e.sid };
 }
@@ -633,6 +640,9 @@ export async function updateDraftEvent(
   input: PlanEventInput & { readonly sid: string; readonly now: string },
 ): Promise<DraftEditResult> {
   const f = validatePlanEvent(access, input);
+  const draft = await findDraft(storage, access);
+  if (draft === null) return { kind: "no_draft" };
+  checkSpan([...draft.events.filter((e) => e.sid !== input.sid), f]);
   const rows = await storage.query({
     sql: `UPDATE plan_event SET title = ?, all_day = ?, start_local = ?, end_local = ?, who = ?
           WHERE plan_id = ${DRAFT} AND sid = ? RETURNING sid`,
@@ -767,6 +777,8 @@ export async function sendDraft(
   const draft = plans.find((p) => p.status === "draft");
   if (draft === undefined) return { kind: "no_draft" };
   if (draft.events.length === 0) return { kind: "empty" };
+  // Again: two tabs may each have added an event that fitted on its own.
+  checkSpan(draft.events);
   const answered = plans.find((p) => p.id === draft.answersId) ?? null;
   const ownLetter = letterFor(plans.filter((p) => p.status !== "draft").length);
   const name = draft.name === "" ? defaultName(access, answered, ownLetter) : draft.name;
@@ -1145,6 +1157,7 @@ export async function suggestTime(
     endLocal: input.endLocal,
     who: e.who,
   });
+  checkSpan([t]);
   const same = plans.some(
     (p) =>
       p.status === "on_table" &&
@@ -1262,7 +1275,7 @@ export async function questionThreadStatements(
     if (events.length === 0) throw new PollInputError("Each option needs a time.");
     if (events.length > MAX_OPTION_EVENTS)
       throw new PollInputError(`An option can have at most ${MAX_OPTION_EVENTS} events.`);
-    return events.map((e) =>
+    const parsed = events.map((e) =>
       eventFieldsSchema.parse({
         ...input.fields,
         title: e.title?.trim() || input.fields.title,
@@ -1271,6 +1284,8 @@ export async function questionThreadStatements(
         endLocal: e.endLocal,
       }),
     );
+    if (!withinYear(parsed)) throw new PollInputError("Each option can cover at most a year.");
+    return parsed;
   });
   const key = (
     o: readonly { title: string; startLocal: string; endLocal: string; allDay: boolean }[],
