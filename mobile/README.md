@@ -25,6 +25,16 @@ icon marked, and `http://` allowed. `APP_BUILD` and `APP_VERSION_CODE` are read 
 again by Gradle, so set them the same for both. Both kinds are signed with the project template's
 debug key, which is public. The real key is not in this repo and never will be.
 
+## Test builds on a phone
+
+Each change to the app on `main` that passes its checks is signed with the test key and published as
+a [pre-release](https://github.com/whendowe/whendowe/releases) tagged `app-test-…`.
+[Obtainium](https://github.com/ImranR98/Obtainium) keeps a phone on the newest: add
+`https://github.com/whendowe/whendowe` there, and turn on **Include prereleases**.
+
+The owner makes the test key once, with `scripts/test-key.sh`. Until then nothing is published. An
+instance lets test builds in only with `APP_TEST_BUILDS=on`.
+
 **Before uninstalling a test build, turn its calendar off in App settings.** Android keeps a
 phone's own calendars when the app that made them goes, and the next install doesn't know it.
 

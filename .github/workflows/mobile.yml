@@ -1,11 +1,17 @@
 # The app for the phone (DESIGN §10 *An app for the phone*, rc74): its types and tests, a test
-# build, and that build on an emulated phone against an instance started beside it. Nothing here
-# is signed with a real key or published: the APK is an artifact of the run, signed with the
-# project template's debug key, which is public and the same each time, so one test build
-# installs over another.
+# build, and that build on an emulated phone against an instance started beside it. The APK is an
+# artifact of the run, signed with the project template's debug key, which is public. On main, once
+# all of it passed, the same APK is signed with the test key and published as a pre-release, which
+# phones follow for updates. The app's real key is nowhere here.
 name: Mobile
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "mobile/**"
+      - "src/app-api/contract.ts"
+      - ".github/workflows/mobile.yml"
   pull_request:
     paths:
       - "mobile/**"
@@ -18,7 +24,8 @@ permissions:
 
 concurrency:
   group: mobile-${{ github.ref }}
-  cancel-in-progress: true
+  # On main one waits for the other: a release is never cut off half-way.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   test:
@@ -125,3 +132,48 @@ jobs:
           path: ${{ runner.temp }}/shots
           retention-days: 14
           if-no-files-found: ignore
+
+  # Signs and publishes what the jobs above built and tried. It checks out nothing and runs none of
+  # the app's or its packages' code, so the key is only ever beside Android's own tools and gh.
+  publish:
+    if: github.ref == 'refs/heads/main'
+    needs: [test, build, phone]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: app-test
+    permissions:
+      contents: write # makes the pre-release
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: whendowe-test-apk
+          path: ${{ runner.temp }}/apk
+      - name: Sign and publish
+        env:
+          APP_TEST_KEY: ${{ secrets.APP_TEST_KEY }}
+          APP_TEST_KEY_PASSWORD: ${{ secrets.APP_TEST_KEY_PASSWORD }}
+          GH_TOKEN: ${{ github.token }}
+          VERSION: 0.1.${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          if [ -z "$APP_TEST_KEY" ] || [ -z "$APP_TEST_KEY_PASSWORD" ]; then
+            echo "::notice::No test key yet (mobile/scripts/test-key.sh), so nothing is published."
+            exit 0
+          fi
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          built="$RUNNER_TEMP/apk/whendowe-test.apk"
+          # The version in the APK is the one in the tag, or phones would be offered it for ever.
+          "$tools/aapt2" dump badging "$built" > "$RUNNER_TEMP/badging"
+          grep -q "^package: name='org.whendowe.app.dev' versionCode='${{ github.run_number }}' versionName='$VERSION'" "$RUNNER_TEMP/badging"
+          key="$RUNNER_TEMP/key.p12"
+          trap 'rm -f "$key"' EXIT
+          (umask 077; printf '%s' "$APP_TEST_KEY" | base64 -d > "$key")
+          signed="$RUNNER_TEMP/whendowe-test-$VERSION.apk"
+          "$tools/apksigner" sign --ks "$key" --ks-type PKCS12 --ks-key-alias app-test \
+            --ks-pass env:APP_TEST_KEY_PASSWORD --out "$signed" "$built"
+          "$tools/apksigner" verify --print-certs "$signed" | tee "$RUNNER_TEMP/certs"
+          grep -q "CN=WhenDoWe Test" "$RUNNER_TEMP/certs"
+          gh release create "app-test-$VERSION" "$signed" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --prerelease --title "WhenDoWe Test $VERSION" \
+            --notes "A test build of the phone app, for people testing it. It only connects to instances that let test builds in."

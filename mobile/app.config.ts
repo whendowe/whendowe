@@ -38,7 +38,8 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     slug: "whendowe",
     // What the browser comes back with after signing in (src/sign-in.ts).
     scheme: release ? "whendowe" : "whendowe-dev",
-    version: "0.1.0",
+    // Its last part is the build, so that what follows the releases can tell one from the next.
+    version: `0.1.${versionCode}`,
     userInterfaceStyle: "automatic",
     icon: release ? "./assets/icon.png" : "./assets/icon-test.png",
     platforms: ["android"],
