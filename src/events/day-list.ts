@@ -37,18 +37,58 @@ function instant(local: string, zone: string | null): Temporal.Instant {
     .toInstant();
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** A wall clock, or a date's midnight, as a number, as if it were UTC's. */
+export const wallMs = (local: string): number =>
+  Date.parse(`${local.length === 10 ? `${local}T00:00` : local}Z`);
+
+const dayAt = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+
+/** The date `days` after one, or before it. */
+export const plusDays = (day: string, days: number): string => dayAt(wallMs(day) + days * DAY_MS);
+
+/** The instant, in milliseconds, a wall clock is in a zone; with none, in UTC. */
+export type InstantOf = (local: string, zone: string | null) => number;
+
+/**
+ * An InstantOf for the many times of one page. A zone's offset costs the polyfill most of a
+ * millisecond, so it is worked out at the first and last midnight of a week, and used for the
+ * times between when they agree: no zone changes its clocks and back in a week. When they don't,
+ * the same for the time's own day; and on the day the clocks change, the time itself. What is
+ * worked out is kept only as long as this function is: one page.
+ */
+export function instants(): InstantOf {
+  const offsets = new Map<string, number>();
+  const exact = (local: string, zone: string) => instant(local, zone).epochMilliseconds;
+  const offsetAt = (midnight: number, zone: string) => {
+    const key = `${zone} ${midnight}`;
+    const known = offsets.get(key);
+    if (known !== undefined) return known;
+    const offset = midnight - exact(dayAt(midnight), zone);
+    offsets.set(key, offset);
+    return offset;
+  };
+  return (local, zone) => {
+    const wall = wallMs(local);
+    if (zone === null || zone === "UTC") return wall;
+    for (const span of [7 * DAY_MS, DAY_MS]) {
+      const from = Math.floor(wall / span) * span;
+      const offset = offsetAt(from, zone);
+      if (offset === offsetAt(from + span, zone)) return wall - offset;
+    }
+    return exact(local, zone);
+  };
+}
+
 /** As a busy time, the shape a clash is checked against (rc58): UTC minutes, or its dates. */
-export function busyOf(d: Dated): Busy {
+export function busyOf(d: Dated, at: InstantOf = instants()): Busy {
   if (d.allDay) {
     const from = d.startLocal.slice(0, 10);
-    const end = Temporal.PlainDate.from(d.endLocal.slice(0, 10)).subtract({ days: 1 }).toString();
+    const end = plusDays(d.endLocal.slice(0, 10), -1);
     return { allDay: true, from, to: end < from ? from : end };
   }
-  const utc = (local: string) =>
-    instant(local, d.tzid)
-      .toZonedDateTimeISO("UTC")
-      .toPlainDateTime()
-      .toString({ smallestUnit: "minute" });
+  const utc = (local: string) => new Date(at(local, d.tzid)).toISOString().slice(0, 16);
   return { allDay: false, start: utc(d.startLocal), end: utc(d.endLocal) };
 }
 
@@ -67,18 +107,19 @@ export function placeOf(d: Dated, now: string, until: string = listUntil(now)): 
 
 /** The day it is listed under: its first day, or today (in its zone) if it began before. */
 export function dayOf(d: Dated, now: string): string {
+  const first = d.startLocal.slice(0, 10);
+  // No zone is more than a day ahead of UTC: past that, today needn't be worked out.
+  if (first > plusDays(now.slice(0, 10), 1)) return first;
   const today = Temporal.Instant.from(now)
     .toZonedDateTimeISO(d.tzid ?? "UTC")
     .toPlainDate()
     .toString();
-  const first = d.startLocal.slice(0, 10);
   return first < today ? today : first;
 }
 
 /** Within a day: all-day first, then by the moment it starts. */
-function orderKey(d: Dated): string {
-  return d.allDay ? "0" : `1${instant(d.startLocal, d.tzid).toString()}`;
-}
+const startOf = (d: Dated, at: InstantOf) =>
+  d.allDay ? Number.NEGATIVE_INFINITY : at(d.startLocal, d.tzid);
 
 export interface Day<T> {
   readonly day: string;
@@ -89,18 +130,18 @@ export interface Day<T> {
 export function byDay<T extends { readonly when: Dated }>(
   rows: readonly T[],
   now: string,
+  at: InstantOf = instants(),
 ): Day<T>[] {
   const days = new Map<string, T[]>();
   for (const r of rows) {
     const day = dayOf(r.when, now);
-    days.set(day, [...(days.get(day) ?? []), r]);
+    const on = days.get(day);
+    if (on === undefined) days.set(day, [r]);
+    else on.push(r);
   }
   return [...days]
     .sort(([a], [b]) => a.localeCompare(b))
-    .map(([day, rs]) => ({
-      day,
-      rows: [...rs].sort((a, b) => orderKey(a.when).localeCompare(orderKey(b.when))),
-    }));
+    .map(([day, rs]) => ({ day, rows: inDayOrder(rs, at) }));
 }
 
 /**
@@ -280,18 +321,22 @@ export function eventsBetween(
 export function daysOf(d: Dated, first: string, last: string): string[] {
   const a = d.startLocal.slice(0, 10);
   let z = d.endLocal.slice(0, 10);
-  if (z > a && (d.allDay || /^T00:00(:00)?$/.test(d.endLocal.slice(10))))
-    z = Temporal.PlainDate.from(z).subtract({ days: 1 }).toString();
+  if (z > a && (d.allDay || /^T00:00(:00)?$/.test(d.endLocal.slice(10)))) z = plusDays(z, -1);
   const out: string[] = [];
-  let day = Temporal.PlainDate.from(a < first ? first : a);
   const end = z > last ? last : z;
-  for (; day.toString() <= end; day = day.add({ days: 1 })) out.push(day.toString());
+  for (let day = a < first ? first : a; day <= end; day = plusDays(day, 1)) out.push(day);
   return out;
 }
 
 /** Rows in a day's order: all-day first, then by the moment each starts (as byDay sorts). */
-export function inDayOrder<T extends { readonly when: Dated }>(rows: readonly T[]): T[] {
-  return [...rows].sort((a, b) => orderKey(a.when).localeCompare(orderKey(b.when)));
+export function inDayOrder<T extends { readonly when: Dated }>(
+  rows: readonly T[],
+  at: InstantOf = instants(),
+): T[] {
+  return rows
+    .map((row) => ({ row, start: startOf(row.when, at) }))
+    .sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : 0))
+    .map((r) => r.row);
 }
 
 /** What an open question wants of you (rc62), or null when nothing is on the table. */

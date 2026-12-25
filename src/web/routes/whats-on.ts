@@ -2,6 +2,7 @@
 import type { Context, Hono } from "hono";
 import { Temporal } from "temporal-polyfill";
 import type { StoragePort } from "../../db/port.js";
+import { plusDays } from "../../events/day-list.js";
 import { listEventsFor } from "../../events/event.js";
 import { hideTold } from "../../events/tell.js";
 import { hideFromAroundHere } from "../../following/directory.js";
@@ -126,6 +127,9 @@ const dayText = (d: string) => DAY.format(new Date(`${d}T00:00:00Z`));
 
 /** "Today", "Tomorrow", else "Thursday 26 November": today as the calendar's own zone has it. */
 export function dayHeading(day: string, zone: string | null, now: string): string {
+  // No zone is more than a day from UTC: a day further off is neither today nor tomorrow.
+  const utc = now.slice(0, 10);
+  if (day > plusDays(utc, 2) || day < plusDays(utc, -1)) return dayText(day);
   const today = Temporal.Instant.from(now)
     .toZonedDateTimeISO(zone ?? "UTC")
     .toPlainDate();
