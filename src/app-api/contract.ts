@@ -159,13 +159,22 @@ export const appEventSchema = z.object({
 });
 export type AppEvent = z.infer<typeof appEventSchema>;
 
-/** The phone's own id for an entry someone added there: made once, never used for another. */
-export const entryIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
+/**
+ * The phone's own id for an entry someone added there: a random UUID (v4), made once and never used
+ * for another. An account's entries are told apart by it alone, whichever phone sent them, so it is
+ * never a row's number or anything else another phone could come to as well.
+ *
+ * Entries belong to the account, not to the connection: disconnected and connected again to the
+ * same account (`account` in keyResponseSchema), a phone keeps the ids it has and finds in `saved`
+ * what still stands. An instance forgets one that is gone only once its event's day is past.
+ */
+export const entryIdSchema = z.uuid({ version: "v4" });
 
 /**
  * GET /api/app/events. The whole list each time, with an ETag: sent back as `If-None-Match`, an
- * unchanged list answers 304 with no body. `saved` are the entries this phone added that still
- * stand in What's on; one it saved that isn't here was gone to, removed, or is over.
+ * unchanged list answers 304 with no body. `saved` are the entries this account's phones
+ * added that still stand in What's on; one the phone saved that isn't here was gone to, removed,
+ * or is over, and one it doesn't know is another phone's, to leave alone.
  */
 export const eventsResponseSchema = z.object({
   events: z.array(appEventSchema),

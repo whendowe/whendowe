@@ -426,8 +426,8 @@
     "app_entry": {
       "name": "app_entry",
       "columns": {
-        "device_id": {
-          "name": "device_id",
+        "person_id": {
+          "name": "person_id",
           "type": "text",
           "primaryKey": false,
           "notNull": true,
@@ -446,6 +446,13 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
+        },
+        "keep_until": {
+          "name": "keep_until",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
         }
       },
       "indexes": {
@@ -458,12 +465,12 @@
         }
       },
       "foreignKeys": {
-        "app_entry_device_id_app_device_id_fk": {
-          "name": "app_entry_device_id_app_device_id_fk",
+        "app_entry_person_id_person_id_fk": {
+          "name": "app_entry_person_id_person_id_fk",
           "tableFrom": "app_entry",
-          "tableTo": "app_device",
+          "tableTo": "person",
           "columnsFrom": [
-            "device_id"
+            "person_id"
           ],
           "columnsTo": [
             "id"
@@ -486,12 +493,12 @@
         }
       },
       "compositePrimaryKeys": {
-        "app_entry_device_id_entry_id_pk": {
+        "app_entry_person_id_entry_id_pk": {
           "columns": [
-            "device_id",
+            "person_id",
             "entry_id"
           ],
-          "name": "app_entry_device_id_entry_id_pk"
+          "name": "app_entry_person_id_entry_id_pk"
         }
       },
       "uniqueConstraints": {},

@@ -12,7 +12,7 @@ import type { Phone } from "./device.js";
 
 // GET /api/app/events' answer (DESIGN §10 rc74): your own calendar feed's entries (rc34), at the
 // same tier and with the same line or Busy (rc69), as the phone's calendar needs them; and which
-// of the entries this phone added still stand. Only reads.
+// of the entries their phones added still stand. Only reads.
 
 const instantOf = (local: string, zone: string) =>
   Temporal.PlainDateTime.from(local).toZonedDateTime(zone).toInstant();
@@ -74,13 +74,12 @@ export function appEvents(entries: readonly FeedEntry[]): AppEvent[] {
   });
 }
 
-/** What this phone added that still stands: its saved event is there, and still its person's. */
+/** What this person's phones added that still stands: the saved event is there, and theirs. */
 async function standing(storage: StoragePort, phone: Phone) {
   const rows = await storage.query(
     stmt(
       `SELECT e.entry_id FROM app_entry e JOIN saved_event s ON s.id = e.saved_id
-       WHERE e.device_id = ? AND s.person_id = ? ORDER BY e.entry_id`,
-      phone.id,
+       WHERE e.person_id = ? AND s.person_id = e.person_id ORDER BY e.entry_id`,
       phone.personId,
     ),
   );

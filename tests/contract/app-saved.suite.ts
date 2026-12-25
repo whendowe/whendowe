@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from "vitest";
-import { type AddedEvent, eventsResponseSchema } from "../../src/app-api/contract.js";
-import { exchangeCode, issueCode, type Phone, phoneOf } from "../../src/app-api/device.js";
+import { type AddedEvent, appEventSchema } from "../../src/app-api/contract.js";
+import {
+  disconnectPhone,
+  exchangeCode,
+  issueCode,
+  type Phone,
+  phoneOf,
+} from "../../src/app-api/device.js";
 import { phoneEvents } from "../../src/app-api/events.js";
 import { MAX_ADDED, saveFromPhone } from "../../src/app-api/saved.js";
 import { type StoragePort, stmt } from "../../src/db/port.js";
@@ -47,7 +53,7 @@ const send = async (port: StoragePort, phone: Phone, entryId: string, event: unk
   (await saveFromPhone(port, phone, [{ entryId, event }], T0))[0];
 
 const list = async (port: StoragePort, phone: Phone, now = T0) =>
-  eventsResponseSchema.parse(await phoneEvents(port, phone, { now, eventUrl: url }));
+  phoneEvents(port, phone, { now, eventUrl: url });
 
 const stand = async (port: StoragePort, phone: Phone) =>
   (await list(port, phone)).saved.map((s) => s.entryId);
@@ -88,6 +94,7 @@ export function runAppSavedContract(makePort: () => Promise<StoragePort>): void 
       const phone = await phoneFor(port, bob);
       const { events, saved } = await list(port, phone);
       expect(saved).toEqual([]);
+      for (const e of events) expect(appEventSchema.parse(e)).toEqual(e);
       expect(events.map((e) => e.id)).toEqual([secret.id, gig.id, trip.id, jam.id]);
       expect(events[1]).toEqual({
         id: gig.id,
@@ -212,8 +219,17 @@ export function runAppSavedContract(makePort: () => Promise<StoragePort>): void 
       expect(await stand(port, phone)).toEqual([]);
 
       await send(port, phone, "past");
-      await retentionPass(port, "2027-01-19T00:07:00.000Z");
-      expect(await send(port, phone, "past")).toMatchObject({ result: "gone" });
+      // Kept while its event's day could still come; once that is past, all of it is forgotten.
+      await retentionPass(port, "2027-01-17T23:59:00.000Z");
+      expect(await send(port, phone, "went")).toMatchObject({ result: "gone" });
+      const later = "2027-01-19T00:07:00.000Z";
+      await retentionPass(port, later);
+      await retentionPass(port, later);
+      const kept = stmt("SELECT entry_id FROM app_entry WHERE person_id = ?", ann);
+      expect(await port.query(kept)).toEqual([]);
+      // Sent again, it is over.
+      const [again] = await saveFromPhone(port, phone, [{ entryId: "past", event: GIG }], later);
+      expect(again).toMatchObject({ result: "refused", why: "over" });
     });
 
     it("a page saved twice is one event, however it was saved, and each entry stands", async () => {
@@ -267,7 +283,41 @@ export function runAppSavedContract(makePort: () => Promise<StoragePort>): void 
       expect(await savedBy(port, ann)).toHaveLength(2);
     });
 
-    it("another phone's and another person's entries of the same id are their own", async () => {
+    it("connected again, a phone finds what became of what it added, and doubles nothing", async () => {
+      const port = await makePort();
+      const ann = await person(port, "back-ann");
+      const bob = await person(port, "back-bob");
+      const first = await phoneFor(port, ann);
+      for (const e of ["stands", "went", "changed"])
+        await send(port, first, e, { ...GIG, title: e });
+      const ids = new Map((await savedBy(port, ann)).map((r) => [String(r.title), String(r.id)]));
+      const event = await followedEvent(port, ann, SAVED, ids.get("went") ?? "", T0);
+      if (event === null) throw new Error("saved");
+      await go(port, { personId: ann, event, now: T0 });
+      await disconnectPhone(port, ann, first.id);
+      const again = await phoneFor(port, ann);
+      expect(again.id).not.toBe(first.id);
+      expect(await stand(port, again)).toEqual(["changed", "stands"]);
+      expect(await send(port, again, "went")).toEqual({ entryId: "went", result: "gone" });
+      expect(await send(port, again, "changed", { ...GIG, title: "later" })).toMatchObject({
+        result: "saved",
+      });
+      expect((await savedBy(port, ann)).map((r) => [r.title, r.id]).sort()).toEqual([
+        ["later", ids.get("changed")],
+        ["stands", ids.get("stands")],
+      ]);
+      // On another account it finds nothing, and its ids touch nothing of the first one's.
+      const elsewhere = await phoneFor(port, bob);
+      expect(await stand(port, elsewhere)).toEqual([]);
+      for (const e of ["stands", "went"])
+        await send(port, elsewhere, e, { ...GIG, title: "Bob's" });
+      expect(await stand(port, elsewhere)).toEqual(["stands", "went"]);
+      expect(await savedBy(port, ann)).toHaveLength(2);
+      expect(await stand(port, again)).toEqual(["changed", "stands"]);
+      expect(await send(port, again, "went")).toMatchObject({ result: "gone" });
+    });
+
+    it("an account's phones see each other's entries, and another person's are never theirs", async () => {
       const port = await makePort();
       const ann = await person(port, "own-ann");
       const bob = await person(port, "own-bob");
@@ -277,9 +327,11 @@ export function runAppSavedContract(makePort: () => Promise<StoragePort>): void 
         await phoneFor(port, bob),
       ];
       await send(port, one, "e1", { ...GIG, title: "One" });
+      await send(port, two, "e2", { ...GIG, title: "Two" });
       await send(port, bobs, "e1", { ...GIG, title: "Bob's" });
-      expect(await stand(port, two)).toEqual([]);
-      await send(port, two, "e1", { ...GIG, title: "Two" });
+      expect(await stand(port, one)).toEqual(["e1", "e2"]);
+      expect(await stand(port, two)).toEqual(["e1", "e2"]);
+      expect(await stand(port, bobs)).toEqual(["e1"]);
       expect((await savedBy(port, ann)).map((r) => r.title).sort()).toEqual(["One", "Two"]);
       expect((await savedBy(port, bob)).map((r) => r.title)).toEqual(["Bob's"]);
     });
@@ -375,8 +427,9 @@ export function runAppSavedContract(makePort: () => Promise<StoragePort>): void 
       const fill = (n: number, from: string) =>
         port.batch([
           stmt(
-            "INSERT INTO app_entry (device_id, entry_id) SELECT ?, ? || value FROM json_each(?)",
-            other.id,
+            `INSERT INTO app_entry (person_id, entry_id, keep_until)
+             SELECT ?, ? || value, '2027-01-17' FROM json_each(?)`,
+            ann,
             from,
             JSON.stringify(Array.from({ length: n }, (_, i) => i)),
           ),

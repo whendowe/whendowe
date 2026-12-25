@@ -156,8 +156,6 @@ export interface ConnectedPhone {
   readonly name: string;
   readonly createdAt: string;
   readonly usedOn: string;
-  /** How many events were added on it. */
-  readonly added: number;
 }
 
 /** The phones connected to an account, newest first. */
@@ -168,10 +166,9 @@ export async function listPhones(
 ): Promise<ConnectedPhone[]> {
   const rows = await storage.query(
     stmt(
-      `SELECT d.id, d.name, d.created_at, d.used_on,
-              (SELECT count(*) FROM app_entry e WHERE e.device_id = d.id) AS added
-       FROM app_device d WHERE d.person_id = ? AND d.key_hash IS NOT NULL AND d.used_on >= ?
-       ORDER BY d.created_at DESC, d.id DESC`,
+      `SELECT id, name, created_at, used_on FROM app_device
+       WHERE person_id = ? AND key_hash IS NOT NULL AND used_on >= ?
+       ORDER BY created_at DESC, id DESC`,
       personId,
       firstDay(now),
     ),
@@ -183,7 +180,6 @@ export async function listPhones(
         name: z.string(),
         created_at: z.string(),
         used_on: z.string(),
-        added: z.number(),
       })
       .parse(raw);
     return {
@@ -191,36 +187,28 @@ export async function listPhones(
       name: r.name,
       createdAt: r.created_at,
       usedOn: r.used_on,
-      added: r.added,
     };
   });
 }
 
-/** Disconnect one of your phones: its key ends at once. What it saved stays saved. */
+/**
+ * Disconnect one of your phones: its key ends at once, and its name goes. What it saved stays
+ * saved, and what became of each entry stays known (app_entry), for the phone to be connected again
+ * without adding anything twice.
+ */
 export async function disconnectPhone(
   storage: StoragePort,
   personId: string,
   id: string,
 ): Promise<void> {
   await storage.batch([
-    stmt(
-      `DELETE FROM app_entry WHERE device_id IN
-         (SELECT id FROM app_device WHERE id = ? AND person_id = ?)`,
-      id,
-      personId,
-    ),
     stmt("DELETE FROM app_device WHERE id = ? AND person_id = ?", id, personId),
   ]);
 }
 
 /** Disconnect every phone of an account: when its deletion is asked for, and with it. */
-export const disconnectAllStatements = (personId: string): SqlStatement[] => [
-  stmt(
-    "DELETE FROM app_entry WHERE device_id IN (SELECT id FROM app_device WHERE person_id = ?)",
-    personId,
-  ),
-  stmt("DELETE FROM app_device WHERE person_id = ?", personId),
-];
+export const disconnectAllStatement = (personId: string): SqlStatement =>
+  stmt("DELETE FROM app_device WHERE person_id = ?", personId);
 
 /**
  * The phones whose time is up: unused for PHONE_DAYS, or never finished connecting, a day after
@@ -228,12 +216,3 @@ export const disconnectAllStatements = (personId: string): SqlStatement[] => [
  */
 export const PHONES_OVER = "(used_on < ? OR (key_hash IS NULL AND code_until < ?))";
 export const phonesOverParams = (now: string) => [firstDay(now), cutoff(now, 1)] as const;
-
-/** Take them away, what they added first (never left to the cascade). */
-export const phonesOverStatements = (now: string): SqlStatement[] => [
-  stmt(
-    `DELETE FROM app_entry WHERE device_id IN (SELECT id FROM app_device WHERE ${PHONES_OVER})`,
-    ...phonesOverParams(now),
-  ),
-  stmt(`DELETE FROM app_device WHERE ${PHONES_OVER}`, ...phonesOverParams(now)),
-];

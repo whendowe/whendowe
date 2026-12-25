@@ -1507,20 +1507,23 @@ export const appSignIn = sqliteTable("app_sign_in", {
   codeUntil: text("code_until").notNull(),
 });
 
-// rc74: what a phone added, and the saved event it became. Null once that was gone to, removed
-// or over, so the same entry sent again brings nothing back.
+// rc74: what a person's phones added, and the saved event each became. Null once that was gone to,
+// removed or over, so the same entry sent again brings nothing back. It is the person's, not one
+// connection's, so a phone connected again still finds what became of what it added. The id is one
+// the phone made at random; `keep_until`, the day its event was over, is when a gone one goes.
 export const appEntry = sqliteTable(
   "app_entry",
   {
-    deviceId: text("device_id")
+    personId: text("person_id")
       .notNull()
-      .references(() => appDevice.id, { onDelete: "cascade" }),
+      .references(() => person.id, { onDelete: "cascade" }),
     entryId: text("entry_id").notNull(),
     savedId: text("saved_id").references(() => savedEvent.id, { onDelete: "set null" }),
+    keepUntil: text("keep_until").notNull(),
   },
   // Every saved event that goes looks its entries up here, to clear them.
   (t) => [
-    primaryKey({ columns: [t.deviceId, t.entryId] }),
+    primaryKey({ columns: [t.personId, t.entryId] }),
     index("app_entry_saved_idx").on(t.savedId),
   ],
 );
