@@ -133,3 +133,10 @@ it("after following a calendar, the page says so and leads to What's on; its GET
   await addAccount(bob, "bob@example.org");
   expect(await (await bob.request(location)).text()).not.toContain("Swing Wings");
 });
+
+it("looks the same on What's on with nothing on it", async () => {
+  const b = await browser();
+  await addAccount(b, "ann@example.org");
+  for (const path of ["/", "/?show=on", "/?show=on&known=1"])
+    expect(await (await b.request(path)).text()).toContain(".start .pair { display: flex;");
+});
