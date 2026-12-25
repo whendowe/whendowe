@@ -108,6 +108,7 @@ export const sessionResponseSchema = z.object({ signedIn: z.literal(true) });
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const wallClock = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/);
+const instant = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
 
 /**
  * One of your events as your own calendar feed has it (rc34), at the tier you see it and with
@@ -141,11 +142,19 @@ export const appEventSchema = z.object({
   startLocal: z.union([day, wallClock]),
   endLocal: z.union([day, wallClock]),
   /** An IANA zone, "Europe/Prague"; null for all day. */
-  tzid: z.string().nullable(),
+  tzid: z
+    .string()
+    .regex(/^[A-Za-z][A-Za-z0-9_+\-/]{0,63}$/)
+    .nullable(),
   /** The same two as instants in UTC, so no app has to work out a zone; null for all day. */
-  startUtc: z.string().nullable(),
-  endUtc: z.string().nullable(),
-  rrule: z.string().nullable(),
+  startUtc: instant.nullable(),
+  endUtc: instant.nullable(),
+  rrule: z
+    .string()
+    .regex(
+      /^FREQ=(DAILY|WEEKLY|MONTHLY|YEARLY)(;INTERVAL=\d+)?(;BYDAY=[-,0-9A-Z]+)?(;COUNT=\d+|;UNTIL=\d{8}(T\d{6}Z)?)?$/,
+    )
+    .nullable(),
   removed: z.array(z.union([day, wallClock])),
 });
 export type AppEvent = z.infer<typeof appEventSchema>;
