@@ -2,13 +2,12 @@
 import type { Context, Hono } from "hono";
 import { Temporal } from "temporal-polyfill";
 import type { StoragePort } from "../../db/port.js";
-import { splitEvents } from "../../events/day-list.js";
 import { listEventsFor } from "../../events/event.js";
 import { hideTold } from "../../events/tell.js";
 import { hideFromAroundHere } from "../../following/directory.js";
 import { go, goingFields, goingTo, undoGoing } from "../../following/going.js";
 import { removeSaved, SAVED } from "../../following/saved.js";
-import { followedEvent, type OnEvent, whatsOnUntil } from "../../following/whats-on.js";
+import { followedEvent, type OnEvent } from "../../following/whats-on.js";
 import { holdAction } from "../../held.js";
 import { uuidv7 } from "../../ids.js";
 import { type KnownPerson, listKnownPeople } from "../../people/known.js";
@@ -40,7 +39,7 @@ import {
 } from "../session.js";
 import { DAY as DAY_KEY, shows } from "../views.js";
 import { ASK_PATH, askProblem, fromChips } from "./ask.js";
-import { clashNames, clashText, namedBusy } from "./events.js";
+import { clashesNear, clashText } from "./events.js";
 import { FOLLOW_STYLE, FOLLOWING_PATH } from "./following.js";
 import { PLANS_PATH } from "./plans.js";
 
@@ -232,16 +231,13 @@ function goingPart(e: OnEvent & { readonly cancelled: boolean }, me: SignedIn): 
 </form>`;
 }
 
-/** What of yours a followed event clashes with, by name (rc62). */
+/**
+ * What of yours a followed event clashes with, by name (rc62). One you saved is looked at however
+ * far ahead it is, past the days `clashes` is worked out for, as its row on home is (rc76).
+ */
 async function clashesWith(deps: WhatsOnDeps, me: SignedIn, e: OnEvent): Promise<string[]> {
-  if (!e.clashes) return [];
-  const now = deps.now();
-  return clashNames(
-    e,
-    namedBusy(
-      splitEvents(await listEventsFor(deps.storage, me.personId), now, whatsOnUntil(now)).soon,
-    ),
-  );
+  if (!e.clashes && (e.calendarId !== SAVED || goes(e))) return [];
+  return clashesNear(e, await listEventsFor(deps.storage, me.personId));
 }
 
 /** rc61: Remove, on an event you saved from a page. */
@@ -267,7 +263,7 @@ ${e.description === null ? "" : html`<p class="description">${e.description}</p>
 ${feedLink(e.url)}
 <p class="muted"><span class="fc-dot" aria-hidden="true"></span>${e.calendarUrl === null ? "" : "From "}${e.calendarName}${e.aroundHere ? ", around here: a calendar you don't follow" : e.toldOnly && e.calendarUrl !== null ? ", a calendar you don't follow" : ""}.${goes(e) ? "" : html` It isn't an event of yours: nobody is asked anything about it.`}</p>
 ${e.toldGoing.length === 0 ? "" : html`<p class="told"><strong>${toldGoingText(e.toldGoing)}.</strong> <span class="muted">They told you.</span></p>`}
-${e.clashes ? html`<p class="muted">${clashText(names)}.</p>` : ""}
+${e.clashes || names.length > 0 ? html`<p class="muted">${clashText(names)}.</p>` : ""}
 </div>
 ${goingPart(e, me)}
 ${e.calendarId === SAVED && !e.toldOnly ? savedPart(e, me) : ""}

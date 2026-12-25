@@ -61,6 +61,7 @@ import {
 import { whatsOnBusyAssets } from "../whats-on-busy.js";
 import { ASK_PATH } from "./ask.js";
 import {
+  clashesNear,
   clashNames,
   clashText,
   describeRRule,
@@ -690,17 +691,11 @@ function offered(onTable: readonly Plan[]): string {
   return `${onTable.length} ${onTable.length === 1 ? word.slice(0, -1) : word}`;
 }
 
-/**
- * What you saved past the days, as rows (rc76), saying what of yours each clashes with. Only your
- * dates around theirs are looked at: a year of every series would be a lot to work out each time.
- */
+/** What you saved past the days, as rows (rc76), saying what of yours each clashes with. */
 function savedRowsOf(ahead: readonly OnEvent[], events: readonly EventAccess[]): OnRow[] {
   return ahead.map((e) => {
-    // Its day may be a day off yours, in another zone.
-    const near = (local: string, days: number) =>
-      Temporal.PlainDate.from(local.slice(0, 10)).add({ days }).toString();
-    const yours = namedBusy(eventsBetween(events, near(e.startLocal, -1), near(e.endLocal, 1)));
-    return onRow({ ...e, clashes: clashNames(e, yours).length > 0 }, yours);
+    const names = clashesNear(e, events);
+    return { ...onRow({ ...e, clashes: names.length > 0 }, []), with: names };
   });
 }
 

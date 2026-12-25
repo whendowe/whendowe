@@ -4,7 +4,7 @@ import type { Context, Hono } from "hono";
 import { Temporal } from "temporal-polyfill";
 import { ZodError, z } from "zod";
 import type { StoragePort } from "../../db/port.js";
-import { busyOf, type Dated } from "../../events/day-list.js";
+import { busyOf, type Dated, eventsBetween } from "../../events/day-list.js";
 import {
   answerRequest,
   askEveryone,
@@ -285,6 +285,20 @@ export function namedBusy(soon: readonly { readonly access: EventAccess; readonl
 /** What of yours a followed event clashes with, by name, each once (rc62). */
 export function clashNames(e: OnEvent, yours: readonly NamedBusy[]): string[] {
   return [...new Set(yours.filter((b) => clashes(e, [b.busy])).map((b) => b.name))];
+}
+
+/**
+ * The same for one however far ahead, from all your events (rc76). Only your dates around its own
+ * are looked at: a year of every series would be a lot to work out each time.
+ */
+export function clashesNear(e: OnEvent, events: readonly EventAccess[]): string[] {
+  // Its day may be a day off yours, in another zone.
+  const near = (local: string, days: number) =>
+    Temporal.PlainDate.from(local.slice(0, 10)).add({ days }).toString();
+  return clashNames(
+    e,
+    namedBusy(eventsBetween(events, near(e.startLocal, -1), near(e.endLocal, 1))),
+  );
 }
 
 /** "Clashes with Board games", or, with nothing of yours to name, "with something of yours". */
