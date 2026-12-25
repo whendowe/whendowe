@@ -4570,7 +4570,9 @@ it shows the same pages, and on every page that failed, for someone without an a
   - the browser and system, the window's size, light or dark, the text size, the time zone;
   - your last 20 steps: the pattern of each page, when, and how it was answered;
   - errors of the pages' own scripts;
-  - if you sync a calendar: whether it is connected, when it was last read, and the last failure's kind.
+  - if you sync a calendar: whether it is connected, when Google last renewed access to it, and the last
+    failure's kind. When it was last read is stored nowhere, since a tick that changes nothing writes
+    nothing (§11).
 - **Not sent unless you add it:** events' names, people's names, addresses, ids, or what you typed elsewhere.
   The form says so, and says that the words you write are sent as you write them.
 - **The steps stay in the browser tab** until the report is sent: nothing on the server follows what
