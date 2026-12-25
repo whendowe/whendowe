@@ -405,6 +405,34 @@ try {
     await see("https://example.org/spring", { scroll: true });
     screenshot("shared-link-cold");
     must(website("saved") === savedBefore, "sharing alone saves nothing");
+
+    // --- shared while signed out: the form opens once somebody is signed in, and only once ---
+    website("sign-out");
+    close();
+    await share("Autumn concert https://example.org/autumn");
+    await see("Sign in to save this", { seconds: 120 });
+    screenshot("shared-signed-out");
+    const signIn = execFileSync(
+      "node",
+      [...node, "deploy/node/cli.ts", "sign-in-link", "ada@example.org"],
+      { env, encoding: "utf8" },
+    );
+    await tap("App settings", { seconds: 60 });
+    await tap("Change", { scroll: true });
+    await tap("the address field", { match: isKind("android.widget.EditText") });
+    phone("input keycombination 113 29");
+    phone(`input text '${/https?:\/\/\S+/.exec(signIn)?.[0]}'`);
+    phone("input keyevent KEYCODE_ENTER");
+    await tap("Continue", { seconds: 90 });
+    await see("Save to What's on", { seconds: 90 });
+    await see("Autumn concert", { scroll: true });
+    await see("https://example.org/autumn", { scroll: true });
+    screenshot("shared-after-signing-in");
+    close();
+    await open();
+    await sleep(3000);
+    must(!nodes().some(says("Autumn concert")), "it is not opened a second time");
+    must(website("saved") === savedBefore, "and nothing was saved");
     await tap("App settings", { seconds: 60 });
   }
   const still = withApi ? "Theatre from another app" : "Concert from another app";
