@@ -4571,11 +4571,30 @@ it shows the same pages, and on every page that failed, for someone without an a
   - your last 20 steps: the pattern of each page, when, and how it was answered;
   - errors of the pages' own scripts;
   - if you sync a calendar: whether it is connected, when it was last read, and the last failure's kind.
-- **Never sent:** events' names, people's names, addresses, links, ids, or what you typed elsewhere. The
-  form says so, and says that the words you write are sent as you write them.
+- **Not sent unless you add it:** events' names, people's names, addresses, ids, or what you typed elsewhere.
+  The form says so, and says that the words you write are sent as you write them.
 - **The steps stay in the browser tab** until the report is sent: nothing on the server follows what
   anyone does. They go when the tab closes, and at sign-out.
 - Without scripts there are no steps and no window size; the rest works.
+
+**Adding more.** Owner, 2026-12-25: the reporter "should be able to easily divulge more than just
+screenshot". Under what is sent is **Add more, if it helps**, a tick for each, all off every time:
+- **The page as I saw it:** its words, events' and people's names included.
+- **The event** (or question, or group) **it is about,** when the page was one: what is stored of it, its
+  history, and what the calendar sync last did with it.
+- **Where I was, exactly:** the steps with their real addresses in place of patterns.
+- **Pictures:** up to three, treated as pictures are in rc68 (type checked, metadata removed).
+
+- Each tick opens to show what it adds, before sending. **Add everything** ticks all but the pictures.
+- It adds only what the reporter can see themselves, at their own tier (§9): a report shows its reader
+  nothing that the reporter couldn't have told them. Other people's email addresses are left out unless
+  the reporter sees them on that page.
+- **Never, ticked or not:** what lets someone in. Sign-in, answer, share and feed links lose their token,
+  and form keys, cookies and calendar credentials are not read at all.
+- What was added can be taken out again, or more of it added, from the report's own page by the
+  reporter, signed in as themselves; the link alone can't change anything.
+- When names are in it, the page beside the link says so: "This has names of events and people in it."
+- Without scripts, the page's words and the steps aren't offered; the event and the pictures are.
 
 **The link.** After sending, the page shows the report as it was stored and **a private link** to copy,
 `/problem/<token>`.
@@ -4604,9 +4623,17 @@ CREATE TABLE problem_report (
   code        text,                       -- the failed page's code, as in the log
   words       text NOT NULL,              -- what the reporter wrote
   facts       text NOT NULL,              -- JSON, checked by zod: exactly what the form showed
+  added       text,                       -- JSON, checked by zod: what the reporter ticked; NULL: nothing
   created_at  text NOT NULL,
   expires_at  text NOT NULL
 );
+CREATE TABLE problem_picture (
+  id          text PRIMARY KEY,
+  report_id   text NOT NULL REFERENCES problem_report (id) ON DELETE CASCADE,
+  type        text NOT NULL,
+  data        blob NOT NULL               -- metadata removed (rc68)
+);
+CREATE INDEX problem_picture_report_ix ON problem_picture (report_id);
 CREATE INDEX problem_report_expires_ix ON problem_report (expires_at);
 CREATE INDEX problem_report_person_ix ON problem_report (person_id, created_at);
 ```
@@ -4614,15 +4641,16 @@ CREATE INDEX problem_report_person_ix ON problem_report (person_id, created_at);
 **Done** is: a page made to fail in a test shows a code, and the one log line has the same code and
 none of the event's words; the owner reports a problem from the phone, pastes the link, and whoever
 opens it can say which page, which version and which steps without asking; what is stored is what the
-form showed; and an event's title used on the way there is nowhere in the report.
+form showed; with nothing ticked, an event's title used on the way there is nowhere in the report; with
+everything ticked it is, and still no token is.
 
-- **For the owner to decide:** names of events and people are left out, always (a picture of the
-  screen, added by hand, could come later); reports go to the instance's operators only.
+- **Decided** (owner, 2026-12-25): names can be in a report, but not by default, and the reporter can
+  easily add more than a picture; other people's reports go only to whoever runs the instance.
 - **Chosen here, for the owner to say otherwise:** 30 days; 20 steps; the limits.
-- **Not in rc77:** pictures; what the app does outside its pages (its calendar sync on the phone), which
+- **Not in rc77:** what the app does outside its pages (its calendar sync on the phone), which
   needs the app's own part and is the next one to add; a mail to operators; answering a report.
 - **Slices, one PR each:** B1 the failed page, its code and its log line, no migration · B2 the report,
-  its link and its end (the table) · B3 the steps, and the operators' list.
+  its link and its end (the table) · B3 the steps, and the operators' list · B4 Add more.
 
 ## 11. Core reconcile loop
 
@@ -4862,7 +4890,7 @@ The new milestones are labelled **MVP-1…MVP-5**, deliberately *not* reusing M2
 - **An app for the phone (rc74)** (owner, 2026-12-24: "Having whendowe as one of those could be nice", of the calendars Facebook offers to add an event to). §10 *An app for the phone*. Beside the way to production, not before it. Slices: M0 the app and its calendar · M1 the server's part · M2 connecting and the sync · M3 the share menu · M4 the rest of what the website does · M5 a build to install. *Accept: the owner adds a Facebook event from their phone and goes to it, with one entry in the phone's calendar, and never needs the browser for anything the website does.*
 - **Room on a wide screen (rc75)** (the owner's review, 2026-12-23, findings 17 and 18: a big screen shows no more than a large phone; owner decisions 2026-12-25 on drafts). §10 *Room on a wide screen*. After rc73, not before production. Slices, one PR at a time: B1 where wide starts · B2 Ask · B3 the calendars · B4 an event's page. *Accept: on a PC and a tablet held sideways, the owner asks for an evening with the week, the options and the people in one view, reads their month without tapping its days, and sees an event and who's coming together; on a phone nothing moved.*
 - **A year ahead (rc76)** (owner, 2026-12-25: "I would like to use the app to plan my year"). §10 *A year ahead*. After rc75, not before production. Slices, one PR at a time: Y1 your list by month, with what you saved · Y2 What's on for the year · Y3 the Year view. *Accept: the owner sees next summer's saved event under its month in Your events, a concert ten months ahead in What's on, and which months are full in Year; with scripts off too.*
-- **Report a problem (rc77)** (owner, 2026-12-25: "share specific link to a problem where you could see session and logs directly"). §10 *Report a problem*. Slices, one PR at a time: B1 the failed page and its code · B2 the report and its link · B3 the steps and the operators' list. *Accept: the owner reports a problem from the phone and pastes a link that says which page, version and steps, and holds no event's or person's name.*
+- **Report a problem (rc77)** (owner, 2026-12-25: "share specific link to a problem where you could see session and logs directly"). §10 *Report a problem*. Slices, one PR at a time: B1 the failed page and its code · B2 the report and its link · B3 the steps and the operators' list · B4 Add more. *Accept: the owner reports a problem from the phone and pastes a link that says which page, version and steps, and holds an event's or person's name only if they ticked it.*
 - **→ Public MVP: the first ~100.**
 - **Later:** Microsoft Graph and CalDAV two-way; Google OAuth verification (required before user 101 — start it before it is needed); hardening of whole-series recurrence end to end.
 
