@@ -42,9 +42,12 @@ phone's own calendars when the app that made them goes, and the next install doe
 - `src/share.ts` takes a link and a title out of what another app shares, and opens the instance's
   save form with them. Sharing saves nothing by itself. Signed out, `src/share-waiting.ts` keeps it for
   up to an hour, in memory, and opens the form after signing in.
+- `src/sign-in.ts` and `src/use-signing-in.ts` sign in through the phone's browser, since Google and
+  emailed links can't do it in here: `src/screens/SignInScreen.tsx` takes the place of the
+  website's sign-in page, and the browser comes back by the app's own link.
 - What is kept: `kept.json` and `memory.json` in the app's own storage, and the calendar's key in
-  Android's protected storage (`src/keep.ts`).
-- `src/screens/` are the app's own three screens. Everything else is the website.
+  Android's protected storage (`src/keep.ts`). A sign-in's secret is there too, for an hour at most.
+- `src/screens/` are the app's own four screens. Everything else is the website.
 - `assets/` is drawn by `scripts/icons.mjs` and `scripts/font.py` from the website's icon and font.
 
 ## Dependencies

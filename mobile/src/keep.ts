@@ -62,3 +62,9 @@ const KEY = "calendar-key";
 export const readKey = () => SecureStore.getItemAsync(KEY);
 export const writeKey = (key: string) => SecureStore.setItemAsync(KEY, key);
 export const forgetKey = () => SecureStore.deleteItemAsync(KEY);
+
+/** A sign-in the browser was opened for (sign-in.ts). */
+const PENDING = "signing-in";
+export const readPending = () => SecureStore.getItemAsync(PENDING);
+export const writePending = (text: string) => SecureStore.setItemAsync(PENDING, text);
+export const forgetPending = () => SecureStore.deleteItemAsync(PENDING);

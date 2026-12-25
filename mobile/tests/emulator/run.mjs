@@ -132,7 +132,14 @@ async function tap(what, options) {
 
 /** The web view of the app that runs now, as a port of this machine. */
 let devtools = { pid: "", port: 0 };
-function devtoolsPort() {
+/** The phone's browser, whose pages are read the same way. */
+const BROWSER = "com.android.chrome";
+let browserPort = 0;
+function devtoolsPort(where) {
+  if (where === BROWSER) {
+    browserPort ||= Number(adb("forward", "tcp:0", "localabstract:chrome_devtools_remote"));
+    return browserPort;
+  }
   const pid = phone(`pidof ${APP}`).trim();
   if (devtools.pid !== pid)
     devtools = {
@@ -145,10 +152,10 @@ function devtoolsPort() {
  * The web view as it is on the screen, and what its page shows. An error while the page loads, or
  * while the app's own screens are over it: then uiautomator doesn't see the web view either.
  */
-async function pageNow() {
+async function pageNow(where = APP) {
   const view = nodes().find(isKind("android.webkit.WebView"));
   if (view === undefined) throw new Error("the web view isn't in sight");
-  const page = await readPage(devtoolsPort(), INSTANCE);
+  const page = await readPage(devtoolsPort(where), INSTANCE);
   const { l, t, r, b } = view.box;
   if (Math.abs(page.width - (r - l)) > 4)
     throw new Error(`the page is ${page.width} wide, and its place on the screen ${r - l}`);
@@ -159,7 +166,7 @@ async function pageNow() {
  * Wait for something on the page by its role and its words, a field by its label and what is in
  * it, and scroll to it with a finger. It has to be where a finger can reach it, and to stay there.
  */
-async function onPage(role, name, { value, seconds = 60 } = {}) {
+async function onPage(role, name, { value, seconds = 60, where = APP } = {}) {
   const until = Date.now() + seconds * 1000;
   const what = `the ${role} "${name}"${value === undefined ? "" : ` with "${value}" in it`}`;
   let page;
@@ -168,7 +175,7 @@ async function onPage(role, name, { value, seconds = 60 } = {}) {
   while (Date.now() < until) {
     mustLive();
     try {
-      page = await pageNow();
+      page = await pageNow(where);
       wrong = undefined;
     } catch (error) {
       wrong = error.message;
@@ -304,6 +311,9 @@ const open = () => start();
 /** What another app's share menu does with a text. */
 const share = (text) =>
   start(`-a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT '${text}'`);
+/** Open a link in the browser, as tapping it in a mail does. */
+const browse = (link) =>
+  phone(`am start -W -a android.intent.action.VIEW -d '${link}' -p ${BROWSER}`);
 function close() {
   running = false;
   phone(`am force-stop ${APP}`);
@@ -523,6 +533,43 @@ try {
     await onPage("heading", "Your events");
     must((await pageNow()).path === "/", "it is not opened a second time");
     must(website("saved") === savedBefore, "and nothing was saved");
+
+    // --- signing in through the browser, and back: the app still there, and stopped meanwhile ---
+    phone(
+      "echo 'chrome --disable-fre --no-first-run --no-default-browser-check' > /data/local/tmp/chrome-command-line",
+    );
+    phone(`am set-debug-app --persistent ${BROWSER}`);
+    for (const stopped of [false, true]) {
+      website("sign-out");
+      close();
+      const link = execFileSync(
+        "node",
+        [...node, "deploy/node/cli.ts", "sign-in-link", "ada@example.org"],
+        { env, encoding: "utf8" },
+      );
+      browse(/https?:\/\/\S+/.exec(link)?.[0]);
+      await tapOnPage("button", "Continue", { seconds: 120, where: BROWSER });
+      await onPage("heading", "Your events", { seconds: 90, where: BROWSER });
+      await open();
+      await tapOnPage("link", "Sign in", { seconds: 120 });
+      await see("Open the browser");
+      screenshot("sign-in");
+      await tap("Open the browser");
+      await onPage("heading", "Sign the app in as ada@example.org?", {
+        seconds: 90,
+        where: BROWSER,
+      });
+      screenshot("continue-in-the-app");
+      if (stopped) close();
+      await tapOnPage("button", "Continue in the app", { where: BROWSER });
+      await onPage("heading", "Your events", { seconds: 120 });
+      running = true;
+      must(
+        (await pageNow()).path === "/",
+        `signed in by the browser${stopped ? ", from a stop" : ""}`,
+      );
+      screenshot("signed-in-by-the-browser");
+    }
     await tap("App settings", { seconds: 60 });
   }
   const still = withApi ? "Theatre from another app" : "Concert from another app";
