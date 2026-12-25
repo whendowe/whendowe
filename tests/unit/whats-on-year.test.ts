@@ -349,3 +349,28 @@ it("a series of yours every day is checked to the last day of a month's calendar
     "July 2027 · 1 event",
   ]);
 });
+
+it("one that runs for weeks clashes with yours in its last, on its month's line, its page and home", async () => {
+  const { b, id, cal } = await ann([
+    ["Fair", "20270102T100000", "20270320T180000"], // from the 14 days, past the days listed
+    ["Residency", "20270720T100000", "20270920T180000"],
+    ["Workshop", "20270721T100000", "20270722T180000"],
+  ]);
+  await mine(b, id, "Trip", "2027-03-15T09:30", "2027-03-15T11:00");
+  await mine(b, id, "Dentist", "2027-09-10T09:00", "2027-09-10T10:00");
+  const free = await page(b, WHATS_ON_VIEW);
+  expect(listed(free)).toEqual([]);
+  expect(lines(free).map((l) => l[0])).toEqual(["July 2027 · 1 event"]);
+  expect(listed(await page(b, `${WHATS_ON_VIEW}&m=2027-07`))).toEqual(["Workshop"]);
+  // The months it is still on in have it on their calendars: it clashes there too.
+  expect(picks(await page(b, `${WHATS_ON_VIEW}&m=2027-08`))).toEqual([]);
+
+  const all = await page(b, `${WHATS_ON_VIEW}&clashes=1`);
+  expect(all).toContain("Clashes with Trip");
+  expect(lines(all).map((l) => l[0])).toEqual(["July 2027 · 2 events"]);
+  expect(await page(b, `${WHATS_ON_VIEW}&clashes=1&m=2027-07`)).toContain("Clashes with Dentist");
+  expect((await home(b)).text).toContain("Clashes with Trip");
+  expect(await page(b, sheetPath({ calendarId: cal, uid: "Residency" }))).toContain(
+    "Clashes with Dentist",
+  );
+});

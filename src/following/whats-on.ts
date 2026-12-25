@@ -281,6 +281,24 @@ async function yoursNear(
   return yoursOf((await ownTimes(storage, personId, now))(days.from, days.to), at);
 }
 
+/**
+ * What of yours is on around any of `events`, over the whole length of each: one that runs for
+ * weeks clashes with something in its last, whichever page lists it (rc76). Nothing over yet.
+ */
+function yoursAround(
+  events: readonly { readonly startLocal: string; readonly endLocal: string }[],
+  between: (from: string, to: string) => OwnTime[],
+  now: string,
+  at: InstantOf,
+): Yours {
+  const days = events.map((e) => clashDays(e, now)).filter((d) => d !== null);
+  const [first] = days;
+  if (first === undefined) return yoursOf([], at);
+  const from = days.reduce((a, d) => (d.from < a ? d.from : a), first.from);
+  const to = days.reduce((a, d) => (d.to > a ? d.to : a), first.to);
+  return yoursOf(between(from, to), at);
+}
+
 const WHEN_COLUMNS = "e.calendar_id, e.uid, e.start_local, e.end_local, e.tzid, e.all_day";
 const EVENT_COLUMNS = `${WHEN_COLUMNS}, e.title, e.location, e.description, e.url`;
 
@@ -400,8 +418,12 @@ export async function whatsOn(
   const readableRows = rows
     .map(({ row, from }) => ({ r: rowSchema.parse(row), from }))
     .filter(({ r }) => readable({ startLocal: r.start_local, endLocal: r.end_local }));
-  const days = busyRange(from.toString(), until.toString());
-  const yours = yoursOf(between(days.from, days.to), at);
+  const yours = yoursAround(
+    readableRows.map(({ r }) => ({ startLocal: r.start_local, endLocal: r.end_local })),
+    between,
+    now,
+    at,
+  );
   const events: OnEvent[] = [];
   for (const { r, from: source } of readableRows) {
     const calendar =
@@ -521,8 +543,7 @@ export async function whatsOnLater(
       const day = e.startLocal.slice(0, 10);
       return readable(e) && day >= first && day < before;
     });
-  // A day either side, as yours may be in another zone.
-  const yours = yoursOf(between(plusDays(first, -1), before), at);
+  const yours = yoursAround(starting, between, now, at);
   return starting.map((e) => {
     const mine = going.get(e.key);
     const span = () => ({ from: at(e.startLocal, e.tzid), to: at(e.endLocal, e.tzid) });
