@@ -138,7 +138,7 @@ ${
 <p><a href="/">Go to the start page</a></p>`
 }
 ${await reportForm(line, viewer, options.report).catch(() => "")}
-<p class="muted">If it keeps happening, tell whoever runs this WhenDoWe. This code helps them find it: <strong>${code}</strong></p>`,
+<p class="muted">If it keeps happening, tell whoever runs this WhenDoWe. This code helps them find it: <span style="white-space:nowrap"><strong>${code}</strong></span></p>`,
         viewer,
       ),
       500,
