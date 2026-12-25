@@ -66,9 +66,12 @@ const proposalRowSchema = z.object({
   created_at: z.string(),
 });
 
-function toProposal(row: unknown, access: EventAccess): ChangeProposal {
+/** Null for one whose fields can't be an event: it is left out, and can't be accepted. */
+function toProposal(row: unknown, access: EventAccess): ChangeProposal | null {
   const r = proposalRowSchema.parse(row);
-  const fields = eventFieldsSchema.parse(JSON.parse(r.fields));
+  const parsed = eventFieldsSchema.safeParse(JSON.parse(r.fields));
+  if (!parsed.success) return null;
+  const fields = parsed.data;
   const live = r.status === "pending" && r.base_revision === access.event.revision;
   return {
     id: r.id,
@@ -262,7 +265,9 @@ export async function decideProposal(
     .safeParse(rows[0]);
   if (!found.success || found.data.status !== "pending") return { kind: "closed" };
   const base = found.data.base_revision;
-  const fields = eventFieldsSchema.parse(JSON.parse(found.data.fields));
+  const proposed = eventFieldsSchema.safeParse(JSON.parse(found.data.fields));
+  if (!proposed.success) return { kind: "closed" };
+  const fields = proposed.data;
   // `event` was read at or after `base`; if it is still AT base, its fields are the
   // "before" of this edit. If it isn't, the guarded UPDATE matches nothing anyway.
   const change = diff(flatten(event), flatten(fields));
@@ -356,7 +361,7 @@ export async function listProposals(
                   ORDER BY ecp.created_at, ecp.id`,
             params: [event.id, event.revision],
           })
-        ).map((row) => toProposal(row, access))
+        ).flatMap((row) => toProposal(row, access) ?? [])
       : [];
   const own = await storage.query({
     sql: `SELECT ${PROPOSAL_COLUMNS} FROM ${PROPOSAL_FROM}

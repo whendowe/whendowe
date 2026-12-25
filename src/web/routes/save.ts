@@ -3,7 +3,7 @@ import type { Context, Hono } from "hono";
 import { Temporal } from "temporal-polyfill";
 import { ZodError } from "zod";
 import type { StoragePort } from "../../db/port.js";
-import { isTimeZone } from "../../events/event.js";
+import { isTimeZone } from "../../events/range.js";
 import {
   MAX_DESCRIPTION,
   MAX_URL,
