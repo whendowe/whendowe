@@ -241,8 +241,11 @@ export function byMonth<T extends { readonly when: Dated }>(
   return [...months].map(([month, rs]) => ({ month, rows: rs }));
 }
 
-/** The most occurrences of one series on a calendar's days: a daily one over five weeks. */
-const MAX_SHOWN = 40;
+/**
+ * The most occurrences of one series on the days eventsBetween is asked for: a daily one over
+ * What's on's longest, 62 days with a day either side (rc76).
+ */
+const MAX_SHOWN = 64;
 
 /**
  * Your events, and each occurrence of a series, that are on any of the days `first` to `last`

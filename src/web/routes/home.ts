@@ -28,9 +28,11 @@ import { goingFields, undoable } from "../../following/going.js";
 import { SAVED } from "../../following/saved.js";
 import {
   busyRange,
+  type LaterOn,
   type OnEvent,
   savedAhead,
   whatsOn,
+  whatsOnLater,
   whatsOnUntil,
 } from "../../following/whats-on.js";
 import { type HeldAction, heldOn } from "../../held.js";
@@ -61,7 +63,6 @@ import {
 import { whatsOnBusyAssets } from "../whats-on-busy.js";
 import { ASK_PATH } from "./ask.js";
 import {
-  clashesNear,
   clashNames,
   clashText,
   describeRRule,
@@ -69,6 +70,7 @@ import {
   type NamedBusy,
   namedBusy,
   nameOnDay,
+  namesNear,
   statusBadge,
   titleAt,
 } from "./events.js";
@@ -79,6 +81,7 @@ import {
   dayHeading,
   type From,
   invitePath,
+  monthQuery,
   sheetPath,
   toldGoingText,
   WHATS_ON_PATH,
@@ -89,7 +92,8 @@ import {
 // month for a year, with what you saved (rc76), then what is after it and the past, folded.
 // What's on is in the days too, muted, and what of it
 // clashes with something of yours says what with. Mine leaves What's on out; What's on is only
-// what you follow, when you're free (rc58), with what clashes shown on asking. Drawn on the
+// what you follow, when you're free (rc58), with what clashes shown on asking, by day to the end
+// of next month and by a line for each month of the year after it, which opens it (rc76). Drawn on the
 // server; GETs write nothing.
 
 /** rc62: the old Plans page is home, showing what's yours. */
@@ -125,6 +129,9 @@ export const STYLE = html`<style>
   h2.day[hidden] { display: none; }
   h2.day .n { order: -1; font-family: var(--display); font-size: 36px; font-weight: 700; line-height: 36px; letter-spacing: -.04em;
     text-transform: none; color: var(--fg); }
+  /* rc76: a month after What's on's days: one line, all of it the link that opens the month. */
+  h2.day.later { margin-top: 8px; padding-bottom: 0; }
+  h2.day.later a { display: flex; flex: 1; align-items: center; min-height: 44px; color: var(--fg); }
   /* rc72 P2: Ask when with what it's for — the name optional, beside the button. */
   .start label { display: block; margin-bottom: 4px; }
   .start .pair { display: flex; gap: 8px; align-items: center; }
@@ -241,8 +248,8 @@ interface RowContext {
   readonly calendar?: { readonly m: string; readonly day: string };
   /** rc72: false where the row is drawn again, out of view: a page has one #went. */
   readonly anchor?: boolean;
-  /** rc61: now, where a row has no day's heading over it, and so says its date itself. */
-  readonly dated?: string;
+  /** rc76: the month of What's on's page a row is listed in, to come back to. */
+  readonly listed?: string;
   /** rc76: under its month: it says its date, and how many it has there, a series being once. */
   readonly month?: { readonly name: string; readonly dates: number };
 }
@@ -251,7 +258,9 @@ interface RowContext {
 const backFields = (ctx: RowContext) =>
   html`${ctx.around ? html`<input type="hidden" name="around" value="1" />` : ""}${
     ctx.calendar === undefined
-      ? ""
+      ? ctx.listed === undefined
+        ? ""
+        : html`<input type="hidden" name="m" value="${ctx.listed}" />`
       : html`<input type="hidden" name="m" value="${ctx.calendar.m}" /><input type="hidden" name="day" value="${ctx.calendar.day}" />`
   }`;
 
@@ -285,16 +294,6 @@ function dateText(when: Dated, now: string): string {
   return `${dayHeading(day, when.tzid, now)}${year === now.slice(0, 4) ? "" : ` ${year}`}`;
 }
 
-/**
- * rc61: what you saved that starts after What's on's reach, under the rest of its list, each
- * with its date: often months ahead, and found nowhere else until then. Not in the calendar,
- * and out of the page's script's way, which counts and hides only what it reaches.
- */
-function aheadPart(ahead: readonly OnEvent[], now: string, ctx: RowContext): Html | string {
-  if (ahead.length === 0) return "";
-  return html`<h2 class="day">Saved, further ahead</h2><ul class="one">${ahead.map((e) => row(onRow(e, []), { ...ctx, dated: now }))}</ul>`;
-}
-
 /** Under its month (rc76): "Fri 2 Jul · 19:00–21:00", "Fri 2 Jul · All day", "Fri 2 Jul – Sun 4 Jul". */
 export function datedTime(d: Dated): string {
   const first = d.startLocal.slice(0, 10);
@@ -305,8 +304,9 @@ export function datedTime(d: Dated): string {
 }
 
 function whenOf(d: Dated, ctx: RowContext): string {
-  if (ctx.month !== undefined) return `${ctx.month.dates > 1 ? "from " : ""}${datedTime(d)}`;
-  return `${ctx.dated === undefined ? "" : `${dateText(d, ctx.dated)} · `}${timeOf(d)}`;
+  return ctx.month === undefined
+    ? timeOf(d)
+    : `${ctx.month.dates > 1 ? "from " : ""}${datedTime(d)}`;
 }
 
 function row(r: Row, ctx: RowContext): Html {
@@ -315,8 +315,9 @@ function row(r: Row, ctx: RowContext): Html {
     const e = r.on;
     // data-start and data-end are for the page's script, which marks what Google says is busy.
     // data-on is its name on the calendar's day, for the script to draw the day again (rc75).
+    // data-keep is one you saved, which it never takes out (rc76).
     // One you're going to is left alone by it: your Google copy is one of Google's busy times.
-    return html`<li class="on fc-${e.colour}${e.clashes ? " clash" : ""}"${goes(e) ? " data-going" : ""} data-start="${e.startUtc ?? ""}" data-end="${e.endUtc ?? ""}"${ctx.calendar === undefined ? "" : html` data-on="${timedName(r.when, ctx.calendar.day, e.title)}"`}>${when}<a href="${sheetPath(e)}">${e.title}</a> <span class="muted">· ${e.calendarName}${e.aroundHere ? " · around here" : e.toldOnly && e.calendarUrl !== null ? " (not followed)" : ""}${
+    return html`<li class="on fc-${e.colour}${e.clashes ? " clash" : ""}"${goes(e) ? " data-going" : ""}${isSaved(e) ? " data-keep" : ""} data-start="${e.startUtc ?? ""}" data-end="${e.endUtc ?? ""}"${ctx.calendar === undefined ? "" : html` data-on="${timedName(r.when, ctx.calendar.day, e.title)}"`}>${when}<a href="${sheetPath(e)}">${e.title}</a> <span class="muted">· ${e.calendarName}${e.aroundHere ? " · around here" : e.toldOnly && e.calendarUrl !== null ? " (not followed)" : ""}${
       e.clashes ? ` · ${clashText(r.with)}` : ""
     }</span>${e.toldGoing.length === 0 ? "" : html` · <strong class="told">${toldGoingText(e.toldGoing)}</strong>`}${
       // rc72 P1: what the row says stays on its text's line; its buttons go on one of their own.
@@ -383,49 +384,216 @@ export function draftName(d: AskDraft): string {
 const items = (lines: readonly Html[]) => html`<ul>${lines.map((l) => html`<li>${l}</li>`)}</ul>`;
 
 /** The top of home: its heading, Ask when, and the filters (rc62). */
-function head(me: SignedIn, show: Show, views: Html | null = null): Html {
+function head(
+  me: SignedIn,
+  show: Show,
+  views: Html | null = null,
+  month: string | null = null,
+): Html {
   const filter = (which: Show, href: string, name: Html) =>
     show === which ? html`<strong>${name}</strong>` : html`<a href="${href}">${name}</a>`;
-  const h1 = html`<h1>${show === "on" ? html`What's on` : "Your events"}</h1>`;
+  const h1 = html`<h1>${show === "on" ? html`What's on${month === null ? "" : ` in ${month}`}` : "Your events"}</h1>`;
   return html`${views === null ? h1 : html`<div class="titled">${h1}${views}</div>`}
 <div class="start"><form method="post" action="${ASK_PATH}"><input type="hidden" name="csrf" value="${me.csrfToken}" /><label for="start-title">What are you planning? <span class="muted">(optional)</span></label><span class="pair"><input id="start-title" name="title" maxlength="200" /><button class="primary" type="submit">Ask when</button></span></form></div>
 <p class="filters">${filter("all", "/", html`All`)} · ${filter("mine", MINE, html`Mine`)} · ${filter("on", WHATS_ON_VIEW, html`What's on`)}</p>`;
 }
 
+/** What one page of What's on lists by day, and what its calendar shows beside that (rc76). */
+export interface OnDays {
+  /** The month listed, "2027-03"; null for the days from now to the end of next month. */
+  readonly month: string | null;
+  /** What the calendar shows: that month, or weeks (views.ts shownOf). */
+  readonly m: string;
+  /** The last day listed, and the last of the year. */
+  readonly last: string;
+  readonly yearLast: string;
+  /** The instants both are between: what is asked for, of Google too. */
+  readonly since: string;
+  readonly until: string;
+}
+
+/**
+ * The page a link asks for (rc76): a month of the year, listed and drawn; or, with none asked
+ * for, the days from now, whose calendar shows weeks. Weeks past those days are read as their
+ * month, so the days asked of Google are never more than one GET /busy takes.
+ */
+export function onDaysOf(view: Pick<HomeView, "m" | "day">, now: string): OnDays {
+  const today = now.slice(0, 10);
+  const lastBefore = (until: string) => plusDays(until.slice(0, 10), -1);
+  const last = lastBefore(whatsOnUntil(now));
+  const yearLast = lastBefore(yearUntil(now));
+  const midnight = (day: string) => `${day}T00:00:00Z`;
+  const asked = askedOf(view);
+  const m = asked.m ?? asked.day ?? today;
+  const { start, end } = shownOf(m);
+  const inDays =
+    m.length > 7 &&
+    end.toString() >= today &&
+    (start.toString() <= today || end.toString() <= last);
+  const month = m.slice(0, 7);
+  // Yesterday's, too: a calendar's own zone may still be in it.
+  const inYear = month >= plusDays(today, -1).slice(0, 7) && month <= yearLast.slice(0, 7);
+  if (!inDays && inYear) {
+    const shown = shownOf(month);
+    return {
+      month,
+      m: month,
+      last,
+      yearLast,
+      since: midnight(shown.start.toString()),
+      until: midnight(plusDays(shown.end.toString(), 1)),
+    };
+  }
+  const weeks = inDays ? m : today;
+  const shownLast = shownOf(weeks).end.toString();
+  const until = midnight(plusDays(shownLast > last ? shownLast : last, 1));
+  return { month: null, m: weeks, last, yearLast, since: now, until };
+}
+
+const plusDays = (day: string, days: number) =>
+  Temporal.PlainDate.from(day).add({ days }).toString();
+
+/** You saved it from a page (rc61): never left out for clashing (rc76). One told to you isn't. */
+const isSaved = (e: OnEvent) => e.calendarId === SAVED && !e.toldOnly;
+
+/** "March", and its year when that isn't this one. */
+function monthName(month: string, now: string): string {
+  const name = MONTHS[Number(month.slice(5)) - 1] ?? "";
+  const year = month.slice(0, 4);
+  return `${name}${year === now.slice(0, 4) ? "" : ` ${year}`}`;
+}
+
+/** A row under its month's heading (rc76), which says its date itself. */
+const inMonthOf = (ctx: RowContext, month: string, dates = 1): RowContext => ({
+  ...ctx,
+  month: { name: MONTHS[Number(month.slice(5)) - 1] ?? "", dates },
+});
+
+/** What you saved for after the year, on a line, folded (rc76). */
+const savedLine = (r: OnRow, now: string) =>
+  html`<a href="${sheetPath(r.on)}">${r.on.title}</a> <span class="muted">· ${dateText(r.when, now)} · ${r.on.calendarName}</span>`;
+
+/**
+ * What's on's months after its days (rc76): one line each with how much is on, a link to that
+ * month under the same settings, and what you saved in it listed under the line. After the
+ * year, what you saved is folded. Out of the page's script's way, which counts and hides only
+ * the days it asks Google about.
+ */
+function monthLines(input: {
+  readonly later: readonly LaterOn[];
+  readonly saved: readonly OnRow[];
+  readonly yearLast: string;
+  readonly here: string;
+  readonly google: boolean;
+  readonly now: string;
+  readonly ctx: RowContext;
+}): Html {
+  const { now, ctx } = input;
+  const counts = new Map<string, number>();
+  for (const l of input.later) counts.set(l.month, (counts.get(l.month) ?? 0) + 1);
+  const inYear = input.saved.filter((r) => r.when.startLocal.slice(0, 10) <= input.yearLast);
+  const after = input.saved.filter((r) => !inYear.includes(r));
+  const savedIn = new Map(byMonth(inYear).map((m) => [m.month, m.rows]));
+  const lines = [...counts]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([month, n]) => {
+      const rows = savedIn.get(month) ?? [];
+      return html`<h2 class="day later"><a href="${input.here}${monthQuery(month)}">${monthName(month, now)} · ${n === 1 ? "1 event" : `${n} events`}</a></h2>${
+        rows.length === 0
+          ? ""
+          : html`<ul class="one">${rows.map((r) => row(r, inMonthOf(ctx, month)))}</ul>`
+      }`;
+    });
+  return html`${lines}${
+    lines.length === 0 || !input.google
+      ? ""
+      : html`<p class="small muted">Your Google busy times are counted in a month once you open it.</p>`
+  }${
+    after.length === 0
+      ? ""
+      : html`<details><summary>Later (${after.length})</summary>${items(after.map((r) => savedLine(r, now)))}</details>`
+  }`;
+}
+
 /**
  * What's on, as a filter of home (rc62; rc58's page): what you and your groups follow, when
  * you're free. What clashes is left out, and Show what clashes — a link, so it works without
- * JavaScript — shows it dimmed, saying what with.
+ * JavaScript — shows it dimmed, saying what with. It lists the days to the end of next month
+ * (rc72) and then a line for each month of the year, or one month by day (rc76).
  */
 async function whatsOnList(deps: HomeDeps, me: SignedIn, view: HomeView): Promise<Html> {
   const showClashes = view.clashes;
   const google = view.google;
   const now = deps.now();
-  // rc72: from now to the end of next month, and what of yours clashes named that far.
-  const until = whatsOnUntil(now);
-  const reach = reachText(until);
+  const span = onDaysOf(view, now);
+  const { month } = span;
+  const grid = shownOf(span.m);
+  const first = grid.start.toString();
+  const end = grid.end.toString();
+  const reach = reachText(whatsOnUntil(now));
+  const monthTitle = month === null ? null : longMonth(month);
   const ctx = await rowContext(deps, me, showClashes ? "clashes" : "on", view.went, view.around);
-  const [events, all, ahead] = await Promise.all([
+  const [events, found, later, ahead] = await Promise.all([
     listEventsFor(deps.storage, me.personId),
-    whatsOn(deps.storage, me.personId, now, { around: view.around, until }),
+    whatsOn(deps.storage, me.personId, now, {
+      around: view.around,
+      // A day more each way: a day in a zone ahead of UTC, or behind it, is partly the next to it.
+      since: Temporal.Instant.from(span.since).subtract({ hours: 24 }).toString(),
+      until: Temporal.Instant.from(span.until).add({ hours: 24 }).toString(),
+    }),
+    month === null
+      ? whatsOnLater(deps.storage, me.personId, now, {
+          around: view.around,
+          first: plusDays(span.last, 1),
+          before: plusDays(span.yearLast, 1),
+        })
+      : Promise.resolve([]),
     // Nobody told you about what you saved: With people I know leaves it out here too.
-    view.known ? Promise.resolve([]) : savedAhead(deps.storage, me.personId, until),
+    month !== null || view.known
+      ? Promise.resolve([])
+      : savedAhead(deps.storage, me.personId, `${span.last}T00:00:00Z`),
   ]);
-  const yours = namedBusy(splitEvents(events, now, until).soon);
+  const yours = namedBusy(
+    eventsBetween(
+      events,
+      plusDays(span.since.slice(0, 10), -1),
+      plusDays(span.until.slice(0, 10), 1),
+    ),
+  );
+  // rc76: by its own day, each is in these days, or counted in one month after them.
+  const listed = (e: OnEvent) => {
+    const day = dayOf(e, now);
+    return month === null ? day <= span.last : day.slice(0, 7) === month;
+  };
+  const all = found.filter(listed);
   // rc70: With people I know — rows where someone whose answer you may read is going. A lever,
   // not a ranking: the list stays in order of time.
-  const base = view.known ? all.filter((e) => e.toldGoing.length > 0) : all;
-  const shown = showClashes ? base : base.filter((e) => !e.clashes);
-  const hidden = base.length - shown.length;
-  const rows = shown.map((e) => onRow(e, yours));
+  const base = view.known ? found.filter((e) => e.toldGoing.length > 0) : found;
+  const laterBase = view.known ? later.filter((l) => l.told) : later;
+  // rc76: what you saved stays, dimmed, though it clashes.
+  const keeps = (e: OnEvent) => showClashes || !e.clashes || isSaved(e);
+  const laterShown = laterBase.filter((l) => showClashes || !l.clashes || l.saved);
+  const hidden =
+    base.filter((e) => listed(e) && !keeps(e)).length + laterBase.length - laterShown.length;
+  const drawn = base.filter(keeps).map((e) => onRow(e, yours));
+  const rows = drawn.filter((r) => listed(r.on));
   const days = byDay(rows, now);
   // Without clashes shown, the toggle is there even with none, hidden: the script shows it
   // when Google's busy times take some out (F2b), adding to the count it holds.
-  // Each link keeps the page's other settings (rc70's known, rc71's around), and the calendar
-  // when it's the view asked for (rc72): last, so the page's script can take it off.
+  // Each link keeps the page's other settings (rc70's known, rc71's around), its month (rc76),
+  // and the calendar when it's the view asked for (rc72): last, so the page's script can take
+  // it off.
   const known = view.known ? "&known=1" : "";
   const seen: HomeShows = view.view ?? "list";
-  const keep = seen === "calendar" ? calendarQuery(view.m, view.day) : "";
+  const inCalendar = seen === "calendar" ? "&view=calendar" : "";
+  const { day } = askedOf(view);
+  const picked = day !== null && day >= first && day <= end ? day : null;
+  const keep =
+    month === null
+      ? seen === "calendar"
+        ? calendarQuery(view.m, view.day)
+        : ""
+      : `${monthQuery(month)}${inCalendar}${inCalendar === "" || picked === null ? "" : `&day=${picked}`}`;
   const aroundQ = `${view.around ? "&around=1" : ""}${keep}`;
   const toggle = showClashes
     ? html`<p><a href="${WHATS_ON_VIEW}${known}${aroundQ}">Hide what clashes</a></p>`
@@ -436,7 +604,8 @@ async function whatsOnList(deps: HomeDeps, me: SignedIn, view: HomeView): Promis
   const add = addToWhenDoWe(deps.publicBaseUrl);
   // Said only to who has saved something (rc61): the page is true either way.
   const saved = ahead.length > 0 || all.some((e) => e.calendarId === SAVED);
-  const intro = html`<p class="muted intro">From now to ${reach}, from the calendars you and your groups follow${saved ? " and the events you saved" : ""}, when you're free: what overlaps something of yours is left out. <a href="${FOLLOWING_PATH}">Calendars you follow</a> · <a href="#${ADD_ANCHOR}">Add an event from a page</a></p>`;
+  const lead = monthTitle ?? `From now to ${reach}`;
+  const intro = html`<p class="muted intro">${lead}, from the calendars you and your groups follow${saved ? " and the events you saved" : ""}, when you're free: what overlaps something of yours is left out. <a href="${FOLLOWING_PATH}">Calendars you follow</a> · <a href="#${ADD_ANCHOR}">Add an event from a page</a></p>`;
   const noscript = google
     ? html`<noscript><p class="small muted">Without JavaScript, your Google busy times aren't counted.</p></noscript>`
     : "";
@@ -448,13 +617,20 @@ async function whatsOnList(deps: HomeDeps, me: SignedIn, view: HomeView): Promis
   const around = view.around
     ? html`<p class="around"><a href="${WHATS_ON_VIEW}${clashes}${known}${keep}">Hide what's around here</a> <span class="muted">· from <a href="${DIRECTORY_PATH}">the instance's directory</a></span></p>`
     : html`<p class="around"><a href="${WHATS_ON_VIEW}${clashes}${known}&amp;around=1${keep}">Show what's around here</a> <span class="muted">· public calendars this instance lists, that you don't follow</span></p>`;
-  if (all.length === 0)
-    return html`${ahead.length === 0 ? "" : FOLLOW_STYLE}${STYLE}${head(me, "on")}${intro}${noscript}${around}<p class="muted">Nothing on from now to ${reach} from the calendars you follow${saved ? " or the events you saved" : ""}${view.around ? " or around here" : ""}.</p>${aheadPart(ahead, now, ctx)}${add}`;
-  if (base.length === 0)
-    return html`${STYLE}${head(me, "on")}${intro}${people}${around}<p class="muted">Nobody whose answer you may read is going to anything from now to ${reach}.</p>${add}`;
-  const range = busyRange(now, until);
+  if (month === null && base.length === 0 && laterBase.length === 0 && ahead.length === 0) {
+    // rc76: nothing in the days nor in any month after them.
+    const year = `from now to the end of ${longMonth(span.yearLast.slice(0, 7))}`;
+    return found.length === 0 && later.length === 0
+      ? html`${STYLE}${head(me, "on")}${intro}${noscript}${around}<p class="muted">Nothing on ${year} from the calendars you follow${view.around ? " or around here" : ""}.</p>${add}`
+      : html`${STYLE}${head(me, "on")}${intro}${people}${around}<p class="muted">Nobody whose answer you may read is going to anything ${year}.</p>${add}`;
+  }
+  const range = busyRange(
+    Temporal.Instant.compare(span.since, now) < 0 ? now : span.since,
+    span.until,
+  );
   // rc72: the list, or the same rows as a calendar, under the same settings.
-  const here = `${WHATS_ON_VIEW}${clashes}${known}${view.around ? "&around=1" : ""}`;
+  const settings = `${WHATS_ON_VIEW}${clashes}${known}${view.around ? "&around=1" : ""}`;
+  const here = `${settings}${monthQuery(month)}`;
   const views = viewSwitch([
     { view: "list", name: "List", icon: LIST_ICON, href: here, current: seen === "list" },
     {
@@ -465,76 +641,96 @@ async function whatsOnList(deps: HomeDeps, me: SignedIn, view: HomeView): Promis
       current: seen === "calendar",
     },
   ]);
-  const listCtx = { ...ctx, anchor: seen === "list" };
-  return html`${FOLLOW_STYLE}${STYLE}${VIEWS_STYLE}${CALENDAR_STYLE}<div data-views="whatsOnView"${view.view ? html` data-chosen` : ""}>${head(me, "on", views)}
+  const listCtx = {
+    ...ctx,
+    anchor: seen === "list",
+    ...(month === null ? {} : { listed: month }),
+  };
+  // On each of the days shown, from the day the list has it under.
+  const placed = drawn.map((r) => {
+    const from = dayOf(r.when, now);
+    return { row: r, days: daysOf(r.when, from < first ? first : from, end) };
+  });
+  const today = now.slice(0, 10);
+  const none = html`Nothing on when you're free ${monthTitle === null ? `from now to ${reach}` : `in ${monthTitle}`}.`;
+  const lines = monthLines({
+    later: laterShown,
+    saved: savedRowsOf(
+      ahead.filter((e) => dayOf(e, now) > span.last),
+      events,
+      now,
+    ),
+    yearLast: span.yearLast,
+    here: settings,
+    google,
+    now,
+    ctx,
+  });
+  return html`${FOLLOW_STYLE}${STYLE}${VIEWS_STYLE}${CALENDAR_STYLE}<div data-views="whatsOnView"${view.view ? html` data-chosen` : ""}>${head(me, "on", views, monthTitle)}
 <div data-whats-on="${BUSY_PATH}" data-from="${range.from}" data-to="${range.to}" data-clashes="${showClashes ? "1" : "0"}">${intro}
 ${noscript}
+${month === null ? "" : html`<p><a href="${settings}${inCalendar}">What's on from now</a></p>`}
 ${people}
 ${toggle}
 ${around}
-<p class="muted" data-none${shown.length === 0 ? "" : " hidden"}>Nothing on when you're free from now to ${reach}.</p><div data-view="list"${seen === "list" ? "" : " hidden"}>${days.map(
+<p class="muted" data-none${rows.length === 0 ? "" : " hidden"}>${none}</p><div data-view="list"${seen === "list" ? "" : " hidden"}>${days.map(
     (d) =>
       html`<h2 class="day">${dayTitle(d.day, d.rows[0]?.when.tzid ?? null, now)}</h2><ul class="one">${d.rows.map((r) => row(r, listCtx))}</ul>`,
-  )}</div><div data-view="calendar" data-dots${seen === "calendar" ? "" : " hidden"}>${onCalendar({ view, now, until, rows, ctx, here })}</div></div>${
-    ahead.length === 0
-      ? ""
-      : html`<div data-view="list"${seen === "list" ? "" : " hidden"}>${aheadPart(ahead, now, ctx)}</div>`
+  )}</div><div data-view="calendar" data-dots${seen === "calendar" ? "" : " hidden"}>${onCalendar({
+    m: span.m,
+    picked: picked ?? (span.m === today ? today : null),
+    active: view.view === "calendar",
+    now,
+    // A calendar whose own zone is still in yesterday has rows there.
+    first: drawn.map((r) => dayOf(r.when, now)).reduce((a, b) => (b < a ? b : a), today),
+    last: span.yearLast,
+    placed,
+    ctx,
+    settings,
+  })}</div></div>${
+    month === null
+      ? html`<div data-view="list"${seen === "list" ? "" : " hidden"}>${lines}</div>`
+      : ""
   }</div>${add}${whatsOnBusyAssets()}${viewAssets()}`;
 }
 
 /**
- * What's on as a calendar (DESIGN §10 rc72): the list's rows on each of their days, from the
- * day the list has them under to the end of the page's reach, and ‹ › no further than that.
+ * What's on as a calendar (DESIGN §10 rc72): the list's rows on each of their days, and those of
+ * the days beside its month. ‹ › turn month by month through the year (rc76), and no further.
  */
 function onCalendar(input: {
-  readonly view: HomeView;
+  readonly m: string;
+  readonly picked: string | null;
+  /** The calendar is the view asked for: what Going made is said in it. */
+  readonly active: boolean;
   readonly now: string;
-  readonly until: string;
-  readonly rows: readonly OnRow[];
+  readonly first: string;
+  readonly last: string;
+  readonly placed: readonly { readonly row: OnRow; readonly days: readonly string[] }[];
   readonly ctx: RowContext;
   /** The page with its settings, which every link keeps. */
-  readonly here: string;
+  readonly settings: string;
 }): Html {
-  const { view, now } = input;
-  const today = now.slice(0, 10);
-  const end = Temporal.Instant.from(input.until).subtract({ nanoseconds: 1 });
-  const lastDay = end.toString().slice(0, 10);
-  // The list's day is always one of them: in its own zone it may be a day off the reach's.
-  const placed = input.rows.map((r) => {
-    const from = dayOf(r.when, now);
-    const days = daysOf(r.when, from, from > lastDay ? from : lastDay);
-    return { row: r, days: days.length === 0 ? [from] : days };
-  });
-  const all = [today, lastDay, ...placed.flatMap((p) => p.days)].sort();
-  const reach = { first: all[0] ?? today, last: all.at(-1) ?? lastDay };
-  // A month or day the page can't show is read as none asked for.
-  const asked = askedOf(view);
-  const meets = (m: string) => {
-    const s = shownOf(m);
-    return s.start.toString() <= reach.last && s.end.toString() >= reach.first;
-  };
-  const wanted = asked.m !== null && meets(asked.m) ? asked.m : null;
-  const day = asked.day !== null && meets(asked.day) ? asked.day : null;
-  const m = wanted ?? day ?? today;
-  const picked = day ?? (wanted === null ? today : null);
+  const { m, now, picked } = input;
   return monthCalendar({
     m,
-    today,
-    days: calendarDays(placed, now, {
+    today: now.slice(0, 10),
+    days: calendarDays(input.placed, now, {
       mark: (r) => ({ kind: "dot", colour: r.on.colour, dim: r.on.clashes, name: r.on.title }),
       draw: (r, d) =>
-        row(r, {
-          ...input.ctx,
-          calendar: { m, day: d },
-          anchor: view.view === "calendar" && d === picked,
-        }),
+        row(r, { ...input.ctx, calendar: { m, day: d }, anchor: input.active && d === picked }),
     }),
     picked,
-    href: (to, on) => `${input.here}${calendarQuery(to, on)}`,
-    reach,
+    href: (to, on) => `${input.settings}${calendarQuery(to, on)}`,
+    reach: { first: input.first, last: input.last },
+    byMonth: true,
     roomy: true,
   });
 }
+
+/** "March 2027". */
+const longMonth = (month: string) =>
+  `${MONTHS[Number(month.slice(5)) - 1] ?? ""} ${month.slice(0, 4)}`;
 
 const MONTH = new Intl.DateTimeFormat("en-GB", { month: "long", timeZone: "UTC" });
 
@@ -558,7 +754,10 @@ export interface HomeView {
   readonly went: string | null;
   /** rc72: the view asked for by a link (`view`), or null when none was, and the list shows. */
   readonly view?: HomeShows | null;
-  /** rc72: what the calendar shows (`m`, a month or a day's weeks) and the day picked. */
+  /**
+   * rc72: what the calendar shows (`m`, a month or a day's weeks) and the day picked. In What's on
+   * a month is the page's (rc76): its list has it too.
+   */
   readonly m?: string | null;
   readonly day?: string | null;
 }
@@ -692,9 +891,13 @@ function offered(onTable: readonly Plan[]): string {
 }
 
 /** What you saved past the days, as rows (rc76), saying what of yours each clashes with. */
-function savedRowsOf(ahead: readonly OnEvent[], events: readonly EventAccess[]): OnRow[] {
+function savedRowsOf(
+  ahead: readonly OnEvent[],
+  events: readonly EventAccess[],
+  now: string,
+): OnRow[] {
   return ahead.map((e) => {
-    const names = clashesNear(e, events);
+    const names = namesNear(e, events, now);
     return { ...onRow({ ...e, clashes: names.length > 0 }, []), with: names };
   });
 }
@@ -781,7 +984,7 @@ export async function homeList(deps: HomeDeps, me: SignedIn, view: HomeView): Pr
     // One you're going to is your event now, listed as one: never twice (rc62).
     .filter((e) => !goes(e))
     .map((e) => onRow(e, yours));
-  const saved = savedRowsOf(ahead, events);
+  const saved = savedRowsOf(ahead, events, now);
   const soon: Row[] = [
     ...split.soon.map((s): Row => ({ kind: "event", ...s })),
     ...options.filter((o) => readable(o.when) && placeOf(o.when, now) === "soon"),
@@ -809,7 +1012,7 @@ export async function homeList(deps: HomeDeps, me: SignedIn, view: HomeView): Pr
       .filter((r) => !inYear(r))
       .map((r) => ({
         start: r.when.startLocal,
-        line: html`<a href="${sheetPath(r.on)}">${r.on.title}</a> <span class="muted">· ${dateText(r.when, now)} · ${r.on.calendarName}</span>`,
+        line: savedLine(r, now),
       })),
   ].sort((a, b) => a.start.localeCompare(b.start));
   const nothing =
@@ -853,11 +1056,10 @@ export async function homeList(deps: HomeDeps, me: SignedIn, view: HomeView): Pr
               html`<h2 class="day">${dayTitle(d.day, d.rows[0]?.when.tzid ?? null, now)}</h2><ul class="one">${d.rows.map((r) => row(r, listCtx))}</ul>`,
           )
   }
-${months.map(({ month, rows }) => {
-  const name = MONTHS[Number(month.slice(5)) - 1] ?? "";
-  const year = month.slice(0, 4);
-  return html`<h2 class="day">${name}${year === now.slice(0, 4) ? "" : ` ${year}`}</h2><ul class="one">${rows.map((r) => row(r, { ...listCtx, month: { name, dates: r.dates ?? 1 } }))}</ul>`;
-})}
+${months.map(
+  ({ month, rows }) =>
+    html`<h2 class="day">${monthName(month, now)}</h2><ul class="one">${rows.map((r) => row(r, inMonthOf(listCtx, month, r.dates)))}</ul>`,
+)}
 ${folded.length === 0 ? "" : html`<details><summary>Later (${folded.length})</summary>${items(folded.map((f) => f.line))}</details>`}
 ${split.past.length === 0 ? "" : html`<details><summary>Past (${split.past.length})</summary>${summaries(split.past)}</details>`}`;
   const both = html`<div${inView("list")}>${list}</div><div${inView("calendar")}>${calendar}</div>`;

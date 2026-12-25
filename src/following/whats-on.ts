@@ -6,7 +6,7 @@ import { stmt } from "../db/port.js";
 import { listUntil } from "../events/day-list.js";
 import { readable } from "../events/range.js";
 import { type ToldOpenEvent, toldGoingTo, toldOpenEvents } from "../events/tell.js";
-import { type Busy, ownBusy } from "../feeds/busy.js";
+import { type Busy, type OwnTime, ownBusy, ownTimes } from "../feeds/busy.js";
 import { listKnownPeople } from "../people/known.js";
 import { type AroundHere, aroundHere, aroundHereCalendar } from "./directory.js";
 import { type FollowColour, followsFor } from "./follow.js";
@@ -14,8 +14,8 @@ import { followedKey, type Going, goingAll, goingTo } from "./going.js";
 import { SAVED, savedFrom, savedRow, savedRows, siteOf } from "./saved.js";
 
 // What's on when you're free (DESIGN §10 rc58): what the calendars you and your groups follow
-// hold, from now to the end of next month (rc72), at whatever time it is, each event once. What overlaps anything
-// of yours is marked, and the page leaves it out unless clashes are shown. An overlap is
+// hold, from now to the end of next month (rc72) and by month for the year (rc76), at whatever
+// time it is, each event once. What overlaps anything of yours is marked, and the page leaves it out unless clashes are shown. An overlap is
 // between instants, so no zone is kept: a followed event's times are its calendar's wall clock
 // in its own zone, and yours are asked for in UTC. An all-day event is days: it clashes with a
 // whole day of yours and nothing shorter, and a timed one with a whole day of yours on its own
@@ -23,8 +23,8 @@ import { SAVED, savedFrom, savedRow, savedRows, siteOf } from "./saved.js";
 // here too, under the same rules.
 
 /**
- * How far ahead the page looks (rc72): to the end of next month, in UTC days as the busy times
- * are asked for. The instant the month after next begins; at most 62 days on.
+ * How far ahead the page lists by day (rc72), before its months (rc76): to the end of next
+ * month, in UTC days as the busy times are asked for. The instant the month after next begins; at most 62 days on.
  */
 export function whatsOnUntil(now: string): string {
   const today = Temporal.Instant.from(now).toZonedDateTimeISO("UTC").toPlainDate();
@@ -92,6 +92,16 @@ const rowSchema = z.object({
   end_local: z.string(),
   tzid: z.string().nullable(),
   all_day: z.number(),
+});
+
+/** What a month's line reads of one (rc76): no name, place or description. */
+const whenSchema = rowSchema.pick({
+  calendar_id: true,
+  uid: true,
+  start_local: true,
+  end_local: true,
+  tzid: true,
+  all_day: true,
 });
 
 /** The instant a wall-clock time in `zone` is (no zone: UTC). */
@@ -216,18 +226,37 @@ export function busyRange(
   };
 }
 
-/** Your busy times over the days from `now` to `until`, and a day either side, in UTC. */
-function busyAround(
-  storage: StoragePort,
-  personId: string,
+/**
+ * The days an event is checked for clashes on, for its sheet: its own, however far ahead (rc76),
+ * with a day either side, and none that is over. Null for times no list can hold.
+ */
+export function clashDays(
+  e: { readonly startLocal: string; readonly endLocal: string },
   now: string,
-  until: string,
-): Promise<Busy[]> {
-  return ownBusy(storage, personId, busyRange(now, until), now);
+): { readonly from: string; readonly to: string } | null {
+  if (!readable(e)) return null;
+  const day = (local: string, days: number) =>
+    Temporal.PlainDate.from(local.slice(0, 10)).add({ days }).toString();
+  const yesterday = day(now, -1);
+  const before = day(e.startLocal, -1);
+  const from = before < yesterday ? yesterday : before;
+  const to = day(e.endLocal, 1);
+  return to < from ? null : { from, to };
 }
 
-const EVENT_COLUMNS = `e.calendar_id, e.uid, e.title, e.location, e.description, e.url,
-       e.start_local, e.end_local, e.tzid, e.all_day`;
+/** Your busy times around one event, in UTC. */
+async function busyNear(
+  storage: StoragePort,
+  personId: string,
+  r: { readonly start_local: string; readonly end_local: string },
+  now: string,
+): Promise<Busy[]> {
+  const days = clashDays({ startLocal: r.start_local, endLocal: r.end_local }, now);
+  return days === null ? [] : ownBusy(storage, personId, { ...days, tz: "UTC" }, now);
+}
+
+const WHEN_COLUMNS = "e.calendar_id, e.uid, e.start_local, e.end_local, e.tzid, e.all_day";
+const EVENT_COLUMNS = `${WHEN_COLUMNS}, e.title, e.location, e.description, e.url`;
 
 /** The calendars `personId` follows, themselves or through a group they're in. */
 const FOLLOWED = `SELECT f.calendar_id FROM calendar_follow f
@@ -245,18 +274,69 @@ const savedCalendar = (url: string | null): Calendar => ({
 const aroundCalendar = (a: AroundHere): Calendar => ({ name: a.name, url: a.url, colour: "f6" });
 
 /**
- * What's on from `now` to `until` — home's days by default (rc62), the page's whatsOnUntil
- * (rc72) — from what `personId` follows and saved (rc61), by start; each event once; cancelled
- * ones left out. With `around` (rc71 D4), the listed calendars of their Around here too, unranked,
+ * What followed calendars, and with `around` those of Around here, have on any of the days `window`
+ * bounds, as savedRows takes them. `columns` is one of the two above.
+ */
+async function calendarRows(
+  storage: StoragePort,
+  personId: string,
+  columns: typeof WHEN_COLUMNS | typeof EVENT_COLUMNS,
+  window: readonly [string, string],
+  around: ReadonlyMap<string, Calendar>,
+) {
+  const [followed, listed] = await Promise.all([
+    storage.query(
+      stmt(
+        `SELECT ${columns} FROM followed_event e
+         WHERE e.calendar_id IN (${FOLLOWED})
+           AND e.status = 'confirmed'
+           AND e.start_local < ? AND e.end_local >= ?
+         ORDER BY e.start_local, e.calendar_id, e.uid`,
+        personId,
+        personId,
+        ...window,
+      ),
+    ),
+    around.size === 0
+      ? Promise.resolve([])
+      : storage.query(
+          stmt(
+            `SELECT ${columns} FROM followed_event e
+             WHERE e.calendar_id IN (SELECT value FROM json_each(?))
+               AND e.status = 'confirmed'
+               AND e.start_local < ? AND e.end_local >= ?`,
+            JSON.stringify([...around.keys()]),
+            ...window,
+          ),
+        ),
+  ]);
+  return { followed, listed };
+}
+
+/** The listed calendars of their Around here (rc71 D4), when the page shows them. */
+async function aroundCalendars(
+  storage: StoragePort,
+  personId: string,
+  wanted: boolean,
+): Promise<Map<string, Calendar>> {
+  const listed = wanted ? await aroundHere(storage, personId) : [];
+  return new Map(listed.map((a) => [a.calendarId, aroundCalendar(a)]));
+}
+
+/**
+ * What's on from `now`, or `since` when that is later (rc76: a month ahead), to `until` — home's
+ * days by default (rc62) — from what `personId` follows and saved (rc61), by start; each event
+ * once; cancelled ones left out. With `around` (rc71 D4), the listed calendars of their Around here too, unranked,
  * in the same order of time. Reads only.
  */
 export async function whatsOn(
   storage: StoragePort,
   personId: string,
   now: string,
-  options: { readonly around?: boolean; readonly until?: string } = {},
+  options: { readonly around?: boolean; readonly since?: string; readonly until?: string } = {},
 ): Promise<OnEvent[]> {
-  const from = Temporal.Instant.from(now);
+  const starts = [now, options.since ?? now].map((i) => Temporal.Instant.from(i));
+  const from = starts.reduce((a, b) => (Temporal.Instant.compare(a, b) < 0 ? b : a));
   const until = Temporal.Instant.from(options.until ?? listUntil(now));
   // Wall clocks differ by at most a day across zones, so a day's margin each way finds every
   // candidate by its stored text; each is then checked by its own instants.
@@ -265,54 +345,25 @@ export async function whatsOn(
     utc(until).add({ days: 2 }).toString(),
     utc(from).subtract({ days: 1 }).toString(),
   ] as const;
-  const around = new Map(
-    (options.around === true ? await aroundHere(storage, personId) : []).map((a) => [
-      a.calendarId,
-      aroundCalendar(a),
-    ]),
-  );
-  const [calendars, busy, going, told, toldOpen, saved, followedRows, aroundRows] =
-    await Promise.all([
-      calendarsOf(storage, personId),
-      busyAround(storage, personId, now, until.toString()),
-      goingAll(storage, personId),
-      toldNames(storage, personId),
-      toldOpenEvents(storage, personId),
-      savedRows(storage, personId, window),
-      storage.query(
-        stmt(
-          `SELECT ${EVENT_COLUMNS} FROM followed_event e
-         WHERE e.calendar_id IN (${FOLLOWED})
-           AND e.status = 'confirmed'
-           AND e.start_local < ? AND e.end_local >= ?
-         ORDER BY e.start_local, e.calendar_id, e.uid`,
-          personId,
-          personId,
-          ...window,
-        ),
-      ),
-      around.size === 0
-        ? Promise.resolve([])
-        : storage.query(
-            stmt(
-              `SELECT ${EVENT_COLUMNS} FROM followed_event e
-             WHERE e.calendar_id IN (SELECT value FROM json_each(?))
-               AND e.status = 'confirmed'
-               AND e.start_local < ? AND e.end_local >= ?`,
-              JSON.stringify([...around.keys()]),
-              ...window,
-            ),
-          ),
-    ]);
+  const around = await aroundCalendars(storage, personId, options.around === true);
+  const [calendars, busy, going, told, toldOpen, saved, rowsOf] = await Promise.all([
+    calendarsOf(storage, personId),
+    ownBusy(storage, personId, busyRange(from.toString(), until.toString()), now),
+    goingAll(storage, personId),
+    toldNames(storage, personId),
+    toldOpenEvents(storage, personId),
+    savedRows(storage, personId, window),
+    calendarRows(storage, personId, EVENT_COLUMNS, window, around),
+  ]);
   // rc70 T3b: what you were told about from calendars you don't follow, as the teller's copy has it.
   // One from a calendar in your Around here is shown from it, not again as told (each event once).
   const toldOnly = toldOpen.filter(
     (t) => !calendars.has(t.calendarId) && !around.has(t.calendarId),
   );
   const rows = [
-    ...followedRows.map((row) => ({ row, from: "followed" as const })),
+    ...rowsOf.followed.map((row) => ({ row, from: "followed" as const })),
     ...toldOnly.map((t) => ({ row: toldRow(t), from: "told" as const })),
-    ...aroundRows.map((row) => ({ row, from: "around" as const })),
+    ...rowsOf.listed.map((row) => ({ row, from: "around" as const })),
     ...saved.map((row) => ({ row, from: "saved" as const })),
   ];
   const toldCalendars = new Map(toldOnly.map((t) => [t.calendarId, toldCalendar(t)]));
@@ -378,6 +429,136 @@ export async function savedAhead(
     .sort((a, b) => order(a).localeCompare(order(b)));
 }
 
+/** Something on in a month of the year, as the month's line counts it (rc76). */
+export interface LaterOn {
+  /** The month it starts in, by its own wall clock: "2027-03". */
+  readonly month: string;
+  /** As OnEvent's: it overlaps something of yours, and you aren't going to it. */
+  readonly clashes: boolean;
+  /** You saved it from a page. */
+  readonly saved: boolean;
+  /** Someone whose answer you may read is going to it (rc70). */
+  readonly told: boolean;
+}
+
+/**
+ * What's on past the days (rc76), only to be counted: what whatsOn would give that starts on the
+ * day `first` or after, and before the day `before`. Reads only.
+ */
+export async function whatsOnLater(
+  storage: StoragePort,
+  personId: string,
+  now: string,
+  options: { readonly around: boolean; readonly first: string; readonly before: string },
+): Promise<LaterOn[]> {
+  const { first, before } = options;
+  const window = [before, first] as const;
+  const around = await aroundCalendars(storage, personId, options.around);
+  const [follows, going, told, toldOpen, saved, rowsOf, yours] = await Promise.all([
+    followsFor(storage, personId),
+    goingAll(storage, personId),
+    toldGoingTo(storage, personId),
+    toldOpenEvents(storage, personId),
+    savedRows(storage, personId, window),
+    calendarRows(storage, personId, WHEN_COLUMNS, window, around),
+    // A day either side, as yours may be in another zone.
+    ownTimes(storage, personId, { from: dayFrom(first, -1), to: before }, now),
+  ]);
+  const followed = new Set(follows.map((f) => f.calendarId));
+  const rows = [
+    ...rowsOf.followed,
+    ...rowsOf.listed,
+    ...toldOpen
+      .filter((t) => !followed.has(t.calendarId) && !around.has(t.calendarId))
+      .map(toldRow),
+  ];
+  const meets = meetsAny(yours);
+  const later = (row: unknown, isSaved: boolean): LaterOn[] => {
+    const r = whenSchema.parse(row);
+    const e = {
+      allDay: r.all_day === 1,
+      startLocal: r.start_local,
+      endLocal: r.end_local,
+      tzid: r.tzid,
+    };
+    const day = e.startLocal.slice(0, 10);
+    if (!readable(e) || day < first || day >= before) return [];
+    const key = followedKey({ calendarId: r.calendar_id, uid: r.uid });
+    const mine = going.get(key);
+    return [
+      {
+        month: day.slice(0, 7),
+        clashes: !(mine !== undefined && !mine.cancelled) && meets(e),
+        saved: isSaved,
+        told: (told.get(key) ?? []).length > 0,
+      },
+    ];
+  };
+  return [...rows.flatMap((r) => later(r, false)), ...saved.flatMap((r) => later(r, true))];
+}
+
+const dayFrom = (day: string, days: number) =>
+  Temporal.PlainDate.from(day).add({ days }).toString();
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** A wall clock, or a date's midnight, as a number, as if it were UTC's. */
+const wallMs = (local: string) => Date.parse(`${local.length === 10 ? `${local}T00:00` : local}Z`);
+
+/**
+ * `instant` as milliseconds, for many times: a zone's offset costs the polyfill most of a
+ * millisecond, so it is asked for once for each day of a zone, and used for the times of that day
+ * when the next begins with the same one. A day its clocks change is worked out time by time.
+ */
+function instants(): (local: string, zone: string | null) => number {
+  const offsets = new Map<string, number>();
+  const exact = (local: string, zone: string) => instant(local, zone).epochMilliseconds;
+  const offsetAt = (day: string, zone: string) => {
+    const key = `${zone} ${day}`;
+    const known = offsets.get(key);
+    if (known !== undefined) return known;
+    const offset = wallMs(day) - exact(day, zone);
+    offsets.set(key, offset);
+    return offset;
+  };
+  return (local, zone) => {
+    const wall = wallMs(local);
+    if (zone === null || zone === "UTC") return wall;
+    const day = local.slice(0, 10);
+    const next = new Date(wallMs(day) + DAY_MS).toISOString().slice(0, 10);
+    const offset = offsetAt(day, zone);
+    return offset === offsetAt(next, zone) ? wall - offset : exact(local, zone);
+  };
+}
+
+/** Whether a time overlaps any of yours, by the rules of `clashes`: a year of each is many pairs. */
+function meetsAny(yours: readonly OwnTime[]): (e: OwnTime) => boolean {
+  const at = instants();
+  // Whole days are the same days wherever you are; one with no length is still its day.
+  const days = (t: OwnTime) => {
+    const from = wallMs(t.startLocal.slice(0, 10));
+    return { from, to: Math.max(from + DAY_MS, wallMs(t.endLocal.slice(0, 10))) };
+  };
+  const whole = yours.filter((t) => t.allDay).map(days);
+  const timed = yours
+    .filter((t) => !t.allDay)
+    .map((t) => ({ from: at(t.startLocal, t.tzid), to: at(t.endLocal, t.tzid) }));
+  return (e) => {
+    if (e.allDay) {
+      const { from, to } = days(e);
+      return whole.some((b) => b.from < to && from < b.to);
+    }
+    const date = wallMs(e.startLocal.slice(0, 10));
+    if (whole.some((b) => b.from <= date && date < b.to)) return true;
+    if (timed.length === 0) return false;
+    const from = at(e.startLocal, e.tzid);
+    const to = at(e.endLocal, e.tzid);
+    return timed.some((b) =>
+      from === to ? b.from <= from && from < b.to : b.from < to && from < b.to,
+    );
+  };
+}
+
 /** A told event (rc70 T3b) as a followed event's row: the teller's copy, under its key. */
 function toldRow(t: ToldOpenEvent): z.input<typeof rowSchema> {
   return {
@@ -438,7 +619,7 @@ export async function followedEvent(
     const saved = await savedRow(storage, personId, uid);
     if (saved !== null) {
       const r = rowSchema.parse(saved);
-      const busy = await busyAround(storage, personId, now, whatsOnUntil(now));
+      const busy = await busyNear(storage, personId, r, now);
       return { ...onEvent(r, savedCalendar(r.url), busy, null), cancelled: false };
     }
   }
@@ -454,13 +635,14 @@ export async function followedEvent(
     const key = followedKey({ calendarId, uid });
     const t = (await toldOpenEvents(storage, personId)).find((x) => x.key === key);
     if (t === undefined) return null;
+    const r = rowSchema.parse(toldRow(t));
     const [busy, going, told] = await Promise.all([
-      busyAround(storage, personId, now, whatsOnUntil(now)),
+      busyNear(storage, personId, r, now),
       goingTo(storage, personId, { calendarId, uid }),
       toldNames(storage, personId),
     ]);
     return {
-      ...onEvent(rowSchema.parse(toldRow(t)), toldCalendar(t), busy, going),
+      ...onEvent(r, toldCalendar(t), busy, going),
       toldGoing: told.get(key) ?? [],
       toldOnly: true,
       aroundHere: false,
@@ -478,7 +660,7 @@ export async function followedEvent(
   if (row === undefined) return null;
   const r = rowSchema.extend({ status: z.enum(["confirmed", "cancelled"]) }).parse(row);
   const [busy, going, told] = await Promise.all([
-    busyAround(storage, personId, now, whatsOnUntil(now)),
+    busyNear(storage, personId, r, now),
     goingTo(storage, personId, { calendarId, uid }),
     toldNames(storage, personId),
   ]);
