@@ -3,6 +3,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { crc32, deflateSync } from "node:zlib";
 import { createClient } from "@libsql/client";
+import { Hono } from "hono";
 import { CONNECT_PATH, CONTINUE_PATH, KEY_PATH } from "../../src/app-api/contract.js";
 import { createTokenCipher } from "../../src/crypto/tokens.js";
 import { sqliteStoragePort } from "../../src/db/sqlite.js";
@@ -17,7 +18,8 @@ import { findOrCreatePerson } from "../../src/people/person.js";
 import { acceptPlan, createPollThread, listPlans } from "../../src/plans/plan.js";
 import { findThreadForMember } from "../../src/plans/thread.js";
 import { createApp, heldRunners } from "../../src/web/app.js";
-import { ACCOUNT_PATH } from "../../src/web/layout.js";
+import { failedPage } from "../../src/web/failed-page.js";
+import { ACCOUNT_PATH, PROBLEM_PATH } from "../../src/web/layout.js";
 import { CONFIRM_PATH, SIGN_IN_PATH, SWITCH_PATH } from "../../src/web/routes/auth.js";
 import { CURATE_PATH, DIRECTORY_PATH } from "../../src/web/routes/directory.js";
 import { FOLLOWING_PATH } from "../../src/web/routes/following.js";
@@ -26,6 +28,7 @@ import { ORGANIZE_PATH } from "../../src/web/routes/organize.js";
 import { PLANS_PATH } from "../../src/web/routes/plans.js";
 import { SAVE_PATH } from "../../src/web/routes/save.js";
 import { sheetPath, WHATS_ON_PATH, WHATS_ON_VIEW } from "../../src/web/routes/whats-on.js";
+import type { AppEnv } from "../../src/web/session.js";
 import { loadMigrationSql } from "../conftest.js";
 
 // Renders the pages the browser tier drives (DESIGN §9 rc16) through the app itself —
@@ -36,6 +39,8 @@ import { loadMigrationSql } from "../conftest.js";
 const NOW = "2026-10-24T08:00:00.000Z";
 const OUT = new URL("./.pages/", import.meta.url);
 
+// A fixed test key: example data only.
+const cipher = await createTokenCipher([{ id: 1, material: `${"A".repeat(43)}=` }], 1);
 const client = createClient({ url: ":memory:" });
 for (const sql of await loadMigrationSql()) await client.executeMultiple(sql);
 const sent: MailMessage[] = [];
@@ -51,8 +56,8 @@ const app = createApp({
     publicBaseUrl: "https://whendowe.example",
     secureCookies: false,
     now: () => NOW,
-    // Calendar feed links (rc34). A fixed test key: example data only.
-    feedCipher: await createTokenCipher([{ id: 1, material: `${"A".repeat(43)}=` }], 1),
+    // Calendar feed links (rc34), and what a report carries (rc77).
+    feedCipher: cipher,
   },
   // Followed calendars (rc56): an example server, so following one fetches it at once.
   publicGet: (url) => Promise.resolve(followedAnswer(url)),
@@ -1081,4 +1086,34 @@ for (const [name, path, phone] of [
   if (res.status !== 200) throw new Error(`${path} answered ${res.status}`);
   writeFileSync(new URL(`${name}.html`, OUT), await res.text());
 }
+
+// Report a problem (rc77 B2): the form from the menu, the report as its link opens it, and a page
+// that failed, from an app whose one page always does.
+const firefox = {
+  cookie,
+  "User-Agent": "Mozilla/5.0 (Android 16; Mobile; rv:146.0) Firefox/146.0",
+};
+const toReport = await app.request(`${PROBLEM_PATH}?from=/events/:id`, { headers: firefox });
+const reportForm = await toReport.text();
+writeFileSync(new URL("problem-form.html", OUT), reportForm);
+const reported = await app.request(PROBLEM_PATH, {
+  method: "POST",
+  headers: { ...firefox, "content-type": "application/x-www-form-urlencoded" },
+  body: new URLSearchParams({
+    csrf: await csrfOf(cookie),
+    details: must(/name="details" value="([^"]+)"/.exec(reportForm)?.[1], "report details"),
+    words: "I tapped Going and the page came back the same.\nI expected it to say I'm going.",
+  }).toString(),
+});
+if (reported.status !== 303) throw new Error(`reporting answered ${reported.status}`);
+const report = await app.request(reported.headers.get("location") ?? "", { headers: { cookie } });
+writeFileSync(new URL("problem-report.html", OUT), await report.text());
+
+const failing = new Hono<AppEnv>();
+failing.get("/events/:id", () => {
+  throw new Error("an example");
+});
+failing.onError(failedPage({ now: () => NOW, log: () => {}, report: { cipher } }));
+const failedAt = await failing.request("/events/1", { headers: { Accept: "text/html" } });
+writeFileSync(new URL("page-failed.html", OUT), await failedAt.text());
 console.log(`rendered ${Object.keys(pages).length + 4} pages`);
