@@ -1115,5 +1115,10 @@ failing.get("/events/:id", () => {
 });
 failing.onError(failedPage({ now: () => NOW, log: () => {}, report: { cipher } }));
 const failedAt = await failing.request("/events/1", { headers: { Accept: "text/html" } });
-writeFileSync(new URL("page-failed.html", OUT), await failedAt.text());
+// The code is a new one each time: a fixed one here, so that the picture stays the same.
+const failedText = (await failedAt.text()).replace(
+  /<strong>[^<]+<\/strong>/,
+  "<strong>K7QM-2XRD</strong>",
+);
+writeFileSync(new URL("page-failed.html", OUT), failedText);
 console.log(`rendered ${Object.keys(pages).length + 4} pages`);
