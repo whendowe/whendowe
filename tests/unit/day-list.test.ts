@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { Temporal } from "temporal-polyfill";
 import { describe, expect, it } from "vitest";
 import {
   byDay,
   type Dated,
   dayOf,
   eventNeed,
+  instants,
   LIST_DAYS,
   placeOf,
   splitEvents,
@@ -306,4 +308,47 @@ describe("eventNeed", () => {
     expect(eventNeed(access("e", times, { kind: "ack", state: "acknowledged" }))).toBeNull();
     expect(eventNeed(access("e", times))).toBeNull();
   });
+});
+
+it("a page's instants are Temporal's own, through every change of clocks (rc76)", () => {
+  const at = instants();
+  const exact = (local: string, zone: string | null) =>
+    Temporal.PlainDateTime.from(local)
+      .toZonedDateTime(zone ?? "UTC")
+      .toInstant().epochMilliseconds;
+  // Half an hour's change, changes at midnight, one a month or so after another, and none.
+  const zones = [
+    "Europe/Prague",
+    "America/New_York",
+    "Australia/Lord_Howe",
+    "Africa/Cairo",
+    "Africa/Casablanca",
+    "America/Santiago",
+    "Asia/Tokyo",
+    "UTC",
+    null,
+  ];
+  for (const zone of zones) {
+    let day = Temporal.PlainDateTime.from("2026-12-25T00:00");
+    // 37 hours on each time: every hour of the day, every week of the year.
+    for (; day.year < 2028; day = day.add({ hours: 37, minutes: 15 })) {
+      const local = day.toString();
+      expect(at(local, zone), `${local} ${zone}`).toBe(exact(local, zone));
+    }
+  }
+  // Each half hour around the changes: a time skipped, and one there twice.
+  for (const [zone, date] of [
+    ["Europe/Prague", "2027-03-28"],
+    ["Europe/Prague", "2027-10-31"],
+    ["America/Santiago", "2027-04-04"],
+    ["America/Santiago", "2027-09-05"],
+    ["Africa/Cairo", "2027-04-30"],
+  ] as const)
+    for (let m = 0; m < 48; m++) {
+      const local = Temporal.PlainDateTime.from(`${date}T00:00`)
+        .add({ minutes: 30 * m })
+        .toString();
+      expect(at(local, zone), `${local} ${zone}`).toBe(exact(local, zone));
+    }
+  expect(at("2027-07-01", "Europe/Prague")).toBe(exact("2027-07-01T00:00", "Europe/Prague"));
 });

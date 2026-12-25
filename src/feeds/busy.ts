@@ -112,25 +112,21 @@ export interface OwnTime {
 }
 
 /**
- * What ownBusy counts, from the day `from` to the day `to`, each by its own wall clock and with no
- * instant worked out: a year of it (rc76) costs next to nothing until two times are compared.
+ * What ownBusy counts, as a function of days: yours from the day `from` to the day `to`, each by
+ * its own wall clock and with no instant worked out, so a year of it (rc76) costs next to nothing.
  */
 export async function ownTimes(
   storage: StoragePort,
   personId: string,
-  days: { readonly from: string; readonly to: string },
   now: string,
-): Promise<OwnTime[]> {
-  const before = `${Temporal.PlainDate.from(days.to).add({ days: 1 }).toString()}T00:00`;
-  const entries = await feedEntries(
-    storage,
-    { personId, groupId: null },
-    { now, eventUrl: () => "" },
-  );
-  return entries
-    .filter((e) => e.status === "scheduled")
-    .flatMap((e) =>
-      upcomingOccurrences({ ...e, exdates: [] }, `${days.from}T00:00`, MAX_OCCURRENCES, before).map(
+): Promise<(from: string, to: string) => OwnTime[]> {
+  const entries = (
+    await feedEntries(storage, { personId, groupId: null }, { now, eventUrl: () => "" })
+  ).filter((e) => e.status === "scheduled");
+  return (from, to) => {
+    const before = `${Temporal.PlainDate.from(to).add({ days: 1 }).toString()}T00:00`;
+    return entries.flatMap((e) =>
+      upcomingOccurrences({ ...e, exdates: [] }, `${from}T00:00`, MAX_OCCURRENCES, before).map(
         (o) => ({
           allDay: e.allDay,
           startLocal: o.startLocal,
@@ -139,6 +135,7 @@ export async function ownTimes(
         }),
       ),
     );
+  };
 }
 
 /** The instants a query's days run between, in its zone: the first midnight to the last. */
