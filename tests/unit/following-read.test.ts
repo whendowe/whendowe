@@ -77,8 +77,8 @@ describe("readFeed — what a feed holds, in the window kept", () => {
         at("past", "20261120T180000Z", "20261120T200000Z"),
         at("under-way", "20261121T110000Z", "20261121T130000Z"),
         at("ended-now", "20261121T100000Z", "20261121T120000Z"),
-        at("last-in", "20270122T115900Z", "20270122T130000Z"),
-        at("too-far", "20270122T120000Z", "20270122T130000Z"),
+        at("last-in", "20271122T115900Z", "20271122T130000Z"),
+        at("too-far", "20271122T120000Z", "20271122T130000Z"),
       ),
     );
     expect(r.events.map((e) => e.uid)).toEqual(["under-way", "last-in"]);
@@ -487,7 +487,7 @@ describe("readFeed — the edges of reading", () => {
         [
           "UID:s",
           "RECURRENCE-ID;TZID=Europe/Prague:20261208T190000",
-          "DTSTART;TZID=Europe/Prague:20270601T190000",
+          "DTSTART;TZID=Europe/Prague:20280601T190000",
         ],
       ),
     );

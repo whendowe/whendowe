@@ -13,7 +13,7 @@ import {
 import { addAccount, type Browser, browser, home, post } from "../property/one-browser.js";
 
 // What's on as a calendar beside its list (DESIGN §10 rc72, C2): the list's rows on each of
-// their days, this month and next, under the page's settings, which every link of it keeps, as
+// their days, month by month through the year (rc76), under the page's settings, which every link of it keeps, as
 // the settings' links keep it. ‹ › go no further than the page reaches. GETs write nothing.
 
 const NOW = "2026-11-21T12:00:00.000Z"; // a Saturday; What's on reaches through 31 December
@@ -159,24 +159,24 @@ it("dims what clashes, its dot and its row, when it is shown", async () => {
   );
 });
 
-it("goes from this week to the end of next month, and no further", async () => {
+it("goes from this week month by month to the end of the year, and no further (rc76)", async () => {
   const { b } = await following();
   const now = await page(b, CALENDAR);
   expect(now).toContain(
-    '<p class="calnav"><span></span><strong>November – December 2026</strong><a href="/?show=on&amp;view=calendar&amp;m=2026-12-14" aria-label="Later weeks">›</a></p>',
+    '<p class="calnav"><span></span><strong>November – December 2026</strong><a href="/?show=on&amp;view=calendar&amp;m=2026-12" aria-label="Later month">›</a></p>',
   );
+  // Weeks past the days listed are read as their month; the festival runs into January.
   const next = await page(b, `${CALENDAR}&m=2026-12-14`);
-  expect(next).toContain(
-    '<p class="calnav"><a href="/?show=on&amp;view=calendar&amp;m=2026-11-16" aria-label="Earlier weeks">‹</a><strong>December 2026 – January 2027</strong><span></span></p>',
-  );
-  // The festival runs into January: its days are the ones the page reaches.
-  expect(picks(next)).toEqual(["2026-12-30", "2026-12-31"]);
+  expect(next).toContain("<strong>December 2026</strong>");
+  expect(picks(next)).toEqual(["2026-12-30", "2026-12-31", "2027-01-01", "2027-01-02"]);
   const month = await page(b, `${CALENDAR}&m=2026-12`);
   expect(month).toContain(
-    '<a href="/?show=on&amp;view=calendar&amp;m=2026-11" aria-label="Earlier month">‹</a><strong>December 2026</strong><span></span>',
+    '<a href="/?show=on&amp;view=calendar&amp;m=2026-11" aria-label="Earlier month">‹</a><strong>December 2026</strong><a href="/?show=on&amp;view=calendar&amp;m=2027-01" aria-label="Later month">›</a>',
   );
+  const last = await page(b, `${CALENDAR}&m=2027-10`);
+  expect(last).toContain("<strong>October 2027</strong><span></span></p>");
   // A link to anywhere else, or carrying anything, is this week.
-  for (const q of ["m=2026-10", "m=2027-06", "m=2027-06-01&day=2027-06-02", "m=x&day=2026-02-31"])
+  for (const q of ["m=2026-10", "m=2027-11", "m=2028-06-01&day=2028-06-02", "m=x&day=2026-02-31"])
     expect(await page(b, `${CALENDAR}&${q}`)).toContain(
       "<span></span><strong>November – December 2026</strong>",
     );
@@ -190,7 +190,7 @@ it("keeps the settings through its days and months, and the settings keep it", a
   );
   const here = "/?show=on&amp;clashes=1&amp;around=1&amp;view=calendar";
   const kept = "&amp;view=calendar&amp;m=2026-11-21&amp;day=2026-11-24";
-  expect(text).toContain(`href="${here}&amp;m=2026-12-14" aria-label="Later weeks"`);
+  expect(text).toContain(`href="${here}&amp;m=2026-12" aria-label="Later month"`);
   expect(text).toContain(`href="${here}&amp;m=2026-11-21&amp;day=2026-11-28#cal-day"`);
   expect(text).toContain('<section data-rows="2026-11-24"><h2 class="day">');
   expect(text).toContain(`<a href="/?show=on&amp;around=1${kept}">Hide what clashes</a>`);

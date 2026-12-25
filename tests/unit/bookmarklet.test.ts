@@ -376,10 +376,10 @@ it("the intro leads down to it, by a plain link: with nothing on, and with only 
     return text;
   };
   await leads(WHATS_ON_VIEW);
-  // Only one further ahead: the list is under the empty text, and this under that.
+  // Only one further ahead: its month is under the empty text, and this under that.
   await save("2027-03-04");
   const ahead = await leads(WHATS_ON_VIEW);
-  expect(ahead.indexOf('id="add"')).toBeGreaterThan(ahead.indexOf("Saved, further ahead"));
+  expect(ahead.indexOf('id="add"')).toBeGreaterThan(ahead.indexOf(">March 2027 · 1 event<"));
   await save("2026-11-26");
   for (const path of [WHATS_ON_VIEW, `${WHATS_ON_VIEW}&view=calendar`, `${WHATS_ON_VIEW}&known=1`])
     await leads(path);

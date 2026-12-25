@@ -113,7 +113,7 @@ it("the old page redirects to the filter, keeping its query; the filter writes n
   expect(page).toContain("<strong>What's on</strong></p>");
   // Nothing on: no toggle and no script, as there is nothing to take out (F2b).
   expect(page.replace(/\s+/g, " ")).toContain(
-    '<a href="/following">Calendars you follow</a> · <a href="#add">Add an event from a page</a></p><p class="around"><a href="/?show=on&amp;around=1">Show what\'s around here</a> <span class="muted">· public calendars this instance lists, that you don\'t follow</span></p><p class="muted">Nothing on from now to the end of December from the calendars you follow.</p>',
+    '<a href="/following">Calendars you follow</a> · <a href="#add">Add an event from a page</a></p><p class="around"><a href="/?show=on&amp;around=1">Show what\'s around here</a> <span class="muted">· public calendars this instance lists, that you don\'t follow</span></p><p class="muted">Nothing on from now to the end of October 2027 from the calendars you follow.</p>',
   );
   expect(page).not.toContain("WhenDoWeWhatsOnBusy");
   expect(b.writes).toBe(before);
