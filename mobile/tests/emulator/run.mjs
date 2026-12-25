@@ -101,6 +101,24 @@ const says = (what) => (node) =>
   node.drawn && node.words.some((w) => (typeof what === "string" ? w === what : what.test(w)));
 const isKind = (kind) => (node) => node.drawn && node.kind === kind;
 
+/**
+ * On a slow machine Android's own parts, its home screen among them, are now and then too slow for
+ * Android, which asks over everything whether to wait for them. A person would: so does this. Of
+ * the app itself it is never waited out.
+ */
+function waitForOthers(screen) {
+  const asked = screen.flatMap((n) => n.words).find((w) => / isn't responding$/.test(w));
+  if (asked === undefined) return;
+  if (asked.startsWith("WhenDoWe")) {
+    screenshot("not-responding");
+    throw new Error(asked);
+  }
+  const wait = screen.find(says("Wait"));
+  if (wait === undefined) return;
+  console.log(`waited: ${asked}`);
+  phone(`input tap ${wait.x} ${wait.y}`);
+}
+
 async function see(what, { match = says(what), seconds = 60, scroll = false } = {}) {
   const until = Date.now() + seconds * 1000;
   let last = [];
@@ -110,6 +128,7 @@ async function see(what, { match = says(what), seconds = 60, scroll = false } = 
     last = nodes();
     const found = last.find(match);
     if (found !== undefined) return found;
+    waitForOthers(last);
     // Down the screen for a while, then back up it: what is looked for may be either way.
     if (scroll) {
       const down = Math.floor(looks / 6) % 2 === 0;
@@ -132,14 +151,18 @@ async function tap(what, options) {
 /**
  * Type an address over what is in the address field, and open it. The emulator's keyboard types
  * faster than a finger and now and then a letter is lost, which in a link's code goes unnoticed
- * until the instance refuses it: so what is in the field is read back first.
+ * until the instance refuses it: so it is typed a few letters at a time, and what is in the field
+ * is read back first.
  */
 async function typeAddress(address) {
   const field = { match: isKind("android.widget.EditText") };
   for (let i = 0; i < 4; i += 1) {
     await tap("the address field", field);
     phone("input keycombination 113 29");
-    phone(`input text '${address}'`);
+    for (const few of address.match(/.{1,8}/g) ?? []) {
+      phone(`input text '${few}'`);
+      await sleep(200);
+    }
     await sleep(1500);
     const [typed] = (await see("the address field", field)).words;
     if (typed === address) return phone("input keyevent KEYCODE_ENTER");
