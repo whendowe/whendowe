@@ -22,6 +22,7 @@ import {
   switchForm,
   type Viewer,
 } from "./layout.js";
+import { pagePattern } from "./page-pattern.js";
 
 // Session middleware: the cookie → this browser's signed-in accounts, on every
 // request (§13 rc18). The first is the active one, the person every route acts as.
@@ -275,6 +276,7 @@ export function viewerOf(c: Context<AppEnv>): Viewer | null {
     reconnect: active.reconnect,
     // The path only: a query string may carry a token (§13), and never goes in a form.
     here: c.req.path,
+    pattern: pagePattern(c),
   };
 }
 

@@ -1527,3 +1527,23 @@ export const appEntry = sqliteTable(
     index("app_entry_saved_idx").on(t.savedId),
   ],
 );
+
+// rc77 (DESIGN §10 *Report a problem*): what someone reported, and the facts the form showed them
+// (people/problem.ts), as JSON. Null person: someone without an account. Only the hash of its link.
+export const problemReport = sqliteTable(
+  "problem_report",
+  {
+    id: text("id").primaryKey(),
+    personId: text("person_id").references(() => person.id, { onDelete: "cascade" }),
+    tokenHash: text("token_hash").notNull().unique(),
+    code: text("code"),
+    words: text("words").notNull(),
+    facts: text("facts").notNull(),
+    createdAt: text("created_at").notNull(),
+    expiresAt: text("expires_at").notNull(),
+  },
+  (t) => [
+    index("problem_report_expires_ix").on(t.expiresAt),
+    index("problem_report_person_ix").on(t.personId, t.createdAt),
+  ],
+);
