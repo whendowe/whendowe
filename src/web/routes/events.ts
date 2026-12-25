@@ -4,7 +4,13 @@ import type { Context, Hono } from "hono";
 import { Temporal } from "temporal-polyfill";
 import { ZodError, z } from "zod";
 import type { StoragePort } from "../../db/port.js";
-import { busyOf, type Dated, eventsBetween } from "../../events/day-list.js";
+import {
+  busyOf,
+  type Dated,
+  eventsBetween,
+  type InstantOf,
+  instants,
+} from "../../events/day-list.js";
 import {
   answerRequest,
   askEveryone,
@@ -276,10 +282,13 @@ export interface NamedBusy {
 }
 
 /** Your scheduled events in the days, as busy times with their names (rc62). */
-export function namedBusy(soon: readonly { readonly access: EventAccess; readonly when: Dated }[]) {
+export function namedBusy(
+  soon: readonly { readonly access: EventAccess; readonly when: Dated }[],
+  at: InstantOf = instants(),
+) {
   return soon
     .filter((s) => s.access.event.status === "scheduled")
-    .map((s): NamedBusy => ({ name: titleAt(s.access), busy: busyOf(s.when) }));
+    .map((s): NamedBusy => ({ name: titleAt(s.access), busy: busyOf(s.when, at) }));
 }
 
 /** What of yours a followed event clashes with, by name, each once (rc62). */

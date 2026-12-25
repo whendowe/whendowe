@@ -13,10 +13,13 @@ import {
   eventNeed,
   eventsAhead,
   eventsBetween,
+  type InstantOf,
   inDayOrder,
+  instants,
   LIST_DAYS,
   listUntil,
   placeOf,
+  plusDays,
   splitEvents,
   threadNeed,
   yearUntil,
@@ -219,6 +222,8 @@ interface OnRow {
   readonly on: OnEvent;
   /** What of yours it clashes with, by name; empty when it doesn't. */
   readonly with: readonly string[];
+  /** It can be an event of yours: worked out once, as a row is drawn in the list and on each day. */
+  readonly canGo: boolean;
 }
 
 type Row = OptionRow | EventRow | OnRow;
@@ -229,6 +234,7 @@ function onRow(e: OnEvent, yours: readonly NamedBusy[]): OnRow {
     when: { allDay: e.allDay, startLocal: e.startLocal, endLocal: e.endLocal, tzid: e.tzid },
     on: e,
     with: e.clashes ? clashNames(e, yours) : [],
+    canGo: e.going === null && goingFields(e) !== null,
   };
 }
 
@@ -265,8 +271,8 @@ const backFields = (ctx: RowContext) =>
   }`;
 
 /** Going, posted from a row (rc62): the sheet's Going, coming back to this list. */
-function goingForm(e: OnEvent, ctx: RowContext): Html | string {
-  if (e.going !== null || goingFields(e) === null) return "";
+function goingForm({ on: e, canGo }: OnRow, ctx: RowContext): Html | string {
+  if (!canGo) return "";
   return html` <form class="go" method="post" action="${WHATS_ON_PATH}/${encodeURIComponent(e.calendarId)}/going"><input type="hidden" name="csrf" value="${ctx.csrf}" /><input type="hidden" name="e" value="${e.uid}" /><input type="hidden" name="from" value="${ctx.from}" />${backFields(ctx)}<button type="submit">Going</button></form>`;
 }
 
@@ -323,7 +329,7 @@ function row(r: Row, ctx: RowContext): Html {
       // rc72 P1: what the row says stays on its text's line; its buttons go on one of their own.
       goes(e) && e.going !== null
         ? html` · <a href="${EVENTS_PATH}/${e.going.eventId}">You're going</a><div class="acts">${inviteForm(e, ctx)}</div>${wentLine(e.going.eventId, e.title, ctx)}`
-        : html`<div class="acts">${goingForm(e, ctx)}${inviteForm(e, ctx)}</div>`
+        : html`<div class="acts">${goingForm(r, ctx)}${inviteForm(e, ctx)}</div>`
     }</li>`;
   }
   if (r.kind === "option")
@@ -450,9 +456,6 @@ export function onDaysOf(view: Pick<HomeView, "m" | "day">, now: string): OnDays
   return { month: null, m: weeks, last, yearLast, since: now, until };
 }
 
-const plusDays = (day: string, days: number) =>
-  Temporal.PlainDate.from(day).add({ days }).toString();
-
 /** You saved it from a page (rc61): never left out for clashing (rc76). One told to you isn't. */
 const isSaved = (e: OnEvent) => e.calendarId === SAVED && !e.toldOnly;
 
@@ -553,12 +556,14 @@ async function whatsOnList(deps: HomeDeps, me: SignedIn, view: HomeView): Promis
       ? Promise.resolve([])
       : savedAhead(deps.storage, me.personId, `${span.last}T00:00:00Z`),
   ]);
+  const at = instants();
   const yours = namedBusy(
     eventsBetween(
       events,
       plusDays(span.since.slice(0, 10), -1),
       plusDays(span.until.slice(0, 10), 1),
     ),
+    at,
   );
   // rc76: by its own day, each is in these days, or counted in one month after them.
   const listed = (e: OnEvent) => {
@@ -577,7 +582,7 @@ async function whatsOnList(deps: HomeDeps, me: SignedIn, view: HomeView): Promis
     base.filter((e) => listed(e) && !keeps(e)).length + laterBase.length - laterShown.length;
   const drawn = base.filter(keeps).map((e) => onRow(e, yours));
   const rows = drawn.filter((r) => listed(r.on));
-  const days = byDay(rows, now);
+  const days = byDay(rows, now, at);
   // Without clashes shown, the toggle is there even with none, hidden: the script shows it
   // when Google's busy times take some out (F2b), adding to the count it holds.
   // Each link keeps the page's other settings (rc70's known, rc71's around), its month (rc76),
@@ -687,6 +692,7 @@ ${around}
     placed,
     ctx,
     settings,
+    at,
   })}</div></div>${
     month === null
       ? html`<div data-view="list"${seen === "list" ? "" : " hidden"}>${lines}</div>`
@@ -710,6 +716,7 @@ function onCalendar(input: {
   readonly ctx: RowContext;
   /** The page with its settings, which every link keeps. */
   readonly settings: string;
+  readonly at: InstantOf;
 }): Html {
   const { m, now, picked } = input;
   return monthCalendar({
@@ -719,6 +726,7 @@ function onCalendar(input: {
       mark: (r) => ({ kind: "dot", colour: r.on.colour, dim: r.on.clashes, name: r.on.title }),
       draw: (r, d) =>
         row(r, { ...input.ctx, calendar: { m, day: d }, anchor: input.active && d === picked }),
+      at: input.at,
     }),
     picked,
     href: (to, on) => `${input.settings}${calendarQuery(to, on)}`,
@@ -796,14 +804,23 @@ export function askedOf(view: Pick<HomeView, "m" | "day">): {
 export function calendarDays<R extends { readonly when: Dated }>(
   placed: readonly { readonly row: R; readonly days: readonly string[] }[],
   now: string,
-  as: { readonly mark: (r: R) => Mark; readonly draw: (r: R, day: string) => Html },
+  as: {
+    readonly mark: (r: R) => Mark;
+    readonly draw: (r: R, day: string) => Html;
+    readonly at?: InstantOf;
+  },
 ): Map<string, CalendarDay> {
   const onDays = new Map<string, R[]>();
   for (const { row: r, days } of placed)
-    for (const d of days) onDays.set(d, [...(onDays.get(d) ?? []), r]);
+    for (const d of days) {
+      const on = onDays.get(d);
+      if (on === undefined) onDays.set(d, [r]);
+      else on.push(r);
+    }
+  const at = as.at ?? instants();
   const days = new Map<string, CalendarDay>();
   for (const [d, rs] of onDays) {
-    const ordered = inDayOrder(rs);
+    const ordered = inDayOrder(rs, at);
     const marks = ordered.map((r): Mark => {
       const mark = as.mark(r);
       return mark.name === undefined ? mark : { ...mark, name: timedName(r.when, d, mark.name) };
@@ -979,7 +996,8 @@ export async function homeList(deps: HomeDeps, me: SignedIn, view: HomeView): Pr
 
   const split = splitEvents(events, now);
   // Your scheduled events in the days, as busy times, to name what something on clashes with.
-  const yours = namedBusy(split.soon);
+  const at = instants();
+  const yours = namedBusy(split.soon, at);
   const on = followed
     // One you're going to is your event now, listed as one: never twice (rc62).
     .filter((e) => !goes(e))
@@ -990,7 +1008,7 @@ export async function homeList(deps: HomeDeps, me: SignedIn, view: HomeView): Pr
     ...options.filter((o) => readable(o.when) && placeOf(o.when, now) === "soon"),
     ...on,
   ];
-  const days = byDay(soon, now);
+  const days = byDay(soon, now, at);
   // rc76: then by month for a year, a series once in each.
   const { months: inMonths, after } = eventsAhead(events, now);
   const yearEnd = yearUntil(now);

@@ -3,10 +3,10 @@ import { Temporal } from "temporal-polyfill";
 import { z } from "zod";
 import type { StoragePort } from "../db/port.js";
 import { stmt } from "../db/port.js";
-import { listUntil } from "../events/day-list.js";
+import { type InstantOf, instants, listUntil, plusDays, wallMs } from "../events/day-list.js";
 import { readable } from "../events/range.js";
 import { type ToldOpenEvent, toldGoingTo, toldOpenEvents } from "../events/tell.js";
-import { type Busy, type OwnTime, ownBusy, ownTimes } from "../feeds/busy.js";
+import { type Busy, type OwnTime, ownTimes } from "../feeds/busy.js";
 import { listKnownPeople } from "../people/known.js";
 import { type AroundHere, aroundHere, aroundHereCalendar } from "./directory.js";
 import { type FollowColour, followsFor } from "./follow.js";
@@ -104,16 +104,51 @@ const whenSchema = rowSchema.pick({
   all_day: true,
 });
 
-/** The instant a wall-clock time in `zone` is (no zone: UTC). */
-function instant(local: string, zone: string | null): Temporal.Instant {
-  // A time a zone skips or repeats is read as Temporal's "compatible" default reads it.
-  return Temporal.PlainDateTime.from(local)
-    .toZonedDateTime(zone ?? "UTC")
-    .toInstant();
+/** An instant as Temporal writes it: "2026-11-26T18:00:00Z". */
+const utcText = (ms: number) => new Date(ms).toISOString().replace(/\.?0*Z$/, "Z");
+
+/** Yours to clash with: whole days as `[midnight, midnight)`, and times as instants, in ms. */
+interface Yours {
+  readonly whole: readonly Span[];
+  readonly timed: readonly Span[];
+}
+interface Span {
+  readonly from: number;
+  readonly to: number;
 }
 
-/** Dates `[from, to]` (both included) and `[a, b]` share a day. */
-const daysMeet = (from: string, to: string, a: string, b: string) => from <= b && a <= to;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Whole days, wherever you are; one with no length is still its day. */
+function wholeDays(startLocal: string, endLocal: string): Span {
+  const from = wallMs(startLocal.slice(0, 10));
+  return { from, to: Math.max(from + DAY_MS, wallMs(endLocal.slice(0, 10))) };
+}
+
+/** Yours by their own wall clocks, as `meets` takes them. */
+const yoursOf = (times: readonly OwnTime[], at: InstantOf): Yours => ({
+  whole: times.filter((t) => t.allDay).map((t) => wholeDays(t.startLocal, t.endLocal)),
+  timed: times
+    .filter((t) => !t.allDay)
+    .map((t) => ({ from: at(t.startLocal, t.tzid), to: at(t.endLocal, t.tzid) })),
+});
+
+/** The one rule of what clashes. `span` is the instants a timed event is between. */
+function meets(
+  e: { readonly allDay: boolean; readonly startLocal: string; readonly endLocal: string },
+  span: () => Span,
+  yours: Yours,
+): boolean {
+  const overlap = (a: Span) => (b: Span) => b.from < a.to && a.from < b.to;
+  if (e.allDay) return yours.whole.some(overlap(wholeDays(e.startLocal, e.endLocal)));
+  // A whole day of yours, on its own date.
+  if (yours.whole.some(overlap(wholeDays(e.startLocal, e.startLocal)))) return true;
+  if (yours.timed.length === 0) return false;
+  const s = span();
+  // A moment with no length clashes with what is going on at that moment.
+  if (s.from === s.to) return yours.timed.some((b) => b.from <= s.from && s.from < b.to);
+  return yours.timed.some(overlap(s));
+}
 
 /**
  * Whether an event overlaps any of `busy` — times as UTC wall clock to the minute, days as
@@ -123,25 +158,16 @@ export function clashes(
   e: Pick<OnEvent, "allDay" | "startLocal" | "endLocal" | "startUtc" | "endUtc">,
   busy: readonly Busy[],
 ): boolean {
-  if (e.allDay || e.startUtc === null || e.endUtc === null) {
-    const first = e.startLocal.slice(0, 10);
-    // The end is the midnight after its last day; a day with no length is still its day.
-    const end = Temporal.PlainDate.from(e.endLocal).subtract({ days: 1 }).toString();
-    const last = end < first ? first : end;
-    return busy.some((b) => b.allDay && daysMeet(b.from, b.to, first, last));
-  }
-  const start = Temporal.Instant.from(e.startUtc);
-  const end = Temporal.Instant.from(e.endUtc);
-  const date = e.startLocal.slice(0, 10);
-  return busy.some((b) => {
-    if (b.allDay) return daysMeet(b.from, b.to, date, date);
-    const bs = Temporal.Instant.from(`${b.start}Z`);
-    const be = Temporal.Instant.from(`${b.end}Z`);
-    // A moment with no length clashes with what is going on at that moment.
-    if (Temporal.Instant.compare(start, end) === 0)
-      return Temporal.Instant.compare(bs, start) <= 0 && Temporal.Instant.compare(start, be) < 0;
-    return Temporal.Instant.compare(bs, end) < 0 && Temporal.Instant.compare(start, be) < 0;
-  });
+  const yours = {
+    whole: busy.flatMap((b) =>
+      b.allDay ? [{ from: wallMs(b.from), to: wallMs(b.to) + DAY_MS }] : [],
+    ),
+    timed: busy.flatMap((b) => (b.allDay ? [] : [{ from: wallMs(b.start), to: wallMs(b.end) }])),
+  };
+  const { startUtc, endUtc } = e;
+  if (startUtc === null || endUtc === null)
+    return meets({ ...e, allDay: true }, () => ({ from: 0, to: 0 }), yours);
+  return meets(e, () => ({ from: Date.parse(startUtc), to: Date.parse(endUtc) }), yours);
 }
 
 interface Calendar {
@@ -167,16 +193,15 @@ async function calendarsOf(storage: StoragePort, personId: string): Promise<Map<
 function onEvent(
   r: z.infer<typeof rowSchema>,
   c: Calendar,
-  busy: readonly Busy[],
+  yours: Yours,
   going: Going | null,
+  at: InstantOf,
 ): OnEvent {
   const allDay = r.all_day === 1;
+  const span = { from: at(r.start_local, r.tzid), to: at(r.end_local, r.tzid) };
   const timed = allDay
     ? { startUtc: null, endUtc: null }
-    : {
-        startUtc: instant(r.start_local, r.tzid).toString(),
-        endUtc: instant(r.end_local, r.tzid).toString(),
-      };
+    : { startUtc: utcText(span.from), endUtc: utcText(span.to) };
   const e = {
     calendarId: r.calendar_id,
     uid: r.uid,
@@ -197,7 +222,7 @@ function onEvent(
   // Nobody told, until the caller says who did (rc70).
   return {
     ...e,
-    clashes: !goes && clashes(e, busy),
+    clashes: !goes && meets(e, () => span, yours),
     going,
     toldGoing: [],
     toldOnly: false,
@@ -235,8 +260,7 @@ export function clashDays(
   now: string,
 ): { readonly from: string; readonly to: string } | null {
   if (!readable(e)) return null;
-  const day = (local: string, days: number) =>
-    Temporal.PlainDate.from(local.slice(0, 10)).add({ days }).toString();
+  const day = (local: string, days: number) => plusDays(local.slice(0, 10), days);
   const yesterday = day(now, -1);
   const before = day(e.startLocal, -1);
   const from = before < yesterday ? yesterday : before;
@@ -244,15 +268,17 @@ export function clashDays(
   return to < from ? null : { from, to };
 }
 
-/** Your busy times around one event, in UTC. */
-async function busyNear(
+/** What of yours is around one event, for its sheet. */
+async function yoursNear(
   storage: StoragePort,
   personId: string,
   r: { readonly start_local: string; readonly end_local: string },
   now: string,
-): Promise<Busy[]> {
+  at: InstantOf,
+): Promise<Yours> {
   const days = clashDays({ startLocal: r.start_local, endLocal: r.end_local }, now);
-  return days === null ? [] : ownBusy(storage, personId, { ...days, tz: "UTC" }, now);
+  if (days === null) return yoursOf([], at);
+  return yoursOf((await ownTimes(storage, personId, now))(days.from, days.to), at);
 }
 
 const WHEN_COLUMNS = "e.calendar_id, e.uid, e.start_local, e.end_local, e.tzid, e.all_day";
@@ -346,9 +372,9 @@ export async function whatsOn(
     utc(from).subtract({ days: 1 }).toString(),
   ] as const;
   const around = await aroundCalendars(storage, personId, options.around === true);
-  const [calendars, busy, going, told, toldOpen, saved, rowsOf] = await Promise.all([
+  const [calendars, between, going, told, toldOpen, saved, rowsOf] = await Promise.all([
     calendarsOf(storage, personId),
-    ownBusy(storage, personId, busyRange(from.toString(), until.toString()), now),
+    ownTimes(storage, personId, now),
     goingAll(storage, personId),
     toldNames(storage, personId),
     toldOpenEvents(storage, personId),
@@ -367,11 +393,17 @@ export async function whatsOn(
     ...saved.map((row) => ({ row, from: "saved" as const })),
   ];
   const toldCalendars = new Map(toldOnly.map((t) => [t.calendarId, toldCalendar(t)]));
-  const today = from.toZonedDateTimeISO("UTC").toPlainDate();
+  const at = instants();
+  const today = utc(from).toString();
+  const fromMs = from.epochMilliseconds;
+  const tooLate = startsAfter(until);
+  const readableRows = rows
+    .map(({ row, from }) => ({ r: rowSchema.parse(row), from }))
+    .filter(({ r }) => readable({ startLocal: r.start_local, endLocal: r.end_local }));
+  const days = busyRange(from.toString(), until.toString());
+  const yours = yoursOf(between(days.from, days.to), at);
   const events: OnEvent[] = [];
-  for (const { row, from: source } of rows) {
-    const r = rowSchema.parse(row);
-    if (!readable({ startLocal: r.start_local, endLocal: r.end_local })) continue;
+  for (const { r, from: source } of readableRows) {
     const calendar =
       source === "saved"
         ? savedCalendar(r.url)
@@ -381,21 +413,20 @@ export async function whatsOn(
     if (calendar === undefined) continue;
     const key = followedKey({ calendarId: r.calendar_id, uid: r.uid });
     const e = {
-      ...onEvent(r, calendar, busy, going.get(key) ?? null),
+      ...onEvent(r, calendar, yours, going.get(key) ?? null, at),
       toldGoing: told.get(key) ?? [],
       toldOnly: source === "told",
       aroundHere: source === "around",
     };
-    if (startsAfter(e, until)) continue;
+    if (tooLate(e)) continue;
     if (e.startUtc !== null && e.endUtc !== null) {
-      const s = Temporal.Instant.from(e.startUtc);
-      const end = Temporal.Instant.from(e.endUtc);
+      const s = Date.parse(e.startUtc);
+      const end = Date.parse(e.endUtc);
       // Over already; one with no length is on until the moment it starts.
-      if (Temporal.Instant.compare(end, from) <= 0 && Temporal.Instant.compare(s, from) < 0)
-        continue;
+      if (end <= fromMs && s < fromMs) continue;
     } else {
       // Days: over once its last day is past.
-      if (Temporal.PlainDate.compare(Temporal.PlainDate.from(e.endLocal), today) <= 0) continue;
+      if (e.endLocal.slice(0, 10) <= today) continue;
     }
     events.push(e);
   }
@@ -403,10 +434,11 @@ export async function whatsOn(
 }
 
 /** Not yet on by `until`: a timed one by its instant, whole days by the last day before it. */
-function startsAfter(e: OnEvent, until: Temporal.Instant): boolean {
-  return e.startUtc === null
-    ? Temporal.PlainDate.compare(Temporal.PlainDate.from(e.startLocal), lastDayBefore(until)) > 0
-    : Temporal.Instant.compare(Temporal.Instant.from(e.startUtc), until) >= 0;
+function startsAfter(until: Temporal.Instant): (e: OnEvent) => boolean {
+  const lastDay = lastDayBefore(until).toString();
+  const ms = until.epochMilliseconds;
+  return (e) =>
+    e.startUtc === null ? e.startLocal.slice(0, 10) > lastDay : Date.parse(e.startUtc) >= ms;
 }
 
 /**
@@ -421,11 +453,12 @@ export async function savedAhead(
 ): Promise<OnEvent[]> {
   const end = Temporal.Instant.from(until);
   const from = end.toZonedDateTimeISO("UTC").toPlainDate().subtract({ days: 2 }).toString();
+  const at = instants();
   return (await savedFrom(storage, personId, from))
     .map((row) => rowSchema.parse(row))
     .filter((r) => readable({ startLocal: r.start_local, endLocal: r.end_local }))
-    .map((r) => onEvent(r, savedCalendar(r.url), [], null))
-    .filter((e) => startsAfter(e, end))
+    .map((r) => onEvent(r, savedCalendar(r.url), yoursOf([], at), null, at))
+    .filter(startsAfter(end))
     .sort((a, b) => order(a).localeCompare(order(b)));
 }
 
@@ -454,15 +487,14 @@ export async function whatsOnLater(
   const { first, before } = options;
   const window = [before, first] as const;
   const around = await aroundCalendars(storage, personId, options.around);
-  const [follows, going, told, toldOpen, saved, rowsOf, yours] = await Promise.all([
+  const [follows, going, told, toldOpen, saved, rowsOf, between] = await Promise.all([
     followsFor(storage, personId),
     goingAll(storage, personId),
     toldGoingTo(storage, personId),
     toldOpenEvents(storage, personId),
     savedRows(storage, personId, window),
     calendarRows(storage, personId, WHEN_COLUMNS, window, around),
-    // A day either side, as yours may be in another zone.
-    ownTimes(storage, personId, { from: dayFrom(first, -1), to: before }, now),
+    ownTimes(storage, personId, now),
   ]);
   const followed = new Set(follows.map((f) => f.calendarId));
   const rows = [
@@ -472,91 +504,35 @@ export async function whatsOnLater(
       .filter((t) => !followed.has(t.calendarId) && !around.has(t.calendarId))
       .map(toldRow),
   ];
-  const meets = meetsAny(yours);
-  const later = (row: unknown, isSaved: boolean): LaterOn[] => {
-    const r = whenSchema.parse(row);
-    const e = {
+  const at = instants();
+  const starting = [
+    ...rows.map((row) => ({ row: whenSchema.parse(row), isSaved: false })),
+    ...saved.map((row) => ({ row: whenSchema.parse(row), isSaved: true })),
+  ]
+    .map(({ row: r, isSaved }) => ({
+      key: followedKey({ calendarId: r.calendar_id, uid: r.uid }),
+      isSaved,
       allDay: r.all_day === 1,
       startLocal: r.start_local,
       endLocal: r.end_local,
       tzid: r.tzid,
+    }))
+    .filter((e) => {
+      const day = e.startLocal.slice(0, 10);
+      return readable(e) && day >= first && day < before;
+    });
+  // A day either side, as yours may be in another zone.
+  const yours = yoursOf(between(plusDays(first, -1), before), at);
+  return starting.map((e) => {
+    const mine = going.get(e.key);
+    const span = () => ({ from: at(e.startLocal, e.tzid), to: at(e.endLocal, e.tzid) });
+    return {
+      month: e.startLocal.slice(0, 7),
+      clashes: !(mine !== undefined && !mine.cancelled) && meets(e, span, yours),
+      saved: e.isSaved,
+      told: (told.get(e.key) ?? []).length > 0,
     };
-    const day = e.startLocal.slice(0, 10);
-    if (!readable(e) || day < first || day >= before) return [];
-    const key = followedKey({ calendarId: r.calendar_id, uid: r.uid });
-    const mine = going.get(key);
-    return [
-      {
-        month: day.slice(0, 7),
-        clashes: !(mine !== undefined && !mine.cancelled) && meets(e),
-        saved: isSaved,
-        told: (told.get(key) ?? []).length > 0,
-      },
-    ];
-  };
-  return [...rows.flatMap((r) => later(r, false)), ...saved.flatMap((r) => later(r, true))];
-}
-
-const dayFrom = (day: string, days: number) =>
-  Temporal.PlainDate.from(day).add({ days }).toString();
-
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-/** A wall clock, or a date's midnight, as a number, as if it were UTC's. */
-const wallMs = (local: string) => Date.parse(`${local.length === 10 ? `${local}T00:00` : local}Z`);
-
-/**
- * `instant` as milliseconds, for many times: a zone's offset costs the polyfill most of a
- * millisecond, so it is asked for once for each day of a zone, and used for the times of that day
- * when the next begins with the same one. A day its clocks change is worked out time by time.
- */
-function instants(): (local: string, zone: string | null) => number {
-  const offsets = new Map<string, number>();
-  const exact = (local: string, zone: string) => instant(local, zone).epochMilliseconds;
-  const offsetAt = (day: string, zone: string) => {
-    const key = `${zone} ${day}`;
-    const known = offsets.get(key);
-    if (known !== undefined) return known;
-    const offset = wallMs(day) - exact(day, zone);
-    offsets.set(key, offset);
-    return offset;
-  };
-  return (local, zone) => {
-    const wall = wallMs(local);
-    if (zone === null || zone === "UTC") return wall;
-    const day = local.slice(0, 10);
-    const next = new Date(wallMs(day) + DAY_MS).toISOString().slice(0, 10);
-    const offset = offsetAt(day, zone);
-    return offset === offsetAt(next, zone) ? wall - offset : exact(local, zone);
-  };
-}
-
-/** Whether a time overlaps any of yours, by the rules of `clashes`: a year of each is many pairs. */
-function meetsAny(yours: readonly OwnTime[]): (e: OwnTime) => boolean {
-  const at = instants();
-  // Whole days are the same days wherever you are; one with no length is still its day.
-  const days = (t: OwnTime) => {
-    const from = wallMs(t.startLocal.slice(0, 10));
-    return { from, to: Math.max(from + DAY_MS, wallMs(t.endLocal.slice(0, 10))) };
-  };
-  const whole = yours.filter((t) => t.allDay).map(days);
-  const timed = yours
-    .filter((t) => !t.allDay)
-    .map((t) => ({ from: at(t.startLocal, t.tzid), to: at(t.endLocal, t.tzid) }));
-  return (e) => {
-    if (e.allDay) {
-      const { from, to } = days(e);
-      return whole.some((b) => b.from < to && from < b.to);
-    }
-    const date = wallMs(e.startLocal.slice(0, 10));
-    if (whole.some((b) => b.from <= date && date < b.to)) return true;
-    if (timed.length === 0) return false;
-    const from = at(e.startLocal, e.tzid);
-    const to = at(e.endLocal, e.tzid);
-    return timed.some((b) =>
-      from === to ? b.from <= from && from < b.to : b.from < to && from < b.to,
-    );
-  };
+  });
 }
 
 /** A told event (rc70 T3b) as a followed event's row: the teller's copy, under its key. */
@@ -615,12 +591,13 @@ export async function followedEvent(
   uid: string,
   now: string,
 ): Promise<(OnEvent & { readonly cancelled: boolean }) | null> {
+  const at = instants();
   if (calendarId === SAVED) {
     const saved = await savedRow(storage, personId, uid);
     if (saved !== null) {
       const r = rowSchema.parse(saved);
-      const busy = await busyNear(storage, personId, r, now);
-      return { ...onEvent(r, savedCalendar(r.url), busy, null), cancelled: false };
+      const yours = await yoursNear(storage, personId, r, now, at);
+      return { ...onEvent(r, savedCalendar(r.url), yours, null, at), cancelled: false };
     }
   }
   const calendars = await calendarsOf(storage, personId);
@@ -636,13 +613,13 @@ export async function followedEvent(
     const t = (await toldOpenEvents(storage, personId)).find((x) => x.key === key);
     if (t === undefined) return null;
     const r = rowSchema.parse(toldRow(t));
-    const [busy, going, told] = await Promise.all([
-      busyNear(storage, personId, r, now),
+    const [yours, going, told] = await Promise.all([
+      yoursNear(storage, personId, r, now, at),
       goingTo(storage, personId, { calendarId, uid }),
       toldNames(storage, personId),
     ]);
     return {
-      ...onEvent(r, toldCalendar(t), busy, going),
+      ...onEvent(r, toldCalendar(t), yours, going, at),
       toldGoing: told.get(key) ?? [],
       toldOnly: true,
       aroundHere: false,
@@ -659,13 +636,13 @@ export async function followedEvent(
   );
   if (row === undefined) return null;
   const r = rowSchema.extend({ status: z.enum(["confirmed", "cancelled"]) }).parse(row);
-  const [busy, going, told] = await Promise.all([
-    busyNear(storage, personId, r, now),
+  const [yours, going, told] = await Promise.all([
+    yoursNear(storage, personId, r, now, at),
     goingTo(storage, personId, { calendarId, uid }),
     toldNames(storage, personId),
   ]);
   return {
-    ...onEvent(r, calendar, busy, going),
+    ...onEvent(r, calendar, yours, going, at),
     toldGoing: told.get(followedKey({ calendarId, uid })) ?? [],
     aroundHere: listed !== null,
     cancelled: r.status === "cancelled",
