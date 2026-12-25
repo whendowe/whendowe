@@ -290,9 +290,9 @@ async function syncNow() {
   await see("Sync now", { scroll: true });
 }
 
-/** Start the app, and see that it stays up. */
-async function open() {
-  phone(`am start -W -n ${APP}/.MainActivity`);
+/** Start the app with an intent, its plain one or another app's, and see that it stays up. */
+async function start(intent = "") {
+  phone(`am start -W -n ${APP}/.MainActivity ${intent}`);
   running = true;
   // One that dies at the start does so within a moment, and Android goes back home.
   for (let i = 0; i < 5; i += 1) {
@@ -300,6 +300,10 @@ async function open() {
     mustLive();
   }
 }
+const open = () => start();
+/** What another app's share menu does with a text. */
+const share = (text) =>
+  start(`-a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT '${text}'`);
 function close() {
   running = false;
   phone(`am force-stop ${APP}`);
@@ -470,6 +474,56 @@ try {
     await syncNow();
     await see("Theatre from another app", { scroll: true });
     screenshot("settings-synced");
+
+    // --- a link shared from another app opens the save form, and saves nothing by itself ---
+    const targets = phone(
+      "cmd package query-activities --brief -a android.intent.action.SEND -t text/plain",
+    );
+    must(targets.includes(APP), "the app is in the share menu");
+    const savedBefore = website("saved");
+    await share("Winter concert https://example.org/winter?a=1&b=2");
+    await onPage("heading", "Save to What's on", { seconds: 90 });
+    await onPage("field", "Title", { value: "Winter concert" });
+    screenshot("shared-link");
+    await onPage("field", "Link", { value: "https://example.org/winter?a=1&b=2" });
+    close();
+    await share("https://example.org/spring");
+    await onPage("heading", "Save to What's on", { seconds: 120 });
+    await onPage("field", "Link", { value: "https://example.org/spring" });
+    screenshot("shared-link-cold");
+    must(website("saved") === savedBefore, "sharing alone saves nothing");
+
+    // --- shared while signed out: the form opens once somebody is signed in, and only once ---
+    website("sign-out");
+    close();
+    await share("Autumn concert https://example.org/autumn");
+    await onPage("heading", "Sign in to save this", { seconds: 120 });
+    screenshot("shared-signed-out");
+    const signIn = execFileSync(
+      "node",
+      [...node, "deploy/node/cli.ts", "sign-in-link", "ada@example.org"],
+      { env, encoding: "utf8" },
+    );
+    await tap("App settings", { seconds: 60 });
+    await tap("Change", { scroll: true });
+    await tap("the address field", { match: isKind("android.widget.EditText") });
+    phone("input keycombination 113 29");
+    phone(`input text '${/https?:\/\/\S+/.exec(signIn)?.[0]}'`);
+    phone("input keyevent KEYCODE_ENTER");
+    await tapOnPage("button", "Continue", { seconds: 90 });
+    await onPage("heading", "Save to What's on", { seconds: 90 });
+    await onPage("field", "Title", { value: "Autumn concert" });
+    await onPage("field", "Link", { value: "https://example.org/autumn" });
+    screenshot("shared-after-signing-in");
+    close();
+    await open();
+    await onPage("heading", "Your events", { seconds: 90 });
+    // It would be opened as soon as this page had loaded, for somebody signed in.
+    await sleep(5000);
+    await onPage("heading", "Your events");
+    must((await pageNow()).path === "/", "it is not opened a second time");
+    must(website("saved") === savedBefore, "and nothing was saved");
+    await tap("App settings", { seconds: 60 });
   }
   const still = withApi ? "Theatre from another app" : "Concert from another app";
 
