@@ -293,26 +293,35 @@ try {
     const without = eventsIn(calendar._id);
     must(count(without, "title=Choir") === 2, "a date deleted on the phone doesn't come back");
 
-    // --- disconnected on the website, and connected again ---
+    // --- disconnected, gone to meanwhile, and connected again: one entry still ---
+    insertEvent({ ...added, title: ["s", "Cinema from another app"], description: ["s", ""] });
+    await syncNow();
+    const before = eventsIn(calendar._id);
+    must(JSON.parse(website("saved")).length === 1, "what is added later is saved as well");
     website("disconnect");
     await tap("Sync now", { scroll: true });
     await see("Connect again", { scroll: true });
     screenshot("connect-again");
-    must(eventsIn(calendar._id) === without, "disconnecting removes nothing");
+    must(eventsIn(calendar._id) === before, "disconnecting removes nothing");
+    website("go");
     await tap("Connect again", { scroll: true });
     await see("Connect this phone?", { seconds: 90 });
     await tap("Connect", { scroll: true });
     await see(/^Last synced/, { seconds: 90, scroll: true });
     await syncNow();
-    must(eventsIn(calendar._id) === without, "nor does connecting again, to the same account");
+    const again = eventsIn(calendar._id);
+    console.log(again);
+    must(count(again, "title=Cinema from another app") === 1, "gone to meanwhile: one entry");
+    must(count(again, "title=") === count(before, "title="), "and nothing else has changed");
+    must(JSON.parse(website("saved")).length === 0, "and nothing was saved a second time");
 
     // --- for the steps below: something another app added, and still there ---
-    insertEvent({ ...added, title: ["s", "Cinema from another app"], description: ["s", ""] });
+    insertEvent({ ...added, title: ["s", "Theatre from another app"], description: ["s", ""] });
     await syncNow();
-    await see("Cinema from another app", { scroll: true });
+    await see("Theatre from another app", { scroll: true });
     screenshot("settings-synced");
   }
-  const still = withApi ? "Cinema from another app" : "Concert from another app";
+  const still = withApi ? "Theatre from another app" : "Concert from another app";
 
   // --- back, and a restart ---
   phone("input keyevent KEYCODE_BACK");
