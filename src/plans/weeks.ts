@@ -352,10 +352,14 @@ export type Block =
   | { readonly kind: "week"; readonly row: WeekRow }
   | {
       readonly kind: "fold";
+      /** None when the stretch is longer than MAX_FOLDED: options may be centuries apart. */
       readonly rows: readonly WeekRow[];
       readonly label: string;
       readonly summary: string;
     };
+
+/** Most weeks one fold draws. */
+const MAX_FOLDED = 53;
 
 const ORDER: Record<ItemKind, number> = { agreed: 0, plan: 1, ghost: 2 };
 
@@ -532,7 +536,7 @@ export function weekBlocks(
     ];
     blocks.push({
       kind: "fold",
-      rows: run.map((x) => weekRow(x, model, opts)),
+      rows: run.length > MAX_FOLDED ? [] : run.map((x) => weekRow(x, model, opts)),
       label: `${run.length > 1 ? `Weeks ${isoWeek(a)}–${isoWeek(z)}` : `Week ${isoWeek(a)}`} · ${shortDay(a)} – ${shortDay(addDays(z, 6))}`,
       summary: titles.length > 0 ? `agreed: ${titles.join(", ")}` : "nothing planned",
     });

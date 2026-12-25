@@ -471,9 +471,11 @@ export function weeksHtml(
   return html`<div class="weeks${opts.editing ? " editing" : ""}">${blocks.map((b) =>
     b.kind === "week"
       ? weekHtml(b.row, links, opts.compareLetter, opts.selColour, opts.hue)
-      : html`<details class="fold"><summary><span><strong>${b.label}</strong></span><span class="muted">${b.summary} ▸</span></summary>${b.rows.map(
-          (r) => weekHtml(r, links, opts.compareLetter, opts.selColour, opts.hue),
-        )}</details>`,
+      : html`<details class="fold"><summary><span><strong>${b.label}</strong></span><span class="muted">${b.summary} ▸</span></summary>${
+          b.rows.length === 0
+            ? html`<p class="hint">Too many weeks to show here.</p>`
+            : b.rows.map((r) => weekHtml(r, links, opts.compareLetter, opts.selColour, opts.hue))
+        }</details>`,
   )}</div>`;
 }
 
