@@ -17,7 +17,13 @@ import {
   stopFollowing,
 } from "../../src/following/follow.js";
 import { cancelledBy, followSource, go, goingTo } from "../../src/following/going.js";
-import { followedEvent, type OnEvent, whatsOn } from "../../src/following/whats-on.js";
+import { saveEvent } from "../../src/following/saved.js";
+import {
+  followedEvent,
+  type OnEvent,
+  whatsOn,
+  whatsOnLater,
+} from "../../src/following/whats-on.js";
 import { createGroup, findGroupForMember } from "../../src/people/group.js";
 import { acceptInvite, createInvite } from "../../src/people/invite.js";
 import { findOrCreatePerson } from "../../src/people/person.js";
@@ -217,6 +223,79 @@ export function runWhatsOnContract(makePort: () => Promise<StoragePort>): void {
       const ann = await whatsOn(port, s.ann, T0);
       expect(ann.filter((e) => e.clashes).map((e) => e.uid)).toEqual(["social", "class", "dec5"]);
       expect((await whatsOn(port, s.bob, T0)).some((e) => e.clashes)).toBe(false);
+    });
+
+    it("counts what starts in the months after the days (rc76), what clashes or is saved among it", async () => {
+      const port = await makePort();
+      const s = await school(
+        port,
+        "later",
+        CAL(
+          ev("before", "20270131T180000Z", "20270131T200000Z"),
+          // 00:30 in Prague on 1 February is January in UTC: its own day is what counts.
+          ev("first", "20270131T233000Z", "20270201T010000Z"),
+          ev("class", "20270311T180000Z", "20270311T190000Z"),
+          ev("touching", "20270311T190000Z", "20270311T200000Z"),
+          ev("gone", "20270312T180000Z", "20270312T190000Z", ["STATUS:CANCELLED"]),
+          date("weeks", "20270401", "20270601"),
+          ev("last", "20271031T180000Z", "20271031T190000Z"),
+          ev("after", "20271101T180000Z", "20271101T190000Z"),
+        ),
+      );
+      const make = (startLocal: string, endLocal: string, tzid: string | null) =>
+        createEvent(port, {
+          creatorId: s.ann,
+          group: null,
+          fields: {
+            title: "Mine",
+            description: null,
+            location: null,
+            allDay: tzid === null,
+            startLocal,
+            endLocal,
+            tzid,
+          },
+          now: T0,
+        });
+      await make("2027-03-11T13:30", "2027-03-11T14:00", "America/New_York"); // 18:30–19:00 UTC
+      await make("2027-05-20", "2027-05-21", null); // in the last weeks of the long one
+      const saved = {
+        title: "Gig",
+        description: null,
+        location: null,
+        url: "https://venue.example/gig",
+        allDay: false,
+        startLocal: "2027-03-20T19:00",
+        endLocal: "2027-03-20T22:00",
+        tzid: "Europe/Prague",
+      };
+      await saveEvent(port, { personId: s.ann, event: saved, now: T0 });
+      const reach = { around: false, first: "2027-02-01", before: "2027-11-01" };
+      const seen = async (personId: string) =>
+        (await whatsOnLater(port, personId, T0, reach))
+          .map((l) => `${l.month}${l.clashes ? " clashes" : ""}${l.saved ? " saved" : ""}`)
+          .sort();
+      expect(await seen(s.ann)).toEqual([
+        "2027-02",
+        "2027-03",
+        "2027-03 clashes",
+        "2027-03 saved",
+        "2027-04 clashes",
+        "2027-10",
+      ]);
+      // Bob follows it through the group, and has nothing of his own; Carl follows nothing.
+      expect(await seen(s.bob)).toEqual(["2027-02", "2027-03", "2027-03", "2027-04", "2027-10"]);
+      expect(await seen(s.carl)).toEqual([]);
+      // The days, as whatsOn lists them, clash by the same rule.
+      const april = { since: "2027-04-01T00:00:00Z", until: "2027-05-01T00:00:00Z" };
+      const listed = await whatsOn(port, s.ann, T0, april);
+      expect(listed.map((e) => [e.uid, e.clashes])).toEqual([["weeks", true]]);
+      // Ann goes to the class, over her own: it doesn't clash with itself, nor count as one.
+      const event = await followedEvent(port, s.ann, s.calendarId, "class", T0);
+      if (event === null) throw new Error("class");
+      await go(port, { personId: s.ann, event, now: T0 });
+      expect(await seen(s.ann)).toContain("2027-04 clashes");
+      expect(await seen(s.ann)).not.toContain("2027-03 clashes");
     });
 
     it("keeps to the two weeks by instant, all-day ones by day, and orders a day by instant", async () => {
