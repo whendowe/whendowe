@@ -13,6 +13,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { WebView, type WebViewNavigation } from "react-native-webview";
 import { placeOf, shortAddress } from "../address";
+import { LOOK } from "../share-waiting";
 import { useColors } from "../theme";
 import { Button, Line, Screen, Title } from "./ui";
 
@@ -29,6 +30,8 @@ export function Pages({
   visit,
   covered,
   takeLink,
+  looking,
+  onLook,
   onSettings,
   onAddress,
 }: {
@@ -37,6 +40,9 @@ export function Pages({
   readonly visit: { readonly url: string };
   /** The app's own link, which a page answers with: true when it was one, and was taken. */
   readonly takeLink: (link: string) => boolean;
+  /** While it is something, each page that loads, and the one there now, is looked at (LOOK). */
+  readonly looking: object | null;
+  readonly onLook: (message: string) => void;
   /** The settings are over the pages, which stay as they were beneath. */
   readonly covered: boolean;
   readonly onSettings: () => void;
@@ -48,6 +54,10 @@ export function Pages({
   const [canGoBack, setCanGoBack] = useState(false);
   // A new key is a new WebView, for when Android has stopped the one there was to save memory.
   const [run, setRun] = useState(0);
+
+  useEffect(() => {
+    if (looking !== null) web.current?.injectJavaScript(LOOK);
+  }, [looking]);
 
   useEffect(() => {
     if (covered || !canGoBack) return;
@@ -103,6 +113,11 @@ export function Pages({
         onNavigationStateChange={moved}
         // Where Android wasn't stopped in time, it says it can't open the app's link: the same link.
         onError={({ nativeEvent }) => void takeLink(nativeEvent.url)}
+        // The only thing a page can say to the app: what LOOK read off it.
+        onMessage={({ nativeEvent }) => onLook(nativeEvent.data)}
+        onLoadEnd={() => {
+          if (looking !== null) web.current?.injectJavaScript(LOOK);
+        }}
         // A link meant for a new tab opens like any other, rather than in a window nobody sees.
         setSupportMultipleWindows={false}
         thirdPartyCookiesEnabled={false}

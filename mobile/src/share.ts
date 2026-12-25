@@ -7,7 +7,7 @@ import { cut } from "./sync/convert";
 // only fill in the instance's save form, which the person reads and sends or doesn't. Pure.
 
 /** GET /save's address and its query (src/web/routes/save.ts). */
-const SAVE_PATH = "/save";
+export const SAVE_PATH = "/save";
 /** More than any title and link: what is after it is not looked at. */
 const MOST = 10_000;
 
