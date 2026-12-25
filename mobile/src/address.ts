@@ -3,7 +3,12 @@
 // The instance's address, and which links belong to it. No React Native here.
 
 export type Address =
-  | { readonly ok: true; readonly origin: string }
+  | {
+      readonly ok: true;
+      readonly origin: string;
+      /** The page of it that was given, from the first /: a sign-in link opens signed in. */
+      readonly page: string;
+    }
   | { readonly ok: false; readonly why: "empty" | "not-an-address" | "not-https" };
 
 /**
@@ -25,7 +30,8 @@ export function parseAddress(typed: string, allowHttp: boolean): Address {
   if (url.protocol !== "https:" && url.protocol !== "http:")
     return { ok: false, why: "not-an-address" };
   if (url.protocol === "http:" && !allowHttp) return { ok: false, why: "not-https" };
-  return { ok: true, origin: `${url.protocol}//${url.host}` };
+  const page = `${url.pathname || "/"}${url.search}${url.hash}`;
+  return { ok: true, origin: `${url.protocol}//${url.host}`, page };
 }
 
 /** Kinds of link another app may open. Never javascript:, file:, content: or intent:. */

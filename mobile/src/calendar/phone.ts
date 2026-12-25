@@ -4,14 +4,16 @@ import {
   createCalendar,
   EntityTypes,
   ExpoCalendar,
+  ExpoCalendarEvent,
   getCalendarPermissions,
   requestCalendarPermissions,
 } from "expo-calendar";
-import { type Entry, entriesOf } from "./entries";
+import type { Details, PhoneEntry } from "../sync/convert";
+import { entriesOf, entryOf } from "./entries";
 
 // The WhenDoWe calendar on the phone (DESIGN §10 rc74), and the only file that touches the
 // phone's calendars. Android's permission covers every calendar there; the rule is that the app
-// reads and writes only the one it made, found by the id it kept. So expo-calendar's functions
+// reads and writes only the one it made, found by the id it kept, and an event only when it is in it. So expo-calendar's functions
 // that take in more than one calendar (`listEvents`, which with no ids lists them all, and
 // `getCalendars`) are never imported: tests/unit/phone.test.ts holds this file to that.
 
@@ -56,23 +58,47 @@ export async function makeCalendar(maker: Maker): Promise<string> {
   return made.id;
 }
 
-/** The calendar of that id, if it is there and is the one this app made: Android reuses ids. */
-async function own(id: string, maker: Maker): Promise<ExpoCalendar | null> {
-  let found: ExpoCalendar;
+/**
+ * What is there under an id, or null. expo-calendar 58 answers null for one that isn't there, and
+ * trips over it with a TypeError. Anything else is something that can't be read now, which is not
+ * something that is gone.
+ */
+async function found<T>(get: () => Promise<T>): Promise<T | null> {
   try {
-    found = await ExpoCalendar.get(id);
+    return await get();
   } catch (error) {
-    // expo-calendar 58 answers null for an id that isn't there, and trips over it with a
-    // TypeError. Anything else is a calendar that can't be read now, which is not one that is gone.
     if (error instanceof TypeError) return null;
     throw error;
   }
-  const ours =
-    found.name === maker.id &&
-    found.source.isLocalAccount === true &&
-    found.source.name === maker.name;
-  return ours ? found : null;
 }
+
+/** The calendar of that id, if it is there and is the one this app made: Android reuses ids. */
+async function own(id: string, maker: Maker): Promise<ExpoCalendar | null> {
+  const calendar = await found(() => ExpoCalendar.get(id));
+  if (calendar === null) return null;
+  const { name, source } = calendar;
+  const ours = name === maker.id && source.isLocalAccount === true && source.name === maker.name;
+  return ours ? calendar : null;
+}
+
+/** An event of that calendar, by its id; null for one that isn't there, or is in another. */
+async function eventIn(calendar: string, id: string): Promise<ExpoCalendarEvent | null> {
+  const event = await found(() => ExpoCalendarEvent.get(id));
+  return event === null || event.calendarId !== calendar ? null : event;
+}
+
+/** Its properties are Android's to give one by one: read into a plain object. */
+const plain = (e: ExpoCalendarEvent) => ({
+  id: e.id,
+  title: e.title,
+  location: e.location,
+  notes: e.notes,
+  startDate: e.startDate,
+  endDate: e.endDate,
+  allDay: e.allDay,
+  timeZone: e.timeZone,
+  recurrenceRule: e.recurrenceRule,
+});
 
 const YEAR_MS = 365 * 86_400_000;
 
@@ -80,10 +106,18 @@ export type Look =
   | { readonly kind: "gone" }
   /** Unticked in a calendar app. Android then lists nothing in it, which doesn't mean it's empty. */
   | { readonly kind: "hidden" }
-  | { readonly kind: "there"; readonly entries: readonly Entry[] };
+  | { readonly kind: "there"; readonly entries: readonly PhoneEntry[] };
 
-/** What is in it, from a year back to five years ahead. */
-export async function look(id: string, maker: Maker, now: Date): Promise<Look> {
+/**
+ * What is in it: from a year back to five years ahead, and those of `remembered` that are there
+ * outside of that.
+ */
+export async function look(
+  id: string,
+  maker: Maker,
+  now: Date,
+  remembered: readonly string[] = [],
+): Promise<Look> {
   const calendar = await own(id, maker);
   if (calendar === null) return { kind: "gone" };
   if (calendar.isVisible === false) return { kind: "hidden" };
@@ -91,18 +125,55 @@ export async function look(id: string, maker: Maker, now: Date): Promise<Look> {
     new Date(now.getTime() - YEAR_MS),
     new Date(now.getTime() + 5 * YEAR_MS),
   );
-  const entries = entriesOf(
-    listed.map((e) => ({
-      id: e.id,
-      title: e.title,
-      location: e.location,
-      notes: e.notes,
-      startDate: e.startDate,
-      endDate: e.endDate,
-      allDay: e.allDay,
-    })),
-  );
+  const entries: PhoneEntry[] = [];
+  for (const entry of entriesOf(listed.map(plain))) {
+    // Of one that repeats, the list has the dates in those years: its own start is its first.
+    const first = entry.repeats ? await eventIn(id, entry.id) : null;
+    if (first === null) entries.push(entry);
+    else {
+      const { start } = entryOf(plain(first));
+      entries.push({ ...entry, start, end: start + entry.end - entry.start });
+    }
+  }
+  const seen = new Set(entries.map((e) => e.id));
+  for (const one of remembered) {
+    if (seen.has(one)) continue;
+    const event = await eventIn(id, one);
+    if (event !== null) entries.push(entryOf(plain(event)));
+  }
+  // Hidden while it was being read: the list may be short, and must not be taken for whole.
+  if ((await own(id, maker))?.isVisible !== true) return { kind: "hidden" };
   return { kind: "there", entries };
+}
+
+const fields = (d: Details) => ({
+  title: d.title,
+  location: d.place,
+  notes: d.notes,
+  startDate: new Date(d.start),
+  endDate: new Date(d.end),
+  allDay: d.allDay,
+  // Android wants UTC for all day; without a zone it would take the phone's.
+  timeZone: d.allDay ? "UTC" : (d.zone ?? "UTC"),
+});
+
+/** Android's id for the entry made. */
+export async function makeEntry(id: string, maker: Maker, details: Details): Promise<string> {
+  const calendar = await own(id, maker);
+  if (calendar === null) throw new Error("the calendar is gone");
+  const made = fields(details);
+  const event = await calendar.createEvent({ ...made, endTimeZone: made.timeZone });
+  return event.id;
+}
+
+export async function changeEntry(id: string, entry: string, details: Details): Promise<void> {
+  const event = await eventIn(id, entry);
+  if (event === null) throw new Error("the entry is gone");
+  await event.update(fields(details));
+}
+
+export async function removeEntry(id: string, entry: string): Promise<void> {
+  await (await eventIn(id, entry))?.delete();
 }
 
 /** Remove it with everything in it. Nothing to do when it is gone already. */
