@@ -101,10 +101,19 @@ export function zonePlace(tzid: string): string {
   return (tzid.split("/").at(-1) ?? tzid).replaceAll("_", " ");
 }
 
-const instant = (local: string, tzid: string) =>
-  Temporal.PlainDateTime.from(local)
-    .toZonedDateTime(tzid)
-    .toString({ smallestUnit: "minute", timeZoneName: "never" });
+/**
+ * Null for a time no clock can show, as one stored before events/range.ts refused such years: its
+ * page still opens, so that it can be corrected, and the time stands as it is written.
+ */
+function instant(local: string, tzid: string): string | null {
+  try {
+    return Temporal.PlainDateTime.from(local)
+      .toZonedDateTime(tzid)
+      .toString({ smallestUnit: "minute", timeZoneName: "never" });
+  } catch {
+    return null;
+  }
+}
 
 /**
  * When, as whenText writes it, with its instants for the script. `named`: the page's times are
@@ -112,13 +121,17 @@ const instant = (local: string, tzid: string) =>
  */
 export function whenTime(e: Zoned, named = false): Html | string {
   if (e.allDay || e.tzid === null) return whenText(e);
-  return html`<time datetime="${instant(e.startLocal, e.tzid)}" data-until="${instant(e.endLocal, e.tzid)}">${whenText(e)}</time>${named ? ` (${zonePlace(e.tzid)} time)` : ""}`;
+  const start = instant(e.startLocal, e.tzid);
+  const end = instant(e.endLocal, e.tzid);
+  if (start === null || end === null) return whenText(e);
+  return html`<time datetime="${start}" data-until="${end}">${whenText(e)}</time>${named ? ` (${zonePlace(e.tzid)} time)` : ""}`;
 }
 
 /** Its start alone, where there is room for no more: it counts for the line, and stays as it is. */
 export function startTime(e: Zoned): Html | string {
   if (e.allDay || e.tzid === null) return "";
   const at = instant(e.startLocal, e.tzid);
+  if (at === null) return e.startLocal.slice(11, 16);
   return html`<time datetime="${at}" data-until="${at}" data-start-only>${e.startLocal.slice(11, 16)}</time>`;
 }
 
