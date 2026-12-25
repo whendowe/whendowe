@@ -121,7 +121,7 @@ ${
     : html`<p>What you sent may not have been saved. Look before you send it again.</p>
 <p><a href="/">Go to the start page</a></p>`
 }
-<p class="muted">If it keeps happening, tell whoever runs this WhenDoWe. This code helps them find it: <strong>${code}</strong></p>`,
+<p class="muted">If it keeps happening, tell whoever runs this WhenDoWe. This code helps them find it: <span style="white-space:nowrap"><strong>${code}</strong></span></p>`,
         viewerIfKnown(c),
       ),
       500,
