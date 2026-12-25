@@ -114,10 +114,15 @@ it("draws a calendar day's dots from the rows left: up to three, and how many mo
 
 it("keeps a settings link in the view shown (rc72)", () => {
   const asked = "/?show=on&known=1&view=calendar&m=2026-12&day=2026-12-30";
-  expect(api.inView(asked, true)).toBe(asked);
-  expect(api.inView(asked, false)).toBe("/?show=on&known=1");
-  expect(api.inView("/?show=on", true)).toBe("/?show=on&view=calendar");
-  expect(api.inView("/?show=on", false)).toBe("/?show=on");
+  expect(api.inView(asked, "calendar")).toBe(asked);
+  expect(api.inView(asked, "list")).toBe("/?show=on&known=1");
+  expect(api.inView("/?show=on", "calendar")).toBe("/?show=on&view=calendar");
+  expect(api.inView("/?show=on", "list")).toBe("/?show=on");
+  // rc76: the year is one too, from any of the others and to them.
+  expect(api.inView(asked, "year")).toBe("/?show=on&known=1&view=year");
+  expect(api.inView("/?show=on&view=year", "year")).toBe("/?show=on&view=year");
+  expect(api.inView("/?show=on&view=year", "calendar")).toBe("/?show=on&view=calendar");
+  expect(api.inView("/?show=on&clashes=1&view=year", "list")).toBe("/?show=on&clashes=1");
 });
 
 it("counts like the server", () => {
