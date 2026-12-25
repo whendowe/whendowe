@@ -444,9 +444,9 @@ async function whatsOnList(deps: HomeDeps, me: SignedIn, view: HomeView): Promis
     ? html`<p class="around"><a href="${WHATS_ON_VIEW}${clashes}${known}${keep}">Hide what's around here</a> <span class="muted">· from <a href="${DIRECTORY_PATH}">the instance's directory</a></span></p>`
     : html`<p class="around"><a href="${WHATS_ON_VIEW}${clashes}${known}&amp;around=1${keep}">Show what's around here</a> <span class="muted">· public calendars this instance lists, that you don't follow</span></p>`;
   if (all.length === 0)
-    return html`${ahead.length === 0 ? "" : html`${FOLLOW_STYLE}${STYLE}`}${head(me, "on")}${intro}${noscript}${around}<p class="muted">Nothing on from now to ${reach} from the calendars you follow${saved ? " or the events you saved" : ""}${view.around ? " or around here" : ""}.</p>${aheadPart(ahead, now, ctx)}${add}`;
+    return html`${ahead.length === 0 ? "" : FOLLOW_STYLE}${STYLE}${head(me, "on")}${intro}${noscript}${around}<p class="muted">Nothing on from now to ${reach} from the calendars you follow${saved ? " or the events you saved" : ""}${view.around ? " or around here" : ""}.</p>${aheadPart(ahead, now, ctx)}${add}`;
   if (base.length === 0)
-    return html`${head(me, "on")}${intro}${people}${around}<p class="muted">Nobody whose answer you may read is going to anything from now to ${reach}.</p>${add}`;
+    return html`${STYLE}${head(me, "on")}${intro}${people}${around}<p class="muted">Nobody whose answer you may read is going to anything from now to ${reach}.</p>${add}`;
   const range = busyRange(now, until);
   // rc72: the list, or the same rows as a calendar, under the same settings.
   const here = `${WHATS_ON_VIEW}${clashes}${known}${view.around ? "&around=1" : ""}`;
