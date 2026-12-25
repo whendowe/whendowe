@@ -62,6 +62,19 @@ export function placeOf(link: string, origin: string): "here" | "outside" | "now
   return OUTSIDE.has(url.protocol) ? "outside" : "nowhere";
 }
 
+/**
+ * How to have the web view open a page. It does nothing when told to open the page it is on, though
+ * somebody may have signed in since; nor when told the same address as the last time, though the
+ * person has gone elsewhere since.
+ */
+export function wayTo(
+  page: string,
+  { at, given }: { readonly at: string | null; readonly given: string },
+): "tell" | "reload" | "go" {
+  if (page === at) return "reload";
+  return page === given ? "go" : "tell";
+}
+
 /** The address without its scheme, as people say it; http is shown, so that it is noticed. */
 export function shortAddress(origin: string): string {
   return origin.replace(/^https:\/\//, "");
