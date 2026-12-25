@@ -4371,6 +4371,16 @@ CREATE TABLE app_sign_in (             -- Continue in the app: a code waiting to
 - `org.whendowe.app`; test builds are `org.whendowe.app.dev`, so both fit on one phone.
 - **Signing.** Builds from CI are signed with a throwaway key that is not a secret. The real key is made
   by the owner, never by an agent, before anyone else installs the app, and is kept outside the repo.
+- **Test builds update by themselves** (owner, 2026-12-25: not "getting a new apk every time we fix
+  something"). When `mobile/` changes on `main` and its checks pass, on the emulated phone too, the
+  build is published as a pre-release on GitHub, tagged `app-test-…`. Obtainium, or anything that
+  follows GitHub's releases, finds it there. The app itself never looks for updates or installs any.
+  - They are signed with **a test key of their own**, neither the public one nor the real one, as whoever
+    has the key can make an update a phone accepts. The owner makes it with a script, which puts it in
+    a GitHub environment that only `main` can use, and keeps a copy: without it, the next build needs
+    the app installed anew.
+  - A job of its own signs the finished APK, and runs none of the app's or its packages' code. Without
+    the key it publishes nothing.
 - **Checks:** a workflow of its own, run when `mobile/` or the contract changes: types, unit and property
   tests, the build, and a run on an emulated phone against a real instance started beside it.
 - **On an iPhone**, later: the same code, less the parts Android alone has.
