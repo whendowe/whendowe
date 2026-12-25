@@ -480,7 +480,7 @@ const savedLine = (r: OnRow, now: string) =>
  * What's on's months after its days (rc76): one line each with how much is on, a link to that
  * month under the same settings, and what you saved in it listed under the line. After the
  * year, what you saved is folded. Out of the page's script's way, which counts and hides only
- * the days it asks Google about.
+ * the days it asks Google about. Null with nothing in any of them.
  */
 function monthLines(input: {
   readonly later: readonly LaterOn[];
@@ -490,7 +490,7 @@ function monthLines(input: {
   readonly google: boolean;
   readonly now: string;
   readonly ctx: RowContext;
-}): Html {
+}): Html | null {
   const { now, ctx } = input;
   const counts = new Map<string, number>();
   for (const l of input.later) counts.set(l.month, (counts.get(l.month) ?? 0) + 1);
@@ -507,6 +507,7 @@ function monthLines(input: {
           : html`<ul class="one">${rows.map((r) => row(r, inMonthOf(ctx, month)))}</ul>`
       }`;
     });
+  if (lines.length === 0 && after.length === 0) return null;
   return html`${lines}${
     lines.length === 0 || !input.google
       ? ""
@@ -692,7 +693,7 @@ ${around}
     settings,
     at,
   })}</div></div>${
-    month === null
+    month === null && lines !== null
       ? html`<div data-view="list"${seen === "list" ? "" : " hidden"}>${lines}</div>`
       : ""
   }</div>${add}${whatsOnBusyAssets()}${viewAssets()}`;
