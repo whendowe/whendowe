@@ -532,7 +532,7 @@ it("no page promises an email: the new-event and poll forms, and a yes that agre
       : "Creating it emails nobody: from its page you can email everyone a link to answer, with no account.";
     expect(await text(h, `${EVENTS_PATH}/new`, mara)).toContain(lead);
     expect(await text(h, "/polls/new", mara)).toContain(
-      `they answer from ${lead}, no account needed`,
+      `they answer from ${noMail ? "a link you copy for them" : "an emailed link"}, no account needed`,
     );
 
     // Two people: Mara's yes is in, so Ann's would agree it. Her page and her link say so.
