@@ -5,6 +5,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { alone } from "./calendar/syncer";
 import { useCalendar } from "./calendar/use-calendar";
 import { forgetKey, getKept, keep, onKept } from "./keep";
+import { mustConnect } from "./kept";
 import { AddressScreen } from "./screens/AddressScreen";
 import { Pages } from "./screens/Pages";
 import { SettingsScreen } from "./screens/SettingsScreen";
@@ -90,6 +91,7 @@ function Screens() {
             script={signingIn.script}
             onSignIn={signingIn.ask}
             covered={over !== null}
+            onConnect={mustConnect(kept) ? () => void connecting.connect() : null}
             onSettings={() => {
               calendar.refresh();
               setOver("settings");

@@ -41,6 +41,16 @@ export function SettingsScreen({
     return () => back.remove();
   }, [onClose]);
 
+  const connected = connection !== null && !connection.ended;
+  const account = calendar.state.kind !== "off" && (
+    <ConnectionPart
+      calendar={calendar}
+      connection={connection}
+      syncedAt={syncedAt}
+      connecting={connecting}
+      onConnect={onConnect}
+    />
+  );
   return (
     <View style={[StyleSheet.absoluteFill, { backgroundColor: c.paper }]}>
       <Screen>
@@ -52,16 +62,10 @@ export function SettingsScreen({
         <Button label="Change" onPress={onAddress} />
 
         <Heading>Calendar on this phone</Heading>
-        <CalendarPart calendar={calendar} />
-        {calendar.state.kind !== "off" && (
-          <ConnectionPart
-            calendar={calendar}
-            connection={connection}
-            syncedAt={syncedAt}
-            connecting={connecting}
-            onConnect={onConnect}
-          />
-        )}
+        {/* First while there is none: until then nothing in the calendar is saved. */}
+        {!connected && account}
+        <CalendarPart calendar={calendar} connected={connected} />
+        {connected && account}
 
         <Heading>About</Heading>
         <Line tone="muted">{`Version ${VERSION}`}</Line>
@@ -70,7 +74,13 @@ export function SettingsScreen({
   );
 }
 
-function CalendarPart({ calendar }: { readonly calendar: PhoneCalendar }) {
+function CalendarPart({
+  calendar,
+  connected,
+}: {
+  readonly calendar: PhoneCalendar;
+  readonly connected: boolean;
+}) {
   const { state, busy } = calendar;
   if (state.kind === "off")
     return (
@@ -115,7 +125,7 @@ function CalendarPart({ calendar }: { readonly calendar: PhoneCalendar }) {
         </Line>
       )}
       {state.kind === "failed" && <Line tone="bad">The calendar couldn't be read. Try again.</Line>}
-      {state.kind === "on" && <AddedList added={state.added} />}
+      {state.kind === "on" && <AddedList added={state.added} connected={connected} />}
       <Button label="Turn off the calendar" disabled={busy} onPress={calendar.turnOff} />
     </>
   );
@@ -144,9 +154,11 @@ function ConnectionPart({
   if (connection === null || connection.ended)
     return (
       <>
-        <Heading>Your account</Heading>
         {connection === null ? (
-          <Line>Not connected yet. What's in the calendar stays on this phone until it is.</Line>
+          <Line>
+            One more step: connect the calendar to your account. Until then your events don't show
+            in it, and what you add to it stays on this phone.
+          </Line>
         ) : (
           <Line tone="bad">
             WhenDoWe no longer knows this phone, so the calendar isn't synced. Nothing in it was
@@ -213,7 +225,7 @@ const FATES: Record<Fate, string> = {
 };
 
 /** What other apps, or a calendar app, put there: as much as they gave. */
-function AddedList({ added }: { readonly added: Added }) {
+function AddedList({ added, connected }: { readonly added: Added; readonly connected: boolean }) {
   const c = useColors();
   if (added.length === 0) return <Line tone="muted">Nothing has been added to it.</Line>;
   return (
@@ -230,7 +242,11 @@ function AddedList({ added }: { readonly added: Added }) {
               {e.notes.trim()}
             </Text>
           )}
-          <Text style={[styles.detail, { color: c.muted }]}>{FATES[fate]}</Text>
+          <Text style={[styles.detail, { color: c.muted }]}>
+            {fate === "waiting" && !connected
+              ? "Not saved to What's on: connect the calendar first"
+              : FATES[fate]}
+          </Text>
         </Row>
       ))}
     </View>

@@ -44,6 +44,11 @@ export async function startConnecting(input: {
   return { verifier, page: `${input.origin}${CONNECT_PATH}?${query.toString()}` };
 }
 
+/** The instance's own page for it, where the person is agreeing already. */
+export function isConnectPage(url: string, origin: string): boolean {
+  return url === origin + CONNECT_PATH || url.startsWith(`${origin}${CONNECT_PATH}?`);
+}
+
 /** The code in the link the page answers with; null for any other link. */
 export function codeIn(link: string, build: AppBuild): string | null {
   const [at, query] = link.split("?");

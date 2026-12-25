@@ -13,6 +13,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { WebView, type WebViewNavigation } from "react-native-webview";
 import { placeOf, shortAddress, wayTo } from "../address";
+import { isConnectPage } from "../connect";
 import { LOOK } from "../share-waiting";
 import { asksForGoogleCalendar, signInNext } from "../sign-in";
 import { useColors } from "../theme";
@@ -47,6 +48,7 @@ export function Pages({
   onMessage,
   script,
   onSignIn,
+  onConnect,
   onSettings,
   onAddress,
 }: {
@@ -65,6 +67,8 @@ export function Pages({
   readonly onSignIn: (next: string) => void;
   /** A screen of the app's is over the pages, which stay as they were beneath. */
   readonly covered: boolean;
+  /** Connects the phone's calendar, while it is on and no account is; else null. */
+  readonly onConnect: (() => void) | null;
   readonly onSettings: () => void;
   readonly onAddress: () => void;
 }) {
@@ -82,6 +86,7 @@ export function Pages({
   /** The address the web view was last given, and the one it is at. */
   const [given, setGiven] = useState(visit.url);
   const at = useRef<string | null>(null);
+  const [connecting, setConnecting] = useState(false);
   const asked = useRef(visit);
   useEffect(() => {
     if (asked.current === visit) return;
@@ -135,6 +140,7 @@ export function Pages({
   const moved = (page: WebViewNavigation) => {
     setCanGoBack(page.canGoBack);
     at.current = page.url;
+    setConnecting(isConnectPage(page.url, origin));
     if (takeLink(page.url)) return;
     const next = signInNext(page.url, origin);
     if (next === null && placeOf(page.url, origin) !== "outside") {
@@ -207,6 +213,24 @@ export function Pages({
           </View>
         )}
       />
+      {onConnect !== null && !connecting && (
+        <View
+          style={[
+            styles.unconnected,
+            {
+              borderTopColor: c.line,
+              backgroundColor: c.card,
+              paddingLeft: inset.left + 20,
+              paddingRight: inset.right + 20,
+            },
+          ]}
+        >
+          <Text style={[styles.why, { color: c.fg }]}>
+            This phone's calendar isn't connected, so what you add to it isn't saved.
+          </Text>
+          <Button label="Connect" onPress={onConnect} />
+        </View>
+      )}
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="App settings"
@@ -235,6 +259,14 @@ export function Pages({
 const styles = StyleSheet.create({
   all: { flex: 1 },
   foot: { flexDirection: "row", alignItems: "center", gap: 12, borderTopWidth: 1 },
+  unconnected: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    borderTopWidth: 1,
+    paddingVertical: 8,
+  },
+  why: { flex: 1, fontSize: 14, lineHeight: 20 },
   where: { flex: 1, fontSize: 14 },
   settings: { fontSize: 14, fontWeight: "600" },
 });

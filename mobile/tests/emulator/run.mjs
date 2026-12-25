@@ -434,12 +434,22 @@ try {
 
   if (withApi) {
     // --- connecting, and what was added is saved ---
-    await tap("Connect", { scroll: true });
+    await see("Not saved to What's on: connect the calendar first", { scroll: true });
+    // Offered under the pages too, as somebody who hasn't been in the settings since sees it.
+    await tap("Back to WhenDoWe", { scroll: true });
+    await see(/^This phone's calendar isn't connected/);
+    screenshot("not-connected");
+    await tap("Connect");
     await onPage("heading", "Connect this phone?", { seconds: 90 });
     screenshot("connect-page");
     await tapOnPage("button", "Connect");
     await see(/^Last synced/, { seconds: 90, scroll: true });
     screenshot("connected");
+    await tap("Back to WhenDoWe", { scroll: true });
+    await see("App settings");
+    // The same look at the screen that found the settings' button.
+    must(!lastXml.includes("so what you add to it"), "the pages no longer ask to connect");
+    await tap("App settings");
     await see("Saved to What's on", { scroll: true });
     must(eventsIn(calendar._id) === inIt, "what the other app added is still as it was");
 

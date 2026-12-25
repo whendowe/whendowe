@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { createHash } from "node:crypto";
 import { describe, expect, test } from "vitest";
-import { base64url, codeIn, startConnecting } from "../../src/connect";
+import { base64url, codeIn, isConnectPage, startConnecting } from "../../src/connect";
 import { connectQuerySchema } from "../../src/contract";
 import { askKey, instanceOf } from "../../src/sync/api";
 import { Ended } from "../../src/sync/run";
@@ -90,4 +90,13 @@ describe("the calls", () => {
     await expect(events(500, {})).rejects.not.toBeInstanceOf(Ended);
     await expect(events(200, { events: "?" })).rejects.not.toBeInstanceOf(Ended);
   });
+});
+
+test("the page for connecting is known by its address, on this instance only", () => {
+  const home = "https://a.example";
+  expect(isConnectPage(`${home}/app/connect?challenge=x`, home)).toBe(true);
+  expect(isConnectPage(`${home}/app/connect`, home)).toBe(true);
+  expect(isConnectPage(`${home}/app/connected`, home)).toBe(false);
+  expect(isConnectPage(`${home}/`, home)).toBe(false);
+  expect(isConnectPage("https://b.example/app/connect", home)).toBe(false);
 });

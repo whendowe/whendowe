@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { expect, test } from "vitest";
 import { findInstance } from "../../src/instance";
-import { NOTHING_KEPT, parseKept } from "../../src/kept";
+import { mustConnect, NOTHING_KEPT, parseKept } from "../../src/kept";
 
 const answering =
   (body: string, init: { status?: number; url?: string } = {}): typeof fetch =>
@@ -75,4 +75,14 @@ test("what the first builds kept, before there was anything to connect, is still
     connection: null,
     syncedAt: null,
   });
+});
+
+test("a calendar that is on wants an account, and wants one again when its key has ended", () => {
+  const account = { account: "https://a.example 1", id: "1", ended: false };
+  const on = { ...NOTHING_KEPT, instance: "https://a.example", calendar: "7" };
+  expect(mustConnect(NOTHING_KEPT)).toBe(false);
+  expect(mustConnect(on)).toBe(true);
+  expect(mustConnect({ ...on, connection: account })).toBe(false);
+  expect(mustConnect({ ...on, connection: { ...account, ended: true } })).toBe(true);
+  expect(mustConnect({ ...on, calendar: null, connection: account })).toBe(false);
 });
