@@ -34,9 +34,13 @@ phone's own calendars when the app that made them goes, and the next install doe
   made. `tests/unit/phone.test.ts` holds it to that.
 - `src/sync/` works out what to write (`plan.ts`) and writes it (`run.ts`), through ports, with no
   React Native. A repeating event is one entry for each of its dates (`dates.ts`), for a month back
-  and a year ahead. Nothing calls it yet.
-- `src/contract.ts` is a copy of the server's `src/app-api/contract.ts`;
-  `tests/unit/contract.test.ts` holds the two to be the same.
+  and a year ahead. `src/calendar/syncer.ts` gives it this phone and this instance, one at a time.
+- `src/connect.ts` and `src/use-connecting.ts` connect the calendar to an account: the instance's
+  page answers with the app's own link, which the web view hands over instead of opening.
+- `src/contract.ts` is a copy of the server's `src/app-api/contract.ts` until that is on this
+  branch; `tests/unit/contract.test.ts` then holds the two to be the same.
+- What is kept: `kept.json` and `memory.json` in the app's own storage, and the calendar's key in
+  Android's protected storage (`src/keep.ts`).
 - `src/screens/` are the app's own three screens. Everything else is the website.
 - `assets/` is drawn by `scripts/icons.mjs` and `scripts/font.py` from the website's icon and font.
 
@@ -52,10 +56,13 @@ Firebase or Google Play services. No package runs an install script (`.npmrc`).
 | `react-native-webview` | Shows the instance's pages |
 | `react-native-safe-area-context` | Keeps the app clear of the status bar and the gesture bar, under which Android draws every app |
 | `expo-calendar` | Android's calendar provider: makes, reads and removes the calendar |
-| `expo-file-system` | The one small file the app keeps; `expo` brings it anyway |
+| `expo-file-system` | The two small files the app keeps; `expo` brings it anyway |
 | `expo-constants` | The build's own name, id and version; `expo` brings it anyway |
 | `expo-font` | Puts the headlines' font in the app; `expo` brings it anyway |
 | `expo-splash-screen` | The icon while the app starts, in place of Expo's |
+| `expo-crypto` | Random bytes and SHA-256 for connecting (PKCE), and ids |
+| `expo-secure-store` | Keeps the calendar's key, encrypted by Android |
+| `expo-background-task`, `expo-task-manager` | Sync now and then with the app closed, through Android's own WorkManager |
 | `rrule` | A repeating event's dates, worked out as the server does; the same package and version |
 | `zod` | Checks what comes in, as in the server; the contract with the instance is written in it |
 | `typescript`, `@types/react`, `@types/node` | Types only |
