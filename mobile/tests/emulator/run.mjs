@@ -129,6 +129,25 @@ async function tap(what, options) {
   await sleep(500);
 }
 
+/**
+ * Type an address over what is in the address field, and open it. The emulator's keyboard types
+ * faster than a finger and now and then a letter is lost, which in a link's code goes unnoticed
+ * until the instance refuses it: so what is in the field is read back first.
+ */
+async function typeAddress(address) {
+  const field = { match: isKind("android.widget.EditText") };
+  for (let i = 0; i < 4; i += 1) {
+    await tap("the address field", field);
+    phone("input keycombination 113 29");
+    phone(`input text '${address}'`);
+    await sleep(1500);
+    const [typed] = (await see("the address field", field)).words;
+    if (typed === address) return phone("input keyevent KEYCODE_ENTER");
+    console.log(`typed wrong: ${typed.length} letters of ${address.length}`);
+  }
+  throw new Error("the address couldn't be typed");
+}
+
 // --- the pages inside, which are read from the page itself (page.mjs) ---
 
 /** The web view of the app that runs now, as a port of this machine. */
@@ -343,21 +362,15 @@ try {
   await open();
   await see("Which WhenDoWe?", { seconds: 120 });
   screenshot("address");
-  await tap("the address field", { match: isKind("android.widget.EditText") });
-  phone("input text http://10.0.2.2:9");
-  phone("input keyevent KEYCODE_ENTER");
+  await typeAddress("http://10.0.2.2:9");
   await see(/^Nothing answered there/);
   screenshot("address-no-answer");
-  // Typed over: all of it selected first.
-  await tap("the address field", { match: isKind("android.widget.EditText") });
-  phone("input keycombination 113 29");
   // The link that makes the first account, where the instance has the app's part (rc74 M1):
   // pasted as somebody pastes the sign-in link they were sent.
   const setup = withApi
     ? execFileSync("node", [...node, "deploy/node/cli.ts", "setup-link"], { env, encoding: "utf8" })
     : "";
-  phone(`input text '${/https?:\/\/\S+/.exec(setup)?.[0] ?? INSTANCE}'`);
-  phone("input keyevent KEYCODE_ENTER");
+  await typeAddress(/https?:\/\/\S+/.exec(setup)?.[0] ?? INSTANCE);
   await see("App settings", { seconds: 90 });
   // The page's own words, which reach here only through the WebView.
   const page = (await (await fetch(`http://localhost:${PORT}/`)).text()).match(/<h1[^>]*>([^<]+)</);
@@ -527,10 +540,7 @@ try {
     );
     await tap("App settings", { seconds: 60 });
     await tap("Change", { scroll: true });
-    await tap("the address field", { match: isKind("android.widget.EditText") });
-    phone("input keycombination 113 29");
-    phone(`input text '${/https?:\/\/\S+/.exec(signIn)?.[0]}'`);
-    phone("input keyevent KEYCODE_ENTER");
+    await typeAddress(/https?:\/\/\S+/.exec(signIn)?.[0]);
     await tapOnPage("button", "Continue", { seconds: 90 });
     await onPage("heading", "Save to What's on", { seconds: 90 });
     await onPage("field", "Title", { value: "Autumn concert" });
