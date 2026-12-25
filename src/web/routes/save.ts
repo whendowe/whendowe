@@ -209,7 +209,7 @@ export function registerSaveRoutes(app: Hono<AppEnv>, deps: SaveDeps): void {
         page(
           c,
           "Save to What's on",
-          html`<h1>Sign in to save this</h1><p>Sign in, then go back to the event's page and press <strong>Add to WhenDoWe</strong> again.</p><p><a href="${SIGN_IN_PATH}">Sign in</a></p>`,
+          html`<h1>Sign in to save this</h1><p>Sign in first. What you shared to the app opens again by itself; from a web page, go back to it and press <strong>Add to WhenDoWe</strong> again.</p><p><a href="${SIGN_IN_PATH}">Sign in</a></p>`,
         ),
       );
     return c.html(
