@@ -167,7 +167,7 @@ it("US-14: the D&D table finds a date and says who's coming — players never si
   expect(await dmGet(thread)).toMatch(/<strong>Choosing B · [^<]+<\/strong> — in about a minute/);
   expect(await minuteLater()).toBe(1);
   for (const email of players)
-    expect(sent.filter((m) => m.to === email && m.subject.startsWith("Agreed:"))).toHaveLength(1);
+    expect(sent.filter((m) => m.to === email && m.subject.startsWith("Decided:"))).toHaveLength(1);
   const event = `/events/${/href="\/events\/([0-9a-f-]+)"/.exec(await dmGet(thread))?.[1] ?? "none"}`;
   expect(written(await dmGet(event))).toContain("<p>Tue 8 Nov, 18:00–22:00</p>");
   expect(await dmGet(event)).toContain("Times are in Prague.");

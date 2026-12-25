@@ -165,7 +165,7 @@ it("a yes to the chosen time is Going a minute on, under the names they gave; Un
   expect(event).toContain('Kes: Going <span class="muted">· by a shared link</span>');
   // The answers made no mail: only the result went out.
   const about = f.b.sent.filter((m) => !m.subject.toLowerCase().includes("sign"));
-  expect(about.every((m) => m.subject.startsWith("Agreed:"))).toBe(true);
+  expect(about.every((m) => m.subject.startsWith("Decided:"))).toBe(true);
 });
 
 it("on a vote link: You're going, who's coming, and three buttons that save; the GET writes nothing", async () => {
