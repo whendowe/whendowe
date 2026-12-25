@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { expect, it } from "vitest";
 import { html } from "../../src/web/layout.js";
-import { type CalendarDay, dayCalled, type Mark, monthCalendar } from "../../src/web/views.js";
+import {
+  type CalendarDay,
+  dayCalled,
+  type Mark,
+  monthCalendar,
+  timedName,
+} from "../../src/web/views.js";
 
 // Names on a calendar's days (DESIGN §10 rc75): what a day is called, and what is drawn on it.
 
@@ -20,6 +26,13 @@ it("a day is called by its date and the names drawn on it, then how many more", 
   expect(dayCalled("Friday 30 October", ["A", "B", "C", "D", "E"].map(dot))).toBe(
     "Friday 30 October: A, B, C and 2 more",
   );
+});
+
+it("a name has the time it starts, on the day it does; all day has none", () => {
+  const night = { allDay: false, startLocal: "2026-10-30T22:00" };
+  expect(timedName(night, "2026-10-30", "Night walk")).toBe("22:00 Night walk");
+  expect(timedName(night, "2026-10-31", "Night walk")).toBe("Night walk");
+  expect(timedName({ allDay: true, startLocal: "2026-10-30" }, "2026-10-30", "Fair")).toBe("Fair");
 });
 
 it("a name is escaped, and only a page with room has the day beside the month", () => {

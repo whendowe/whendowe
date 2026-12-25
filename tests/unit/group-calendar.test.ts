@@ -94,7 +94,7 @@ it("draws the group's events by day, a series on each of its days, the days gone
   expect(text).toContain('<span class="d out"><b>16</b></span>');
   // Today is picked, its rows the list's own.
   expect(text).toContain(
-    `<a class="d today" href="${at}?view=calendar&amp;m=2026-11-21&amp;day=2026-11-21#cal-day" data-pick="2026-11-21" aria-current="true" aria-label="Today · Saturday 21 November: Dinner"><b>21</b><span class="marks"><i class="dot"></i><span class="nm">Dinner</span></span></a>`,
+    `<a class="d today" href="${at}?view=calendar&amp;m=2026-11-21&amp;day=2026-11-21#cal-day" data-pick="2026-11-21" aria-current="true" aria-label="Today · Saturday 21 November: 19:00 Dinner"><b>21</b><span class="marks"><i class="dot"></i><span class="nm">19:00 Dinner</span></span></a>`,
   );
   expect(text).toMatch(
     /<section data-rows="2026-11-21"><h2 class="day">Today · Saturday <span class="n">21<\/span> November<\/h2><ul class="one"><li><a href="\/events\/[0-9a-f-]{36}">Dinner<\/a> <span class="muted">· Sat 21 Nov, 19:00–21:00<\/span><\/li><\/ul>/,
