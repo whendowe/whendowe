@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { z } from "zod";
+import { apart, type Failed } from "../apart.js";
 import { PHONES_OVER, phonesOverParams } from "../app-api/device.js";
 import { type SqlStatement, type StoragePort, stmt } from "../db/port.js";
 import {
@@ -587,17 +588,28 @@ export interface Retained {
   readonly told: number;
 }
 
-export async function retentionPass(storage: StoragePort, now: string): Promise<Retained> {
+/** One event, plan or sweep that fails is told to `failed`, and the rest still go. */
+export async function retentionPass(
+  storage: StoragePort,
+  now: string,
+  failed?: Failed,
+): Promise<Retained> {
   let events = 0;
-  for (const id of await pastEvents(storage, now)) {
-    if ((await purge(storage, "event", id, now)).kind === "purged") events += 1;
+  for (const id of (await apart(failed, () => pastEvents(storage, now))) ?? []) {
+    const done = await apart(failed, () => purge(storage, "event", id, now));
+    if (done?.kind === "purged") events += 1;
   }
-  const plans = await pastPlans(storage, now);
-  for (const id of plans) await storage.batch(purgePlanStatements(id));
+  let plans = 0;
+  for (const id of (await apart(failed, () => pastPlans(storage, now))) ?? []) {
+    await apart(failed, async () => {
+      await storage.batch(purgePlanStatements(id));
+      plans += 1;
+    });
+  }
   return {
     events,
-    plans: plans.length,
-    sweeps: await expired(storage, now),
-    told: await tellsOver(storage, now),
+    plans,
+    sweeps: (await apart(failed, () => expired(storage, now))) ?? 0,
+    told: (await apart(failed, () => tellsOver(storage, now))) ?? 0,
   };
 }

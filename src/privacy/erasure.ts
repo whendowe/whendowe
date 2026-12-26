@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { z } from "zod";
+import { apart, type Failed } from "../apart.js";
 import { disconnectAllStatement } from "../app-api/device.js";
 import { dropSignInStatement } from "../app-api/sign-in.js";
 import type { SqlStatement, StoragePort } from "../db/port.js";
@@ -433,6 +434,9 @@ export const DELETION_WAIT_MS = 7 * 24 * 60 * 60 * 1000;
 /** Accounts erased per purge pass: an erasure is many batches, and the cron runs each minute. */
 export const ERASURES_PER_PASS = 1;
 
+/** Accounts tried per purge pass, so that ones that can't be erased don't hold up the others. */
+export const ERASURE_TRIES = 5;
+
 /** Revoke these grants at the provider, before their tokens are deleted (app.ts builds it). */
 export type RevokeCalendars = (connections: readonly ConnectionToRevoke[]) => Promise<void>;
 
@@ -692,24 +696,37 @@ export async function deleteNow(
  * per run. One whose copies in Google are still being removed is passed over until they
  * are, or its grace is over, so it can't hold up the rest. With none due it is one read
  * and writes nothing (§16).
+ *
+ * One that fails is told to `failed` and the next is tried. It stays due, so it is tried, and
+ * told, again. Should more than ERASURE_TRIES be due, each minute starts further down the
+ * list, so any number that always fail still leave everyone a turn.
  */
 export async function eraseDue(
   storage: StoragePort,
-  input: { readonly now: string; readonly calendars?: CalendarGrants },
+  input: {
+    readonly now: string;
+    readonly calendars?: CalendarGrants;
+    readonly failed?: Failed;
+  },
 ): Promise<number> {
   const graceOver = new Date(Date.parse(input.now) - COPIES_GRACE_MS).toISOString();
-  const due = await storage.query({
-    sql: `SELECT d.person_id FROM account_deletion d WHERE d.erase_after <= ?
+  const due = await ids(
+    storage,
+    `SELECT d.person_id AS id FROM account_deletion d WHERE d.erase_after <= ?
             AND (d.erase_after <= ? OR NOT EXISTS
               (SELECT 1 FROM calendar_connection c
                WHERE c.owner_id = d.person_id AND c.status = 'disconnected'))
-          ORDER BY d.erase_after LIMIT ?`,
-    params: [input.now, graceOver, ERASURES_PER_PASS],
-  });
+          ORDER BY d.erase_after, d.person_id`,
+    [input.now, graceOver],
+  );
+  const minute = Math.floor(Date.parse(input.now) / 60_000);
+  const start = due.length > ERASURE_TRIES ? (minute * ERASURE_TRIES) % due.length : 0;
+  const turn = [...due.slice(start), ...due.slice(0, start)].slice(0, ERASURE_TRIES);
   let erased = 0;
-  for (const r of due) {
-    if ((await eraseWithGrants(storage, z.string().parse(r.person_id), input)) === "erased")
-      erased += 1;
+  for (const personId of turn) {
+    const came = await apart(input.failed, () => eraseWithGrants(storage, personId, input));
+    if (came === "erased") erased += 1;
+    if (erased === ERASURES_PER_PASS) break;
   }
   return erased;
 }

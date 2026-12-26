@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { z } from "zod";
+import { apart, type Failed } from "../apart.js";
 import { type SqlStatement, type StoragePort, stmt } from "../db/port.js";
 import { uuidv7 } from "../ids.js";
 import { findGroupForMember } from "../people/group.js";
@@ -519,10 +520,12 @@ export async function followingPass(
   storage: StoragePort,
   get: PublicGet,
   at: string,
+  failed?: Failed,
 ): Promise<{ readonly calendarId: string; readonly refreshed: Refreshed }[]> {
   const done: { calendarId: string; refreshed: Refreshed }[] = [];
   for (const calendarId of await calendarsDue(storage, at)) {
-    done.push({ calendarId, refreshed: await refreshCalendar(storage, get, calendarId, at) });
+    const refreshed = await apart(failed, () => refreshCalendar(storage, get, calendarId, at));
+    if (refreshed !== undefined) done.push({ calendarId, refreshed });
   }
   return done;
 }
