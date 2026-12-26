@@ -19,6 +19,7 @@ import { createSession, resolveAccounts } from "../../src/people/session.js";
 import { addDraftEvent, castVote, sendDraft, startDraft } from "../../src/plans/plan.js";
 import { createThread, findThreadForMember } from "../../src/plans/thread.js";
 import {
+  COPIES_GRACE_MS,
   DELETION_WAIT_MS,
   deleteNow,
   eraseAccount,
@@ -361,6 +362,45 @@ export function runErasureContract(makePort: () => Promise<StoragePort>): void {
       expect(await everywhere(port)).not.toContain(f.tom.id);
       // Clicked twice: the link is gone with the account.
       expect(await deleteNow(port, now.token, { now: T1, calendars })).toBe("gone");
+    });
+
+    it("a grant that can't be revoked holds a deletion up for a day at most, and each try is told (rc79)", async () => {
+      const port = await makePort();
+      const f = await busyTom(port, "stuck");
+      const told: unknown[] = [];
+      const unreadable = new Error("unreadable key");
+      const input = {
+        calendars: {
+          revoke: () => Promise.reject(unreadable),
+          deleteMadeCalendar: () => Promise.resolve(false),
+        },
+        failed: (error: unknown) => told.push(error),
+      };
+      const asked = await requestDeletion(port, f.tom.id, T0, { copies: "keep" });
+      const past = (ms: number) => new Date(Date.parse(asked.eraseAfter) + ms).toISOString();
+      expect(await eraseDue(port, { ...input, now: asked.eraseAfter })).toBe(0);
+      expect(await eraseDue(port, { ...input, now: past(COPIES_GRACE_MS - 1) })).toBe(0);
+      expect(await everywhere(port)).toContain(f.tom.email);
+      expect(await eraseDue(port, { ...input, now: past(COPIES_GRACE_MS) })).toBe(1);
+      expect(await everywhere(port)).not.toContain(f.tom.email);
+      expect(told).toEqual([unreadable, unreadable, unreadable]);
+    });
+
+    it("deleting now says it is under way when a grant can't be revoked yet (rc79)", async () => {
+      const port = await makePort();
+      const f = await busyTom(port, "stuck-now");
+      const calendars = (revoke: () => Promise<void>) => ({
+        revoke,
+        deleteMadeCalendar: () => Promise.resolve(false),
+      });
+      const asked = await requestDeletion(port, f.tom.id, T0, { copies: "keep" });
+      const no = calendars(() => Promise.reject(new Error("unreadable key")));
+      expect(await deleteNow(port, asked.token, { now: T1, calendars: no })).toBe("removing");
+      // The next pass finishes it.
+      expect(await eraseDue(port, { now: T1, calendars: calendars(() => Promise.resolve()) })).toBe(
+        1,
+      );
+      expect(await everywhere(port)).not.toContain(f.tom.id);
     });
 
     it("the pass writes nothing when nothing is due (§16), and erases a bounded number per run", async () => {

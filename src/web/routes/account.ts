@@ -523,7 +523,7 @@ ${button("now", "Delete it now")}`,
         page(
           c,
           "Account being deleted",
-          html`<h1>Your account is being deleted</h1><p>WhenDoWe is removing its events from your Google calendar first. Your account is deleted once they're gone, in a minute or two.</p><p><a href="/">Home</a></p>`,
+          html`<h1>Your account is being deleted</h1><p>WhenDoWe is removing its events from your Google calendar first. Your account is deleted once they're gone, usually in a minute or two, and in a day at most.</p><p><a href="/">Home</a></p>`,
         ),
       );
     }
