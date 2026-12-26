@@ -33,6 +33,10 @@ export { ConnectionDO } from "./connection-do.js";
 
 // Cloudflare entry (DESIGN.md §8): Hono fetch + scheduled handler. This adapter is
 // one of the only platform-aware files; domain code stays platform-blind.
+
+/** Written into the published bundle by build:worker (rc77); absent under `wrangler dev`. */
+declare const BUILD_VERSION: string | undefined;
+
 export interface Env {
   DB: D1Database;
   CONNECTION_DO: DurableObjectNamespace;
@@ -139,7 +143,8 @@ async function build(env: Env): Promise<Built> {
     OPERATOR_EMAILS: env.OPERATOR_EMAILS,
     INSTANCE_CONTACT: env.INSTANCE_CONTACT,
     APP_TEST_BUILDS: env.APP_TEST_BUILDS,
-    APP_VERSION: env.APP_VERSION,
+    APP_VERSION:
+      env.APP_VERSION ?? (typeof BUILD_VERSION === "undefined" ? undefined : BUILD_VERSION),
     GOOGLE_PUSH_CHANNELS: env.GOOGLE_PUSH_CHANNELS,
   });
   refuseUnsafe(config);
