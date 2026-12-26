@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { type ServerType, serve } from "@hono/node-server";
 import { z } from "zod";
-import { createEvent } from "../../src/events/event.js";
+import { createEvent, findEventForParticipant, setCancelled } from "../../src/events/event.js";
 import { findOrCreatePerson } from "../../src/people/person.js";
 import { addAccount, type Browser, browser } from "../property/one-browser.js";
 import { expect, type Page, test } from "./fixtures.js";
@@ -20,7 +20,9 @@ test.beforeAll(async () => {
   b = await browser({ now: () => NOW });
   await addAccount(b, "ann@example.org");
   const ann = (await findOrCreatePerson(b.storage, "ann@example.org", { now: NOW })).id;
-  const on = (day: string, hour: number, title: string) =>
+  const at = (day: string, hour: number, minute: string) =>
+    `${day}T${String(hour).padStart(2, "0")}:${minute}`;
+  const on = (day: string, hour: number, title: string, end = at(day, hour, "45")) =>
     createEvent(b.storage, {
       creatorId: ann,
       group: null,
@@ -29,8 +31,8 @@ test.beforeAll(async () => {
         description: null,
         location: null,
         allDay: false,
-        startLocal: `${day}T${String(hour).padStart(2, "0")}:00`,
-        endLocal: `${day}T${String(hour).padStart(2, "0")}:45`,
+        startLocal: at(day, hour, "00"),
+        endLocal: end,
         tzid: "Europe/Prague",
       },
       now: NOW,
@@ -38,6 +40,11 @@ test.beforeAll(async () => {
   await on("2026-10-27", 9, "Dentist");
   for (let hour = 6; hour < 23; hour++) await on("2026-10-28", hour, `Talk ${String(hour)}`);
   await on("2026-11-20", 19, "Concert");
+  await on("2027-01-12", 20, "Pub quiz", "2027-01-13T00:30");
+  const visit = await on("2027-01-13", 15, "Dentist and hygienist");
+  const access = await findEventForParticipant(b.storage, visit.id, ann);
+  if (access === null) throw new Error("not hers");
+  await setCancelled(b.storage, access, { cancelled: true, now: NOW });
   const app = async (req: Request) => {
     const url = new URL(req.url);
     const body = req.method === "GET" ? null : await req.arrayBuffer();
@@ -125,4 +132,18 @@ test("the address says the day, for a reload, Back and the way back from its eve
   await expect(page).toHaveURL(`${origin}/`);
   await views.getByRole("link", { name: "Calendar" }).click();
   await expect(page).toHaveURL(`${origin}/?view=calendar&m=2026-10-24&day=2026-10-27#cal-day`);
+});
+
+test("a month tells what is cancelled, and what runs past midnight", async ({ page }, info) => {
+  await page.goto(`${origin}/?view=calendar&m=2027-01`);
+  // A Tuesday's quiz to half past midnight, and a dentist's visit cancelled the day after.
+  await day(page, "2027-01-13").click();
+  const on = rows(page, "2027-01-13");
+  await expect(on.getByText("until 00:30")).toBeVisible();
+  await expect(on.locator("s")).toHaveText("Dentist and hygienist");
+  await expect(on).toContainText("(cancelled)");
+  await page.mouse.move(0, 0);
+  await expect(
+    page.locator(info.project.name.startsWith("phone") ? "[data-view=calendar]" : ".calbox"),
+  ).toHaveScreenshot("calendar-cancelled.png");
 });
