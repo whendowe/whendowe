@@ -1126,7 +1126,8 @@ if (reported.status !== 303) throw new Error(`reporting answered ${reported.stat
 const report = await app.request(reported.headers.get("location") ?? "", { headers: { cookie } });
 writeFileSync(new URL("problem-report.html", OUT), await report.text());
 
-// The same with more added to it (rc77 B4): the page's words, the event and the addresses.
+// The same with more added to it (rc77 B4): the page's words, the event, the addresses and a
+// picture, whose bytes as served are written beside the pages for the spec to answer with.
 const more = new FormData();
 for (const [name, value] of Object.entries({
   csrf: await csrfOf(cookie),
@@ -1140,8 +1141,10 @@ for (const [name, value] of Object.entries({
   add_about: "1",
   add_where: "1",
   where: "2026-10-24 07:58 /\n2026-10-24 07:59 /groups?view=month",
+  add_pictures: "1",
 }))
   more.set(name, value);
+more.set("pictures", new File([new Uint8Array(examplePicture())], "a.png", { type: "image/png" }));
 const reportedMore = await app.request(PROBLEM_PATH, {
   method: "POST",
   headers: firefox,
@@ -1151,7 +1154,14 @@ if (reportedMore.status !== 303) throw new Error(`adding more answered ${reporte
 const moreReport = await app.request(reportedMore.headers.get("location") ?? "", {
   headers: { cookie },
 });
-writeFileSync(new URL("problem-report-more.html", OUT), await moreReport.text());
+const moreText = await moreReport.text();
+writeFileSync(new URL("problem-report-more.html", OUT), moreText);
+const picturePath = must(/<img src="(\/problem\/[^"]+)"/.exec(moreText)?.[1], "report picture");
+const pictureServed = await app.request(picturePath);
+writeFileSync(
+  new URL("problem-picture.png", OUT),
+  new Uint8Array(await pictureServed.arrayBuffer()),
+);
 // Deleted again: the operators' list below is of the two others.
 await app.request(`${reportedMore.headers.get("location")}/delete`, {
   method: "POST",
