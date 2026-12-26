@@ -2,6 +2,8 @@
 import type { Context, Hono } from "hono";
 import { Temporal } from "temporal-polyfill";
 import { ZodError } from "zod";
+import { clockOf, todayIn } from "../../events/day-list.js";
+import { listEventsFor } from "../../events/event.js";
 import { groupDefaults, UnreachableAddressError } from "../../events/participation.js";
 import { PollInputError } from "../../events/poll.js";
 import { withinYear } from "../../events/range.js";
@@ -1111,6 +1113,9 @@ export function registerAskRoutes(app: Hono<AppEnv>, deps: AuthDeps): void {
       authorId: me.personId,
     });
     if (draft === null) return notFound(c);
+    // A new draft has no zone until its form is sent: the one your events are in, then.
+    const zone = draft.body.tzid ?? clockOf(await listEventsFor(deps.storage, me.personId));
+    const today = todayIn(deps.now(), zone);
     return c.html(
       page(
         c,
@@ -1120,10 +1125,10 @@ export function registerAskRoutes(app: Hono<AppEnv>, deps: AuthDeps): void {
           makesEvent: await makesEvent(deps.storage, draft, me.personId),
           saved: c.req.query("saved") === "1",
           problem: null,
-          month: monthOf(draft.body, c.req.query("m") ?? null, deps.now().slice(0, 10)),
-          today: deps.now().slice(0, 10),
+          month: monthOf(draft.body, c.req.query("m") ?? null, today),
+          today,
           view: c.req.query("v") === "hours" ? "hours" : "days",
-          from: fromOf(draft.body, c.req.query("d") ?? null, deps.now().slice(0, 10)),
+          from: fromOf(draft.body, c.req.query("d") ?? null, today),
           added: addedOf(c.req.query("added"), draft.body),
           people: await askPeople(deps, me, draft),
           filter: (c.req.query("f") ?? "").slice(0, 64) || null,
@@ -1219,6 +1224,7 @@ export function registerAskRoutes(app: Hono<AppEnv>, deps: AuthDeps): void {
     } catch (err) {
       const message = askProblem(err);
       if (message === null) throw err;
+      const today = todayIn(now, body.tzid);
       return c.html(
         page(
           c,
@@ -1228,10 +1234,10 @@ export function registerAskRoutes(app: Hono<AppEnv>, deps: AuthDeps): void {
             makesEvent: await makesEvent(deps.storage, saved, me.personId),
             saved: true,
             problem: message,
-            month: monthOf(body, str(form, "m"), now.slice(0, 10)),
-            today: now.slice(0, 10),
+            month: monthOf(body, str(form, "m"), today),
+            today,
             view: str(form, "v") === "hours" ? "hours" : "days",
-            from: fromOf(body, str(form, "d"), now.slice(0, 10)),
+            from: fromOf(body, str(form, "d"), today),
             added: null,
             people: await askPeople(deps, me, saved),
             filter,
