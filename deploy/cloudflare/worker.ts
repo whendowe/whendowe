@@ -6,6 +6,8 @@ import {
   capabilityConfigOf,
   loadConfig,
   mailCapOf,
+  refuseLocalLinks,
+  refuseUnsafe,
 } from "../../src/config.js";
 import { d1StoragePort } from "../../src/db/d1.js";
 import type { StoragePort } from "../../src/db/port.js";
@@ -67,6 +69,7 @@ export interface Env {
 // loadConfig() — Env holds bindings as well as strings, and AGENTS.md forbids the
 // cast that would paper over that.
 interface Built {
+  readonly config: Config;
   readonly app: Hono<AppEnv>;
   readonly storage: StoragePort;
   readonly calendars: CalendarGrants | undefined;
@@ -135,6 +138,7 @@ async function build(env: Env): Promise<Built> {
     APP_TEST_BUILDS: env.APP_TEST_BUILDS,
     GOOGLE_PUSH_CHANNELS: env.GOOGLE_PUSH_CHANNELS,
   });
+  refuseUnsafe(config);
   const storage = d1StoragePort(env.DB);
   const oauth = anyGoogleOAuthConfigured(config)
     ? await buildOAuthDeps(config, storage)
@@ -175,6 +179,7 @@ async function build(env: Env): Promise<Built> {
     ...(config.GOOGLE_PUSH_CHANNELS === "on" ? { poke } : {}),
   });
   return {
+    config,
     app,
     storage,
     calendars: calendarGrants(oauth),
@@ -210,7 +215,8 @@ function getBuilt(env: Env): Promise<Built> {
 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
-    const { app } = await getBuilt(env);
+    const { app, config } = await getBuilt(env);
+    refuseLocalLinks(config, request.url);
     return app.fetch(request, env, ctx);
   },
 
