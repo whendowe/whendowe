@@ -45,8 +45,11 @@ export const VIEWS_STYLE = html`<style>
 // the link (data-chosen) wins over what is remembered. A part may be in two views (data-view
 // names both). A view this page hasn't got (rc76: the year, on one month's page) is remembered
 // when its icon is pressed, whose link then leads to it. A day of a calendar, tapped, lists its
-// rows under it in place, and a form around it sends which (data-picked). A literal inside the
-// html tag, like the plan pages' scripts: no backtick, dollar-brace or backslash.
+// rows under it in place, and a form around it sends which (data-picked). Its rows come into
+// view, scrolled only as far as they need and with the day still on the screen where both fit. The
+// address then says the view and the day, as their links do, so Back and a reload come to them; not
+// without a connection, when only the address the page came from has a copy to come back to. A
+// literal inside the html tag, like the plan pages' scripts: no backtick, dollar-brace or backslash.
 const VIEW_SCRIPT = html`<script>
 (function () {
   "use strict";
@@ -66,10 +69,25 @@ const VIEW_SCRIPT = html`<script>
       });
       if (field) field.value = view;
     }
+    var tapped = null;
+    function say(a) {
+      if (navigator.onLine === false) return;
+      try { history.replaceState(history.state, "", a.getAttribute("href")); } catch (e) { return; }
+    }
+    function reveal(a, rows) {
+      var at = rows.getBoundingClientRect(), top = 64, low = window.innerHeight - 16, by;
+      if (at.top < top) by = at.top - top;
+      else {
+        by = Math.min(at.bottom - low, a.getBoundingClientRect().top - top);
+        by = Math.max(0, by, Math.min(at.bottom, at.top + 120) - low);
+      }
+      var still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (by !== 0) window.scrollBy({ top: Math.ceil(by), behavior: still ? "auto" : "smooth" });
+    }
     links.forEach(function (a) {
       a.addEventListener("click", function (ev) {
         var view = a.getAttribute("data-show");
-        if (has(view)) { ev.preventDefault(); show(view); }
+        if (has(view)) { ev.preventDefault(); show(view); say(view === "calendar" && tapped || a); }
         try { localStorage.setItem(key, view); } catch (e) { return; }
       });
     });
@@ -79,12 +97,17 @@ const VIEW_SCRIPT = html`<script>
         var picked = box.querySelector("input[data-picked]");
         ev.preventDefault();
         if (picked) picked.value = day;
+        var rows = null;
         box.querySelectorAll("[data-rows]").forEach(function (el) {
           el.hidden = el.getAttribute("data-rows") !== day;
+          if (!el.hidden) rows = el;
         });
         box.querySelectorAll("[data-pick]").forEach(function (b) {
           b.setAttribute("aria-current", String(b === a));
         });
+        tapped = a;
+        say(a);
+        if (rows) reveal(a, rows);
       });
     });
     var kept = null;
@@ -127,6 +150,31 @@ export function shows(m: string): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * The page at `path`, in the calendar on the day its reader came from (`referer`, which says it as
+ * the calendar's own links do), for a link back to it; from anywhere else, the page itself.
+ */
+export function backTo(path: string, referer: string | undefined): string {
+  let from: URL;
+  try {
+    from = new URL(referer ?? "");
+  } catch {
+    return path;
+  }
+  const asked = (name: string) => from.searchParams.get(name);
+  const [show, m, day] = [asked("show"), asked("m"), asked("day")];
+  if (from.pathname !== path || asked("view") !== "calendar") return path;
+  // What's on is another page, at home's address (rc62).
+  if (show !== null && show !== "mine") return path;
+  const to = new URLSearchParams();
+  if (show !== null) to.set("show", show);
+  to.set("view", "calendar");
+  if (m !== null && shows(m)) to.set("m", m);
+  if (day === null || !DAY.test(day) || !shows(day)) return `${path}?${to.toString()}`;
+  to.set("day", day);
+  return `${path}?${to.toString()}#cal-day`;
 }
 
 /** rc62: how many weeks a calendar shows from a day's week, and how far ‹ and › move. */
