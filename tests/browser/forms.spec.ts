@@ -265,8 +265,10 @@ test.describe("without JavaScript (DESIGN rc15: every form works without it)", (
       const firstStart = name === "event-new" ? "start" : "start_0";
       await expect(page.locator(`[name="${firstStart}"]`)).toBeVisible();
       // The form's own button: the page header has buttons too (rc18), and the people
-      // picker's are its own (rc48).
-      await expect(form(page).locator('button[type="submit"]:not([name="pp"])')).toBeVisible();
+      // picker's are its own (rc48), beginning with the one Enter presses, which isn't shown.
+      await expect(
+        form(page).locator('button[type="submit"]:not([name="pp"], [name="enter"])'),
+      ).toBeVisible();
       await shot(page, `${name}-no-js.png`);
     });
   }
