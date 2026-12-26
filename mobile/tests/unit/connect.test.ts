@@ -88,6 +88,9 @@ describe("the calls", () => {
       instanceOf("https://a.example", "K", answering(status, body).get).events();
     await expect(events(401, { error: "key" })).rejects.toBeInstanceOf(Ended);
     await expect(events(500, {})).rejects.not.toBeInstanceOf(Ended);
+    // Something in between that wants a login of its own says nothing of the key.
+    await expect(events(401, "Sign in to the network")).rejects.not.toBeInstanceOf(Ended);
+    await expect(events(401, { error: "login" })).rejects.not.toBeInstanceOf(Ended);
     await expect(events(200, { events: "?" })).rejects.not.toBeInstanceOf(Ended);
   });
 });
