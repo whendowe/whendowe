@@ -137,6 +137,21 @@ describe("projectEntry() — a copy in a calendar shows what the feed shows (§1
     rrule: "FREQ=WEEKLY;BYDAY=TU",
   };
 
+  it("writes a repeat's end as the feed does, and one that can't be read as it is", () => {
+    const rule = (e: Partial<FeedEntry>) => projectEntry(entry(e)).rrule;
+    expect(rule({ rrule: "FREQ=WEEKLY;UNTIL=20261231T235959" })).toBe(
+      "FREQ=WEEKLY;UNTIL=20261231T225959Z",
+    );
+    const day = { allDay: true, tzid: null, startLocal: "2026-07-07", endLocal: "2026-07-08" };
+    expect(rule({ ...day, rrule: "FREQ=YEARLY;UNTIL=20301231T235959" })).toBe(
+      "FREQ=YEARLY;UNTIL=20301231",
+    );
+    // No such day: one event Google refuses, never a tick that stops.
+    expect(rule({ rrule: "FREQ=DAILY;UNTIL=20270230T100000" })).toBe(
+      "FREQ=DAILY;UNTIL=20270230T100000",
+    );
+  });
+
   it("begins the description with where to change it, then the event's own notes", () => {
     expect(projectEntry(entry())).toEqual({
       title: "School pickup",
