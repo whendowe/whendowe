@@ -378,15 +378,15 @@ export async function deleteReport(
 export async function listReports(
   storage: StoragePort,
   personId: string,
-): Promise<(Report & { readonly added: string | null })[]> {
+): Promise<(Report & { readonly id: string; readonly added: string | null })[]> {
   const rows = await storage.query(
     stmt(
-      `SELECT added, person_id, words, facts, created_at, expires_at FROM problem_report
+      `SELECT id, added, person_id, words, facts, created_at, expires_at FROM problem_report
        WHERE person_id = ? ORDER BY created_at, id`,
       personId,
     ),
   );
-  const more = z.object({ added: z.string().nullable() });
+  const more = z.object({ id: z.string(), added: z.string().nullable() });
   return rows.map((r) => ({ ...reportRow.parse(r), ...more.parse(r) }));
 }
 

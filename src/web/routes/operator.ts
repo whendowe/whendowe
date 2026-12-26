@@ -17,7 +17,7 @@ import {
 import { findPersonByEmail, normalizeEmail } from "../../people/person.js";
 import { removeEveryPicture } from "../../people/picture.js";
 import { minuteOf } from "../../people/problem.js";
-import { findAdded } from "../../people/problem-added.js";
+import { findAdded, findPicture } from "../../people/problem-added.js";
 import {
   type ListedReport,
   MAX_LISTED,
@@ -26,7 +26,7 @@ import {
 } from "../../people/problem-list.js";
 import { isKeptOperator, listKeptOperators } from "../../people/setup.js";
 import { type Html, html } from "../layout.js";
-import { addedParts } from "../problem-more.js";
+import { addedParts, sendPicture } from "../problem-more.js";
 import {
   type AppEnv,
   page,
@@ -206,17 +206,25 @@ export function registerOperatorRoutes(
     const id = c.req.param("id");
     const report = await reportById(deps.storage, id, deps.now());
     if (report === null) return c.notFound();
-    const added = await findAdded(deps.storage, { id }, deps.now());
+    const { added, pictures } = await findAdded(deps.storage, { id }, deps.now());
+    const at = `${OPERATOR_PATH}/problems/${id}/pictures`;
     return c.html(
       page(
         c,
         "A problem report",
         html`<h1>A problem report</h1>
-${reportContent(report, addedParts(added))}
+${reportContent(report, addedParts(added, pictures, at))}
 <p class="muted">Sent ${minuteOf(report.createdAt)}. It’s deleted on ${minuteOf(report.expiresAt)}.</p>
 <p><a href="${OPERATOR_PATH}">Operator page</a></p>`,
       ),
     );
+  });
+
+  app.get(`${OPERATOR_PATH}/problems/:id/pictures/:picture`, async (c) => {
+    const me = await operator(c);
+    if (me instanceof Response) return me;
+    const { id, picture } = c.req.param();
+    return sendPicture(c, await findPicture(deps.storage, { id }, picture, deps.now()));
   });
 
   app.post(`${OPERATOR_PATH}/grant`, async (c) => {
