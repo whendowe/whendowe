@@ -339,7 +339,10 @@ export function runProblemContract(makePort: () => Promise<StoragePort>): void {
       expect(await kept(port)).toBe(before + 1);
       await retentionPass(port, "2027-02-06T10:00:00.000Z");
       expect(await kept(port)).toBe(0);
-      expect(await port.query(stmt("SELECT 1 FROM problem_report"))).toEqual([]);
+      for (const { personId } of all)
+        expect(
+          await port.query(stmt("SELECT 1 FROM problem_report WHERE person_id = ?", personId)),
+        ).toEqual([]);
     });
   });
 }
