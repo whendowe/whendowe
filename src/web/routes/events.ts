@@ -1070,7 +1070,7 @@ function editHeading(proposing: boolean): Html {
 }
 
 /** An event's own settings in the history, in the words of the forms that set them (rc73). */
-const VALUE_WORDS: ValueWords = {
+export const VALUE_WORDS: ValueWords = {
   rrule: describeRRule,
   guestList: (v) => {
     const shown = peopleShownSchema.safeParse(v);

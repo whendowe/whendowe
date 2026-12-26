@@ -1539,6 +1539,8 @@ export const problemReport = sqliteTable(
     code: text("code"),
     words: text("words").notNull(),
     facts: text("facts").notNull(),
+    // B4: what the reporter ticked to add (people/problem-added.ts), as JSON; null: nothing.
+    added: text("added"),
     createdAt: text("created_at").notNull(),
     expiresAt: text("expires_at").notNull(),
   },

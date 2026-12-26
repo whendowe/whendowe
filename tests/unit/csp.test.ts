@@ -9,6 +9,7 @@ import { askDragAssets } from "../../src/web/ask-drag.js";
 import { CONTENT_SECURITY_POLICY, SCRIPT_HASHES } from "../../src/web/csp.js";
 import { heldReloadAssets } from "../../src/web/held-reload.js";
 import { REGISTER_WORKER, SHARE_BUTTONS, ZONE_GUESS } from "../../src/web/layout.js";
+import { addMoreAssets } from "../../src/web/more-script.js";
 import { pickerAssets } from "../../src/web/picker.js";
 import { pictureShrinkAssets } from "../../src/web/picture-shrink.js";
 import { busyAssets, planAssets } from "../../src/web/plan-editor.js";
@@ -38,6 +39,7 @@ const SHIPPED = [
   clockAssets().value,
   stepsAssets().value,
   problemTabAssets().value,
+  addMoreAssets().value,
 ];
 
 function bodyOf(assets: string): string {

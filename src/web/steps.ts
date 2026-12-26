@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { MiddlewareHandler } from "hono";
+import { MAX_ADDED } from "../people/problem-added.js";
 import { MAX_ERRORS, MAX_STEPS } from "../people/problem-tab.js";
 import { sameSignInMark } from "../people/tokens.js";
+import { CLEANING } from "./clean-script.js";
 import { type Html, html, PROBLEM_PATH } from "./layout.js";
 import { COPY_MARK } from "./offline.js";
 import { pagePattern } from "./page-pattern.js";
@@ -11,9 +13,13 @@ import type { AppEnv } from "./session.js";
 // it was answered, and its script keeps the last twenty in this tab's sessionStorage, with the
 // kinds of its scripts' errors. Nothing sends them: only the report's form reads them
 // (problem-tab.ts), and only sending the report takes them anywhere. No address, no query, no
-// title is kept, even here.
+// title is in a step, even here.
 //
-// They go when the tab closes, and when the account in use stops being the one they were made
+// rc77 B4: beside them, for the reporter to add or not (problem-more.ts), are the same pages' exact
+// addresses and, when Report a problem is tapped, the words of the page it was tapped on, until
+// the next page. Both have lost whatever lets someone in before they are kept (clean-script.ts).
+//
+// All of it goes when the tab closes, and when the account in use stops being the one it was made
 // with: signed out, here or in another tab, expired, or switched. The page carries a mark made for
 // telling one sign-in from another and nothing else; it is compared here and never sent.
 //
@@ -22,7 +28,10 @@ export const STEPS_KEY = "wd-steps";
 
 const SCRIPT = html`<script>
 (function () {
-  "use strict";
+  "use strict";${CLEANING}
+  globalThis.WhenDoWeKeep = { scrub: scrub, address: address };
+  if (typeof document === "undefined") return;
+
   var mark = document.querySelector("[data-wd-step]");
   if (!mark) return;
   var page = mark.getAttribute("data-wd-step");
@@ -33,10 +42,11 @@ const SCRIPT = html`<script>
   function read() {
     try {
       var kept = JSON.parse(sessionStorage.getItem("${STEPS_KEY}"));
-      if (kept && Array.isArray(kept.steps) && Array.isArray(kept.errors)) return kept;
+      if (kept && Array.isArray(kept.steps) && Array.isArray(kept.errors) && Array.isArray(kept.where)) return kept;
     } catch (e) { /* no storage here, or nothing of ours */ }
-    return { who: "?", steps: [], errors: [] };
+    return none("?");
   }
+  function none(who) { return { who: who, steps: [], errors: [], where: [], words: "" }; }
   function keep(kept) {
     try { sessionStorage.setItem("${STEPS_KEY}", JSON.stringify(kept)); } catch (e) { /* none kept */ }
   }
@@ -44,15 +54,27 @@ const SCRIPT = html`<script>
 
   var kept = read();
   if (who !== "?" && who !== kept.who) {
-    if (kept.who !== "?" && kept.who !== "-") kept = { steps: [], errors: [] };
+    if (kept.who !== "?" && kept.who !== "-") kept = none(who);
     kept.who = who;
   }
   // The report's own pages are not steps on the way to it.
   if (page.indexOf("${PROBLEM_PATH}") !== 0) {
     kept.steps.push({ page: page, at: now(), answered: copy ? 0 : Number(mark.getAttribute("data-answered")) });
     kept.steps = kept.steps.slice(-${MAX_STEPS});
+    var minute = now().slice(0, 16).replace("T", " ");
+    kept.where = kept.where.concat(minute + " " + address(location.pathname + location.search)).slice(-${MAX_STEPS});
+    kept.words = "";
   }
   keep(kept);
+
+  // Not from a copy read offline, which may be of another account's page.
+  window.addEventListener("click", function (e) {
+    var link = !copy && e.target.closest && e.target.closest(".wd-menu a[href^='${PROBLEM_PATH}']");
+    if (!link) return;
+    var kept = read();
+    kept.words = scrub(wordsOf(document.body)).slice(0, ${MAX_ADDED});
+    keep(kept);
+  }, true);
 
   /** An error's kind and place; never its message, which may quote what someone typed. */
   function failed(error, line, column) {

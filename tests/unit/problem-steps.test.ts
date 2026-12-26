@@ -35,9 +35,13 @@ const keptSchema = z.object({
   who: z.string(),
   steps: tabSchema.shape.steps,
   errors: tabSchema.shape.errors,
+  where: z.array(z.string()),
+  words: z.string(),
 });
 interface Opened {
   readonly page: string;
+  /** Its address (B4); the pattern when it doesn't matter. */
+  readonly at?: string;
   readonly answered?: number;
   readonly who?: string;
   readonly copy?: boolean;
@@ -64,9 +68,19 @@ function tab(blocked = false) {
     };
     runInNewContext(STEPS, {
       sessionStorage,
-      location: { protocol: "https:" },
+      location: {
+        protocol: "https:",
+        pathname: (o.at ?? o.page).split("?")[0],
+        search: (o.at ?? "").replace(/^[^?]*/, ""),
+      },
       window: { addEventListener: (name: string, f: (e: unknown) => void) => on.set(name, f) },
+      getComputedStyle: () => ({ display: "block", visibility: "visible" }),
       document: {
+        body: {
+          nodeType: 1,
+          tagName: "BODY",
+          childNodes: [{ nodeType: 3, data: `The words of ${o.page}` }],
+        },
         querySelector: (q: string) =>
           q === "[data-wd-step]"
             ? { getAttribute: (name: string) => attributes[name] ?? null }
@@ -75,7 +89,11 @@ function tab(blocked = false) {
               : null,
       },
     });
-    return { fire: (name: string, e: unknown) => on.get(name)?.(e) };
+    const fire = (name: string, e: unknown) => on.get(name)?.(e);
+    /** Taps Report a problem in the menu, or something else. */
+    const tap = (report = true) =>
+      fire("click", { target: { closest: () => (report ? {} : null) } });
+    return { fire, tap };
   };
   return { open, kept, raw, pages: () => kept().steps.map((s) => s.page) };
 }
@@ -136,6 +154,52 @@ describe("the steps in a tab", () => {
     expect(t.raw()).not.toMatch(/Kestrel|ev-1|tok/);
     for (let i = 0; i < 9; i += 1) page.fire("error", { ...at, error, lineno: i + 1 });
     expect(t.kept().errors.map((e) => e.line)).toEqual([5, 6, 7, 8, 9]);
+  });
+
+  it("have their addresses beside them, cleaned, and never in a step (B4)", () => {
+    const t = tab();
+    const token = "A1b2".repeat(11).slice(0, 43);
+    t.open({ page: "/vote", at: `/vote?t=${token}&view=list`, who: "-" });
+    t.open({ page: "/feed/:file", at: `/feed/${token}.ics`, who: "-" });
+    t.open({ page: "/problem/:token", at: `/problem/${token}` });
+    expect(t.kept().where.map((line) => line.slice(17))).toEqual([
+      "/vote?t=[removed]&view=list",
+      "/feed/[removed]",
+    ]);
+    expect(t.kept().where[0]).toMatch(/^\d{4}-\d\d-\d\d \d\d:\d\d \/vote/);
+    expect(t.raw()).not.toContain(token);
+    expect(JSON.stringify(t.kept().steps)).not.toContain("removed");
+    for (let i = 0; i < 25; i += 1) t.open({ page: `/p${i}` });
+    expect(t.kept().where).toHaveLength(20);
+  });
+
+  it("have the words of the page Report a problem was tapped on, until the next page (B4)", () => {
+    const t = tab();
+    const page = t.open({ page: "/groups" });
+    expect(t.kept().words).toBe("");
+    page.tap(false);
+    expect(t.kept().words).toBe("");
+    page.tap();
+    expect(t.kept().words).toBe("The words of /groups\n");
+    t.open({ page: "/problem" });
+    t.open({ page: "/problem/:token" });
+    expect(t.kept().words).toBe("The words of /groups\n");
+    t.open({ page: "/" });
+    expect(t.kept().words).toBe("");
+    // A copy read offline may be another account's page.
+    t.open({ page: "/", copy: true }).tap();
+    expect(t.kept().words).toBe("");
+  });
+
+  it("forget the addresses and the words with the rest, by the same rule (B4)", () => {
+    for (const next of ["-", "bob"]) {
+      const t = tab();
+      t.open({ page: "/groups", at: "/groups/ann-s" }).tap();
+      t.open({ page: "/problem", who: "?" });
+      expect(t.kept().words).not.toBe("");
+      t.open({ page: "/problem", who: next });
+      expect(t.kept()).toEqual({ who: next, steps: [], errors: [], where: [], words: "" });
+    }
   });
 
   it("are not kept where the browser keeps nothing, and the page goes on", () => {

@@ -17,6 +17,7 @@ import {
 import { findPersonByEmail, normalizeEmail } from "../../people/person.js";
 import { removeEveryPicture } from "../../people/picture.js";
 import { minuteOf } from "../../people/problem.js";
+import { findAdded } from "../../people/problem-added.js";
 import {
   type ListedReport,
   MAX_LISTED,
@@ -25,6 +26,7 @@ import {
 } from "../../people/problem-list.js";
 import { isKeptOperator, listKeptOperators } from "../../people/setup.js";
 import { type Html, html } from "../layout.js";
+import { addedParts } from "../problem-more.js";
 import {
   type AppEnv,
   page,
@@ -201,14 +203,16 @@ export function registerOperatorRoutes(
     if (me instanceof Response) return me;
     c.header("Cache-Control", "private, no-store");
     c.header("Referrer-Policy", "no-referrer");
-    const report = await reportById(deps.storage, c.req.param("id"), deps.now());
+    const id = c.req.param("id");
+    const report = await reportById(deps.storage, id, deps.now());
     if (report === null) return c.notFound();
+    const added = await findAdded(deps.storage, { id }, deps.now());
     return c.html(
       page(
         c,
         "A problem report",
         html`<h1>A problem report</h1>
-${reportContent(report)}
+${reportContent(report, addedParts(added))}
 <p class="muted">Sent ${minuteOf(report.createdAt)}. It’s deleted on ${minuteOf(report.expiresAt)}.</p>
 <p><a href="${OPERATOR_PATH}">Operator page</a></p>`,
       ),
