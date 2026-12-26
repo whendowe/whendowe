@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { MiddlewareHandler } from "hono";
 import { MAX_ERRORS, MAX_STEPS } from "../people/problem-tab.js";
+import { sameSignInMark } from "../people/tokens.js";
 import { type Html, html, PROBLEM_PATH } from "./layout.js";
 import { COPY_MARK } from "./offline.js";
 import { pagePattern } from "./page-pattern.js";
@@ -13,8 +14,8 @@ import type { AppEnv } from "./session.js";
 // title is kept, even here.
 //
 // They go when the tab closes, and when the account in use stops being the one they were made
-// with: signed out, here or in another tab, expired, or switched. The page carries the end of its
-// session's id to tell one from another; that is compared here and never sent.
+// with: signed out, here or in another tab, expired, or switched. The page carries a mark made for
+// telling one sign-in from another and nothing else; it is compared here and never sent.
 //
 // Like the other pages' scripts, a literal inside the html tag: no backtick or backslash.
 export const STEPS_KEY = "wd-steps";
@@ -84,7 +85,7 @@ export function stepMarks(): MiddlewareHandler<AppEnv> {
     if (!(c.res.headers.get("Content-Type") ?? "").startsWith("text/html")) return;
     const me = c.get("signedIn");
     // Not looked up: the offline page, which is everyone's, or finding out failed.
-    const who = me === undefined ? "?" : me === null ? "-" : me.sessionId.slice(-8);
+    const who = me === undefined ? "?" : me === null ? "-" : await sameSignInMark(me.sessionId);
     const step = html`
 <span hidden data-wd-step="${pagePattern(c)}" data-answered="${c.res.status}" data-who="${who}"></span>
 ${SCRIPT}`;

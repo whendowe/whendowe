@@ -47,3 +47,13 @@ export async function issueToken(
 export async function csrfTokenFor(sessionToken: string): Promise<string> {
   return hashToken(`csrf:v1:${sessionToken}`);
 }
+
+/**
+ * "The same sign-in as before", for the steps a browser tab keeps (DESIGN §10 rc77,
+ * src/web/steps.ts): eight characters of a digest made for this alone. It is made from the
+ * session's id, not from its token, so nothing in a page comes from what proves the session;
+ * and it is looked up nowhere, so it is good for nothing but comparing two of them.
+ */
+export async function sameSignInMark(sessionId: string): Promise<string> {
+  return (await hashToken(`steps:v1:${sessionId}`)).slice(0, 8);
+}
