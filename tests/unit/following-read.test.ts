@@ -286,6 +286,48 @@ describe("feedRule — a feed's rule in the recurrence subset, where it means th
     expect(() => feedRule("FREQ=WEEKLY;WKST=SU;INTERVAL=2;BYDAY=TU,SU", null)).toThrow();
     expect(() => feedRule("FREQ=WEEKLY;BYMONTH=3", null)).toThrow();
   });
+
+  it("drops the day of a year or a month the series starts on, which says nothing more", () => {
+    const christmas = { month: 12, day: 25 };
+    const rule = (text: string) => feedRule(text, null, christmas);
+    expect(rule("FREQ=YEARLY;BYMONTH=12;BYMONTHDAY=25")).toBe("FREQ=YEARLY");
+    expect(rule("FREQ=YEARLY;BYMONTH=12;INTERVAL=2")).toBe("FREQ=YEARLY;INTERVAL=2");
+    expect(rule("FREQ=MONTHLY;BYMONTHDAY=25;COUNT=3")).toBe("FREQ=MONTHLY;COUNT=3");
+    for (const other of [
+      "FREQ=YEARLY;BYMONTH=12;BYMONTHDAY=24", // not the day it starts on
+      "FREQ=YEARLY;BYMONTH=11;BYMONTHDAY=25",
+      "FREQ=YEARLY;BYMONTHDAY=25", // the 25th of every month
+      "FREQ=YEARLY;BYMONTH=12;BYDAY=4FR", // December's 4th Friday, not the year's
+      "FREQ=MONTHLY;BYMONTHDAY=25;BYDAY=FR", // a 25th that is a Friday
+      "FREQ=MONTHLY;BYMONTHDAY=25,26",
+      "FREQ=MONTHLY;BYMONTHDAY=-7",
+      "FREQ=MONTHLY;BYMONTH=12;BYMONTHDAY=25", // December alone
+      "FREQ=DAILY;BYMONTHDAY=25",
+    ])
+      expect(() => rule(other), other).toThrow();
+  });
+
+  it("reads a holiday and a bill written so, on their days", () => {
+    const day = (uid: string, start: string, rule: string) => [
+      `UID:${uid}`,
+      `DTSTART;VALUE=DATE:${start}`,
+      `RRULE:${rule}`,
+      `SUMMARY:${uid}`,
+    ];
+    const r = read(
+      feed(
+        day("christmas", "20101225", "FREQ=YEARLY;BYMONTH=12;BYMONTHDAY=25"),
+        day("rent", "20260831", "FREQ=MONTHLY;BYMONTHDAY=31;UNTIL=20270401"),
+      ),
+    );
+    expect(r.leftOut).toBe(0);
+    expect(r.events.map((e) => [e.title, e.startLocal.slice(0, 10)])).toEqual([
+      ["christmas", "2026-12-25"],
+      ["rent", "2026-12-31"],
+      ["rent", "2027-01-31"],
+      ["rent", "2027-03-31"],
+    ]);
+  });
 });
 
 // What mutation testing showed the cases above leave open (Stryker, F1).

@@ -296,20 +296,38 @@ const RULE_DATE_TIME = /^(\d{8})T(\d{6})Z$/;
 /**
  * A feed's RRULE in the recurrence subset, where it means the same (rc57): WKST is dropped
  * when it can't move a date — not weekly, INTERVAL=1, or at most one BYDAY — and a UTC UNTIL
- * becomes the series' wall clock. Anything else is left to parseRRule to refuse.
+ * becomes the series' wall clock. "Every year on 25 December" and "every month on the 15th" are
+ * what a rule without a day means when the series starts on that day, so there the day is dropped.
+ * Anything else is left to parseRRule to refuse.
  */
-export function feedRule(raw: string, zone: string | null): string {
+export function feedRule(
+  raw: string,
+  zone: string | null,
+  start?: { readonly month: number; readonly day: number },
+): string {
   const parts = raw.split(";").filter((p) => p !== "");
   const get = (key: string) =>
     parts.find((p) => p.toUpperCase().startsWith(`${key}=`))?.slice(key.length + 1);
-  const weekly = get("FREQ")?.toUpperCase() === "WEEKLY";
+  const freq = get("FREQ")?.toUpperCase();
+  const weekly = freq === "WEEKLY";
   const interval = get("INTERVAL");
   const days = get("BYDAY")?.split(",").length ?? 0;
   const wkstHarmless = !weekly || interval === undefined || interval === "1" || days <= 1;
+  // With BYDAY they pick among the days it gives (Friday the 13th, November's 4th Thursday); and a
+  // yearly rule's day with no month is that day of every month.
+  const [month, day] = [get("BYMONTH"), get("BYMONTHDAY")];
+  const starts = (value: string | undefined, n: number | undefined) =>
+    value !== undefined && /^\d{1,2}$/.test(value) && Number(value) === n;
+  const onItsDay =
+    days === 0 &&
+    (freq === "YEARLY"
+      ? starts(month, start?.month) && (day === undefined || starts(day, start?.day))
+      : freq === "MONTHLY" && month === undefined && starts(day, start?.day));
   const kept: string[] = [];
   for (const part of parts) {
     const key = part.split("=", 1)[0]?.toUpperCase();
     if (key === "WKST" && wkstHarmless) continue;
+    if (onItsDay && (key === "BYMONTH" || key === "BYMONTHDAY")) continue;
     if (key === "UNTIL") {
       const value = part.slice("UNTIL=".length);
       const utc = RULE_DATE_TIME.exec(value);
@@ -399,7 +417,7 @@ function readEvent(props: Props, feedZone: string): Read {
   return {
     uid,
     recurrenceId: recurrence === undefined ? null : moment(recurrence.value, recurrence.params),
-    rrule: rule === undefined ? null : feedRule(rule.value, ruleZone),
+    rrule: rule === undefined ? null : feedRule(rule.value, ruleZone, ruleStart),
     exdates,
     zone,
     ruleZone,
