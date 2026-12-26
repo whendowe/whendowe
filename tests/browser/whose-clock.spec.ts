@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { type ServerType, serve } from "@hono/node-server";
 import { z } from "zod";
+import { createEvent } from "../../src/events/event.js";
 import { findOrCreatePerson } from "../../src/people/person.js";
 import { createPollThread } from "../../src/plans/plan.js";
 import { findThreadForMember } from "../../src/plans/thread.js";
 import { issueVoteLinks } from "../../src/plans/vote-link.js";
 import { OFFLINE_PATH } from "../../src/web/offline.js";
 import { VOTE_PATH } from "../../src/web/routes/respond.js";
-import { type Browser, browser } from "../property/one-browser.js";
+import { addAccount, type Browser, browser } from "../property/one-browser.js";
 import { expect, type Page, test } from "./fixtures.js";
 
 // Whose clock (DESIGN §10 rc73) in a real browser, whose zone the browser itself has: a friend in
@@ -142,6 +143,81 @@ test.describe("in Prague", () => {
     test("the line stays", async ({ page }) => {
       await page.goto(origin + vote);
       await expect(page.getByText(LINE)).toBeVisible();
+      await expect(own(page)).toHaveCount(0);
+    });
+  });
+});
+
+// A list whose times are in two zones: home, by someone signed in. Its dates are this week's, so
+// what is looked for is the time alone.
+test.describe("home, with a meeting in New York among Prague's", () => {
+  const PLACED = "10:00–11:00 (New York time)";
+
+  async function open(page: Page): Promise<void> {
+    const now = new Date();
+    const day = (n: number) =>
+      new Date(now.getTime() + n * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const signed = await browser();
+    await addAccount(signed, "ann@example.org");
+    const { id } = await findOrCreatePerson(signed.storage, "ann@example.org", {
+      now: now.toISOString(),
+    });
+    for (const [title, on, from, to, tzid] of [
+      ["Dinner", day(2), "19:00", "21:00", "Europe/Prague"],
+      ["Lunch", day(3), "12:00", "13:00", "Europe/Prague"],
+      ["Board", day(4), "10:00", "11:00", "America/New_York"],
+    ] as const)
+      await createEvent(signed.storage, {
+        creatorId: id,
+        group: null,
+        fields: {
+          title,
+          description: null,
+          location: null,
+          allDay: false,
+          startLocal: `${on}T${from}`,
+          endLocal: `${on}T${to}`,
+          tzid,
+        },
+        now: now.toISOString(),
+      });
+    const home = await (await signed.request("/")).text();
+    await page.route(`${origin}/`, (route) =>
+      route.fulfill({ body: home, contentType: "text/html; charset=utf-8" }),
+    );
+    await page.goto(`${origin}/`);
+  }
+  const rowOf = (page: Page, title: string) =>
+    list(page).locator("li").filter({ hasText: title }).locator(".when");
+
+  test.describe("read in Prague", () => {
+    test.use({ timezoneId: "Europe/Prague" });
+    test("only the meeting has a second time", async ({ page }) => {
+      await open(page);
+      await expect(rowOf(page, "Board")).toHaveText(
+        /^10:00–11:00 \(New York time\) · 1[56]:00–1[67]:00 for you$/,
+      );
+      await expect(rowOf(page, "Dinner")).toHaveText("19:00–21:00");
+      await expect(page.getByText(/^Times are in/)).toBeHidden();
+    });
+  });
+
+  test.describe("read in New York", () => {
+    test.use({ timezoneId: "America/New_York" });
+    test("the others have, and the meeting is as it was", async ({ page }) => {
+      await open(page);
+      await expect(rowOf(page, "Board")).toHaveText(PLACED);
+      await expect(rowOf(page, "Dinner")).toHaveText(/^19:00–21:00 · 1[34]:00–1[56]:00 for you$/);
+      await expect(page.getByText("Times are in Prague, unless one says otherwise.")).toBeVisible();
+    });
+  });
+
+  test.describe("without a script", () => {
+    test.use({ javaScriptEnabled: false });
+    test("the line and the meeting's own place say whose clock each is on", async ({ page }) => {
+      await open(page);
+      await expect(rowOf(page, "Board")).toHaveText(PLACED);
+      await expect(page.getByText("Times are in Prague, unless one says otherwise.")).toBeVisible();
       await expect(own(page)).toHaveCount(0);
     });
   });
