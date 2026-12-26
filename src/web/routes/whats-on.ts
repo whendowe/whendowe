@@ -258,9 +258,11 @@ function sheetPage(
   e: OnEvent & { readonly cancelled: boolean },
   me: SignedIn,
   names: readonly string[],
+  /** rc78: the New event form just saved it, to say so. */
+  justSaved: boolean,
 ): Html {
   const day = dayText(e.startLocal.slice(0, 10));
-  return html`${FOLLOW_STYLE}${STYLE}<div class="sheet fc-${e.colour}">
+  return html`${FOLLOW_STYLE}${STYLE}${justSaved ? html`<p role="status"><strong>Saved in What's on.</strong> Only you see it.</p>` : ""}<div class="sheet fc-${e.colour}">
 <h1>${e.title}</h1>
 ${e.cancelled ? html`<p class="error">Cancelled.</p>` : ""}
 <p>${day} · ${timeText(e)}${e.tzid === null ? "" : html` <span class="muted">${e.tzid}</span>`}</p>
@@ -396,7 +398,18 @@ export function registerWhatsOnRoutes(app: Hono<AppEnv>, deps: WhatsOnDeps): voi
       deps.now(),
     );
     if (e === null) return goneTo(c, me, c.req.param("calendar"), uid);
-    return c.html(page(c, e.title, sheetPage(e, me, await clashesWith(deps, me, e))));
+    return c.html(
+      page(
+        c,
+        e.title,
+        sheetPage(
+          e,
+          me,
+          await clashesWith(deps, me, e),
+          e.calendarId === SAVED && !e.toldOnly && c.req.query("saved") === "1",
+        ),
+      ),
+    );
   });
 
   // Going makes an event of yours (rc59), so it is a POST (§13: GET never mutates).

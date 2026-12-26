@@ -95,6 +95,7 @@ import { decideSuggestion, listSuggestions, suggestGuest } from "../../events/su
 import { isOpen, listTells, mayTell, takeBack, tellOn, toldBy } from "../../events/tell.js";
 import type { Busy } from "../../feeds/busy.js";
 import { calendarNameFor, cancelledBy } from "../../following/going.js";
+import { SAVED, saveEvent } from "../../following/saved.js";
 import { clashDays, clashes, type OnEvent } from "../../following/whats-on.js";
 import type { HeldRunner } from "../../held.js";
 import { MailCapReachedError } from "../../mail/capped.js";
@@ -159,6 +160,7 @@ import {
   plainLinkBox,
   SHARE_BUTTONS,
   shareBox,
+  WHATS_ON_VIEW,
   who,
   ZONE_GUESS,
 } from "../layout.js";
@@ -202,6 +204,8 @@ import {
   sendRequestLink,
   sendResponseLink,
 } from "./respond.js";
+// The same cycle, and as safe: read only inside a handler.
+import { sheetPath } from "./whats-on.js";
 
 // Event pages (MVP-2 slice 2B). Every read goes through findEventForParticipant (no
 // IDOR), and every rendering goes through canSee / canSeeField — the single rule for
@@ -651,7 +655,7 @@ function eventForm(
   </div>
   <p><label>Time zone<br /><input id="tzid" name="tzid" list="zones" value="${v.tzid}" placeholder="Europe/Prague" /></label></p>
   ${zoneOptions()}
-  ${repeatInputs(v)}
+  <div class="mine-only">${repeatInputs(v)}</div>
   ${canSee(vis, "description") ? html`<p><label>Notes <span class="muted">(only people who see full details see these)</span><br /><textarea name="description" rows="4" style="width:100%">${v.description}</textarea></label></p>` : ""}
   ${people}
   <p><button type="submit">${submit}</button></p>
@@ -696,6 +700,68 @@ function readRequests(form: Record<string, unknown>): Map<string, Request> {
     if (id !== undefined && (value === "accept" || value === "ack")) requests.set(id, value);
   }
   return requests;
+}
+
+// --- Where a new event goes: your calendar, or What's on alone (DESIGN §10 rc78) --------
+
+/** Yours, in your calendar; or a maybe in What's on that only you see, as from /save (rc61). */
+type Goes = "calendar" | "whats-on";
+
+const goesOf = (value: unknown): Goes => (value === "whats-on" ? value : "calendar");
+
+/** The New event form as What's on opens it: the same form, with the other choice made. */
+export const NEW_IN_WHATS_ON = `${EVENTS_PATH}/new?to=whats-on`;
+
+/** What a new event's form holds beside its fields. */
+interface NewEventForm {
+  readonly goes: Goes;
+  readonly values: FormValues;
+  readonly people: PickerState;
+  readonly asks: ReadonlyMap<string, Request>;
+  readonly verified: boolean;
+  readonly peopleShown: PeopleShown;
+}
+
+/** What is filled in that an event just in What's on can't have, in words; empty when nothing. */
+function mineOnly(form: Omit<NewEventForm, "goes" | "asks">): string[] {
+  return [
+    form.values.repeat === "" ? "" : "repeat",
+    form.people.chips.length === 0 ? "" : "have people",
+    form.verified ? "be verified" : "",
+    form.peopleShown === "everyone" ? "" : "say who sees who's coming",
+  ].filter((t) => t !== "");
+}
+
+/** Why it can't be just in What's on yet, or null. Said, never dropped. */
+function mineOnlyRefusal(form: Omit<NewEventForm, "goes" | "asks">): string | null {
+  const cannot = mineOnly(form);
+  if (cannot.length === 0) return null;
+  const last = cannot.at(-1) ?? "";
+  const list = cannot.length === 1 ? last : `${cannot.slice(0, -1).join(", ")} or ${last}`;
+  return `An event just in What's on can't ${list}. Take that out, or choose In my calendar.`;
+}
+
+/**
+ * The choice, first in the form. What an event just in What's on can't have is out of the way
+ * while that is chosen, by style alone, so with no script too; but anything already filled in
+ * there stays in view, as the POST will refuse it.
+ */
+function goesFieldset(form: NewEventForm): Html {
+  const choice = (value: Goes, label: string, about: string) =>
+    html`<p><label><input type="radio" name="to" value="${value}"${form.goes === value ? html` checked` : ""} /> ${label}</label><br /><span class="muted">${about}</span></p>`;
+  return html`<style>
+  .goes { border: 0; margin: 0; padding: 0; }
+  .goes > legend { padding: 0; font-weight: 600; }
+  .goes > p { margin: 8px 0; }
+${
+  mineOnly(form).length > 0
+    ? ""
+    : html`  form:has([name=to][value=whats-on]:checked) .mine-only:not(:has(:invalid)) { display: none; }
+`
+}</style><fieldset class="goes"><legend>Save it</legend>
+${choice("calendar", "In my calendar", "An event of yours: it can repeat, and have people.")}
+${choice("whats-on", "Just in What's on", "Something you might go to. Only you see it, it isn't in your calendar, and it can't repeat or have people.")}
+</fieldset>`;
 }
 
 // --- People named on a new event, by email (DESIGN rc15) -------------------------------
@@ -1803,22 +1869,16 @@ export function registerEventRoutes(app: Hono<AppEnv>, deps: EventRouteDeps): vo
     csrf: string,
     meId: string,
     membership: GroupMembership | null,
-    form: {
-      values: FormValues;
-      people: PickerState;
-      asks: ReadonlyMap<string, Request>;
-      verified: boolean;
-      peopleShown: PeopleShown;
-    },
+    form: NewEventForm,
     error: string | null,
   ) =>
     page(
       c,
       "New event",
       membership === null
-        ? html`<p><a href="/">← Your events</a></p>
+        ? html`<p>${form.goes === "whats-on" ? html`<a href="${WHATS_ON_VIEW}">← What's on</a>` : html`<a href="/">← Your events</a>`}</p>
 <h1>New event</h1>
-${eventForm(EVENTS_PATH, csrf, form.values, "", error, "Create event", "FULL", html`${await pickerFor(deps, meId, null, form.people, { terms: true, asking: true }, leadAlone(deps.noMail === true))}${verifiedField(form.verified, false, "event", await verifyRefusal(deps, meId))}${peopleShownFolded(form.peopleShown)}`)}`
+${eventForm(EVENTS_PATH, csrf, form.values, goesFieldset(form), error, "Create event", "FULL", html`<div class="mine-only">${await pickerFor(deps, meId, null, form.people, { terms: true, asking: true }, leadAlone(deps.noMail === true))}${verifiedField(form.verified, false, "event", await verifyRefusal(deps, meId))}${peopleShownFolded(form.peopleShown)}</div>`)}`
         : html`<p><a href="/groups/${membership.group.id}">← ${membership.group.name}</a></p>
 <h1>New event for ${membership.group.name}</h1>
 ${eventForm(`/groups/${membership.group.id}/events`, csrf, form.values, "", error, "Create event", "FULL", html`${await requestsFieldset(deps, membership, meId, form.asks)}${await pickerFor(deps, meId, membership, form.people, { terms: true, asking: true }, leadFor(membership))}${verifiedField(form.verified, await groupDefaultVerified(deps.storage, membership.group.id), "event", await verifyRefusal(deps, meId))}${peopleShownFolded(form.peopleShown)}`)}`,
@@ -1832,6 +1892,8 @@ ${eventForm(`/groups/${membership.group.id}/events`, csrf, form.values, "", erro
     const membership =
       groupId === null ? null : await findGroupForMember(deps.storage, groupId, me.personId);
     if (groupId !== null && membership === null) return c.html(notFound(c), 404);
+    // A group's event is the group's: its form has no such choice.
+    const goes = membership === null ? goesOf(form.to) : "calendar";
     const values = readForm(form);
     const asks = readRequests(form);
     const chips = readChips(form, PEOPLE_ROWS);
@@ -1849,7 +1911,7 @@ ${eventForm(`/groups/${membership.group.id}/events`, csrf, form.values, "", erro
           me.csrfToken,
           me.personId,
           membership,
-          { values, people, asks, verified, peopleShown },
+          { goes, values, people, asks, verified, peopleShown },
           error,
         ),
         status,
@@ -1860,6 +1922,23 @@ ${eventForm(`/groups/${membership.group.id}/events`, csrf, form.values, "", erro
     if (pick !== null) return again(null, 200, pick);
     if (!leversValid(form, false)) return again("Choose what each person can change and see.");
     if (!shown.success) return again("Choose who sees who's coming.");
+    if (goes === "whats-on") {
+      const people = { chips, filter: null };
+      const cannot = mineOnlyRefusal({ values, people, verified, peopleShown });
+      if (cannot !== null) return again(cannot);
+      try {
+        const uid = await saveEvent(deps.storage, {
+          personId: me.personId,
+          event: { ...toFields(values), url: null },
+          now: deps.now(),
+        });
+        if (uid === null) return again("It's over already, so What's on wouldn't show it.");
+        return c.redirect(`${sheetPath({ calendarId: SAVED, uid })}&saved=1`, 303);
+      } catch (error) {
+        if (!(error instanceof ZodError)) throw error;
+        return again(errorMessage(error));
+      }
+    }
     const refusal = await peopleRefusal(deps, me.personId, chips);
     if (refusal !== null) return again(refusal);
     // rc43: a group's default verifies it whatever the creator holds; asking to needs `verify`.
@@ -1889,18 +1968,28 @@ ${eventForm(`/groups/${membership.group.id}/events`, csrf, form.values, "", erro
     }
   };
 
-  const NOTHING = {
+  const NOTHING: NewEventForm = {
+    goes: "calendar",
     values: EMPTY,
     people: NO_PEOPLE,
     asks: new Map<string, Request>(),
     verified: false,
-    peopleShown: "everyone" as const,
+    peopleShown: "everyone",
   };
 
   app.get(`${EVENTS_PATH}/new`, async (c) => {
     const me = requireSignedIn(c);
     if (me instanceof Response) return me;
-    return c.html(await newEventPage(c, me.csrfToken, me.personId, null, NOTHING, null));
+    return c.html(
+      await newEventPage(
+        c,
+        me.csrfToken,
+        me.personId,
+        null,
+        { ...NOTHING, goes: goesOf(c.req.query("to")) },
+        null,
+      ),
+    );
   });
 
   app.post(EVENTS_PATH, (c) => createEventFrom(c, null));
