@@ -289,11 +289,15 @@ const squash = (s: string) => s.replace(/\s+/g, " ");
 
 it("draws each kind of time, and only what each event has", async () => {
   const { b, calendarId } = await following();
-  const page = squash(await text(b, WHATS_ON_VIEW));
+  // Without the style and script that go with the line saying whose clock it is (rc73).
+  const page = squash(await text(b, WHATS_ON_VIEW)).replace(
+    /<style>\.wd-yours[^<]*<\/style>(<p [^>]*data-clock>[^<]*<\/p>)<script>.*?<\/script>/,
+    "$1",
+  );
   expect(page).toContain("<title>What&#39;s on · WhenDoWe</title>");
   // Nothing clashes: between the list's line and its first day, only what the script may show.
   expect(page).toContain(
-    '<div data-whats-on="/busy" data-from="2026-11-20" data-to="2027-01-01" data-clashes="0"><p class="muted intro"><span data-view="list calendar">From now to the end of December</span><span data-view="year" hidden>From now to the end of October 2027</span>, from the calendars you and your groups follow, when you\'re free: what overlaps something of yours is left out. <a href="/following">Calendars you follow</a> · <a href="#add">Add an event from a page</a></p> <p class="filters"><strong>Everything</strong> · <a href="/?show=on&amp;known=1">With people I know</a></p> <p data-clash-toggle="0" hidden><a href="/?show=on&amp;clashes=1">Show what clashes</a> <span class="muted" data-clash-count>(0 events overlap something of yours)</span></p> <p class="around"><a href="/?show=on&amp;around=1">Show what\'s around here</a> <span class="muted">· public calendars this instance lists, that you don\'t follow</span></p> <div data-view="list calendar"><p class="muted" data-none hidden>Nothing on when you\'re free from now to the end of December.</p></div><div data-view="list"><h2 class="day">Today',
+    '<div data-whats-on="/busy" data-from="2026-11-20" data-to="2027-01-01" data-clashes="0"><p class="muted intro"><span data-view="list calendar">From now to the end of December</span><span data-view="year" hidden>From now to the end of October 2027</span>, from the calendars you and your groups follow, when you\'re free: what overlaps something of yours is left out. <a href="/following">Calendars you follow</a> · <a href="#add">Add an event from a page</a></p> <p class="filters"><strong>Everything</strong> · <a href="/?show=on&amp;known=1">With people I know</a></p> <p data-clash-toggle="0" hidden><a href="/?show=on&amp;clashes=1">Show what clashes</a> <span class="muted" data-clash-count>(0 events overlap something of yours)</span></p> <p class="around"><a href="/?show=on&amp;around=1">Show what\'s around here</a> <span class="muted">· public calendars this instance lists, that you don\'t follow</span></p> <div data-view="list calendar"><p class="small muted" data-clock>Times are in Prague.</p><p class="muted" data-none hidden>Nothing on when you\'re free from now to the end of December.</p></div><div data-view="list"><h2 class="day">Today',
   );
   // No clash: nothing after its calendar but Going (rc62).
   expect(page).toContain(
