@@ -72,9 +72,10 @@ it("draws each option of an open question dashed on its day, with its letter and
   const before = b.writes;
   text = (await home(b)).text;
   expect(b.writes).toBe(before);
-  // Two of them, both yes: A is agreed, so it's his event, solid, and nothing is asked.
+  // Two of them, both yes: A is agreed, so it's his event, solid, and nothing is asked. It says
+  // whose it is: Ann's, who has given no name.
   expect(text).toMatch(
-    /<ul class="one"><li><span class="when">19:00–22:00<\/span><a href="\/events\/[0-9a-f-]{36}">When next\?<\/a><\/li><\/ul>/,
+    /<ul class="one"><li><span class="when">19:00–22:00<\/span><a href="\/events\/[0-9a-f-]{36}">When next\?<\/a> <span class="muted">· Guest \d{4}<\/span><\/li><\/ul>/,
   );
   expect(text).not.toContain('class="opt"');
   expect(text).not.toContain("Needs you");
