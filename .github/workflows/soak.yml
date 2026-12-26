@@ -7,6 +7,11 @@ on:
   schedule:
     - cron: "0 3 * * *"
   workflow_dispatch:
+    inputs:
+      mutation_minutes:
+        description: Stop the mutation tests after this many minutes (each night 300)
+        type: number
+        default: 300
 
 permissions:
   contents: read
@@ -41,12 +46,22 @@ jobs:
 
   mutation:
     # Mutation testing (StrykerJS): does each test notice when the code it covers is
-    # broken? A REPORT, not a gate — it never fails the night, and says so here, so a
-    # green run is never read as "the score is fine". Read reports/mutation/index.html
-    # from the artifact. Incremental: only code and tests changed since the last night
-    # are re-run, from the state the cache carries over.
+    # broken? A REPORT, not a gate: surviving mutants never fail the night, so a green
+    # run is never to be read as "the score is fine". Read the summary of the run.
+    # In three parts, each with a third of src/'s files. A part starts from its results of
+    # an earlier night and tests only what changed since; at the time limit it saves what
+    # it has, and the next night goes on from there (scripts/mutation-night.ts).
+    name: mutation (${{ matrix.part }} of 3)
     runs-on: ubuntu-latest
-    timeout-minutes: 300
+    # Well over the default limit below: a job GitHub cancels saves less surely.
+    timeout-minutes: 330
+    permissions:
+      contents: read
+      actions: read # the earlier night's artifact
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -54,14 +69,37 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: reports/stryker-incremental.json
-          key: stryker-${{ github.run_id }}
-          restore-keys: stryker-
-      - run: npm run mutate
+      - run: npx tsx scripts/mutation-night.ts run "$PART/3" "$MINUTES"
+        env:
+          PART: ${{ matrix.part }}
+          MINUTES: ${{ inputs.mutation_minutes || 300 }}
+          GH_TOKEN: ${{ github.token }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
+          name: mutation-part-${{ matrix.part }}
+          path: reports/night/
+          overwrite: true
+
+  mutation-report:
+    # One summary and one report page of the three parts, also when a part failed.
+    needs: mutation
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: mutation-part-*
+          path: reports/parts
+      - run: npx tsx scripts/mutation-night.ts summary 3 reports/parts
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
           name: mutation-report
           path: reports/mutation/
+          overwrite: true
