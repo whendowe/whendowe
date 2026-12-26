@@ -613,6 +613,45 @@ export function runFollowingContract(makePort: () => Promise<StoragePort>): void
       expect(seen).toEqual([undefined, '"v1"']);
     });
 
+    it("one turn a week reads a calendar nobody edits whole, so its later months arrive; the same again writes nothing", async () => {
+      const raw = await makePort();
+      const { port, writes } = counting(raw);
+      const { ann } = await people(raw, "weekly");
+      const f = await follow(
+        raw,
+        { kind: "person", personId: ann },
+        "https://club.example/weekly.ics",
+        "2026-11-20T12:00:00.000Z",
+      );
+      if (!f.ok) throw new Error("followed");
+      const body = CAL([
+        "UID:gala",
+        "SUMMARY:Gala",
+        "DTSTART:20271125T190000Z",
+        "DTEND:20271125T210000Z",
+      ]);
+      // As a server that knows its file hasn't changed: whole only when asked without validators.
+      const get: PublicGet = async (_url, headers) =>
+        headers["if-none-match"] === undefined && headers["if-modified-since"] === undefined
+          ? answer(200, body, { etag: '"v1"', "last-modified": "Sun" })
+          : answer(304);
+      const start = Date.parse("2026-11-20T12:00:00.000Z");
+      const turn = (n: number) => new Date(start + n * 6 * 3_600_000).toISOString();
+      await refreshCalendar(port, get, f.calendarId, turn(0));
+      expect(await events(raw, f.calendarId)).toEqual([]); // 370 days ahead: not kept yet
+
+      const outcomes: string[] = [];
+      for (let n = 1; n <= 28; n++)
+        outcomes.push((await refreshCalendar(port, get, f.calendarId, turn(n))).outcome);
+      expect(outcomes.filter((o) => o === "fetched")).toHaveLength(1);
+      expect(outcomes.filter((o) => o === "unchanged")).toHaveLength(27);
+      expect(await events(raw, f.calendarId)).toHaveLength(1);
+
+      const before = writes();
+      for (let n = 29; n <= 56; n++) await refreshCalendar(port, get, f.calendarId, turn(n));
+      expect(writes()).toBe(before);
+    });
+
     it("a feed that isn't a calendar, or refused, is marked and keeps its events; a failure changes nothing", async () => {
       const raw = await makePort();
       const { port, writes } = counting(raw);

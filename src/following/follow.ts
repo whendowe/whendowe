@@ -386,6 +386,17 @@ export interface Refreshed {
   readonly removed: number;
 }
 
+const TURN_MS = PULL_EVERY_MINUTES * 60_000;
+const TURNS_A_WEEK = (7 * 24 * 60) / PULL_EVERY_MINUTES;
+
+/**
+ * Whether this turn asks for the whole calendar, as one of the 28 in a week does. "Not modified"
+ * is about the file, and what is kept is the year from the day it was read: a calendar nobody
+ * edits would never show its later months. The same events again still write nothing (§6).
+ */
+export const readsWhole = (now: string): boolean =>
+  Math.floor(Date.parse(now) / TURN_MS) % TURNS_A_WEEK === 0;
+
 /**
  * Fetch a followed calendar and keep what it holds now, writing only what differs: its
  * events (added, changed, gone), and its own row where its name, validators, status or count
@@ -408,10 +419,13 @@ export async function refreshCalendar(
   );
   if (row === undefined) return { outcome: "missing", ...none };
   const cal = calendarRowSchema.parse(row);
-  const fetched = await fetchFeed(get, cal.url, {
-    etag: cal.etag,
-    lastModified: cal.last_modified,
-  });
+  const fetched = await fetchFeed(
+    get,
+    cal.url,
+    readsWhole(now)
+      ? { etag: null, lastModified: null }
+      : { etag: cal.etag, lastModified: cal.last_modified },
+  );
 
   const status = (s: "ok" | "unreadable" | "refused"): SqlStatement[] =>
     s === cal.status
