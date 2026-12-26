@@ -12,8 +12,10 @@ import { reapplyErasures } from "./erasure.js";
 //
 // The list also holds which accounts are waiting out their 7 days. Rolled back, a request made
 // since the backup would be forgotten, and an account someone chose to keep since would be
-// erased on the old day. No address, name or content is in it: ids, times, and the hash of the
-// emailed link, so that link still works.
+// erased on the old day. And it holds who asked for no more email (rc24, rc79), or a restore
+// would start it again. No address, name or content is in it: ids, times, the hash of the emailed
+// link, so that link still works, and the hashes opt-outs are kept by. Whoever tries addresses
+// can tell whether one of those is theirs, so the file is kept as carefully as a backup.
 
 const erasedSchema = z.object({
   kind: z.enum(["person", "event", "group", "thread"]),
@@ -30,16 +32,27 @@ const waitingSchema = z.object({
   calendar_copies: z.enum(["remove", "keep", "calendar"]),
 });
 
+const optedOutSchema = z.object({
+  address_hash: z.string().min(1),
+  scope: z.enum(["all", "group", "person"]),
+  scope_id: z.string(),
+  created_at: z.iso.datetime(),
+});
+
 const listSchema = z.object({
   whendowe: z.literal("erased-list"),
   taken_at: z.iso.datetime(),
   erased: z.array(erasedSchema),
   waiting: z.array(waitingSchema),
+  opted_out: z.array(optedOutSchema),
 });
 
 export type ErasedList = z.infer<typeof listSchema>;
 
-/** Everything deleted in the ledger's 35 days, and the accounts waiting to be. Reads only. */
+/**
+ * Everything deleted in the ledger's 35 days, the accounts waiting to be, and the opt-outs. Reads
+ * only.
+ */
 export async function erasedList(storage: StoragePort, now: string): Promise<ErasedList> {
   const erased = await storage.query(
     stmt("SELECT kind, id, erased_at FROM erasure_ledger ORDER BY erased_at, kind, id"),
@@ -48,7 +61,11 @@ export async function erasedList(storage: StoragePort, now: string): Promise<Era
     stmt(`SELECT person_id, requested_at, erase_after, token_hash, suppress, calendar_copies
           FROM account_deletion ORDER BY erase_after, person_id`),
   );
-  return listSchema.parse({ whendowe: "erased-list", taken_at: now, erased, waiting });
+  const opted_out = await storage.query(
+    stmt(`SELECT address_hash, scope, scope_id, created_at FROM mail_suppression
+          ORDER BY created_at, address_hash, scope, scope_id`),
+  );
+  return listSchema.parse({ whendowe: "erased-list", taken_at: now, erased, waiting, opted_out });
 }
 
 /** The list as read back from its file, or null if that isn't one, whole. */
@@ -60,7 +77,7 @@ export function parseErasedList(text: string): ErasedList | null {
   }
 }
 
-/** Ledger rows written per batch. */
+/** Rows written per batch. */
 const CHUNK = 100;
 
 /**
@@ -103,6 +120,22 @@ export async function eraseAgain(
     ),
   ];
   await storage.batch(waiting);
+  // Before erasing: an opt-out from someone, or from a group, goes when they do.
+  const optOuts: SqlStatement[] = [
+    // One that isn't in the list was taken back since the backup.
+    stmt("DELETE FROM mail_suppression WHERE created_at <= ?", list.taken_at),
+    ...list.opted_out.map((o) =>
+      stmt(
+        `INSERT INTO mail_suppression (address_hash, scope, scope_id, created_at)
+         VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+        o.address_hash,
+        o.scope,
+        o.scope_id,
+        o.created_at,
+      ),
+    ),
+  ];
+  for (let i = 0; i < optOuts.length; i += CHUNK) await storage.batch(optOuts.slice(i, i + CHUNK));
   const erased = await reapplyErasures(storage, now);
   const [left] = await storage.query(stmt("SELECT count(*) AS n FROM account_deletion"));
   return { erased, waiting: z.object({ n: z.number() }).parse(left).n };

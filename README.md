@@ -60,7 +60,10 @@ link is written to that file too. To build the image from source, use
 A backup holds people and events that were deleted after it was made, and a restore brings them
 back. WhenDoWe keeps a list of what was deleted in the last 35 days, but in the same database, so
 the restore takes that back too. So take the list out first and give it back before the instance
-starts. The list has ids, times and hashes in it, no names, addresses or events.
+starts. It also holds who asked for no more email, so that a restore doesn't start it again.
+
+The list has ids, times and hashes in it, no names, addresses or events. A hash of an address can be
+found by trying addresses, though, so keep the list as carefully as a backup.
 
 These commands are in images made after 0.1.0. Stop the instance first, for a backup too, so
 that nothing is written to the database file meanwhile.
@@ -109,6 +112,7 @@ then restore the backup and give `erase-again` that list. Without one, `erase-ag
 - Accounts that asked after it, or chose *delete it now*, are back, and so are events deleted
   after it. Nothing in WhenDoWe knows which. Tell the people on the instance the date of the
   backup, and that whoever deleted something after it has to do so again.
+- Whoever stopped their email after it gets email again, until they stop it once more.
 
 Don't restore a backup older than 35 days, since the list goes back no further, and delete
 backups when they get that old: until then they hold what people deleted.

@@ -122,6 +122,51 @@ export function runRestoreContract(makePort: () => Promise<StoragePort>): void {
       expect(await deleteNow(port, annAsked.token, { now: RESTORED })).toBe("erased");
     });
 
+    it("opt-outs are again as they were when the list was taken (rc79)", async () => {
+      const port = await makePort();
+      const optOut = (hash: string, scope: string, id: string, at: string) =>
+        stmt(
+          "INSERT INTO mail_suppression (address_hash, scope, scope_id, created_at) VALUES (?, ?, ?, ?)",
+          hash,
+          scope,
+          id,
+          at,
+        );
+      const tom = await person(port, "ro-tom");
+      const mara = await person(port, "ro-mara");
+      // At the backup, one person had stopped all mail. Since, they took it back; two others
+      // stopped mail, one of them only Mara's; and Tom deleted his account.
+      await port.batch([
+        optOut("ro-both", "person", mara.id, BACKUP),
+        optOut("ro-new", "all", "", SINCE),
+        optOut("ro-hers", "person", mara.id, SINCE),
+      ]);
+      await eraseAccount(port, tom.id, { now: SINCE });
+      const list = await erasedList(port, SINCE);
+
+      // The restore, and one more opt-out before the list is given back.
+      await port.batch([
+        stmt("DELETE FROM mail_suppression WHERE created_at = ?", SINCE),
+        stmt("DELETE FROM erasure_ledger"),
+        optOut("ro-back", "all", "", BACKUP),
+        stmt(
+          "INSERT INTO person (id, email, created_at) VALUES (?, ?, ?)",
+          tom.id,
+          tom.email,
+          BACKUP,
+        ),
+        // Mail from Tom, stopped at the backup: his erasure takes it, now as then.
+        optOut("ro-his", "person", tom.id, BACKUP),
+        optOut("ro-late", "all", "", RESTORED),
+      ]);
+      for (const _ of ["once", "and again"]) {
+        await eraseAgain(port, list, RESTORED);
+        const now = (await erasedList(port, RESTORED)).opted_out;
+        expect(now.map((o) => o.address_hash)).toEqual(["ro-both", "ro-hers", "ro-new", "ro-late"]);
+        expect(now.slice(0, 3)).toEqual(list.opted_out);
+      }
+    });
+
     it("a request made after the list was taken stays", async () => {
       const port = await makePort();
       const list = await erasedList(port, BACKUP);
