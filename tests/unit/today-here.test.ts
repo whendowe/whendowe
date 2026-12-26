@@ -89,7 +89,7 @@ it("with no timed event to tell your zone, today is UTC's, as before", async () 
   expect(outlined(await page(b, "/?view=calendar"))).toEqual(["31"]);
 });
 
-it("a cancelled event is dimmed on its day, and leaves it free in the year", async () => {
+it("a cancelled event is struck through on its day, and leaves it free in the year", async () => {
   const { b, id, make, group } = await ann();
   const gig = await make("Gig", "2027-01-08T19:00", "2027-01-08T21:00");
   await make("Dinner", "2027-01-09T19:00", "2027-01-09T21:00");
@@ -101,7 +101,7 @@ it("a cancelled event is dimmed on its day, and leaves it free in the year", asy
   expect(await filled()).toEqual(['<i class="on">9']);
   for (const path of ["/?view=calendar", `${group}?view=calendar`]) {
     const text = await page(b, path);
-    expect(text).toContain('<i class="dot dim"></i><span class="nm">19:00 Gig (cancelled)</span>');
+    expect(text).toContain('<i class="dot off"></i><s class="nm">19:00 Gig</s>');
     expect(text).toContain('<i class="dot"></i><span class="nm">19:00 Dinner</span>');
   }
 });
