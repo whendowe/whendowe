@@ -189,6 +189,7 @@ whendowe/
       known.ts                 # (rc48) who you already know: people you share a group, event or thread with now, as they are shown there
       picture-file.ts          # (rc68) pure: an uploaded file's bytes -> a JPEG, PNG or WebP with its metadata removed, or why not; never decodes the image
       picture.ts               # (rc68) pictures: the account's and a group's, upload and remove, the per-account bound, which one shows where, by random id
+      problem.ts               # (rc77) a problem report: the facts it may hold, in words and as text, sealed into the form; kept 30 days, with the day's limits
     events/                    # MVP-2 (§15): events, who takes part, polls and responses
       event.ts                 # canonical events: create/edit with optimistic revision + change_log; lifecycle
       participation.ts         # who takes part, per event: added by email or copied from a group (rc15)
@@ -197,7 +198,7 @@ whendowe/
       response.ts              # accept / acknowledge / attendance / feedback, incl. account-less token links
       suggestion.ts            # (rc69) people a guest suggests bringing, waiting for an editor; the person suggested hears nothing until invited
       tell.ts                  # (rc70) who else may read someone's answer: tells, Take back, the reply back, and the one read check
-      day-list.ts              # (rc62) pure: your events, open options and what's on -> Needs you, 14 days by day, Later
+      day-list.ts              # (rc62) pure: your events, open options and what's on -> Needs you, 14 days by day, by month for a year, Later; (rc76) which days of the year have something
       range.ts                 # the years and time zones an event may have, and which stored times a list can hold
     plans/                     # Plans (§10 rc19): several events proposed and accepted as one
       thread.ts                # threads and their members; the access gate (findThreadForMember)
@@ -223,7 +224,7 @@ whendowe/
       read.ts                  # pure: RFC 5545 text -> the events in the window kept: unfolding, TEXT unescaping, TZID / UTC / dates; series through recurrence.ts
       fetch.ts                 # the safe fetch over a port: https: only, each redirect checked, size and time caps, no credentials; the address check is the deployment's
       follow.ts                # follow and stop, for you or a group; the 6-hour turn; a fetch's events against what's kept, writing only what changed
-      whats-on.ts              # (rc58) what's on in the next two weeks from what you and your groups follow, each event once; which overlap your busy times
+      whats-on.ts              # (rc58) what's on from what you and your groups follow, each event once, and which overlap your busy times: to the end of next month (rc72), then counted by month for the year (rc76)
       going.ts                 # (rc59) Going: a followed event made yours, and yours following it until you change it
       directory.ts             # (rc71) the instance's directory: listings, suggestions, an organizer's code, curators, the log; the one Around here check
       organizer.ts             # (rc71) an organizer's calendar in the directory: the code to put in it, found by the instance's own reads, and their listing
@@ -260,7 +261,9 @@ whendowe/
       ask-drag.ts              # (rc47) the Ask page's drag: turns a finished drag into the form's own POST; no state of its own
       whats-on-busy.ts         # (rc58) the What's on page's script: asks GET /busy and takes out, or marks, what overlaps Google's busy times; no state of its own
       bookmarklet.ts           # (rc61) Add to WhenDoWe: reads the page it is pressed on (schema.org Event, Facebook's page data, Open Graph) and opens GET /save; never fetches
-      views.ts                 # (rc65, rc72) the toggle of icons between a page's views, and the calendar beside a list of days
+      views.ts                 # (rc65, rc72) the toggle of icons between a page's views, and the calendar beside a list of days; (rc76) the year of small months
+      failed-page.ts           # (rc77) a page that failed: its short code, the one log line with it, and the form that reports it; the page for an address with nothing there
+      page-pattern.ts          # (rc77) the address as the routes write it, "/event/:id": what a log line and a report say in place of the address
       coming.ts                # (rc73) once a question is decided, whether you're coming, on a vote link or a shared link: three buttons, and who's coming
       after-answer.ts          # (rc73) what a guest is told after answering, and the step that asks a name for an answer already tapped
       whose-clock.ts           # (rc73) the one line saying whose time zone a page is in, and its script: the reader's own time beside each, worked out in the page
@@ -303,6 +306,7 @@ whendowe/
         feeds.ts               # GET /feed/<token>.ics (ETag, 304); POST make / replace a feed link (rc34); (rc36) GET /c/<token> and /c/<token>.ics, a group calendar link's page and feed; (rc41) GET /busy, the picker's busy times
         fonts.ts               # (rc64) GET /fonts/<name>-<hash>.woff2: the self-hosted font, immutable
         app-shell.ts           # (rc66) GET /app.webmanifest, /sw.js, the icons and the offline page
+        problem.ts             # (rc77) Report a problem: the form, sending it, the report by its private link, as a page or as text, and deleting it
         picture.ts             # (rc68) GET /picture/<id>: a stored picture, immutable, never logged; the upload and remove POSTs live on the account and group pages
     changelog.ts               # append + diff
     held.ts                    # (rc46) a minute to take it back: hold an action, Undo it, the pass that runs what is due; (rc54) also the reconcile tick's emails, held due at once
@@ -4511,7 +4515,7 @@ same everywhere below, and is called *the year* here.
   by day, on a page of its own address, with the same settings (what clashes, With people I know,
   what's around here).
 - **What you saved is not folded away:** it is listed under its month's line. *Saved, further
-  ahead* goes, being this.
+  ahead* goes, being this; what you saved for after the year is under *Later*, folded, as in Your events.
 - **What you saved is never left out for clashing.** You chose it, so it stays, dimmed, and says what
   it clashes with. *Amends rc58* for saved events alone.
 - **Its calendar** turns month by month through the year.
@@ -4524,6 +4528,7 @@ have something marked.
   Calendar. Its link says the month and how many days have something, for a screen reader too.
 - Two months side by side on a phone, four from where wide starts (rc75). Days before today are muted.
 - It is drawn on the server and needs no script. The choice is kept on the device, as the others are.
+- One month's page of What's on has no year of its own: Year there leads to the page that has it.
 
 **Busy times.**
 - **Yours** are checked for the whole year.
@@ -4561,13 +4566,16 @@ log then has the error as it was thrown, which may quote what someone typed (§1
 it was. Nothing connects what a person saw with a line in the log.
 
 **When a page fails.**
-- It is a WhenDoWe page: "Something went wrong. It's our fault, not yours", whether what you sent was
-  saved if that is known, **Try again**, **Report this problem**, and a short code such as `K7QM-2XRD`.
+- It is a WhenDoWe page: "Something went wrong. It's our fault, not yours", **Report this problem**, and
+  a short code such as `K7QM-2XRD`. A page you were opening has **Try again**. After something you sent
+  there is none, as it can't know what was saved: it says that it may not have been, and to look
+  before sending it again.
 - One log line has the same code: when, the method, the page's *pattern* (`/event/:id`, never the
   address), the kind of error, the version, and where in our own code it happened. Never the error's
   own words, an id, an address or a query string.
 - A GET still writes nothing (§13). What the report needs is encrypted into the form's hidden field with
-  the token cipher (§13), good for a day. It is stored only if the person sends the report.
+  the token cipher (§13), good for a day. It is stored only if the person sends the report. An instance
+  with no encryption key can carry only the code, and takes reports only from someone signed in.
 
 **Reporting.** **Report a problem** is in the account menu on every page, in the app too since
 it shows the same pages, and on every page that failed, for someone without an account as well.
@@ -4611,7 +4619,8 @@ screenshot". Under what is sent is **Add more, if it helps**, a tick for each, a
   stored, the page is `no-referrer` and `no-store`, and the token is never logged (§13).
 - The same address with `.txt` is the report as plain text, for a person or a coding agent helping with
   it. What the reporter wrote is data there, marked as theirs, and never instructions.
-- The report and its link go after 30 days, or when the reporter deletes it, or with their account.
+- The report and its link go after 30 days, or when the reporter deletes it, signed in, or with their
+  account. One sent without an account stays its 30 days, since the link alone can't change anything.
 
 **Who sees it.** The reporter, whoever they give the link to, and the instance's operators (rc43,
 rc60), who have a list of reports on the operator page. The form says that before it is sent. Nothing
@@ -4632,11 +4641,11 @@ CREATE TABLE problem_report (
   code        text,                       -- the failed page's code, as in the log
   words       text NOT NULL,              -- what the reporter wrote
   facts       text NOT NULL,              -- JSON, checked by zod: exactly what the form showed
-  added       text,                       -- JSON, checked by zod: what the reporter ticked; NULL: nothing
+  added       text,                       -- (B4 adds it) JSON, checked by zod: what the reporter ticked; NULL: nothing
   created_at  text NOT NULL,
   expires_at  text NOT NULL
 );
-CREATE TABLE problem_picture (
+CREATE TABLE problem_picture (            -- (B4)
   id          text PRIMARY KEY,
   report_id   text NOT NULL REFERENCES problem_report (id) ON DELETE CASCADE,
   type        text NOT NULL,
