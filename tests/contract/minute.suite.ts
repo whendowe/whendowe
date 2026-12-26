@@ -11,7 +11,7 @@ import { ERASURE_TRIES, eraseDue, requestDeletion } from "../../src/privacy/eras
 
 const T0 = "2101-11-01T10:00:00.000Z";
 /** Past every deletion asked for at T0, and a retention minute. */
-const DUE = "2101-11-09T10:00:00.000Z";
+const DUE = "2101-11-09T10:07:00.000Z";
 const SECRET = "mara@example.org token-abc";
 
 /** The port, with every read that names one of `words`, in its SQL or parameters, failing. */
