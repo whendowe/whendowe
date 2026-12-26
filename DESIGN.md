@@ -1378,11 +1378,15 @@ of the deletion model above).
   hourly sign-in cap counts recent links, expired or not.
 - **When it runs** (rc23): on the every-minute cron, once an hour, after the deletions that are
   due. A pass removes at most 50 events and 50 plans, so a backlog drains over hours rather than
-  in one long run, and when nothing is due it only reads (§11's zero-write rule).
+  in one long run, and when nothing is due it only reads (§11's zero-write rule). Each piece of the
+  minute's work stands alone, and each account in it (rc78): one that fails is logged by its reason
+  and tried again, and the rest still run.
 - **The backup tail.** D1 Time Travel keeps 30 days (7 on the free plan). Every purge appends the
-  ids it removed — never addresses or content — to an **erasure ledger**, kept for 35 days, and a
-  restore re-applies the ledger before the instance serves again. The privacy policy states the
-  window (§13).
+  ids it removed — never addresses or content — to an **erasure ledger**, kept for 35 days. A
+  restore rolls the ledger back too, so whoever runs the instance **takes it out first**, and gives
+  it back after, before the instance serves again (rc78): two commands, in the README. With it go
+  the accounts waiting out their 7 days. If the database is lost altogether, the newest deletions
+  are known only from a copy of that list kept elsewhere. The privacy policy states the window (§13).
 
 **People who never signed up** (Art. 14: their address came from someone else).
 - Every email carries a short notice of who added them and why they got it, and an **opt-out
@@ -1464,7 +1468,7 @@ CREATE TABLE account_deletion (            -- rc22: requested, waiting 7 days; g
     token_hash   text NOT NULL UNIQUE      -- the emailed link: keep, or delete now
 );
 ALTER TABLE account_deletion ADD suppress integer NOT NULL DEFAULT 0; -- rc24, as built (rc52 records it): also opt the address out from everyone once erased
-CREATE TABLE erasure_ledger (              -- ids only; 35 days; re-applied after a restore
+CREATE TABLE erasure_ledger (              -- ids only; 35 days; taken out before a restore, re-applied after
     kind      text NOT NULL,               -- person | event | group | thread
     id        text NOT NULL,
     erased_at text NOT NULL,
@@ -3587,7 +3591,7 @@ ring, so two accounts with similar photos still differ at a glance.
 - **At most 512 KB, and at most 4096 px on a side**, read from the header (PNG `IHDR`, JPEG's
   frame header, WebP's `VP8`/`VP8L`/`VP8X`). The side limit stops a small file that would
   unpack into an enormous image in every viewer's browser. The request is refused before its
-  body is read past the limit (Hono's own `bodyLimit`, no new dependency).
+  body is read past the limit (`src/web/body-limit.ts`, which every form passes; rc78).
 - **Metadata is taken out before it is stored.** A phone photo can carry where it was taken.
   The server walks the file's structure and keeps only what draws the image, and how: JPEG
   segments other than `APPn` and `COM`, except the `APP0` JFIF header, an `APP2` colour profile
@@ -4709,6 +4713,16 @@ on the phone.
 - **Turning it on goes straight on to connecting.** The instance's page still asks before it lets the
   phone in, exactly as in rc74; only the search for a second button goes.
 - Stopping half-way leaves it not working, and said to be.
+- The calendar is made once the account has agreed. What connecting needs to finish is kept in the
+  phone's protected storage for up to an hour, so that Android closing the app doesn't lose it.
+
+**Lists say whose clock a time is on**, as event pages do since rc73. A page of events names its zone
+once, "Times are in Prague, unless one says otherwise", and a time on another clock names its own.
+Today is read in the zone most of your events are in, as no zone is stored for an account.
+
+**Before production.** Every request has a size limit, generous for a form and set apart for pictures.
+An instance refuses to start with settings that are unsafe on a real address, such as mail that is
+printed to the log.
 
 **The nightly mutation run** keeps its progress from one night to the next, and says how far it got (§9).
 
@@ -4877,7 +4891,7 @@ In every case the inbound change is a change_log fact (actor = the connection's 
   - *One callback.* Calendar connect and sign-in share the redirect URI `/oauth/google/callback`. The encrypted flow cookie names the purpose: `connect` with the person who started it, or `sign-in` with none. The callback dispatches on it. Without the key a purpose can't be changed, so neither flow's callback can be replayed as the other. State and PKCE are checked exactly as for connect. Starting is a POST (GET never mutates). Signed out there is no session to carry a CSRF token, as with the magic-link request; login CSRF is the callback's to stop, and `state` does.
   - *The trial, in Testing mode.* Sign-in uses the calendar's OAuth client, which stays in Testing (§12), so only its listed test users (≤100) can sign in with Google. Google refuses anyone else with `access_denied`; the callback says so and points to the email link. On a pre-Paid instance (rc14) it is also how a test user gets in without being on the mail allowlist.
   - *Before inviting anyone who isn't a test user,* sign-in moves to a **second OAuth client, in its own Cloud project, published to Production**. `openid email` aren't sensitive scopes, so it needs no verification and has no user cap, and the calendar client's test-user list stays the calendar's alone (§15 MVP-4). It is configuration, not a slice: the instance names a sign-in client id and secret beside the calendar ones, and the step sits on the launch checklist.
-- **Deletion promise includes the backup tail:** purge (§10 deletion model) plus D1 Time Travel's 30-day history window — state this in the privacy policy rather than over-promising instant erasure. (rc22: an account goes 7 days after it is asked for, or at once from the emailed link; the backup tail follows.) (rc21: the erasure ledger keeps a restore from bringing purged rows back; §10 *Privacy basics*.)
+- **Deletion promise includes the backup tail:** purge (§10 deletion model) plus D1 Time Travel's 30-day history window — state this in the privacy policy rather than over-promising instant erasure. (rc22: an account goes 7 days after it is asked for, or at once from the emailed link; the backup tail follows.) (rc21: the erasure ledger keeps a restore from bringing purged rows back, if it is taken out before the restore; §10 *Privacy basics*.)
 - **Privacy basics (rc21).** Addresses hidden by default, leaving and deleting, account erasure, export, retention and opt-outs are specified in §10 *Privacy basics*. The legal frame, for the privacy policy and the paperwork on the launch checklist:
   - The operator is the **controller** (running a service for others is not household use). Cloudflare is a processor under its standard DPA; transfers rely on the EU-US Data Privacy Framework. A **production D1 database is created with the `eu` jurisdiction**: it can only be set at creation, and it fixes where the data is stored, not who can be compelled to produce it.
   - Before launch: a privacy notice (Art. 13/14), a record of processing (Art. 30), a written breach procedure (Art. 33/34: the supervisory authority within 72 hours), and the DSA basics for a hosting service (contact point, terms, a way to report illegal content).
