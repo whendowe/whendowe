@@ -1093,7 +1093,9 @@ const firefox = {
   cookie,
   "User-Agent": "Mozilla/5.0 (Android 16; Mobile; rv:146.0) Firefox/146.0",
 };
-const toReport = await app.request(`${PROBLEM_PATH}?from=/events/:id`, { headers: firefox });
+const toReport = await app.request(`${PROBLEM_PATH}?from=/events/:id&about=${event}`, {
+  headers: firefox,
+});
 const reportForm = await toReport.text();
 writeFileSync(new URL("problem-form.html", OUT), reportForm);
 const reported = await app.request(PROBLEM_PATH, {
@@ -1108,6 +1110,42 @@ const reported = await app.request(PROBLEM_PATH, {
 if (reported.status !== 303) throw new Error(`reporting answered ${reported.status}`);
 const report = await app.request(reported.headers.get("location") ?? "", { headers: { cookie } });
 writeFileSync(new URL("problem-report.html", OUT), await report.text());
+
+// The same with more added to it (rc77 B4): the page's words, the event, the addresses and a
+// picture, whose bytes as served are written beside the pages for the spec to answer with.
+const more = new FormData();
+for (const [name, value] of Object.entries({
+  csrf: await csrfOf(cookie),
+  details: must(/name="details" value="([^"]+)"/.exec(reportForm)?.[1], "report details"),
+  about: event,
+  about_seen: must(/name="about_seen" value="([^"]+)"/.exec(reportForm)?.[1], "the event shown"),
+  words: "The time on the event is an hour off.",
+  add_page: "1",
+  page: "Session 12\nThu 5 Nov, 18:00–22:00\nTaking part\nAnn · can edit",
+  add_about: "1",
+  add_where: "1",
+  where: "2026-10-24 07:58 /\n2026-10-24 07:59 /groups?view=month",
+  add_pictures: "1",
+}))
+  more.set(name, value);
+more.set("pictures", new File([new Uint8Array(examplePicture())], "a.png", { type: "image/png" }));
+const reportedMore = await app.request(PROBLEM_PATH, {
+  method: "POST",
+  headers: firefox,
+  body: more,
+});
+if (reportedMore.status !== 303) throw new Error(`adding more answered ${reportedMore.status}`);
+const moreReport = await app.request(reportedMore.headers.get("location") ?? "", {
+  headers: { cookie },
+});
+const moreText = await moreReport.text();
+writeFileSync(new URL("problem-report-more.html", OUT), moreText);
+const picturePath = must(/<img src="(\/problem\/[^"]+)"/.exec(moreText)?.[1], "report picture");
+const pictureServed = await app.request(picturePath);
+writeFileSync(
+  new URL("problem-picture.png", OUT),
+  new Uint8Array(await pictureServed.arrayBuffer()),
+);
 
 const failing = new Hono<AppEnv>();
 failing.get("/events/:id", () => {
