@@ -32,9 +32,69 @@ export const NOTHING_KEPT: Kept = {
   syncedAt: null,
 };
 
-/** The calendar is on and no account is connected to it, so nothing added to it is saved. */
-export function mustConnect(kept: Kept): boolean {
-  return kept.calendar !== null && (kept.connection === null || kept.connection.ended);
+/** An account's key is here, and the instance knows it as far as this phone does. */
+export function isConnected(kept: Pick<Kept, "connection">): boolean {
+  return kept.connection !== null && !kept.connection.ended;
+}
+
+/**
+ * The one state of the phone's calendar, which every screen goes by: it works (`on`: there, and
+ * connected), there is none (`off`), or it is there and doesn't work, for the first reason to mend.
+ */
+export type CalendarNow =
+  | "off"
+  /** Android took the permission back. */
+  | "locked"
+  /** No account is connected: the instance was changed. */
+  | "unconnected"
+  /** The instance stopped knowing this phone. */
+  | "ended"
+  /** Hidden in a calendar app. */
+  | "hidden"
+  /** It couldn't be read just now. */
+  | "failed"
+  | "on";
+
+/** `seen` is what the last look at the calendar said, which may be from before what is kept. */
+export function calendarNow(
+  { calendar, connection }: Pick<Kept, "calendar" | "connection">,
+  seen: "off" | "locked" | "hidden" | "failed" | "on",
+): CalendarNow {
+  if (calendar === null) return "off";
+  if (seen === "locked") return "locked";
+  if (connection === null) return "unconnected";
+  if (connection.ended) return "ended";
+  return seen === "off" ? "on" : seen;
+}
+
+/** What to say, and the one button that mends it, where a press does: the same on every screen. */
+export function toMend(now: CalendarNow): { readonly why: string; readonly press: string } | null {
+  switch (now) {
+    case "unconnected":
+      return {
+        why: "This phone's calendar isn't connected, so what you add to it isn't saved.",
+        press: "Connect",
+      };
+    case "ended":
+      return {
+        why: "This phone's calendar isn't connected any more, so what you add to it isn't saved.",
+        press: "Connect again",
+      };
+    case "locked":
+      return {
+        why: "Android doesn't let the app use this phone's calendar, so what you add to it isn't saved.",
+        press: "Open Android's settings",
+      };
+    case "off":
+    case "hidden":
+    case "failed":
+    case "on":
+      return null;
+    default: {
+      const never: never = now;
+      return never;
+    }
+  }
 }
 
 /** The file's text, or nothing kept when there is none or it can't be read. */

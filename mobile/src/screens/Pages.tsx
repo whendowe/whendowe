@@ -48,7 +48,8 @@ export function Pages({
   onMessage,
   script,
   onSignIn,
-  onConnect,
+  mend,
+  onMend,
   onSettings,
   onAddress,
 }: {
@@ -67,8 +68,9 @@ export function Pages({
   readonly onSignIn: (next: string) => void;
   /** A screen of the app's is over the pages, which stay as they were beneath. */
   readonly covered: boolean;
-  /** Connects the phone's calendar, while it is on and no account is; else null. */
-  readonly onConnect: (() => void) | null;
+  /** Why the phone's calendar doesn't work, and the button that mends it (kept.ts); else null. */
+  readonly mend: { readonly why: string; readonly press: string } | null;
+  readonly onMend: () => void;
   readonly onSettings: () => void;
   readonly onAddress: () => void;
 }) {
@@ -213,7 +215,7 @@ export function Pages({
           </View>
         )}
       />
-      {onConnect !== null && !connecting && (
+      {mend !== null && !connecting && (
         <View
           style={[
             styles.unconnected,
@@ -225,10 +227,8 @@ export function Pages({
             },
           ]}
         >
-          <Text style={[styles.why, { color: c.fg }]}>
-            This phone's calendar isn't connected, so what you add to it isn't saved.
-          </Text>
-          <Button label="Connect" onPress={onConnect} />
+          <Text style={[styles.why, { color: c.fg }]}>{mend.why}</Text>
+          <Button label={mend.press} onPress={onMend} />
         </View>
       )}
       <Pressable

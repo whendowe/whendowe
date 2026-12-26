@@ -46,7 +46,9 @@ phone's own calendars when the app that made them goes, and the next install doe
   React Native. A repeating event is one entry for each of its dates (`dates.ts`), for a month back
   and a year ahead. `src/calendar/syncer.ts` gives it this phone and this instance, one at a time.
 - `src/connect.ts` and `src/use-connecting.ts` connect the calendar to an account: the instance's
-  page answers with the app's own link, which the web view hands over instead of opening.
+  page answers with the app's own link, which the web view hands over instead of opening. The
+  calendar is made then, not before (`src/calendar/turn-on.ts`), so it works or there is none.
+- `src/kept.ts` says which state the calendar is in, and every screen goes by that.
 - `src/contract.ts` is a copy of the server's `src/app-api/contract.ts` until that is on this
   branch; `tests/unit/contract.test.ts` then holds the two to be the same.
 - `src/share.ts` takes a link and a title out of what another app shares, and opens the instance's
@@ -56,7 +58,8 @@ phone's own calendars when the app that made them goes, and the next install doe
   emailed links can't do it in here: `src/screens/SignInScreen.tsx` takes the place of the
   website's sign-in page, and the browser comes back by the app's own link.
 - What is kept: `kept.json` and `memory.json` in the app's own storage, and the calendar's key in
-  Android's protected storage (`src/keep.ts`). A sign-in's secret is there too, for an hour at most.
+  Android's protected storage (`src/keep.ts`). The secret of a
+  sign-in, or of a connecting, is there too, for an hour at most.
 - `src/screens/` are the app's own four screens. Everything else is the website.
 - `assets/` is drawn by `scripts/icons.mjs` and `scripts/font.py` from the website's icon and font.
 
