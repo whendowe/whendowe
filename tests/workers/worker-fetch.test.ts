@@ -31,7 +31,8 @@ function pieces(parts: readonly string[], headers: Record<string, string> = {}) 
 it("refuses a body past the limit, with no length or a false one", async () => {
   const chunk = "y".repeat(64 * 1024);
   const parts = Array.from({ length: (2 * FORM_BODY_LIMIT) / chunk.length }, () => chunk);
-  for (const headers of [{}, { "content-length": "5" }]) {
+  const lengths: Record<string, string>[] = [{}, { "content-length": "5" }];
+  for (const headers of lengths) {
     const res = await ask(pieces(parts, headers));
     expect(res.status).toBe(413);
     expect(await res.text()).toContain("That was too long to send");
@@ -42,4 +43,12 @@ it("hands a form within the limit on whole", async () => {
   const res = await ask(pieces([`x=${"y".repeat(100_000)}`, "&email=not-", "an-address"]));
   expect(res.status).toBe(400);
   expect(await res.text()).toContain('value="not-an-address"');
+});
+
+it("refuses to answer at a real name while its links still start with localhost", async () => {
+  // The template sets no PUBLIC_BASE_URL (src/config.ts refuseLocalLinks).
+  await expect(ask(new Request("https://dates.example.org/healthz"))).rejects.toThrow(
+    /PUBLIC_BASE_URL/,
+  );
+  expect((await ask(new Request(`${HERE}/healthz`))).status).toBe(200);
 });
