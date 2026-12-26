@@ -5,7 +5,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { alone } from "./calendar/syncer";
 import { useCalendar } from "./calendar/use-calendar";
 import { forgetKey, getKept, keep, onKept } from "./keep";
-import { mustConnect } from "./kept";
+import { calendarNow, isConnected, toMend } from "./kept";
 import { AddressScreen } from "./screens/AddressScreen";
 import { Pages } from "./screens/Pages";
 import { SettingsScreen } from "./screens/SettingsScreen";
@@ -33,7 +33,6 @@ function Screens() {
   const kept = useSyncExternalStore(onKept, getKept);
   const [over, setOver] = useState<"settings" | "address" | "sign-in" | null>(null);
   const [visit, setVisit] = useState({ url: `${kept.instance ?? ""}/` });
-  const calendar = useCalendar(kept);
 
   const openPage = useCallback((url: string) => {
     setVisit({ url });
@@ -45,6 +44,15 @@ function Screens() {
     setOver("settings");
   }, []);
   const connecting = useConnecting(kept.instance, openPage, connected);
+  const { connect } = connecting;
+  const showSettings = useCallback(() => setOver("settings"), []);
+  const calendar = useCalendar(
+    kept,
+    useCallback(() => void connect(), [connect]),
+    showSettings,
+  );
+  const now = calendarNow(kept, calendar.state.kind);
+  const mend = toMend(now);
 
   const showSignIn = useCallback(() => setOver("sign-in"), []);
   const signingIn = useSigningIn(kept.instance, showSignIn, openPage);
@@ -91,10 +99,11 @@ function Screens() {
             script={signingIn.script}
             onSignIn={signingIn.ask}
             covered={over !== null}
-            onConnect={mustConnect(kept) ? () => void connecting.connect() : null}
+            mend={mend}
+            onMend={now === "locked" ? calendar.openPermissions : calendar.turnOn}
             onSettings={() => {
               calendar.refresh();
-              setOver("settings");
+              showSettings();
             }}
             onAddress={() => setOver("address")}
           />
@@ -111,10 +120,10 @@ function Screens() {
             <SettingsScreen
               origin={kept.instance}
               calendar={calendar}
-              connection={kept.connection}
+              now={now}
+              connected={isConnected(kept)}
               syncedAt={kept.syncedAt}
               connecting={connecting.state}
-              onConnect={() => void connecting.connect()}
               onAddress={() => setOver("address")}
               onClose={() => setOver(null)}
             />

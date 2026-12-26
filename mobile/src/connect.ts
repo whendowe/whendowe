@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { z } from "zod";
 import {
   APP_LINKS,
   type AppBuild,
@@ -25,9 +26,39 @@ export function base64url(bytes: Uint8Array): string {
 }
 
 export interface Connecting {
-  /** The secret behind the page's challenge. It is never written down, and used once. */
+  /** The secret behind the page's challenge, used once. */
   readonly verifier: string;
   readonly page: string;
+}
+
+/** Long enough to find a mail and come back; the link in it doesn't last longer either. */
+export const KEEP_MS = 60 * 60 * 1000;
+
+/**
+ * What waits for a page's answer. The page may ask to sign in first, which happens in the browser,
+ * and Android may stop the app meanwhile: so it is written down, in Android's protected storage,
+ * until it is used or too old.
+ */
+export const waitingSchema = z.object({
+  origin: z.string(),
+  verifier: z.string(),
+  until: z.number(),
+});
+
+/** What was written down, when it is whole, this instance's and not too old. */
+export function parseWaiting<T extends z.infer<typeof waitingSchema>>(
+  schema: z.ZodType<T>,
+  text: string | null,
+  origin: string,
+  now: number,
+): T | null {
+  if (text === null) return null;
+  try {
+    const kept = schema.parse(JSON.parse(text));
+    return kept.origin === origin && now < kept.until ? kept : null;
+  } catch {
+    return null;
+  }
 }
 
 export async function startConnecting(input: {

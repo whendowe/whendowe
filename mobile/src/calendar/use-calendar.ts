@@ -2,13 +2,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, AppState, Linking } from "react-native";
 import { getKept, keep, readMemory, writeMemory } from "../keep";
-import type { Kept } from "../kept";
+import { isConnected, type Kept } from "../kept";
 import type { PhoneEntry } from "../sync/convert";
 import { afterAsked, waiting } from "../sync/memory";
 import { addedIn, type Fate } from "./entries";
 import { setBackgroundSync } from "./optional";
-import { askPermission, look, makeCalendar, permission, removeCalendar } from "./phone";
+import { askPermission, look, permission, removeCalendar } from "./phone";
 import { alone, MAKER, type Outcome, syncOnce } from "./syncer";
+import { makeIfNone } from "./turn-on";
 
 // Turning the phone's calendar on and off, syncing it, and what is in it, for the settings.
 
@@ -26,6 +27,7 @@ export interface PhoneCalendar {
   readonly state: CalendarState;
   readonly busy: boolean;
   readonly outcome: Outcome | null;
+  /** Make it work, whatever is missing: the permission, an account, or the calendar itself. */
   readonly turnOn: () => void;
   readonly turnOff: () => void;
   readonly refresh: () => void;
@@ -68,7 +70,13 @@ async function see(): Promise<CalendarState> {
   }
 }
 
-export function useCalendar(kept: Kept): PhoneCalendar {
+export function useCalendar(
+  kept: Kept,
+  /** Open the instance's page that connects an account. The calendar is made once it has agreed. */
+  onConnect: () => void,
+  /** Android said no: show the settings, which say so. */
+  onRefused: () => void,
+): PhoneCalendar {
   const [state, setState] = useState<CalendarState>(
     kept.calendar === null ? { kind: "off", why: null } : { kind: "on", added: [], waiting: 0 },
   );
@@ -104,14 +112,46 @@ export function useCalendar(kept: Kept): PhoneCalendar {
       } while (wanted.current);
     });
   }, [once]);
+
+  // Pressed while something else is going on, such as the first sync, it follows that.
+  const turning = useRef<"no" | "wanted" | "now">("no");
+  const turnOn = useCallback(() => {
+    if (turning.current === "now") return;
+    if (working.current) {
+      turning.current = "wanted";
+      return;
+    }
+    turning.current = "now";
+    once(async () => {
+      try {
+        if ((await askPermission()) !== "granted") {
+          setState(getKept().calendar === null ? { kind: "off", why: "refused" } : await see());
+          return onRefused();
+        }
+        if (isConnected(getKept())) {
+          await makeIfNone();
+          setOutcome(await syncOnce());
+        }
+        setState(await see());
+        // Never connected, or the sync has just found out that it no longer is.
+        if (!isConnected(getKept())) onConnect();
+      } catch {
+        setState(getKept().calendar === null ? { kind: "off", why: "failed" } : { kind: "failed" });
+      } finally {
+        turning.current = "no";
+      }
+    });
+  }, [once, onConnect, onRefused]);
   useEffect(() => {
-    if (!busy && wanted.current) refresh();
-  }, [busy, refresh]);
+    if (busy) return;
+    if (turning.current === "wanted") turnOn();
+    else if (wanted.current) refresh();
+  }, [busy, turnOn, refresh]);
 
   // When the app opens, each time it is come back to (perhaps from adding an event), and as soon
   // as there is a calendar or a connection to sync.
   const { calendar, connection } = kept;
-  const connected = calendar !== null && connection !== null && !connection.ended;
+  const connected = calendar !== null && isConnected(kept);
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new calendar or connection is what calls for a sync.
   useEffect(() => {
     refresh();
@@ -121,25 +161,6 @@ export function useCalendar(kept: Kept): PhoneCalendar {
     return () => back.remove();
   }, [refresh, calendar, connection?.id]);
   useEffect(() => void setBackgroundSync(connected), [connected]);
-
-  const turnOn = () =>
-    once(async () => {
-      try {
-        if ((await askPermission()) !== "granted") return setState({ kind: "off", why: "refused" });
-        const made = await makeCalendar(MAKER);
-        try {
-          keep({ calendar: made, syncedAt: null });
-        } catch (error) {
-          // Without its id it could never be found again, so it doesn't stay.
-          await removeCalendar(made, MAKER);
-          throw error;
-        }
-        setOutcome(await syncOnce());
-        setState(await see());
-      } catch {
-        setState({ kind: "off", why: "failed" });
-      }
-    });
 
   const remove = (id: string) =>
     once(async () => {
