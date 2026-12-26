@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { type Context, Hono, type MiddlewareHandler } from "hono";
-import { bodyLimit } from "hono/body-limit";
 import {
   APP_EVENTS_PATH,
   APP_SAVED_PATH,
@@ -14,6 +13,7 @@ import { phoneEvents } from "../../app-api/events.js";
 import { saveFromPhone } from "../../app-api/saved.js";
 import type { StoragePort } from "../../db/port.js";
 import { hashToken } from "../../people/tokens.js";
+import { bodyLimit } from "../body-limit.js";
 import { EVENTS_PATH } from "../layout.js";
 import type { AppEnv } from "../session.js";
 
@@ -37,7 +37,7 @@ export interface AppApiDeps {
 type ApiEnv = { Variables: { phone: Phone } };
 
 /** The longest body taken: 50 entries at their limits, every character three bytes or escaped. */
-const SAVED_BODY_LIMIT = 1024 * 1024;
+export const SAVED_BODY_LIMIT = 1024 * 1024;
 /** A code and its verifier, with room to spare. */
 export const CODE_BODY_LIMIT = 4 * 1024;
 

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { Context, Hono } from "hono";
-import { bodyLimit } from "hono/body-limit";
 import type { StoragePort } from "../../db/port.js";
 import { daysOf, eventsBetween } from "../../events/day-list.js";
 import { busyLineSchema, type EventAccess, listGroupEvents } from "../../events/event.js";
@@ -31,6 +30,7 @@ import {
 } from "../../people/picture.js";
 import { PICTURE_REFUSALS } from "../../people/picture-file.js";
 import { retainDaysSchema } from "../../privacy/retention.js";
+import { bodyLimit } from "../body-limit.js";
 import {
   cappedText,
   GROUPS_PATH,

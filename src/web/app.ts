@@ -8,6 +8,7 @@ import { findPersonById } from "../people/person.js";
 import type { CalendarGrants } from "../privacy/erasure.js";
 import { suppressingMailPort } from "../privacy/suppression.js";
 import { reconnectMailPass } from "../reconcile/tick.js";
+import { formLimit } from "./body-limit.js";
 import { securityHeaders } from "./csp.js";
 import { ACCOUNT_PATH, html } from "./layout.js";
 import { registerAccountRoutes } from "./routes/account.js";
@@ -134,6 +135,8 @@ export function createApp(options: AppOptions = {}): Hono<AppEnv> {
   const auth = options.auth === undefined ? undefined : withOptOut(options.auth);
   // First, so every response — errors and redirects included — carries them (§13 rc21).
   app.use(securityHeaders());
+  // Then how much a request may send, ahead of anything that reads one.
+  app.use(formLimit());
   // rc64: the self-hosted font, ahead of the session — a font request reads no cookie or storage.
   registerFontRoutes(app);
   // rc66: the manifest, the icons, the service worker and its offline page; no cookie either.

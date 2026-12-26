@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { Context, Hono } from "hono";
-import { bodyLimit } from "hono/body-limit";
 import { ZodError, z } from "zod";
 import { listPhones } from "../../app-api/device.js";
 import type { StoragePort } from "../../db/port.js";
@@ -45,6 +44,7 @@ import {
   suppress,
   undoOptOut,
 } from "../../privacy/suppression.js";
+import { bodyLimit } from "../body-limit.js";
 import {
   ACCOUNT_PATH,
   appearanceForm,
@@ -720,7 +720,7 @@ ${phonesSection(me.csrfToken, await listPhones(deps.storage, me.personId, deps.n
   };
 
   // rc68: upload the account's picture. The body is refused past the limit before it is
-  // read further (Hono's bodyLimit); the file is checked and its metadata removed before
+  // read further (body-limit.ts); the file is checked and its metadata removed before
   // it is kept (picture-file.ts), and it replaces the one the account had, under a new id.
   app.post(
     PICTURE_UPLOAD_PATH,
