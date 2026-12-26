@@ -7,6 +7,7 @@ import {
   capabilityConfigOf,
   loadConfig,
   mailCapOf,
+  refuseUnsafe,
 } from "../../src/config.js";
 import type { StoragePort } from "../../src/db/port.js";
 import { sqliteStoragePort } from "../../src/db/sqlite.js";
@@ -33,7 +34,7 @@ import { nodePublicGet } from "./public-address.js";
 // Node entry (DESIGN.md §8): the same Hono app object as the Cloudflare worker,
 // served by @hono/node-server, with an in-process scheduler as the Node twin of the
 // Worker's cron (§6): held actions, the purge pass, and the push tick (MVP-4 G2).
-const config = await withKey(loadConfig(process.env));
+const config = await withKey(refuseUnsafe(loadConfig(process.env)));
 const storage = sqliteStoragePort(createClient({ url: config.DATABASE_URL }));
 const now = () => new Date().toISOString();
 
