@@ -69,6 +69,11 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: reports/stryker-incremental.json
+          key: stryker-none
+          restore-keys: stryker-
       - run: npx tsx scripts/mutation-night.ts run "$PART/3" "$MINUTES"
         env:
           PART: ${{ matrix.part }}
