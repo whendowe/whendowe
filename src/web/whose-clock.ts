@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { Temporal } from "temporal-polyfill";
+import { type InstantOf, instants, wallMs } from "../events/day-list.js";
+import { readable } from "../events/range.js";
 import { whenText } from "../plans/weeks.js";
 import { type Html, html } from "./layout.js";
 
@@ -9,6 +10,10 @@ import { type Html, html } from "./layout.js";
 // with this device's clock, instant by instant, never by a zone's name: where they agree at every
 // time shown, the line goes; where any differs, the reader's own time is written beside each.
 // The reader's zone is only read in the page. Nothing here sends or stores it.
+//
+// A list of events in several zones is on the clock most of yours are on (listClock): the line
+// names that one, and a time on another clock names its own beside it (data-apart). Each of those
+// is compared by itself, so a meeting in New York puts nothing beside a dinner in Prague.
 //
 // The script needs nothing but the page, so a copy kept for reading offline (offline.ts) does the
 // same. It only adds words after a time, never inside a button.
@@ -55,14 +60,13 @@ const SCRIPT = html`<script>
       var a = read(el.getAttribute("datetime")), z = read(el.getAttribute("data-until"));
       if (a && z) times.push({ el: el, a: a, z: z });
     });
-    if (times.length === 0) return;
-    if (times.every(function (t) { return agrees(t.a, t.z, ahead); })) {
-      var line = document.querySelector("[data-clock]");
-      if (line) line.hidden = true;
-      return;
-    }
+    function apart(t) { return t.el.hasAttribute("data-apart"); }
+    var same = times.every(function (t) { return apart(t) || agrees(t.a, t.z, ahead); });
+    var line = document.querySelector("[data-clock]");
+    if (same && line) line.hidden = true;
     times.forEach(function (t) {
       if (t.el.hasAttribute("data-start-only")) return;
+      if (apart(t) ? agrees(t.a, t.z, ahead) : same) return;
       var own = document.createElement("span");
       own.className = "wd-yours";
       own.textContent = " · " + yours(t.a, t.z, ahead) + " for you";
@@ -105,11 +109,13 @@ export function zonePlace(tzid: string): string {
  * Null for a time no clock can show, as one stored before events/range.ts refused such years: its
  * page still opens, so that it can be corrected, and the time stands as it is written.
  */
-function instant(local: string, tzid: string): string | null {
+function instant(local: string, tzid: string, at: InstantOf = instants()): string | null {
   try {
-    return Temporal.PlainDateTime.from(local)
-      .toZonedDateTime(tzid)
-      .toString({ smallestUnit: "minute", timeZoneName: "never" });
+    const minutes = Math.round((wallMs(local) - at(local, tzid)) / 60_000);
+    if (Number.isNaN(minutes)) return null;
+    const two = (n: number) => String(n).padStart(2, "0");
+    const ahead = Math.abs(minutes);
+    return `${local.slice(0, 16)}${minutes < 0 ? "-" : "+"}${two(Math.floor(ahead / 60))}:${two(ahead % 60)}`;
   } catch {
     return null;
   }
@@ -140,4 +146,53 @@ export function clockLine(times: readonly Zoned[]): Html | "" {
   const [zone, ...more] = zonesOf(times);
   if (zone === undefined) return "";
   return html`${STYLE}${more.length > 0 ? "" : html`<p class="small muted" data-clock>Times are in ${zonePlace(zone)}.</p>`}${SCRIPT}`;
+}
+
+/** The clock a list of events is on, and whether any of its times is on another. */
+export interface ListClock {
+  readonly zone: string | null;
+  readonly mixed: boolean;
+  readonly at: InstantOf;
+}
+
+/**
+ * The zone most of the times in the first of `lists` are in, or if none of those has a zone, in
+ * the next: yours before what you follow, so that every view of a page is on the same clock.
+ */
+export function listClock(at: InstantOf, ...lists: readonly (readonly Zoned[])[]): ListClock {
+  const zones = lists.map((times) => {
+    const count = new Map<string, number>();
+    for (const e of times)
+      if (!e.allDay && e.tzid !== null) count.set(e.tzid, (count.get(e.tzid) ?? 0) + 1);
+    return [...count].sort(([, a], [, b]) => b - a)[0]?.[0] ?? null;
+  });
+  const zone = zones.find((z) => z !== null) ?? null;
+  const clock = { zone, mixed: false, at };
+  const mixed = lists.some((l) => l.some((e) => readable(e) && placeApart(e, clock) !== null));
+  return { ...clock, mixed };
+}
+
+/** Where a time's clock is, "New York", when it doesn't show what the list's does then; or null. */
+export function placeApart(e: Zoned, clock: ListClock): string | null {
+  const { zone, at } = clock;
+  if (e.allDay || e.tzid === null || zone === null || e.tzid === zone) return null;
+  const { tzid } = e;
+  const same = (local: string) => instant(local, tzid, at) === instant(local, zone, at);
+  return same(e.startLocal) && same(e.endLocal) ? null : zonePlace(tzid);
+}
+
+/** A time in a list, in the list's words, with its instants; on another clock, it names its own. */
+export function timeIn(e: Zoned, text: string, clock: ListClock): Html | string {
+  if (e.allDay || e.tzid === null) return text;
+  const start = instant(e.startLocal, e.tzid, clock.at);
+  const end = instant(e.endLocal, e.tzid, clock.at);
+  if (start === null || end === null) return text;
+  const place = placeApart(e, clock);
+  return html`<time datetime="${start}" data-until="${end}"${place === null ? "" : " data-apart"}>${text}</time>${place === null ? "" : ` (${place} time)`}`;
+}
+
+/** The list's one line and the script, once; nothing for a list whose times have no zone. */
+export function listClockLine(clock: ListClock): Html | "" {
+  if (clock.zone === null) return "";
+  return html`${STYLE}<p class="small muted" data-clock>Times are in ${zonePlace(clock.zone)}${clock.mixed ? ", unless one says otherwise" : ""}.</p>${SCRIPT}`;
 }

@@ -4,6 +4,7 @@ import { Temporal } from "temporal-polyfill";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { stmt } from "../../src/db/port.js";
+import { instants } from "../../src/events/day-list.js";
 import { findOrCreatePerson } from "../../src/people/person.js";
 import { acceptPlan, createPollThread, questionThreadStatements } from "../../src/plans/plan.js";
 import { issueShareLink } from "../../src/plans/share.js";
@@ -16,6 +17,9 @@ import { SHARE_PATH } from "../../src/web/routes/share.js";
 import {
   clockAssets,
   clockLine,
+  listClock,
+  listClockLine,
+  timeIn,
   whenTime,
   type Zoned,
   zonePlace,
@@ -148,6 +152,45 @@ describe("the page's line", () => {
       '<time datetime="2026-12-29T19:00+00:00" data-until="2026-12-29T21:00+00:00">Tue 29 Dec, 19:00–21:00</time> (London time)',
     );
   });
+});
+
+// --- A list of events, on one clock (its pages: list-clock.test.ts) --------------------------
+
+const NEW_YORK =
+  '<time datetime="2026-11-24T10:00-05:00" data-until="2026-11-24T11:00-05:00" data-apart>10:00–11:00</time> (New York time)';
+const timed = (start: string, end: string, tzid: string | null) => ({
+  allDay: false,
+  startLocal: start,
+  endLocal: end,
+  tzid,
+});
+
+it("a list's zone is the one most of the first times are in; another clock's time names its own", () => {
+  const prague = timed("2026-11-24T10:00", "2026-11-24T11:00", "Europe/Prague");
+  const york = { ...prague, tzid: "America/New_York" };
+  const berlin = { ...prague, tzid: "Europe/Berlin" };
+  const clock = listClock(instants(), [york, prague, prague], [york, york, york]);
+  expect(clock.zone).toBe("Europe/Prague");
+  expect(String(timeIn(york, "10:00–11:00", clock))).toBe(NEW_YORK);
+  // Berlin's clock is Prague's: the page's line is true of it.
+  for (const e of [prague, berlin])
+    expect(String(timeIn(e, "at ten", clock))).toBe(
+      '<time datetime="2026-11-24T10:00+01:00" data-until="2026-11-24T11:00+01:00">at ten</time>',
+    );
+  expect(String(listClockLine(clock))).toContain(
+    `data-clock>Times are in Prague, unless one says otherwise.</p>`,
+  );
+  const one = listClock(instants(), [prague, berlin]);
+  expect(String(listClockLine(one))).toContain("data-clock>Times are in Prague.</p>");
+  // The second only when none of the first has a clock.
+  const day = { allDay: true, startLocal: "2026-11-24", endLocal: "2026-11-25", tzid: null };
+  expect(listClock(instants(), [day], [york]).zone).toBe("America/New_York");
+  const none = listClock(instants(), [day]);
+  expect(listClockLine(none)).toBe("");
+  expect(timeIn(day, "All day", none)).toBe("All day");
+  // A time no clock can show stands as it is written.
+  const odd = timed("not a time", "2026-11-24T11:00", "America/New_York");
+  expect(timeIn(odd, "odd", clock)).toBe("odd");
 });
 
 // --- The pages ----------------------------------------------------------------------------

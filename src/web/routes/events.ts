@@ -190,7 +190,7 @@ import {
   requireSignedIn,
   verifyFormCsrf,
 } from "../session.js";
-import { clockLine, whenTime } from "../whose-clock.js";
+import { clockLine, type ListClock, timeIn, whenTime } from "../whose-clock.js";
 import { saveAppearance } from "./account.js";
 import { eventSettingsPage, eventSettingsPath, type SettingsSection } from "./event-settings.js";
 // A cycle (plans.ts links back to events), safe: both are read only inside handlers.
@@ -456,12 +456,18 @@ function nextDates(event: CanonicalEvent, now: string, count: number): (Html | s
   );
 }
 
-/** One line for a list, at the viewer's tier; its year too, given `now`, when it isn't this one. */
-export function eventSummary(access: EventAccess, now: string | null = null): Html {
+/**
+ * One line for a list on the clock given, at the viewer's tier; its year too, given `now`, when
+ * it isn't this one.
+ */
+export function eventSummary(
+  access: EventAccess,
+  clock: ListClock,
+  now: string | null = null,
+): Html {
   const { event, participation } = access;
   const title = titleFor(event, participation);
-  // In a list, the day as every other list shows it ("Fri 4 Dec, 19:00–21:00"); the event's
-  // page keeps its time zone.
+  // In a list, the day as every other list shows it ("Fri 4 Dec, 19:00–21:00").
   const first = dayLabel(event.startLocal.slice(0, 10));
   const year = event.startLocal.slice(0, 4);
   const when =
@@ -469,7 +475,7 @@ export function eventSummary(access: EventAccess, now: string | null = null): Ht
       ? whenText(event)
       : whenText(event).replace(first, `${first} ${year}`);
   const repeats = event.rrule === null ? "" : ` · ↻ ${describeRRule(event.rrule)}`;
-  return html`<a href="${EVENTS_PATH}/${event.id}">${title}</a>${statusBadge(access)} <span class="muted">· ${when}${repeats}</span>`;
+  return html`<a href="${EVENTS_PATH}/${event.id}">${title}</a>${statusBadge(access)} <span class="muted">· ${timeIn(event, when, clock)}${repeats}</span>`;
 }
 
 interface FormValues {
@@ -980,8 +986,7 @@ ${button(event.id, "acknowledge", csrf, again ? "I've seen the change" : "Seen i
     organizer.push(button(event.id, "withdraw", csrf, "Withdraw it"));
   }
   if (participation.editTier === "edit" && event.status === "scheduled") {
-    const every =
-      event.rrule === null ? "" : html` <span class="muted">Cancels every date.</span>`;
+    const every = event.rrule === null ? "" : html` <span class="muted">Cancels every date.</span>`;
     organizer.push(button(event.id, "cancel", csrf, "Cancel the event", {}, every));
   }
   if (participation.editTier === "edit" && event.status === "cancelled") {

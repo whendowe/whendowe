@@ -3,7 +3,7 @@
 import type { Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import type { StoragePort } from "../../db/port.js";
-import { daysOf, eventsBetween } from "../../events/day-list.js";
+import { daysOf, eventsBetween, instants } from "../../events/day-list.js";
 import { busyLineSchema, type EventAccess, listGroupEvents } from "../../events/event.js";
 import { MailCapReachedError } from "../../mail/capped.js";
 import type { MailPort } from "../../mail/port.js";
@@ -70,6 +70,7 @@ import {
   viewAssets,
   viewSwitch,
 } from "../views.js";
+import { listClock, listClockLine } from "../whose-clock.js";
 import { saveAppearance } from "./account.js";
 import { ASK_PATH } from "./ask.js";
 import { SIGN_IN_PATH } from "./auth.js";
@@ -224,6 +225,10 @@ function eventsSection(
       current: shown === "calendar",
     },
   ]);
+  const clock = listClock(
+    instants(),
+    events.map((a) => a.event),
+  );
   const today = now.slice(0, 10);
   const { m: month, day } = askedOf(asked);
   const m = month ?? day ?? today;
@@ -239,18 +244,19 @@ function eventsSection(
       })),
       now,
       {
+        clock,
         mark: ({ access }) => ({ kind: "dot", colour: null, name: nameOnDay(access) }),
         // The list's row, a series dated by the occurrence on that day rather than by its first.
         draw: ({ access, when: { startLocal, endLocal } }) =>
-          html`<li>${eventSummary({ ...access, event: { ...access.event, startLocal, endLocal } })}</li>`,
+          html`<li>${eventSummary({ ...access, event: { ...access.event, startLocal, endLocal } }, clock)}</li>`,
       },
     ),
     picked: day ?? (month === null ? today : null),
     href: (to, on) => `${calendarHref}&m=${to}${on === null ? "" : `&day=${on}`}`,
     roomy: true,
   });
-  return html`${HOME_STYLE}${VIEWS_STYLE}${CALENDAR_STYLE}${EVENTS_STYLE}<div data-views="groupView"${asked.view === null ? "" : html` data-chosen`}><div class="titled">${heading}${toggle}</div>
-<div${inView("list")}><ul>${events.map((a) => html`<li>${eventSummary(a, now)}</li>`)}</ul></div><div${inView("calendar")}>${calendar}</div></div>${viewAssets()}`;
+  return html`${HOME_STYLE}${VIEWS_STYLE}${CALENDAR_STYLE}${EVENTS_STYLE}<div data-views="groupView"${asked.view === null ? "" : html` data-chosen`}><div class="titled">${heading}${toggle}</div>${listClockLine(clock)}
+<div${inView("list")}><ul>${events.map((a) => html`<li>${eventSummary(a, clock, now)}</li>`)}</ul></div><div${inView("calendar")}>${calendar}</div></div>${viewAssets()}`;
 }
 
 export function registerGroupRoutes(app: Hono<AppEnv>, deps: GroupDeps): void {
