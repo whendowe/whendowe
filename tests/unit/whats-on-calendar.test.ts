@@ -10,7 +10,7 @@ import {
   WHATS_ON_PATH,
   WHATS_ON_VIEW,
 } from "../../src/web/routes/whats-on.js";
-import { addAccount, type Browser, browser, home, post } from "../property/one-browser.js";
+import { addAccount, type Browser, browser, home, post, written } from "../property/one-browser.js";
 
 // What's on as a calendar beside its list (DESIGN §10 rc72, C2): the list's rows on each of
 // their days, month by month through the year (rc76), under the page's settings, which every link of it keeps, as
@@ -86,7 +86,7 @@ async function following(now = NOW): Promise<{ b: Browser; csrf: string; cal: st
   return { b, csrf, cal: String(row?.id) };
 }
 
-const page = async (b: Browser, path: string) => (await b.request(path)).text();
+const page = async (b: Browser, path: string) => written(await (await b.request(path)).text());
 const calendarView = (text: string) => text.slice(text.indexOf('data-view="calendar"'));
 const picks = (text: string) => [...text.matchAll(/data-pick="([0-9-]+)"/g)].map((m) => m[1] ?? "");
 

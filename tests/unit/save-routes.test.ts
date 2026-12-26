@@ -4,7 +4,7 @@ import { createEvent } from "../../src/events/event.js";
 import { findOrCreatePerson } from "../../src/people/person.js";
 import { eventOf, formOf, SAVE_PATH } from "../../src/web/routes/save.js";
 import { listPath, WHATS_ON_PATH, WHATS_ON_VIEW } from "../../src/web/routes/whats-on.js";
-import { addAccount, type Browser, browser, home, post } from "../property/one-browser.js";
+import { addAccount, type Browser, browser, home, post, written } from "../property/one-browser.js";
 
 // Saving an event from a page (DESIGN §10 rc61): GET /save draws what the bookmarklet read as a
 // form, changing nothing; its POST saves it to What's on. What was read is somebody else's page:
@@ -260,7 +260,7 @@ it("past What's on's days, it is under its month's line (rc76), and in the calen
   const save = async (title: string, over: Partial<typeof GIG>) =>
     (await b.request(SAVE_PATH, post({ csrf, ...GIG, title, ...over }))).headers.get("location") ??
     "";
-  const text = async (path: string) => (await b.request(path)).text();
+  const text = async (path: string) => written(await (await b.request(path)).text());
   const [march, january] = [
     await save("Spring ball", { day: "2027-03-04" }),
     await save("New year swim", { day: "2027-01-01", from: "", to: "" }),

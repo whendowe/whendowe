@@ -5,7 +5,7 @@ import { createGroup, findGroupForMember } from "../../src/people/group.js";
 import { acceptInvite, createInvite, type Visibility } from "../../src/people/invite.js";
 import { findOrCreatePerson } from "../../src/people/person.js";
 import { GROUPS_PATH } from "../../src/web/routes/groups.js";
-import { addAccount, type Browser, browser } from "../property/one-browser.js";
+import { addAccount, type Browser, browser, written } from "../property/one-browser.js";
 
 // A calendar beside the list on a group's page (DESIGN §10 rc72, C3): the group's events by
 // month, exactly those the list has for this viewer, at their own tier. The list is the default;
@@ -57,7 +57,7 @@ async function table(member: string, visibility: Visibility) {
   return { b, at: `${GROUPS_PATH}/${id}`, make, joins };
 }
 
-const page = async (b: Browser, path: string) => (await b.request(path)).text();
+const page = async (b: Browser, path: string) => written(await (await b.request(path)).text());
 /** The calendar's half of the page. */
 const calendarOf = (text: string) => text.slice(text.indexOf('<div data-view="calendar"'));
 
