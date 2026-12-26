@@ -11,7 +11,7 @@ import {
   sectionsOf,
 } from "../people/problem-added.js";
 import { hashToken } from "../people/tokens.js";
-import { bodyLimit } from "./body-limit.js";
+import { bodyLimit, FORM_BODY_LIMIT } from "./body-limit.js";
 import { type Html, html } from "./layout.js";
 import { addMoreAssets } from "./more-script.js";
 import { type About, aboutFor, typedAbout } from "./problem-about.js";
@@ -34,21 +34,28 @@ const text = (form: Form, name: string): string => {
 const ticked = (form: Form, kind: Kind): boolean => form[`add_${kind}`] === "1";
 
 /** Up to three pictures within the limits, or somewhat over them, so that a page can say so. */
-export const MORE_BODY_LIMIT = 16 * PICTURE_MAX_BYTES;
+const MORE_BODY_LIMIT = 16 * PICTURE_MAX_BYTES;
 
-/** Refuses a body past any use before it is read further. */
+/**
+ * Refuses a body past any use before it is read further. Someone without an account adds no
+ * pictures, so theirs is any other form's.
+ */
 export const moreLimit = () =>
   bodyLimit({
-    maxSize: MORE_BODY_LIMIT,
+    maxSize: (c) => (c.get("signedIn") === null ? FORM_BODY_LIMIT : MORE_BODY_LIMIT),
     onError: (c) => {
       c.header("Cache-Control", "private, no-store");
       c.header("Referrer-Policy", "no-referrer");
+      const [title, what] =
+        c.get("signedIn") === null
+          ? ["That was too long to send", "make it shorter"]
+          : ["Those pictures are too large", "choose smaller copies, up to 512 KB each"];
       return c.html(
         page(
           c,
-          "Those pictures are too large",
-          html`<h1>Those pictures are too large</h1>
-<p>Nothing was sent. Go back, and choose smaller copies: up to 512 KB each. What you wrote should still be there.</p>`,
+          title,
+          html`<h1>${title}</h1>
+<p>Nothing was sent. Go back and ${what}: what you wrote should still be there.</p>`,
         ),
         413,
       );

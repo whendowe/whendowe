@@ -471,6 +471,13 @@ describe("pictures", () => {
     expect(alert(await unticked.text())).toContain("didn’t tick Pictures");
     const huge = new File([new Uint8Array(9 * 1024 * 1024)], "a.jpg", { type: "image/jpeg" });
     expect((await send(b, form, { add_pictures: "1", pictures: [huge] })).status).toBe(413);
+    // Without an account there are no pictures to send, nor the room for them.
+    const large = new File([new Uint8Array(1024 * 1024)], "a.jpg", { type: "image/jpeg" });
+    const refused = await send(b, form, { add_pictures: "1", pictures: [large] });
+    expect(refused.status).toBe(400);
+    const nobody = await send(b.another(), form, { add_pictures: "1", pictures: [large] });
+    expect(nobody.status).toBe(413);
+    expect(await nobody.text()).toContain("That was too long to send");
     expect(await reports(b)).toEqual([]);
   });
 

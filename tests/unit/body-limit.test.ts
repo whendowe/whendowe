@@ -11,7 +11,6 @@ import { MAX_OPTION_EVENTS, MAX_OPTIONS } from "../../src/plans/plan.js";
 import { GOOGLE_HOOK_PATH } from "../../src/reconcile/watch.js";
 import { createApp } from "../../src/web/app.js";
 import { FORM_BODY_LIMIT } from "../../src/web/body-limit.js";
-import { MORE_BODY_LIMIT } from "../../src/web/problem-more.js";
 import { CODE_BODY_LIMIT, SAVED_BODY_LIMIT } from "../../src/web/routes/app-api.js";
 import { ASK_PATH } from "../../src/web/routes/ask.js";
 import { CONFIRM_PATH, SIGN_IN_PATH } from "../../src/web/routes/auth.js";
@@ -35,8 +34,9 @@ const OWN: Readonly<Record<string, number>> = {
   [KEY_PATH]: CODE_BODY_LIMIT,
   [SESSION_PATH]: CODE_BODY_LIMIT,
   [APP_SAVED_PATH]: SAVED_BODY_LIMIT,
-  "/problem": MORE_BODY_LIMIT,
-  "/problem/:token/add": MORE_BODY_LIMIT,
+  // More with an account, for its pictures (problem-added.test.ts); nobody is signed in here.
+  "/problem": FORM_BODY_LIMIT,
+  "/problem/:token/add": FORM_BODY_LIMIT,
 };
 
 /** The app with everything an instance can turn on, so that every route is there. */
