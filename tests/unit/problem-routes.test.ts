@@ -212,11 +212,13 @@ describe("the end of a report", () => {
     const second = linkOf(await send(b, await open(b)));
     clock.now = "2027-02-03T10:00:00.000Z";
     const nobody = b.another();
-    const ordinary = await (await nobody.request("/nothing-here", asPage())).text();
+    // But for its kind of address, which whoever opened it typed (rc77 B3).
+    const but = (page: string) => page.replace(/ data-wd-step="[^"]*"/, "");
+    const ordinary = but(await (await nobody.request("/nothing-here", asPage())).text());
     for (const gone of [link, second, `${second}.txt`, "/problem/unknown"]) {
       const res = await nobody.request(gone, asPage());
       expect(res.status).toBe(404);
-      expect(await res.text()).toBe(ordinary);
+      expect(but(await res.text())).toBe(ordinary);
     }
   });
 
