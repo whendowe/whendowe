@@ -65,6 +65,7 @@ import {
   shownOf,
   shows,
   timedName,
+  untilOn,
   VIEWS_STYLE,
   type ViewLink,
   viewAssets,
@@ -328,7 +329,8 @@ export function datedTime(d: Dated): string {
 
 function whenOf(d: Dated, ctx: RowContext): Html | string {
   const { month, clock } = ctx;
-  if (month === undefined) return timeIn(d, timeOf(d), clock);
+  const until = ctx.calendar === undefined ? null : untilOn(d, ctx.calendar.day);
+  if (month === undefined) return timeIn(d, until ?? timeOf(d), clock);
   return html`${month.dates > 1 ? "from " : ""}${timeIn(d, datedTime(d), clock)}`;
 }
 
@@ -1237,7 +1239,7 @@ export async function homeList(deps: HomeDeps, me: SignedIn, view: HomeView): Pr
   const { first, last } = yearDays(today);
   const year = yearOf({
     today,
-    // What was cancelled leaves its day free; the calendar still has it, dimmed.
+    // What was cancelled leaves its day free; the calendar still has it, struck through.
     times: [
       ...eventsBetween(
         events.filter((a) => !isOff(a)),

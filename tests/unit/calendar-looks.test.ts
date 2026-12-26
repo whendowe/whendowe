@@ -4,7 +4,7 @@ import { createEvent, findEventForParticipant, setCancelled } from "../../src/ev
 import { SIGNED_IN, setAttendance } from "../../src/events/response.js";
 import { createGroup, findGroupForMember } from "../../src/people/group.js";
 import { findOrCreatePerson } from "../../src/people/person.js";
-import { backTo, dayCalled } from "../../src/web/views.js";
+import { backTo, dayCalled, timedName, untilOn } from "../../src/web/views.js";
 import { addAccount, type Browser, browser, nameActive } from "../property/one-browser.js";
 
 // What the calendars say of an event (DESIGN §10 rc72, rc75), and the way back to their day.
@@ -187,11 +187,44 @@ it("someone else's event says whose it is, a group's which group, to who may kno
   expect(beas.split(said(game, "Game", "ann"))).toHaveLength(3);
   expect(beas).not.toContain("Table");
   expect(beas).toMatch(
-    new RegExp(`<a href="/events/${gone}">Gone</a> <span class="muted">· [^<]*</span> <span class="muted">· ann</span></li>`),
+    new RegExp(
+      `<a href="/events/${gone}">Gone</a> <span class="muted">· [^<]*</span> <span class="muted">· ann</span></li>`,
+    ),
   );
 
   // Cid sees only that the time is taken: nobody is named.
   const cids = await page(cid, "/?view=calendar");
   expect(cids).toContain(`<a href="/events/${party}">Busy</a></li>`);
   expect(cids).not.toContain("· ann");
+});
+
+it("what runs past midnight says until when on the next day, on its mark and its row", async () => {
+  const quiz = { allDay: false, startLocal: "2026-11-24T20:00", endLocal: "2026-11-25T00:30" };
+  expect(timedName(quiz, "2026-11-24", "Quiz")).toBe("20:00 Quiz");
+  expect(timedName(quiz, "2026-11-25", "Quiz")).toBe("until 00:30 Quiz");
+  // A day in the middle has neither time; an all-day one never has, nor has one of a single day.
+  const camp = { ...quiz, endLocal: "2026-11-27T14:00" };
+  expect(timedName(camp, "2026-11-26", "Camp")).toBe("Camp");
+  expect(
+    untilOn({ allDay: true, startLocal: "2026-11-24", endLocal: "2026-11-25" }, "2026-11-25"),
+  ).toBeNull();
+  expect(untilOn({ ...quiz, endLocal: "2026-11-24T22:00" }, "2026-11-24")).toBeNull();
+
+  const b = await browser({ now: () => NOW });
+  await addAccount(b, "ann@example.org");
+  await createEvent(b.storage, {
+    creatorId: await idOf(b, "ann@example.org"),
+    group: null,
+    fields: fields("Quiz", quiz.startLocal, quiz.endLocal),
+    now: NOW,
+  });
+  const text = await page(b, "/?view=calendar");
+  expect(text).toContain("Tuesday 24 November: 20:00 Quiz");
+  expect(text).toContain("Wednesday 25 November: until 00:30 Quiz");
+  const day = (date: string) =>
+    new RegExp(`<section data-rows="${date}" hidden>.*?<span class="when">([^<]*)</span>`).exec(
+      text,
+    )?.[1];
+  expect(day("2026-11-24")).toBe("20:00 – Wed 00:30");
+  expect(day("2026-11-25")).toBe("until 00:30");
 });
