@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { Context, Hono } from "hono";
+import { DEFAULT_PICTURES_PER_ACCOUNT } from "../../people/picture.js";
 import {
   browserOf,
   calendarFacts,
@@ -20,11 +21,26 @@ import {
   sealFacts,
   wordsSchema,
 } from "../../people/problem.js";
-import { changeAdded, findAdded, sectionsOf } from "../../people/problem-added.js";
+import {
+  changeAdded,
+  dropPicture,
+  findAdded,
+  findPicture,
+  keepPictures,
+  MAX_PICTURES,
+  sectionsOf,
+} from "../../people/problem-added.js";
 import { tabOf } from "../../people/problem-tab.js";
 import { type Html, html, PROBLEM_PATH, SHARE_BUTTONS, shareBox } from "../layout.js";
 import { NO_PAGE } from "../page-pattern.js";
-import { addedParts, moreFor, namesNote, readMore } from "../problem-more.js";
+import {
+  addedParts,
+  moreFor,
+  moreLimit,
+  namesNote,
+  readMore,
+  sendPicture,
+} from "../problem-more.js";
 import { tabForm, tabSection } from "../problem-tab.js";
 import {
   type AppEnv,
@@ -45,6 +61,7 @@ import { type AuthDeps, SIGN_IN_PATH } from "./auth.js";
 //   POST /problem/:token/delete   delete it: only its reporter, signed in
 //   POST /problem/:token/add      B4: add more to it, and
 //   POST /problem/:token/take-out take something out again: only its reporter, signed in
+//   GET  /problem/:token/pictures/:id   one of its pictures, for whoever has the link
 
 export interface ProblemOptions {
   readonly version: string;
@@ -132,6 +149,8 @@ export function registerProblemRoutes(
   options: ProblemOptions,
 ): void {
   const cipher = deps.feedCipher;
+  /** B4: pictures in one account's reports, all together: as many as it may keep otherwise. */
+  const limit = deps.picturesPerAccount ?? DEFAULT_PICTURES_PER_ACCOUNT;
 
   /** A pattern the routes have, never an address. */
   const isPage = (pattern: string) =>
@@ -189,7 +208,7 @@ export function registerProblemRoutes(
     });
   });
 
-  app.post(PROBLEM_PATH, async (c) => {
+  app.post(PROBLEM_PATH, moreLimit(), async (c) => {
     sealedOff(c);
     const me = c.get("signedIn");
     const now = deps.now();
@@ -239,13 +258,19 @@ ${kept}<p><a href="${SIGN_IN_PATH}">Sign in</a></p>`,
     const personId = me?.personId ?? null;
     // B4: only with an account, which can take it out again.
     const more =
-      personId === null ? { ok: true as const, added: {} } : await readMore(deps, personId, form);
+      personId === null
+        ? { ok: true as const, added: {}, pictures: [] }
+        : await readMore(deps, personId, form);
     if (!more.ok) return drawForm(c, sealed, { words: typed, problem: more.problem }, form);
     // rc77 B3: what the form's script showed of this tab, which nothing had until now.
     const tab = tabOf(form.tab, (page) => page === NO_PAGE || isPage(page));
     const facts = { ...sealed.facts, ...(tab === undefined ? {} : { tab }) };
     const report = { words: words.data, facts, added: more.added };
     const token = await createReport(deps.storage, { ...report, personId, now });
+    if (token !== null && personId !== null && more.pictures.length > 0) {
+      if (!(await keepPictures(deps.storage, token, personId, more.pictures, { now, limit })))
+        return c.redirect(`${PROBLEM_PATH}/${token}?pictures=full`, 303);
+    }
     if (token !== null) return c.redirect(`${PROBLEM_PATH}/${token}`, 303);
     return c.html(
       page(
@@ -271,28 +296,34 @@ ${SHARE_BUTTONS}`,
     const here = `${PROBLEM_PATH}/${token}`;
     const url = `${deps.publicBaseUrl}${here}`;
     const mine = me !== null && me.personId === report.personId ? me : null;
-    const added = await findAdded(deps.storage, { token }, deps.now());
+    const { added, pictures } = await findAdded(deps.storage, { token }, deps.now());
     const act = (path: string, label: string, fields: Html | string = "") =>
       mine === null
         ? ""
         : html`<form method="post" action="${here}/${path}"><input type="hidden" name="csrf" value="${mine.csrfToken}" />${fields}<button type="submit">${label}</button></form>`;
+    const has = { added, pictures: pictures.length };
     const more =
-      mine === null || sectionsOf(added).length === 3
+      mine === null || (sectionsOf(added).length === 3 && pictures.length >= MAX_PICTURES)
         ? ""
         : html`<details style="margin:0 0 16px"${again === null ? "" : html` open`}><summary>Add more to this report</summary>
 ${again === null ? "" : html`<p class="error" role="alert">${again.problem}</p>`}
 <form method="post" action="${here}/add" enctype="multipart/form-data"><input type="hidden" name="csrf" value="${mine.csrfToken}" />
-${await moreFor(deps, mine.personId, again?.form ?? {}, { asks: true, has: added })}
+${await moreFor(deps, mine.personId, again?.form ?? {}, { asks: true, has })}
 <p><button class="primary" type="submit">Add to the report</button></p></form></details>`;
     const view = {
-      note: namesNote(added),
-      parts: addedParts(added, (what) =>
+      note: namesNote(added, pictures),
+      parts: addedParts(added, pictures, `${here}/pictures`, (what) =>
         act("take-out", "Take it out", html`<input type="hidden" name="what" value="${what}" />`),
       ),
       changing: html`${more}${act("delete", "Delete this report")}`,
     };
+    const full = c.req.method === "GET" && c.req.query("pictures") === "full";
+    const said =
+      full && mine !== null
+        ? html`<p class="error" role="alert">The pictures weren’t added: your reports already keep as many as this WhenDoWe allows. Take some out, or delete a report.</p>`
+        : "";
     return c.html(
-      page(c, "A problem report", reportPage(url, report, view)),
+      page(c, "A problem report", html`${said}${reportPage(url, report, view)}`),
       again === null ? 200 : 400,
     );
   };
@@ -304,8 +335,18 @@ ${await moreFor(deps, mine.personId, again?.form ?? {}, { asks: true, has: added
     const report = await findReport(deps.storage, token, deps.now());
     if (report === null) return c.notFound();
     if (token === given) return drawReport(c, token, report);
-    const added = sectionsOf(await findAdded(deps.storage, { token }, deps.now()));
-    return c.text(reportText({ ...report, added }));
+    const { added, pictures } = await findAdded(deps.storage, { token }, deps.now());
+    const links = pictures.map(
+      (id) => `${deps.publicBaseUrl}${PROBLEM_PATH}/${token}/pictures/${id}`,
+    );
+    const all = sectionsOf(added).map((s) => ({ title: s.title, text: s.text }));
+    if (links.length > 0) all.push({ title: "Pictures", text: links.join("\n") });
+    return c.text(reportText({ ...report, added: all }));
+  });
+
+  app.get(`${PROBLEM_PATH}/:token/pictures/:id`, async (c) => {
+    const { token, id } = c.req.param();
+    return sendPicture(c, await findPicture(deps.storage, { token }, id, deps.now()));
   });
 
   /** The reporter's own report and a form with its proof, or the answer when it is neither. */
@@ -320,15 +361,24 @@ ${await moreFor(deps, mine.personId, again?.form ?? {}, { asks: true, has: added
     return { me, form, report };
   };
 
-  app.post(`${PROBLEM_PATH}/:token/add`, async (c) => {
+  app.post(`${PROBLEM_PATH}/:token/add`, moreLimit(), async (c) => {
     const token = c.req.param("token");
     const own = await ownReport(c, token);
     if (own instanceof Response) return own;
     const { me, form, report } = own;
     const now = deps.now();
-    const more = await readMore(deps, me.personId, form);
+    const { pictures } = await findAdded(deps.storage, { token }, now);
+    const more = await readMore(deps, me.personId, form, MAX_PICTURES - pictures.length);
     if (!more.ok) return drawReport(c, token, report, { form, problem: more.problem });
+    // The words first: too many pictures costs none of them.
     await changeAdded(deps.storage, token, me.personId, more.added, now);
+    if (more.pictures.length > 0) {
+      const kept = await keepPictures(deps.storage, token, me.personId, more.pictures, {
+        now,
+        limit,
+      });
+      if (!kept) return c.redirect(`${PROBLEM_PATH}/${token}?pictures=full`, 303);
+    }
     return c.redirect(`${PROBLEM_PATH}/${token}`, 303);
   });
 
@@ -339,6 +389,8 @@ ${await moreFor(deps, mine.personId, again?.form ?? {}, { asks: true, has: added
     const { what } = own.form;
     if (what === "page" || what === "about" || what === "where")
       await changeAdded(deps.storage, token, own.me.personId, { [what]: null }, deps.now());
+    else if (typeof what === "string")
+      await dropPicture(deps.storage, token, own.me.personId, what);
     return c.redirect(`${PROBLEM_PATH}/${token}`, 303);
   });
 

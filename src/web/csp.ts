@@ -25,7 +25,7 @@ export const SCRIPT_HASHES: readonly string[] = [
   "sha256-62tJ95J+ekz9thuAwuLvrqFDCqe+eYlvCsvvjsZ/x2w=",
   "sha256-wZODK/era9jxZBqmRXQCQhR9HjVTD6wuxCHpLjK3hdE=",
   "sha256-fHKNNlTNR8T2WfJ1ejUvB37ks03Xs+bIowjJAbY6bMM=",
-  "sha256-ykGyKamSYGK238gHQApLY5r9dUtmhrBXBAr2JIva+pg=",
+  "sha256-7uutAUNz/cOCTmMBAsWFJEYjYTA1oHmeZq2k1ZRWobs=",
 ];
 
 /**

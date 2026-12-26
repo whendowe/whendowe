@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { type StoragePort, stmt } from "../../src/db/port.js";
 import { findOrCreatePerson } from "../../src/people/person.js";
+import { PICTURE_MAX_BYTES } from "../../src/people/picture-file.js";
 import {
   calendarFacts,
   createReport,
@@ -11,7 +12,14 @@ import {
   type Facts,
   findReport,
 } from "../../src/people/problem.js";
-import { type Added, changeAdded, findAdded } from "../../src/people/problem-added.js";
+import {
+  type Added,
+  changeAdded,
+  dropPicture,
+  findAdded,
+  findPicture,
+  keepPictures,
+} from "../../src/people/problem-added.js";
 import { recentReports, reportById } from "../../src/people/problem-list.js";
 import { hashToken } from "../../src/people/tokens.js";
 import { eraseAccount } from "../../src/privacy/erasure.js";
@@ -215,6 +223,8 @@ export function runProblemContract(makePort: () => Promise<StoragePort>): void {
       about: "Event: Dinner",
       where: "2027-01-04 10:00 /",
     };
+    const PNG = { type: "image/png", bytes: Uint8Array.from([137, 80, 78, 71, 0, 255]) } as const;
+    const LIMIT = { now: T0, limit: 20 };
     const withMore = async (port: StoragePort, name: string) => {
       const personId = await person(port, name);
       const token = await createReport(port, {
@@ -227,11 +237,14 @@ export function runProblemContract(makePort: () => Promise<StoragePort>): void {
       if (token === null) throw new Error("expected a report");
       return { personId, token };
     };
+    const kept = async (port: StoragePort) =>
+      (await port.query(stmt("SELECT id, report_id FROM problem_picture"))).length;
+
     it("is kept with it, and its reporter alone adds to it and takes out of it", async () => {
       const port = await makePort();
       const { personId, token } = await withMore(port, "adds");
       const other = await person(port, "adds-not");
-      const now = async () => findAdded(port, { token }, T0);
+      const now = async () => (await findAdded(port, { token }, T0)).added;
       expect(await now()).toEqual(added);
       expect(await changeAdded(port, token, other, { page: null }, T0)).toBe(false);
       expect(await now()).toEqual(added);
@@ -243,9 +256,9 @@ export function runProblemContract(makePort: () => Promise<StoragePort>): void {
       expect(await now()).toEqual({ about: added.about, page: "Again" });
       // One sent with nothing added takes it too.
       const plain = await sent(port, personId);
-      expect(await findAdded(port, { token: plain }, T0)).toEqual({});
+      expect(await findAdded(port, { token: plain }, T0)).toEqual({ added: {}, pictures: [] });
       await changeAdded(port, plain, personId, { about: "Event: Later" }, T0);
-      expect(await findAdded(port, { token: plain }, T0)).toEqual({
+      expect((await findAdded(port, { token: plain }, T0)).added).toEqual({
         about: "Event: Later",
       });
     });
@@ -260,18 +273,73 @@ export function runProblemContract(makePort: () => Promise<StoragePort>): void {
         now: "2027-01-06T10:00:00Z",
       };
       const token = await createReport(port, input);
-      expect(await findAdded(port, { token: token ?? "" }, input.now)).toEqual({});
+      expect((await findAdded(port, { token: token ?? "" }, input.now)).added).toEqual({});
     });
 
-    it("is in its reporter's export, and gone once the report is past its days", async () => {
+    it("has up to three pictures, all of a choice or none, opened by its own link alone", async () => {
       const port = await makePort();
-      const { personId, token } = await withMore(port, "exported");
-      const exported = await exportPerson(port, personId, T0);
-      expect(exported.problems_you_reported).toMatchObject([
-        { you_added: { "What it is about": "Event: Dinner" } },
-      ]);
-      expect(JSON.stringify(exported)).not.toContain(token);
-      expect(await findAdded(port, { token }, "2027-02-03T10:00:00.000Z")).toEqual({});
+      const { personId, token } = await withMore(port, "pictures");
+      const { token: another } = await withMore(port, "pictures-not");
+      const other = await person(port, "pictures-not");
+      // As large as they come, together.
+      const large = {
+        type: "image/jpeg",
+        bytes: new Uint8Array(PICTURE_MAX_BYTES).fill(7),
+      } as const;
+      expect(await keepPictures(port, token, other, [PNG], LIMIT)).toBe(false);
+      expect(await keepPictures(port, token, personId, [large, large, PNG, PNG], LIMIT)).toBe(
+        false,
+      );
+      expect((await findAdded(port, { token }, T0)).pictures).toEqual([]);
+      expect(await keepPictures(port, token, personId, [large, PNG], LIMIT)).toBe(true);
+      expect(await keepPictures(port, token, personId, [PNG, PNG], LIMIT)).toBe(false);
+      const { pictures } = await findAdded(port, { token }, T0);
+      expect(pictures).toHaveLength(2);
+      const [first = "", second = ""] = pictures;
+      expect((await findPicture(port, { token }, first, T0))?.bytes.length).toBe(PICTURE_MAX_BYTES);
+      expect(await findPicture(port, { token }, second, T0)).toEqual(PNG);
+      expect(await findPicture(port, { token: another }, second, T0)).toBeNull();
+      expect(await findPicture(port, { token }, second, "2027-02-03T10:00:00.000Z")).toBeNull();
+      expect(await dropPicture(port, token, other, second)).toBe(false);
+      expect(await dropPicture(port, another, other, second)).toBe(false);
+      expect(await dropPicture(port, token, personId, second)).toBe(true);
+      expect((await findAdded(port, { token }, T0)).pictures).toEqual([first]);
+    });
+
+    it("keeps no more pictures for one account than the instance allows", async () => {
+      const port = await makePort();
+      const { personId, token } = await withMore(port, "bound");
+      const second = await sent(port, personId);
+      const limit = { now: T0, limit: 3 };
+      expect(await keepPictures(port, token, personId, [PNG, PNG], limit)).toBe(true);
+      expect(await keepPictures(port, second, personId, [PNG, PNG], limit)).toBe(false);
+      expect(await keepPictures(port, second, personId, [PNG], limit)).toBe(true);
+    });
+
+    it("goes with the report: deleted, past its days, or with the account", async () => {
+      const port = await makePort();
+      const before = await kept(port);
+      const all = [
+        await withMore(port, "goes-1"),
+        await withMore(port, "goes-2"),
+        await withMore(port, "goes-3"),
+      ];
+      for (const r of all)
+        expect(await keepPictures(port, r.token, r.personId, [PNG], LIMIT)).toBe(true);
+      expect(await kept(port)).toBe(before + 3);
+      const [one, two] = all;
+      if (one === undefined || two === undefined) throw new Error("three were made");
+      await deleteReport(port, one.token, one.personId);
+      expect(await kept(port)).toBe(before + 2);
+      const exported = JSON.stringify(await exportPerson(port, two.personId, T0));
+      expect(exported).toContain("Dinner with Mara");
+      expect(exported).toContain("data:image/png;base64,iVBORwD/");
+      expect(exported).not.toContain(two.token);
+      await eraseAccount(port, two.personId, { now: T0 });
+      expect(await kept(port)).toBe(before + 1);
+      await retentionPass(port, "2027-02-06T10:00:00.000Z");
+      expect(await kept(port)).toBe(0);
+      expect(await port.query(stmt("SELECT 1 FROM problem_report"))).toEqual([]);
     });
   });
 }

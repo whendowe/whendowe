@@ -69,10 +69,12 @@ async function dinner(bea: Vis = "FULL", operators: readonly string[] = []) {
 
 const formFor = async (b: Browser, about: string) =>
   (await b.request(`/problem?${new URLSearchParams({ from: "/events/:id", about })}`)).text();
-type Fields = Record<string, string>;
+type Fields = Record<string, string | readonly File[]>;
 function multipart(fields: Fields): RequestInit {
   const body = new FormData();
-  for (const [name, value] of Object.entries(fields)) body.set(name, value);
+  for (const [name, value] of Object.entries(fields))
+    if (typeof value === "string") body.set(name, value);
+    else for (const file of value) body.append(name, file);
   return { method: "POST", body };
 }
 const send = async (b: Browser, page: string, more: Fields) =>
@@ -95,6 +97,34 @@ const reports = (b: Browser) => b.storage.query(stmt("SELECT * FROM problem_repo
 const act = async (b: Browser, path: string, fields: Fields) =>
   b.request(path, multipart({ csrf: (await home(b)).csrf, ...fields }));
 
+const be16 = (n: number) => [(n >>> 8) & 0xff, n & 0xff];
+const segment = (marker: number, data: number[]) => [
+  0xff,
+  marker,
+  ...be16(data.length + 2),
+  ...data,
+];
+const ascii = (s: string) => [...s].map((c) => c.charCodeAt(0));
+/** A small JPEG as a phone writes one, saying where it was taken. */
+const photo = (name = "photo.jpg") =>
+  new File(
+    [
+      Uint8Array.from([
+        0xff,
+        0xd8,
+        ...segment(0xe1, [...ascii("Exif\0\0"), ...ascii("TAKEN-AT-HOME")]),
+        ...segment(0xdb, [0, ...Array.from({ length: 64 }, () => 1)]),
+        ...segment(0xc0, [8, ...be16(30), ...be16(40), 1, 1, 0x11, 0]),
+        ...segment(0xda, [1, 1, 0, 0, 63, 0]),
+        ...Array.from({ length: 40 }, () => 7),
+        0xff,
+        0xd9,
+      ]),
+    ],
+    name,
+    { type: "image/jpeg" },
+  );
+
 describe("nothing is added unless it is ticked", () => {
   it("offers each thing with its own tick, off, the event with all it would add", async () => {
     const { b, path } = await dinner();
@@ -105,12 +135,10 @@ describe("nothing is added unless it is ticked", () => {
     b.writes = 0;
     const page = await formFor(b, path);
     expect(b.writes).toBe(0);
-    expect(page.match(/type="checkbox" name="add_\w+"/g)).toHaveLength(3);
+    expect(page.match(/type="checkbox" name="add_\w+"/g)).toHaveLength(4);
     expect(page).not.toMatch(/type="checkbox"[^>]*checked/);
     // What only scripts can fill isn't there without them.
     for (const kind of ["page", "where"]) expect(page).toContain(`data-add="${kind}" hidden`);
-    expect(page).toContain("<div data-add-more>");
-    expect(await formFor(b, "/")).toContain("<div data-add-more hidden>");
     const shown = preview(page);
     for (const said of [`Event: ${TITLE}`, `Place: ${PLACE}`, NOTES, "- bea", "created it"])
       expect(shown).toContain(said);
@@ -188,10 +216,13 @@ describe("nothing is added unless it is ticked", () => {
           page: "Words",
           add_about: "1",
           about: path,
+          add_pictures: "1",
+          pictures: [photo()],
         }),
       ),
     );
     expect((await reports(b))[0]).toMatchObject({ added: null });
+    expect(await b.storage.query(stmt("SELECT 1 FROM problem_picture"))).toEqual([]);
     expect(
       (await nobody.request(`${link}/take-out`, multipart({ what: "page" }))).headers.get(
         "location",
@@ -357,6 +388,8 @@ describe("on the report's own page", () => {
     const link = linkOf(
       await send(b, await formFor(b, path), {
         add_about: "1",
+        add_pictures: "1",
+        pictures: [photo()],
       }),
     );
     const dan = b.another();
@@ -364,26 +397,127 @@ describe("on the report's own page", () => {
     const seen = await (await dan.request(link)).text();
     expect(seen).toContain(TITLE);
     expect(seen).not.toMatch(/Take it out|Add more to this report|Delete this report/);
+    const [picture] = await b.storage.query(stmt("SELECT id FROM problem_picture"));
     const before = await reports(b);
-    expect((await act(dan, `${link}/take-out`, { what: "about" })).status).toBe(404);
-    const add = { add_page: "1", page: "Not Bea's" };
+    for (const what of ["about", String(picture?.id)])
+      expect((await act(dan, `${link}/take-out`, { what })).status).toBe(404);
+    const add = { add_page: "1", page: "Not Bea's", add_pictures: "1", pictures: [photo()] };
     expect((await act(dan, `${link}/add`, add)).status).toBe(404);
     // Nor does its reporter's browser without the form's proof.
     for (const at of ["add", "take-out"])
       expect((await b.request(`${link}/${at}`, multipart({ what: "about" }))).status).toBe(403);
     expect(await reports(b)).toEqual(before);
+    expect(await b.storage.query(stmt("SELECT 1 FROM problem_picture"))).toHaveLength(1);
+  });
+});
+
+describe("pictures", () => {
+  it("are kept without where they were taken, and served as pictures by the link alone", async () => {
+    const { b } = await dinner();
+    const link = linkOf(
+      await send(b, await formFor(b, "/"), {
+        add_pictures: "1",
+        pictures: [photo("<b>.jpg"), photo()],
+      }),
+    );
+    const reader = b.another();
+    const page = await (await reader.request(link)).text();
+    expect(page).toContain("This has pictures, which may show names");
+    const at = [...page.matchAll(/<img src="(\/problem\/[^"]+)"/g)].map((m) => m[1] ?? "");
+    expect(at).toHaveLength(2);
+    const served = await reader.request(at[0] ?? "");
+    expect(served.status).toBe(200);
+    expect(Object.fromEntries(served.headers)).toMatchObject({
+      "content-type": "image/jpeg",
+      "x-content-type-options": "nosniff",
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'; sandbox",
+      "cross-origin-resource-policy": "same-origin",
+      "referrer-policy": "no-referrer",
+      "cache-control": "private, no-store",
+    });
+    const bytes = Buffer.from(await served.arrayBuffer());
+    expect(bytes.includes("TAKEN-AT-HOME")).toBe(false);
+    const text = await (await reader.request(`${link}.txt`)).text();
+    expect(text).toContain(`> https://whendowe.example${at[1]}`);
+
+    // Another report's link doesn't open it, and once taken out nothing does.
+    const second = linkOf(await send(b, await formFor(b, "/"), {}));
+    const id = (at[0] ?? "").split("/").at(-1) ?? "";
+    expect((await reader.request(`${second}/pictures/${id}`)).status).toBe(404);
+    linkOf(await act(b, `${link}/take-out`, { what: id }));
+    expect((await reader.request(at[0] ?? "")).status).toBe(404);
+    expect((await reader.request(at[1] ?? "")).status).toBe(200);
+  });
+
+  it("refuses what isn't a picture, whatever it says it is, and sends nothing", async () => {
+    const { b } = await dinner();
+    const form = await formFor(b, "/");
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>';
+    for (const pictures of [
+      [new File([svg], "a.svg", { type: "image/svg+xml" })],
+      [new File([svg], "a.jpg", { type: "image/jpeg" })],
+      [photo(), new File(["<!doctype html><script>1</script>"], "a.png", { type: "image/png" })],
+      [new File([new Uint8Array(600 * 1024).fill(0xff)], "a.jpg", { type: "image/jpeg" })],
+      [photo(), photo(), photo(), photo()],
+    ]) {
+      const res = await send(b, form, { add_pictures: "1", pictures, words: "My words" });
+      expect(res.status).toBe(400);
+      const page = await res.text();
+      expect(alert(page)).toContain("Nothing was sent");
+      expect(page).toContain("My words</textarea>");
+    }
+    const unticked = await send(b, form, { pictures: [photo()] });
+    expect(unticked.status).toBe(400);
+    expect(alert(await unticked.text())).toContain("didn’t tick Pictures");
+    const huge = new File([new Uint8Array(9 * 1024 * 1024)], "a.jpg", { type: "image/jpeg" });
+    expect((await send(b, form, { add_pictures: "1", pictures: [huge] })).status).toBe(413);
+    expect(await reports(b)).toEqual([]);
+  });
+
+  it("are three at most, counting those the report has", async () => {
+    const { b, path } = await dinner();
+    const link = linkOf(
+      await send(b, await formFor(b, "/"), { add_pictures: "1", pictures: [photo(), photo()] }),
+    );
+    const two = { add_pictures: "1", pictures: [photo(), photo()] };
+    expect((await act(b, `${link}/add`, two)).status).toBe(400);
+    linkOf(await act(b, `${link}/add`, { add_pictures: "1", pictures: [photo()] }));
+    // Then nothing is left but what scripts fill in, once the event is there too.
+    expect(await (await b.request(link)).text()).toContain("<div data-add-more>");
+    const typed = { add_about: "1", about: path };
+    const looked = await (await act(b, `${link}/add`, typed)).text();
+    linkOf(await act(b, `${link}/add`, { ...typed, about_seen: field(looked, "about_seen") }));
+    expect(await (await b.request(link)).text()).toContain("<div data-add-more hidden>");
+    expect(await b.storage.query(stmt("SELECT 1 FROM problem_picture"))).toHaveLength(3);
+  });
+
+  it("past what one account may keep aren't added, and what else was ticked is", async () => {
+    const { b } = await dinner();
+    const three = { add_pictures: "1", pictures: [photo(), photo(), photo()] };
+    const links: string[] = [];
+    for (let i = 0; i < 7; i += 1) links.push(linkOf(await send(b, await formFor(b, "/"), three)));
+    expect(links.map((l) => l.endsWith("?pictures=full"))).toEqual([...Array(6).fill(false), true]);
+    const link = (links[6] ?? "").split("?")[0] ?? "";
+    expect(alert(await (await b.request(links[6] ?? "")).text())).toContain("weren’t added");
+    const more = { ...three, add_page: "1", page: "Your events" };
+    expect(linkOf(await act(b, `${link}/add`, more))).toBe(`${link}?pictures=full`);
+    const page = await (await b.another().request(`${link}?pictures=full`)).text();
+    expect(page).toContain("Your events</pre>");
+    expect(page).not.toContain("weren’t added");
+    expect(await b.storage.query(stmt("SELECT 1 FROM problem_picture"))).toHaveLength(18);
   });
 });
 
 describe("the instance's operators", () => {
-  /** An operator's phone, and the one report's page as they have it. */
+  /** An operator's phone, and the one report's page and pictures as they have them. */
   async function operator(b: Browser) {
     const op = b.another();
     await addAccount(op, "op@example.org");
     const list = await (await op.request("/operator")).text();
     const path = /href="(\/operator\/problems\/[^"]+)"/.exec(list)?.[1] ?? "";
     const page = await (await op.request(path)).text();
-    return { op, path, page };
+    const pictures = [...page.matchAll(/<img src="(\/operator\/[^"]+)"/g)].map((m) => m[1] ?? "");
+    return { op, path, page, pictures };
   }
 
   it("read what was added, without who sent it, and change none of it", async () => {
@@ -408,5 +542,29 @@ describe("the instance's operators", () => {
     expect((await b.request(at)).status).toBe(404);
     linkOf(await act(b, `${link}/take-out`, { what: "about" }));
     expect(await (await op.request(at)).text()).not.toContain("Kestrel");
+  });
+
+  it("see its pictures, at addresses of their own that open for nobody else", async () => {
+    const { b } = await dinner("FULL", ["op@example.org"]);
+    const link = linkOf(
+      await send(b, await formFor(b, "/"), { add_pictures: "1", pictures: [photo()] }),
+    );
+    const { op, pictures } = await operator(b);
+    const [picture = ""] = pictures;
+    expect(pictures).toHaveLength(1);
+    const served = await op.request(picture);
+    expect(served.status).toBe(200);
+    expect(served.headers.get("content-security-policy")).toBe(
+      "default-src 'none'; frame-ancestors 'none'; sandbox",
+    );
+    expect(served.headers.get("cache-control")).toBe("private, no-store");
+    expect((await b.request(picture)).status).toBe(404);
+    expect((await b.another().request(picture)).status).toBe(303);
+    // The link's own way in takes no report's id, nor the operators' a link's token.
+    const [, , , id = "", , one = ""] = picture.split("/");
+    expect((await op.request(`/problem/${id}/pictures/${one}`)).status).toBe(404);
+    const token = link.split("/").at(-1) ?? "";
+    expect((await op.request(`/operator/problems/${token}/pictures/${one}`)).status).toBe(404);
+    expect((await op.request(`/operator/problems/${token}`)).status).toBe(404);
   });
 });
