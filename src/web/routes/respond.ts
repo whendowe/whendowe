@@ -96,6 +96,7 @@ import {
   TABLE_ICON,
   timedName,
   viewSwitch as toggle,
+  untilOn,
   type ViewLink,
   viewAssets,
 } from "../views.js";
@@ -697,7 +698,8 @@ function optionOn(p: Plan, day: string): string {
   const e = p.events.find((x) => dayKeys(x).includes(day));
   if (e === undefined) return p.name;
   if (p.events.length > 1) return timedName(e, day, e.title);
-  return e.allDay ? "all day" : `${e.startLocal.slice(11, 16)}–${e.endLocal.slice(11, 16)}`;
+  if (e.allDay) return "all day";
+  return untilOn(e, day) ?? `${e.startLocal.slice(11, 16)}–${e.endLocal.slice(11, 16)}`;
 }
 
 /**
