@@ -5,7 +5,7 @@ import { SIGNED_IN, setAttendance } from "../../src/events/response.js";
 import { createGroup, findGroupForMember } from "../../src/people/group.js";
 import { findOrCreatePerson } from "../../src/people/person.js";
 import { backTo, dayCalled, timedName, untilOn } from "../../src/web/views.js";
-import { addAccount, type Browser, browser, nameActive } from "../property/one-browser.js";
+import { addAccount, type Browser, browser, nameActive, written } from "../property/one-browser.js";
 
 // What the calendars say of an event (DESIGN §10 rc72, rc75), and the way back to their day.
 
@@ -14,7 +14,9 @@ const NOW = "2026-11-21T12:00:00.000Z"; // a Saturday
 const idOf = async (b: Browser, email: string) =>
   (await findOrCreatePerson(b.storage, email, { now: NOW })).id;
 const page = async (b: Browser, path: string, referer?: string) =>
-  (await b.request(path, referer === undefined ? {} : { headers: { referer } })).text();
+  written(
+    await (await b.request(path, referer === undefined ? {} : { headers: { referer } })).text(),
+  );
 
 const fields = (title: string, startLocal: string, endLocal: string) => ({
   title,
@@ -227,4 +229,23 @@ it("what runs past midnight says until when on the next day, on its mark and its
     )?.[1];
   expect(day("2026-11-24")).toBe("20:00 – Wed 00:30");
   expect(day("2026-11-25")).toBe("until 00:30");
+});
+
+it("until when names its clock when that isn't the page's", async () => {
+  const b = await browser({ now: () => NOW });
+  await addAccount(b, "ann@example.org");
+  const creatorId = await idOf(b, "ann@example.org");
+  const make = (title: string, startLocal: string, endLocal: string, tzid = "Europe/Prague") =>
+    createEvent(b.storage, {
+      creatorId,
+      group: null,
+      fields: { ...fields(title, startLocal, endLocal), tzid },
+      now: NOW,
+    });
+  await make("Lunch", "2026-11-26T12:00", "2026-11-26T13:00");
+  await make("Supper", "2026-11-27T19:00", "2026-11-27T21:00");
+  await make("Launch", "2026-11-24T20:00", "2026-11-25T00:30", "America/New_York");
+  const text = await page(b, "/?view=calendar");
+  expect(text).toContain("Wednesday 25 November: until 00:30 (New York) Launch");
+  expect(text).toContain('<span class="when">until 00:30 (New York time)</span>');
 });
