@@ -9,15 +9,13 @@ import {
 } from "../../src/config.js";
 import { d1StoragePort } from "../../src/db/d1.js";
 import type { StoragePort } from "../../src/db/port.js";
-import { followingPass, followLog } from "../../src/following/follow.js";
-import { type HeldRunners, runDueHeld } from "../../src/held.js";
+import type { HeldRunners } from "../../src/held.js";
 import { cappedMailPort } from "../../src/mail/capped.js";
 import { cloudflareBindingMailPort, type EmailBindingLike } from "../../src/mail/cloudflare.js";
 import { consoleMailPort } from "../../src/mail/console.js";
 import { disabledMailPort, type MailPort } from "../../src/mail/port.js";
-import { type CalendarGrants, eraseDue } from "../../src/privacy/erasure.js";
-import { retentionPass } from "../../src/privacy/purge.js";
-import { isRetentionMinute } from "../../src/privacy/retention.js";
+import { minutePass } from "../../src/minute.js";
+import type { CalendarGrants } from "../../src/privacy/erasure.js";
 import { tickFailureLog, ticksDue } from "../../src/reconcile/tick.js";
 import { calendarGrants, createApp, heldRunners, reconnectMailer } from "../../src/web/app.js";
 import type { AuthDeps } from "../../src/web/routes/auth.js";
@@ -217,34 +215,29 @@ export default {
   },
 
   async scheduled(controller: ScheduledController, env: Env, _ctx: ExecutionContext) {
-    // The purge pass (§10 rc21/rc22): accounts whose 7 days are over, each minute, and
-    // retention once an hour. Bounded per run; with nothing due, reads only (§16).
+    // The next minute is the retry: a second run of this one would only repeat it.
+    controller.noRetry();
     const { storage, calendars, runners, mailReconnects, pushing } = await getBuilt(env);
-    const at = new Date(controller.scheduledTime).toISOString();
-    // rc46: actions held their minute, first — someone is waiting on them.
-    const ran = await runDueHeld(storage, runners, at);
-    if (ran > 0) console.log(JSON.stringify({ reason: "held_ran", count: ran }));
-    const erased = await eraseDue(storage, { now: at, calendars });
-    if (erased > 0) console.log(JSON.stringify({ reason: "accounts_erased", count: erased }));
-    if (isRetentionMinute(at)) {
-      const r = await retentionPass(storage, at);
-      if (r.events + r.plans + r.sweeps + r.told > 0)
-        console.log(JSON.stringify({ reason: "retention_purged", ...r }));
-    }
-    // rc40: one email to each account Google stopped answering for, after the tick that found it.
-    const mailed = await mailReconnects(at);
-    if (mailed.sent + mailed.failed > 0)
-      console.log(JSON.stringify({ reason: "reconnect_mailed", ...mailed }));
-    // The push tick (MVP-4 G2): fan out to one ConnectionDO per active calendar_connection,
-    // its single writer (§11). Cron is the only scheduler of regular ticks — never per-tick DO
-    // alarms (§16). Choosing whom to tick reads only; a quiet tick writes nothing (§6).
-    // rc53: with each connection's turn to be read in Google, every 6 hours.
-    if (pushing) await fanOut(env, await ticksDue(storage, at));
-    // rc56: the followed calendars whose turn it is, each in its own minute of six hours.
-    const followed = await followingPass(storage, publicGet, at);
-    for (const { calendarId, refreshed } of followed) {
-      const line = followLog(calendarId, refreshed);
-      if (line !== null) console.log(JSON.stringify(line));
-    }
+    const failures = await minutePass(
+      {
+        storage,
+        calendars,
+        runners,
+        mailReconnects,
+        publicGet,
+        // The push tick (MVP-4 G2): fan out to one ConnectionDO per active calendar_connection,
+        // its single writer (§11). Cron is the only scheduler of regular ticks — never per-tick
+        // DO alarms (§16). Choosing whom to tick reads only; a quiet tick writes nothing (§6).
+        // rc53: with each connection's turn to be read in Google, every 6 hours.
+        pushTicks: async (at) => {
+          if (pushing) await fanOut(env, await ticksDue(storage, at));
+        },
+      },
+      new Date(controller.scheduledTime).toISOString(),
+    );
+    // Everything has run. Failing the run now puts it in the platform's own count of failed
+    // cron runs, where someone who isn't reading the log can see it. Fixed words: the platform
+    // logs the message.
+    if (failures.length > 0) throw new Error("minute_pass_failed");
   },
 };

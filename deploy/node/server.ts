@@ -10,16 +10,12 @@ import {
 } from "../../src/config.js";
 import type { StoragePort } from "../../src/db/port.js";
 import { sqliteStoragePort } from "../../src/db/sqlite.js";
-import { followingPass, followLog } from "../../src/following/follow.js";
-import { runDueHeld } from "../../src/held.js";
 import { cappedMailPort } from "../../src/mail/capped.js";
 import { cloudflareRestMailPort } from "../../src/mail/cloudflare.js";
 import { consoleMailPort } from "../../src/mail/console.js";
 import { disabledMailPort, type MailPort } from "../../src/mail/port.js";
+import { minutePass } from "../../src/minute.js";
 import { hasOperator, makeSetupLink } from "../../src/people/setup.js";
-import { eraseDue } from "../../src/privacy/erasure.js";
-import { retentionPass } from "../../src/privacy/purge.js";
-import { isRetentionMinute } from "../../src/privacy/retention.js";
 import { runTick, tickFailureLog, tickLog, ticksDue } from "../../src/reconcile/tick.js";
 import { calendarGrants, createApp, heldRunners, reconnectMailer } from "../../src/web/app.js";
 import type { AuthDeps } from "../../src/web/routes/auth.js";
@@ -146,14 +142,11 @@ const app = createApp({
     : {}),
 });
 
-// The pass (§10 rc21/rc22, rc46), each minute like the Worker's cron: held actions, then purge;
-// retention hourly; then each connection's push tick, one after another (§11) — this one
-// process is the single writer for every connection, as a Durable Object is on Workers.
+// The pass, each minute, the same one as the Worker's cron (src/minute.ts). Here each
+// connection's push tick runs one after another (§11): this one process is the single writer
+// for every connection, as a Durable Object is on Workers.
 // Passes never overlap: the next is scheduled when this one is done.
 const PASS_INTERVAL_MS = 60_000;
-const calendars = calendarGrants(oauth);
-const runners = heldRunners(auth);
-const mailReconnects = reconnectMailer(auth);
 const tickPorts =
   oauth === undefined
     ? undefined
@@ -182,35 +175,20 @@ async function pushTicks(at: string): Promise<void> {
   }
 }
 
-async function purgePass(): Promise<void> {
-  try {
-    const at = now();
-    // rc46: actions held their minute, first — someone is waiting on them.
-    const ran = await runDueHeld(storage, runners, at);
-    if (ran > 0) console.log(JSON.stringify({ reason: "held_ran", count: ran }));
-    const erased = await eraseDue(storage, { now: at, calendars });
-    if (erased > 0) console.log(JSON.stringify({ reason: "accounts_erased", count: erased }));
-    if (isRetentionMinute(at)) {
-      const r = await retentionPass(storage, at);
-      if (r.events + r.plans + r.sweeps + r.told > 0)
-        console.log(JSON.stringify({ reason: "retention_purged", ...r }));
-    }
-    await pushTicks(at);
-    // rc56: the followed calendars whose turn it is, each in its own minute of six hours.
-    for (const { calendarId, refreshed } of await followingPass(storage, publicGet, at)) {
-      const line = followLog(calendarId, refreshed);
-      if (line !== null) console.log(JSON.stringify(line));
-    }
-    // rc40: one email to each account Google stopped answering for, the tick above included.
-    const mailed = await mailReconnects(at);
-    if (mailed.sent + mailed.failed > 0)
-      console.log(JSON.stringify({ reason: "reconnect_mailed", ...mailed }));
-  } catch (error) {
-    console.error(JSON.stringify({ reason: "purge_pass_failed", error: String(error) }));
-  }
-  setTimeout(() => void purgePass(), PASS_INTERVAL_MS).unref();
+const work = {
+  storage,
+  runners: heldRunners(auth),
+  calendars: calendarGrants(oauth),
+  mailReconnects: reconnectMailer(auth),
+  pushTicks,
+  publicGet,
+};
+
+async function everyMinute(): Promise<void> {
+  await minutePass(work, now());
+  setTimeout(() => void everyMinute(), PASS_INTERVAL_MS).unref();
 }
-setTimeout(() => void purgePass(), PASS_INTERVAL_MS).unref();
+setTimeout(() => void everyMinute(), PASS_INTERVAL_MS).unref();
 
 // rc60: an instance with no operator says how to claim it. The line names a command or a file,
 // never a token: the setup link is printed only to the terminal that runs setup-link

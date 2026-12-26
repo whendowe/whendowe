@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { Temporal } from "temporal-polyfill";
 import { z } from "zod";
+import { failureKind } from "../apart.js";
 import { diff } from "../changelog.js";
 import type { TokenCipher } from "../crypto/tokens.js";
 import { type SqlStatement, type StoragePort, stmt } from "../db/port.js";
@@ -172,15 +173,12 @@ export function tickLog(
   return { reason: "push_tick", connection: connectionId, outcome: result.outcome, ...counts };
 }
 
-/**
- * A tick that threw, for the log (§14): the error's kind only. Its message could carry
- * anything — a statement, a response body — so it is not logged.
- */
+/** A tick that threw, for the log (§14): the error's kind only (apart.ts). */
 export function tickFailureLog(connectionId: string, error: unknown): Record<string, string> {
   return {
     reason: "push_tick_failed",
     connection: connectionId,
-    error: error instanceof Error ? error.name : typeof error,
+    error: failureKind(error),
   };
 }
 
