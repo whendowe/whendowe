@@ -321,7 +321,7 @@ it("draws a picker exactly: chips with their levers, the group, filters, and who
       exclude: new Set(),
     }),
   ).toMatchInlineSnapshot(`
-    "<fieldset class="people"><legend>People</legend>
+    "<button class="wd-sr" type="submit" name="enter" value="1" tabindex="-1" aria-hidden="true"></button><fieldset class="people"><legend>People</legend>
     <p class="muted">Who is it for?</p>
     <ul class="chips"><li class="chip"><details><summary>Family <span class="muted">· 0 people</span></summary><p class="small">Nobody else yet.</p></details></li><li class="chip"><details><summary>new@example.org</summary>
     <p><select name="pt_0" aria-label="Can change it (new@example.org)"><option value="view" >can&#39;t change it</option><option value="propose" >can propose changes</option><option value="edit" selected>can edit it</option></select> <select name="pv_0" aria-label="Sees (new@example.org)"><option value="FULL" >sees everything</option><option value="DETAILS" >sees title, time and place</option><option value="BUSY" selected>sees only that the time is taken</option></select> <select name="pa_0" aria-label="Asked (new@example.org)"><option value="" >asked nothing</option><option value="accept" >must agree</option><option value="ack" selected>please acknowledge</option></select></p><p><label>Their name <span class="muted">(the others see it instead of the address)</span><br /><input type="text" name="pn_0" maxlength="40" value="" autocomplete="off" /></label></p><p><button type="submit" name="pp" value="rm:0">Remove</button></p></details><input type="hidden" name="pc_0" value="e:new@example.org" /></li><li class="chip"><details><summary>dan <span class="muted">· from Band</span></summary>
