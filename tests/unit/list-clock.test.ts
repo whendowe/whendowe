@@ -115,8 +115,10 @@ it("a group's page has it too, in its list and its calendar", async () => {
   await make("Board", "2026-11-24", "10:00", "11:00", "America/New_York");
   const page = await text(b, group);
   expect(page.split(MIXED)).toHaveLength(2);
+  // It is what is next, under its day (rc78); and a dated line on its day of the calendar.
+  expect(page.split(`<p>${NEW_YORK}</p>`)).toHaveLength(2);
   expect(
     page.split("data-apart>Tue 24 Nov, 10:00–11:00 (New York time)</time></span>"),
-  ).toHaveLength(3);
+  ).toHaveLength(2);
   expect(page).toContain('<span class="nm">10:00 (New York) Board</span>');
 });
