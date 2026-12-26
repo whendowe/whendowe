@@ -74,8 +74,9 @@ export function problemTabAssets(): Html {
   return SCRIPT;
 }
 
-const list = (name: string, items: Html | readonly Html[] | string) =>
-  html`<ul class="lines" data-tab-${name} style="overflow-wrap:anywhere">${items}</ul>`;
+/** The facts go on from the list above them (routes/problem.ts factList): one list, to look at. */
+const list = (name: "facts" | "steps" | "errors", items: Html | readonly Html[] | string) =>
+  html`<ul class="lines" data-tab-${name} style="overflow-wrap:anywhere${name === "facts" ? ";margin-top:calc(-1rem - 1px)" : ""}">${items}</ul>`;
 
 /** On the form, inside it: the script fills it in; without one, the line that says so stays. */
 export function tabForm(): Html {
