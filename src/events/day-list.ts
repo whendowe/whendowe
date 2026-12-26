@@ -96,6 +96,10 @@ export type Place = "past" | "soon" | "later";
 
 /** Over (ended by `now`), in the days before `until` (or going on now), or after them. */
 export function placeOf(d: Dated, now: string, until: string = listUntil(now)): Place {
+  // No zone is a day from UTC: what ended before yesterday is over, with no zone worked out. A
+  // list of years is mostly that.
+  const yesterday = plusDays(now.slice(0, 10), -1);
+  if (d.endLocal.slice(0, 10) < yesterday && d.startLocal.slice(0, 10) < yesterday) return "past";
   const from = Temporal.Instant.from(now);
   const start = instant(d.startLocal, d.tzid);
   const end = instant(d.endLocal, d.tzid);
@@ -173,12 +177,14 @@ export interface EventsSplit {
 
 /**
  * Your events placed: in the days before `until` (home's, by default), or past (rc62); what is
- * after the days is eventsAhead's (rc76). `events` in start order.
+ * after the days is eventsAhead's (rc76). Of one series, no more than `most` dates. `events` in
+ * start order.
  */
 export function splitEvents(
   events: readonly EventAccess[],
   now: string,
   until: string = listUntil(now),
+  most: number = MAX_SOON,
 ): EventsSplit {
   const soon: { access: EventAccess; when: Dated }[] = [];
   const past: EventAccess[] = [];
@@ -197,7 +203,7 @@ export function splitEvents(
     const fromLocal = wallAt(from, e.tzid);
     const untilLocal = wallAt(Temporal.Instant.from(until), e.tzid);
     // Not ended by now and starting before the days end: exactly what placeOf calls soon.
-    const inDays = upcomingOccurrences(series, fromLocal, MAX_SOON, untilLocal).map((o) =>
+    const inDays = upcomingOccurrences(series, fromLocal, most, untilLocal).map((o) =>
       dated(e.allDay, e.tzid, o.startLocal, o.endLocal),
     );
     for (const when of inDays) soon.push({ access, when });
@@ -205,6 +211,27 @@ export function splitEvents(
     if (upcomingOccurrences(series, fromLocal, 1).length === 0) past.push(access);
   }
   return { soon, past: past.reverse() };
+}
+
+/** After anything a list can hold (range.ts `readable`). */
+const EVER = "9999-01-01T00:00:00Z";
+
+export interface NextFirst {
+  /** The first of those to come, or going on now, that is still on; null when there is none. */
+  readonly next: EventsSplit["soon"][number] | null;
+  /** The others to come, however far, in order: a series once, at its next date. */
+  readonly others: EventsSplit["soon"];
+  readonly past: readonly EventAccess[];
+}
+
+/** A group's events (rc78): what is next, the others to come, and the past as home has it. */
+export function nextFirst(events: readonly EventAccess[], now: string): NextFirst {
+  const { soon, past } = splitEvents(events, now, EVER, 1);
+  const coming = byDay(soon, now).flatMap((d) => d.rows);
+  const next =
+    coming.find(({ access: { event } }) => ["scheduled", "proposed"].includes(event.status)) ??
+    null;
+  return { next, others: coming.filter((r) => r !== next), past };
 }
 
 /** The most dates of one series in the year: a daily one has fewer than this. */

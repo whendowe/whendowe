@@ -123,7 +123,7 @@ export interface HomeDeps {
   readonly publicBaseUrl: string;
 }
 
-/** Home's look; a group's page takes its day headings and rows from it (rc72 C3). */
+/** Home's look; a group's page takes its headings and rows from it (rc72 C3, rc78). */
 export const STYLE = html`<style>
   /* rc64 L4 (DESIGN §10 *One look*): a list of lines. A day is its numeral, big, over a firm
      rule; each row is a line with a hairline under it; a followed calendar's colour is a dot;
@@ -196,7 +196,7 @@ export function timeOf(d: Dated): string {
  * A day's heading (rc64 L4): its words as dayHeading has them, with the day of the month in a
  * span the page draws as a big numeral. The text, and so what a screen reader says, is unchanged.
  */
-function dayTitle(day: string, zone: string | null, now: string): Html {
+export function dayTitle(day: string, zone: string | null, now: string): Html {
   const text = dayHeading(day, zone, now);
   const n = String(Number(day.slice(8, 10)));
   const at = text.lastIndexOf(` ${n} `);
@@ -467,7 +467,7 @@ export function onDaysOf(view: Pick<HomeView, "m" | "day">, now: string): OnDays
 const isSaved = (e: OnEvent) => e.calendarId === SAVED && !e.toldOnly;
 
 /** "March", and its year when that isn't this one. */
-function monthName(month: string, now: string): string {
+export function monthName(month: string, now: string): string {
   const name = MONTHS[Number(month.slice(5)) - 1] ?? "";
   const year = month.slice(0, 4);
   return `${name}${year === now.slice(0, 4) ? "" : ` ${year}`}`;

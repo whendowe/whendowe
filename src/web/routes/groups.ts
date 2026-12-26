@@ -3,8 +3,17 @@
 import type { Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import type { StoragePort } from "../../db/port.js";
-import { daysOf, eventsBetween } from "../../events/day-list.js";
+import {
+  byMonth,
+  type Dated,
+  dayOf,
+  daysOf,
+  eventsBetween,
+  instants,
+  nextFirst,
+} from "../../events/day-list.js";
 import { busyLineSchema, type EventAccess, listGroupEvents } from "../../events/event.js";
+import { canSee } from "../../events/participation.js";
 import { MailCapReachedError } from "../../mail/capped.js";
 import type { MailPort } from "../../mail/port.js";
 import type { CapabilityConfig } from "../../people/capability.js";
@@ -31,8 +40,10 @@ import {
 } from "../../people/picture.js";
 import { PICTURE_REFUSALS } from "../../people/picture-file.js";
 import { retainDaysSchema } from "../../privacy/retention.js";
+import { comingState } from "../coming.js";
 import {
   cappedText,
+  EVENTS_PATH,
   GROUPS_PATH,
   type Html,
   html,
@@ -73,9 +84,26 @@ import {
 import { saveAppearance } from "./account.js";
 import { ASK_PATH } from "./ask.js";
 import { SIGN_IN_PATH } from "./auth.js";
-import { eventSummary, nameOnDay, verifyRefusal } from "./events.js";
+import {
+  describeRRule,
+  eventSummary,
+  nameOnDay,
+  statusBadge,
+  titleAt,
+  verifyRefusal,
+} from "./events.js";
 import { type GroupSection, groupSettingsPage, groupSettingsPath } from "./group-settings.js";
-import { askedOf, calendarDays, STYLE as HOME_STYLE, type HomeShows, homeShowsOf } from "./home.js";
+import {
+  askedOf,
+  calendarDays,
+  datedTime,
+  dayTitle,
+  STYLE as HOME_STYLE,
+  type HomeShows,
+  homeShowsOf,
+  monthName,
+  timeOf,
+} from "./home.js";
 import { PICTURES_FULL, receivedPicture, UPLOAD_BODY_LIMIT } from "./picture.js";
 
 // Groups (MVP-1 slice D1). Every route needs a signed-in person; every group page
@@ -189,6 +217,9 @@ ${error === null ? "" : html`<p class="error">${error}</p>`}
 const EVENTS_STYLE = html`<style>
   .titled { margin: 1.245rem 0; }
   .titled h2 { margin: 0; }
+  /* rc78: what is next, said large: its day as home's days are, its name as a heading would be. */
+  .next p { margin: 4px 0 0; }
+  .next .what { margin-top: 10px; font-family: var(--display); font-size: 1.5rem; font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
 </style>`;
 
 /** rc72 C3: what a link to a group's page asks of its events: the view, and the calendar's days. */
@@ -198,19 +229,93 @@ interface EventsView {
   readonly day: string | null;
 }
 
+/** More others to come than this are listed by month, as home's are. */
+const BY_MONTH_FROM = 6;
+
+/** The most past events listed: the latest. The calendar has them all. */
+const PAST_SHOWN = 100;
+
+/** An event's line, dated as given: a series by one of its dates, not by its first. */
+const datedSummary = (access: EventAccess, when: Dated, now: string | null = null) =>
+  eventSummary(
+    {
+      ...access,
+      event: { ...access.event, startLocal: when.startLocal, endLocal: when.endLocal },
+    },
+    now,
+  );
+
+/** What is next (rc78): its day, name, time and place, and whether you're coming. */
+function nextEvent(access: EventAccess, when: Dated, now: string): Html {
+  const { event, participation } = access;
+  const at = `${EVENTS_PATH}/${event.id}`;
+  const day = dayOf(when, now);
+  const started = when.startLocal.slice(0, 10);
+  const onNow = when.allDay
+    ? started < day
+    : instants()(when.startLocal, when.tzid) <= Date.parse(now);
+  const year = day.slice(0, 4);
+  const several = daysOf(when, started, when.endLocal.slice(0, 10)).length > 1;
+  return html`<div class="next"><h2 class="day">${onNow ? "On now" : "Next"} · ${dayTitle(day, when.tzid, now)}${year === now.slice(0, 4) ? "" : ` ${year}`}</h2>
+<p class="what"><a href="${at}">${titleAt(access)}</a>${statusBadge(access)}</p>
+<p>${several ? datedTime(when) : timeOf(when)}${event.rrule === null ? "" : html` <span class="muted">· ↻ ${describeRRule(event.rrule)}</span>`}</p>
+${canSee(participation.visibility, "location") && event.location !== null ? html`<p>📍 ${event.location}</p>` : ""}
+${event.status === "scheduled" ? html`<p>${comingState(participation.attendance)}${participation.attendance === null ? html` <a href="${at}">Answer</a>` : ""}</p>` : ""}</div>`;
+}
+
+/**
+ * The group's events as a list (rc78): what is next, said large; the others to come in order, a
+ * series at its next date, by month when there are many; and the past folded, newest first.
+ */
+function eventsList(input: {
+  readonly events: readonly EventAccess[];
+  readonly now: string;
+  readonly nothing: Html;
+  readonly calendarHref: string;
+}): Html {
+  const { now } = input;
+  const { next, others, past } = nextFirst(input.events, now);
+  const byMonths = others.length >= BY_MONTH_FROM;
+  const groups = byMonths
+    ? byMonth(others).map((m) => ({ name: monthName(m.month, now), rows: m.rows }))
+    : others.length === 0
+      ? []
+      : [{ name: next === null ? "No longer on" : "Also coming up", rows: others }];
+  const shown = past.slice(0, PAST_SHOWN);
+  const oldest = shown.at(-1)?.event.startLocal.slice(0, 7) ?? "";
+  return html`${next === null ? input.nothing : nextEvent(next.access, next.when, now)}${groups.map(
+    (g) =>
+      html`<h2 class="day">${g.name}</h2><ul class="one">${g.rows.map(
+        // A month's heading has the year.
+        (r) => html`<li>${datedSummary(r.access, r.when, byMonths ? null : now)}</li>`,
+      )}</ul>`,
+  )}${
+    past.length === 0
+      ? ""
+      : html`<details><summary>Past (${past.length})</summary><ul>${shown.map((a) => html`<li>${eventSummary(a, now)}</li>`)}</ul>${
+          shown.length === past.length
+            ? ""
+            : html`<p class="muted">These are the latest ${PAST_SHOWN}. <a href="${input.calendarHref}&m=${oldest}">The calendar</a> has the earlier ones.</p>`
+        }</details>`
+  }`;
+}
+
 /**
  * The group's events (rc15), as a list or by month (DESIGN §10 rc72): the same events, those
  * listGroupEvents lets this viewer see, each at their own tier in either view. A group has no
  * colour of its own, so an event's mark is a plain dot.
  */
 function eventsSection(
-  at: string,
+  group: GroupMembership["group"],
   events: readonly EventAccess[],
   asked: EventsView,
   now: string,
 ): Html {
+  const at = `${GROUPS_PATH}/${group.id}`;
   const heading = html`<h2>Events with these people</h2>`;
-  if (events.length === 0) return html`${heading}\n<p class="muted">Nothing planned yet.</p>`;
+  const nothing = (said: string) =>
+    html`<p class="muted">${said} <strong>Ask ${group.name} when</strong>, below, to find a day, or add a <a href="${at}/events/new">new event</a>.</p>`;
+  if (events.length === 0) return html`${heading}\n${nothing("Nothing planned yet.")}`;
   const shown = asked.view ?? "list";
   const inView = (v: HomeShows) => html` data-view="${v}"${shown === v ? "" : html` hidden`}`;
   const calendarHref = `${at}?view=calendar`;
@@ -240,9 +345,8 @@ function eventsSection(
       now,
       {
         mark: ({ access }) => ({ kind: "dot", colour: null, name: nameOnDay(access) }),
-        // The list's row, a series dated by the occurrence on that day rather than by its first.
-        draw: ({ access, when: { startLocal, endLocal } }) =>
-          html`<li>${eventSummary({ ...access, event: { ...access.event, startLocal, endLocal } })}</li>`,
+        // A line of the list, a series dated by the occurrence on that day.
+        draw: ({ access, when }) => html`<li>${datedSummary(access, when)}</li>`,
       },
     ),
     picked: day ?? (month === null ? today : null),
@@ -250,7 +354,7 @@ function eventsSection(
     roomy: true,
   });
   return html`${HOME_STYLE}${VIEWS_STYLE}${CALENDAR_STYLE}${EVENTS_STYLE}<div data-views="groupView"${asked.view === null ? "" : html` data-chosen`}><div class="titled">${heading}${toggle}</div>
-<div${inView("list")}><ul>${events.map((a) => html`<li>${eventSummary(a, now)}</li>`)}</ul></div><div${inView("calendar")}>${calendar}</div></div>${viewAssets()}`;
+<div${inView("list")}>${eventsList({ events, now, nothing: nothing("Nothing coming up."), calendarHref })}</div><div${inView("calendar")}>${calendar}</div></div>${viewAssets()}`;
 }
 
 export function registerGroupRoutes(app: Hono<AppEnv>, deps: GroupDeps): void {
@@ -273,7 +377,7 @@ export function registerGroupRoutes(app: Hono<AppEnv>, deps: GroupDeps): void {
       membership.group.name,
       html`<p><a href="${GROUPS_PATH}">← Your groups</a></p>
 <h1>${membership.group.name}</h1>
-${eventsSection(`${GROUPS_PATH}/${membership.group.id}`, events, asked, deps.now())}
+${eventsSection(membership.group, events, asked, deps.now())}
 <form method="post" action="${ASK_PATH}" class="row wrap"><input type="hidden" name="csrf" value="${me.csrfToken}" /><input type="hidden" name="group" value="${membership.group.id}" /><button class="primary" type="submit">Ask ${membership.group.name} when</button></form>
 <p class="muted"><a href="${GROUPS_PATH}/${membership.group.id}/events/new">New event</a></p>
 <h2>People</h2>
