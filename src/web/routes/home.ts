@@ -72,6 +72,7 @@ import {
   yearCalendar,
 } from "../views.js";
 import { whatsOnBusyAssets } from "../whats-on-busy.js";
+import { type ListClock, listClock, listClockLine, placeApart, timeIn } from "../whose-clock.js";
 import { ASK_PATH } from "./ask.js";
 import {
   clashNames,
@@ -264,6 +265,8 @@ interface RowContext {
   readonly calendar?: { readonly m: string; readonly day: string };
   /** rc72: false where the row is drawn again, out of view: a page has one #went. */
   readonly anchor?: boolean;
+  /** Whose clock its times are on (rc73): one on another names its own. */
+  readonly clock: ListClock;
   /** rc76: the month of What's on's page a row is listed in, to come back to. */
   readonly listed?: string;
   /** rc76: under its month: it says its date, and how many it has there, a series being once. */
@@ -319,10 +322,10 @@ export function datedTime(d: Dated): string {
     : `${dayLabel(first)} · ${timeOf(d)}`;
 }
 
-function whenOf(d: Dated, ctx: RowContext): string {
-  return ctx.month === undefined
-    ? timeOf(d)
-    : `${ctx.month.dates > 1 ? "from " : ""}${datedTime(d)}`;
+function whenOf(d: Dated, ctx: RowContext): Html | string {
+  const { month, clock } = ctx;
+  if (month === undefined) return timeIn(d, timeOf(d), clock);
+  return html`${month.dates > 1 ? "from " : ""}${timeIn(d, datedTime(d), clock)}`;
 }
 
 function row(r: Row, ctx: RowContext): Html {
@@ -333,7 +336,7 @@ function row(r: Row, ctx: RowContext): Html {
     // data-on is its name on the calendar's day, for the script to draw the day again (rc75).
     // data-keep is one you saved, which it never takes out (rc76).
     // One you're going to is left alone by it: your Google copy is one of Google's busy times.
-    return html`<li class="on fc-${e.colour}${e.clashes ? " clash" : ""}"${goes(e) ? " data-going" : ""}${isSaved(e) ? " data-keep" : ""} data-start="${e.startUtc ?? ""}" data-end="${e.endUtc ?? ""}"${ctx.calendar === undefined ? "" : html` data-on="${timedName(r.when, ctx.calendar.day, e.title)}"`}>${when}<a href="${sheetPath(e)}">${e.title}</a> <span class="muted">· ${e.calendarName}${e.aroundHere ? " · around here" : e.toldOnly && e.calendarUrl !== null ? " (not followed)" : ""}${
+    return html`<li class="on fc-${e.colour}${e.clashes ? " clash" : ""}"${goes(e) ? " data-going" : ""}${isSaved(e) ? " data-keep" : ""} data-start="${e.startUtc ?? ""}" data-end="${e.endUtc ?? ""}"${ctx.calendar === undefined ? "" : html` data-on="${timedName(r.when, ctx.calendar.day, e.title, placeApart(r.when, ctx.clock))}"`}>${when}<a href="${sheetPath(e)}">${e.title}</a> <span class="muted">· ${e.calendarName}${e.aroundHere ? " · around here" : e.toldOnly && e.calendarUrl !== null ? " (not followed)" : ""}${
       e.clashes ? ` · ${clashText(r.with)}` : ""
     }</span>${e.toldGoing.length === 0 ? "" : html` · <strong class="told">${toldGoingText(e.toldGoing)}</strong>`}${
       // rc72 P1: what the row says stays on its text's line; its buttons go on one of their own.
@@ -396,6 +399,8 @@ export function draftName(d: AskDraft): string {
     ?.startLocal.slice(0, 10);
   return day === undefined ? "Untitled question" : `${dayLabel(day)}?`;
 }
+
+const whens = (rows: readonly Row[]) => rows.map((r) => r.when);
 
 const items = (lines: readonly Html[]) => html`<ul>${lines.map((l) => html`<li>${l}</li>`)}</ul>`;
 
@@ -560,7 +565,6 @@ async function whatsOnList(deps: HomeDeps, me: SignedIn, view: HomeView): Promis
   const end = grid.end.toString();
   const reach = reachText(whatsOnUntil(midnight(today)));
   const monthTitle = month === null ? null : longMonth(month);
-  const ctx = await rowContext(deps, me, showClashes ? "clashes" : "on", view.went, view.around);
   const [on, later, ahead] = await Promise.all([
     whatsOn(deps.storage, me.personId, now, {
       around: view.around,
@@ -588,6 +592,13 @@ async function whatsOnList(deps: HomeDeps, me: SignedIn, view: HomeView): Promis
     { first: plusDays(span.since.slice(0, 10), -1), last: plusDays(span.until.slice(0, 10), 1) },
     at,
   );
+  const clock = listClock(
+    at,
+    events.map((a) => a.event),
+    [...found, ...ahead],
+  );
+  const from = showClashes ? "clashes" : "on";
+  const ctx = await rowContext(deps, me, from, view.went, clock, view.around);
   // rc76: by its own day, each is in these days, or counted in one month after them.
   const listed = (e: OnEvent) => {
     const day = dayOf(e, now, zone);
@@ -718,7 +729,7 @@ ${month === null ? "" : html`<p><a href="${settings}${inCalendar}">What's on fro
 ${people}
 ${toggle}
 ${around}
-<div${inView("list calendar", seen)}><p class="muted" data-none${rows.length === 0 ? "" : " hidden"}>${none}</p></div><div${inView("list", seen)}>${days.map(
+<div${inView("list calendar", seen)}>${listClockLine(clock)}<p class="muted" data-none${rows.length === 0 ? "" : " hidden"}>${none}</p></div><div${inView("list", seen)}>${days.map(
     (d) =>
       html`<h2 class="day">${dayTitle(d.day, d.rows[0]?.when.tzid ?? zone, now)}</h2><ul class="one">${d.rows.map((r) => row(r, listCtx))}</ul>`,
   )}</div><div data-view="calendar" data-dots${seen === "calendar" ? "" : " hidden"}>${onCalendar({
@@ -763,6 +774,7 @@ function onCalendar(input: {
     m,
     today: todayIn(now, input.zone),
     days: calendarDays(input.placed, now, {
+      clock: input.ctx.clock,
       mark: (r) => ({ kind: "dot", colour: r.on.colour, dim: r.on.clashes, name: r.on.title }),
       draw: (r, d) =>
         row(r, { ...input.ctx, calendar: { m, day: d }, anchor: input.active && d === picked }),
@@ -897,6 +909,7 @@ export function calendarDays<R extends { readonly when: Dated }>(
     readonly at?: InstantOf;
     /** Whose clock says which day is today (clockOf). */
     readonly zone?: string | null;
+    readonly clock: ListClock;
   },
 ): Map<string, CalendarDay> {
   const onDays = new Map<string, R[]>();
@@ -913,7 +926,8 @@ export function calendarDays<R extends { readonly when: Dated }>(
     const ordered = inDayOrder(rs, at);
     const marks = ordered.map((r): Mark => {
       const mark = as.mark(r);
-      return mark.name === undefined ? mark : { ...mark, name: timedName(r.when, d, mark.name) };
+      if (mark.name === undefined) return mark;
+      return { ...mark, name: timedName(r.when, d, mark.name, placeApart(r.when, as.clock)) };
     });
     days.set(d, {
       marks,
@@ -956,6 +970,7 @@ function calendarOf(input: {
     rows.map((r) => ({ row: r, days: daysOf(r.when, first, last) })),
     now,
     {
+      clock: input.ctx.clock,
       mark: markOf,
       draw: (r, d) =>
         row(r, {
@@ -982,9 +997,11 @@ async function rowContext(
   me: SignedIn,
   from: From,
   went: string | null,
+  clock: ListClock,
   around = false,
 ): Promise<RowContext> {
   return {
+    clock,
     csrf: me.csrfToken,
     from,
     went,
@@ -1115,6 +1132,11 @@ export async function homeList(deps: HomeDeps, me: SignedIn, view: HomeView): Pr
     .filter((e) => !goes(e) && !dayOver(e, now, zone))
     .map((e) => onRow(e, yours));
   const saved = savedRowsOf(ahead, events, now);
+  const clock = listClock(
+    at,
+    [...events.map((a) => a.event), ...whens(options)],
+    whens([...on, ...saved]),
+  );
   const soon: Row[] = [
     ...split.soon.map((s): Row => ({ kind: "event", ...s })),
     ...options.filter((o) => readable(o.when) && placeOf(o.when, now, undefined, zone) === "soon"),
@@ -1139,7 +1161,7 @@ export async function homeList(deps: HomeDeps, me: SignedIn, view: HomeView): Pr
   const months = byMonth(later);
   // After the year, folded: your events, and what you saved.
   const folded = [
-    ...after.map((a) => ({ start: a.event.startLocal, line: eventSummary(a, now) })),
+    ...after.map((a) => ({ start: a.event.startLocal, line: eventSummary(a, clock, now) })),
     ...saved
       .filter((r) => !inYear(r))
       .map((r) => ({
@@ -1154,8 +1176,9 @@ export async function homeList(deps: HomeDeps, me: SignedIn, view: HomeView): Pr
     months.length === 0 &&
     folded.length === 0;
   const range = busyRange(now, listUntil(now));
-  const ctx = await rowContext(deps, me, "all", view.went);
-  const summaries = (list: readonly EventAccess[]) => items(list.map((a) => eventSummary(a, now)));
+  const ctx = await rowContext(deps, me, "all", view.went, clock);
+  const summaries = (list: readonly EventAccess[]) =>
+    items(list.map((a) => eventSummary(a, clock, now)));
 
   // rc72: the list, or the same days as a calendar, chosen by the icons beside the heading.
   const shown: HomeViews = view.view ?? "list";
@@ -1212,7 +1235,7 @@ ${months.map(
 )}
 ${folded.length === 0 ? "" : html`<details><summary>Later (${folded.length})</summary>${items(folded.map((f) => f.line))}</details>`}
 ${split.past.length === 0 ? "" : html`<details><summary>Past (${split.past.length})</summary>${summaries(split.past)}</details>`}`;
-  const views = html`<div${inView("list", shown)}>${list}</div><div${inView("calendar", shown)}>${calendar}</div><div${inView("year", shown)}>${year}</div>`;
+  const views = html`<div${inView("list calendar", shown)}>${listClockLine(clock)}</div><div${inView("list", shown)}>${list}</div><div${inView("calendar", shown)}>${calendar}</div><div${inView("year", shown)}>${year}</div>`;
   // The page's script marks, and never hides, what Google says you're busy for (rc58), in
   // either view; the year has none of them.
   const body =
