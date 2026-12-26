@@ -139,8 +139,20 @@ describe("the summary", () => {
     );
     expect(text).toContain("## Mutation tests: PARTIAL");
     expect(text).toContain("**Partial: 1 of 4 mutants have a result.**");
-    expect(text).toContain("over the mutants with a result only: 100.0%. What is missing can");
+    expect(text).toContain("**No score yet**: from 25.0% to 100.0%, by how the rest turn out.");
     expect(text).toContain("src/e.ts (3).");
+  });
+
+  it("a file not finished has no score of its own yet", () => {
+    const mutants = [mutant("0", 1, "Killed"), mutant("1", 2, "Survived")];
+    const stopped = part(
+      1,
+      { "src/b.ts": 3 },
+      { outcome: "stopped", report: report({ "src/b.ts": mutants }) },
+    );
+    expect(summary([stopped], 1, AT)).toContain(
+      `| [src/b.ts](${AT}/src/b.ts) | not yet | 1 | 0 | 1 |`,
+    );
   });
 
   it("a part that failed or left nothing makes it partial, and its old results aren't counted", () => {
@@ -160,7 +172,7 @@ describe("the summary", () => {
     expect(text).toContain("## Mutation tests: PARTIAL");
     expect(text).toContain("**Part 2 of 3 failed");
     expect(text).toContain("**Part 3 of 3 failed");
-    expect(text).toContain("over the mutants with a result only: 0.0%");
+    expect(text).toContain("**No score yet**: from 0.0% to 0.0% for the files counted");
     expect(text).not.toContain("src/a.ts");
   });
 
