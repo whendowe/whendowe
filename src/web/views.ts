@@ -205,15 +205,17 @@ function mark(m: Mark): Html {
 
 /**
  * A name as a day has it (rc75): "19:00 Game night", its start on its own clock, as on its row.
- * All day has no time, and a time of several days has it on its first.
+ * All day has no time, and a time of several days has it on its first. One on another clock than
+ * the page's says where that is (rc73): "10:00 (New York) Call".
  */
 export function timedName(
   when: { readonly allDay: boolean; readonly startLocal: string },
   day: string,
   name: string,
+  place: string | null = null,
 ): string {
   if (when.allDay || when.startLocal.slice(0, 10) !== day) return name;
-  return `${when.startLocal.slice(11, 16)} ${name}`;
+  return `${when.startLocal.slice(11, 16)}${place === null ? "" : ` (${place})`} ${name}`;
 }
 
 /**
