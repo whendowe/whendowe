@@ -241,6 +241,22 @@ describe("the edges Stryker found", () => {
     expect(out.some((l) => /^(LOCATION|DESCRIPTION|URL)[:;]/.test(l))).toBe(false);
   });
 
+  it("a repeat's end is UTC beside a start in a zone, and a date beside a date (RFC 5545 §3.3.10)", () => {
+    const last = { ...ENTRY, startLocal: "2026-07-04T18:00:00", endLocal: "2026-07-04T20:00:00" };
+    const rule = (e: FeedEntry) => lines(feed([e])).find((l) => l.startsWith("RRULE:"));
+    // Summer and winter in Prague: two hours and one ahead.
+    expect(rule({ ...last, rrule: "FREQ=WEEKLY;UNTIL=20260829T180000" })).toBe(
+      "RRULE:FREQ=WEEKLY;UNTIL=20260829T160000Z",
+    );
+    expect(rule({ ...last, rrule: "FREQ=WEEKLY;UNTIL=20261231T235959" })).toBe(
+      "RRULE:FREQ=WEEKLY;UNTIL=20261231T225959Z",
+    );
+    const day = { allDay: true, tzid: null, startLocal: "2026-07-04", endLocal: "2026-07-05" };
+    expect(rule({ ...ENTRY, ...day, rrule: "FREQ=WEEKLY;UNTIL=20261231T235959" })).toBe(
+      "RRULE:FREQ=WEEKLY;UNTIL=20261231",
+    );
+  });
+
   it("DTSTAMP is whole seconds even when the change had milliseconds", () => {
     expect(lines(feed([{ ...ENTRY, updatedAt: "2026-11-01T10:00:00.123Z" }]))).toContain(
       "DTSTAMP:20261101T100000Z",
