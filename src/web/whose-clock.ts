@@ -188,7 +188,7 @@ export function timeIn(e: Zoned, text: string, clock: ListClock): Html | string 
   const end = instant(e.endLocal, e.tzid, clock.at);
   if (start === null || end === null) return text;
   const place = placeApart(e, clock);
-  return html`<time datetime="${start}" data-until="${end}"${place === null ? "" : " data-apart"}>${text}</time>${place === null ? "" : ` (${place} time)`}`;
+  return html`<time datetime="${start}" data-until="${end}"${place === null ? "" : " data-apart"}>${text}${place === null ? "" : ` (${place} time)`}</time>`;
 }
 
 /** The list's one line and the script, once; nothing for a list whose times have no zone. */
