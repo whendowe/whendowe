@@ -12,7 +12,7 @@ import { APP_LINKS, type AppBuild } from "../app-api/contract.js";
 export const SCRIPT_HASHES: readonly string[] = [
   "sha256-hy1CT6orc1H1ttOry9+3LGLyKv9lFZDPcMIK/nQvAJo=",
   "sha256-ifuKO1T8Vg/qO2twwUmviNp1akRXwgQk4DZcpWtVKDE=",
-  "sha256-mpqMK2D+PxpWceTaxxJNLgWYbbTtfk77I2WVWNulmOc=",
+  "sha256-qO5L5elfx5+gVk4G9JABJZ1kMIEo/M0fFNZ/sJgWubE=",
   "sha256-hWK3RbfmK4EQY/KlCxEJl/d2d9qnuayNJNOB9lAiFvs=",
   "sha256-YbIyj0t2JPpMpPRvvlMC2q6UDSeuZ/WHtxoB4L/hG4A=",
   "sha256-LVKCHLWDNry28yhXTyjVNXxhF/ao9cSuytJeFBXp/oI=",
