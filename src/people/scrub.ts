@@ -49,7 +49,7 @@ export function scrub(text: string): string {
       // Who an address signs in as: https://name:password@…
       .replace(/:\/\/[^ \t\n\r/]*@/g, "://")
       .replace(/[^ \t\n\r]+/g, withoutQuery)
-      .replace(/[?&#;][A-Za-z0-9_.%-]+=[^ \t\n\r]*/g, `?${REMOVED}`)
+      .replace(/[?#&;][A-Za-z0-9_.%-]+=[^ \t\n\r]*/g, `?${REMOVED}`)
       .replace(/[A-Za-z0-9+/_-]{40,}={0,2}/g, longRun)
       // An organizer's code (following/organizer.ts).
       .replace(/whendowe-[A-Za-z0-9]{4}-[A-Za-z0-9]{4}/gi, REMOVED)
