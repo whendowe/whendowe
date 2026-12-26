@@ -3,14 +3,15 @@ import { Temporal } from "temporal-polyfill";
 import type { Busy } from "../feeds/busy.js";
 import { upcomingOccurrences } from "../recurrence.js";
 import type { EventAccess } from "./event.js";
-import { readable } from "./range.js";
+import { isTimeZone, readable } from "./range.js";
 import { needsAcknowledgment } from "./response.js";
 
 // Home's one list (DESIGN §10 rc62): what needs you, then the next 14 days by day — your
 // events and the options of open questions you're in — then by month for a year (rc76), then
 // your later events, then the past; and the same as a year's days, marked (rc76).
 // Pure: it places what it is given and reads nothing. Times are each item's own wall clock in
-// its own zone, as the pages draw them; a time with no zone is read as UTC.
+// its own zone, as the pages draw them; a time with no zone, whole days being one, is read in
+// `zone`, its reader's as far as their events tell it (clockOf), else as UTC.
 
 /** How far ahead home's days go (rc62). */
 export const LIST_DAYS = 14;
@@ -28,6 +29,29 @@ export interface Dated {
   readonly startLocal: string;
   readonly endLocal: string;
   readonly tzid: string | null;
+}
+
+/**
+ * The clock of whoever's events these are, for what day it is where they are: the zone most of
+ * the timed ones are in, and of two as common the one the later event has; null when there are
+ * none. The server is told no other (rc73: the browser's own zone is never sent or stored).
+ */
+export function clockOf(events: readonly EventAccess[]): string | null {
+  const counts = new Map<string, number>();
+  for (const { event } of events)
+    if (event.tzid !== null) {
+      const n = counts.get(event.tzid) ?? 0;
+      counts.delete(event.tzid); // set again, so the zones are in the order last met
+      counts.set(event.tzid, n + 1);
+    }
+  const ranked = [...counts].reverse().sort(([, a], [, b]) => b - a);
+  return ranked.find(([tzid]) => isTimeZone(tzid))?.[0] ?? null;
+}
+
+/** The date it is at `now` in `zone`; UTC's with none, or one no clock knows. */
+export function todayIn(now: string, zone: string | null): string {
+  if (zone === null || !isTimeZone(zone)) return now.slice(0, 10);
+  return wallAt(Temporal.Instant.from(now), zone).slice(0, 10);
 }
 
 /** The instant a wall-clock time (a date alone is its midnight) is in `zone`, or UTC. */
@@ -95,10 +119,15 @@ export function busyOf(d: Dated, at: InstantOf = instants()): Busy {
 export type Place = "past" | "soon" | "later";
 
 /** Over (ended by `now`), in the days before `until` (or going on now), or after them. */
-export function placeOf(d: Dated, now: string, until: string = listUntil(now)): Place {
+export function placeOf(
+  d: Dated,
+  now: string,
+  until: string = listUntil(now),
+  zone: string | null = null,
+): Place {
   const from = Temporal.Instant.from(now);
-  const start = instant(d.startLocal, d.tzid);
-  const end = instant(d.endLocal, d.tzid);
+  const start = instant(d.startLocal, d.tzid ?? zone);
+  const end = instant(d.endLocal, d.tzid ?? zone);
   // One with no length is over once it starts; anything else, once it ends.
   if (Temporal.Instant.compare(end, from) <= 0 && Temporal.Instant.compare(start, from) < 0)
     return "past";
@@ -106,12 +135,12 @@ export function placeOf(d: Dated, now: string, until: string = listUntil(now)): 
 }
 
 /** The day it is listed under: its first day, or today (in its zone) if it began before. */
-export function dayOf(d: Dated, now: string): string {
+export function dayOf(d: Dated, now: string, zone: string | null = null): string {
   const first = d.startLocal.slice(0, 10);
   // No zone is more than a day ahead of UTC: past that, today needn't be worked out.
   if (first > plusDays(now.slice(0, 10), 1)) return first;
   const today = Temporal.Instant.from(now)
-    .toZonedDateTimeISO(d.tzid ?? "UTC")
+    .toZonedDateTimeISO(d.tzid ?? zone ?? "UTC")
     .toPlainDate()
     .toString();
   return first < today ? today : first;
@@ -131,10 +160,11 @@ export function byDay<T extends { readonly when: Dated }>(
   rows: readonly T[],
   now: string,
   at: InstantOf = instants(),
+  zone: string | null = null,
 ): Day<T>[] {
   const days = new Map<string, T[]>();
   for (const r of rows) {
-    const day = dayOf(r.when, now);
+    const day = dayOf(r.when, now, zone);
     const on = days.get(day);
     if (on === undefined) days.set(day, [r]);
     else on.push(r);
@@ -179,6 +209,7 @@ export function splitEvents(
   events: readonly EventAccess[],
   now: string,
   until: string = listUntil(now),
+  zone: string | null = null,
 ): EventsSplit {
   const soon: { access: EventAccess; when: Dated }[] = [];
   const past: EventAccess[] = [];
@@ -188,14 +219,14 @@ export function splitEvents(
     if (!readable(e)) continue;
     if (e.rrule === null) {
       const when = dated(e.allDay, e.tzid, e.startLocal, e.endLocal);
-      const place = placeOf(when, now, until);
+      const place = placeOf(when, now, until, zone);
       if (place === "soon") soon.push({ access, when });
       else if (place === "past") past.push(access);
       continue;
     }
     const series = { ...e, exdates: [] };
-    const fromLocal = wallAt(from, e.tzid);
-    const untilLocal = wallAt(Temporal.Instant.from(until), e.tzid);
+    const fromLocal = wallAt(from, e.tzid ?? zone);
+    const untilLocal = wallAt(Temporal.Instant.from(until), e.tzid ?? zone);
     // Not ended by now and starting before the days end: exactly what placeOf calls soon.
     const inDays = upcomingOccurrences(series, fromLocal, MAX_SOON, untilLocal).map((o) =>
       dated(e.allDay, e.tzid, o.startLocal, o.endLocal),
@@ -234,7 +265,11 @@ export interface EventsAhead {
 }
 
 /** Your events after home's 14 days (rc76): by month for the year, then what is after it. */
-export function eventsAhead(events: readonly EventAccess[], now: string): EventsAhead {
+export function eventsAhead(
+  events: readonly EventAccess[],
+  now: string,
+  zone: string | null = null,
+): EventsAhead {
   const months: InMonth[] = [];
   const after: EventAccess[] = [];
   const until = Temporal.Instant.from(listUntil(now));
@@ -244,14 +279,14 @@ export function eventsAhead(events: readonly EventAccess[], now: string): Events
     if (!readable(e)) continue;
     if (e.rrule === null) {
       const when = dated(e.allDay, e.tzid, e.startLocal, e.endLocal);
-      if (placeOf(when, now) !== "later") continue;
-      if (placeOf(when, now, end) === "soon") months.push({ access, when, dates: 1 });
+      if (placeOf(when, now, undefined, zone) !== "later") continue;
+      if (placeOf(when, now, end, zone) === "soon") months.push({ access, when, dates: 1 });
       else after.push(access);
       continue;
     }
     const series = { ...e, exdates: [] };
-    const fromLocal = wallAt(until, e.tzid);
-    const endLocal = wallAt(Temporal.Instant.from(end), e.tzid);
+    const fromLocal = wallAt(until, e.tzid ?? zone);
+    const endLocal = wallAt(Temporal.Instant.from(end), e.tzid ?? zone);
     const inMonth = new Map<string, { when: Dated; dates: number }>();
     for (const o of upcomingOccurrences(series, fromLocal, MAX_YEAR, endLocal)) {
       // One going on as the days end began in them, and is listed there.
@@ -264,7 +299,11 @@ export function eventsAhead(events: readonly EventAccess[], now: string): Events
     }
     for (const m of inMonth.values()) months.push({ access, ...m });
     if (inMonth.size > 0) continue;
-    const [next] = upcomingOccurrences(series, wallAt(Temporal.Instant.from(now), e.tzid), 1);
+    const [next] = upcomingOccurrences(
+      series,
+      wallAt(Temporal.Instant.from(now), e.tzid ?? zone),
+      1,
+    );
     if (next !== undefined && next.startLocal >= endLocal) after.push(access);
   }
   return { months, after };

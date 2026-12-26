@@ -6,6 +6,7 @@ import type { StoragePort } from "../../db/port.js";
 import {
   byDay,
   byMonth,
+  clockOf,
   type Dated,
   dayOf,
   daysMarked,
@@ -24,6 +25,7 @@ import {
   plusDays,
   splitEvents,
   threadNeed,
+  todayIn,
   yearUntil,
 } from "../../events/day-list.js";
 import { type EventAccess, listEventsFor } from "../../events/event.js";
@@ -76,8 +78,8 @@ import {
   clashText,
   describeRRule,
   eventSummary,
-  type NamedBusy,
   isOff,
+  type NamedBusy,
   namedBusy,
   nameOnDay,
   namesNear,
@@ -429,14 +431,16 @@ export interface OnDays {
 /**
  * The page a link asks for (rc76): a month of the year, listed and drawn; or, with none asked
  * for, the days from now, whose calendar shows weeks. Weeks past those days are read as their
- * month, so the days asked of Google are never more than one GET /busy takes.
+ * month, so the days asked of Google are never more than one GET /busy takes. `today` is the reader's.
  */
-export function onDaysOf(view: Pick<HomeView, "m" | "day">, now: string): OnDays {
-  const today = now.slice(0, 10);
+export function onDaysOf(
+  view: Pick<HomeView, "m" | "day">,
+  now: string,
+  today: string = now.slice(0, 10),
+): OnDays {
   const lastBefore = (until: string) => plusDays(until.slice(0, 10), -1);
-  const last = lastBefore(whatsOnUntil(now));
-  const yearLast = lastBefore(yearUntil(now));
-  const midnight = (day: string) => `${day}T00:00:00Z`;
+  const last = lastBefore(whatsOnUntil(midnight(today)));
+  const yearLast = lastBefore(yearUntil(midnight(today)));
   const asked = askedOf(view);
   const m = asked.m ?? asked.day ?? today;
   const { start, end } = shownOf(m);
@@ -461,8 +465,16 @@ export function onDaysOf(view: Pick<HomeView, "m" | "day">, now: string): OnDays
   const weeks = inDays ? m : today;
   const shownLast = shownOf(weeks).end.toString();
   const until = midnight(plusDays(shownLast > last ? shownLast : last, 1));
-  return { month: null, m: weeks, last, yearLast, since: now, until };
+  const since = today > now.slice(0, 10) ? midnight(today) : now;
+  return { month: null, m: weeks, last, yearLast, since, until };
 }
+
+/** A day's midnight in UTC, for what counts in UTC days. */
+const midnight = (day: string) => `${day}T00:00:00Z`;
+
+/** Whole days over where their reader is, though not yet in UTC, by which whatsOn has them. */
+const dayOver = (e: OnEvent, now: string, zone: string | null) =>
+  e.allDay && placeOf(e, now, undefined, zone) === "past";
 
 /** You saved it from a page (rc61): never left out for clashing (rc76). One told to you isn't. */
 const isSaved = (e: OnEvent) => e.calendarId === SAVED && !e.toldOnly;
@@ -538,16 +550,18 @@ async function whatsOnList(deps: HomeDeps, me: SignedIn, view: HomeView): Promis
   const google = view.google;
   const now = deps.now();
   // The year is the page of the days from now: it has no month of its own.
-  const span = onDaysOf(view.view === "year" ? {} : view, now);
+  const events = await listEventsFor(deps.storage, me.personId);
+  const zone = clockOf(events);
+  const today = todayIn(now, zone);
+  const span = onDaysOf(view.view === "year" ? {} : view, now, today);
   const { month } = span;
   const grid = shownOf(span.m);
   const first = grid.start.toString();
   const end = grid.end.toString();
-  const reach = reachText(whatsOnUntil(now));
+  const reach = reachText(whatsOnUntil(midnight(today)));
   const monthTitle = month === null ? null : longMonth(month);
   const ctx = await rowContext(deps, me, showClashes ? "clashes" : "on", view.went, view.around);
-  const [events, found, later, ahead] = await Promise.all([
-    listEventsFor(deps.storage, me.personId),
+  const [on, later, ahead] = await Promise.all([
     whatsOn(deps.storage, me.personId, now, {
       around: view.around,
       // A day more each way: a day in a zone ahead of UTC, or behind it, is partly the next to it.
@@ -566,6 +580,7 @@ async function whatsOnList(deps: HomeDeps, me: SignedIn, view: HomeView): Promis
       ? Promise.resolve([])
       : savedAhead(deps.storage, me.personId, `${span.last}T00:00:00Z`),
   ]);
+  const found = on.filter((e) => !dayOver(e, now, zone));
   const at = instants();
   const yours = yoursNamed(
     events,
@@ -575,7 +590,7 @@ async function whatsOnList(deps: HomeDeps, me: SignedIn, view: HomeView): Promis
   );
   // rc76: by its own day, each is in these days, or counted in one month after them.
   const listed = (e: OnEvent) => {
-    const day = dayOf(e, now);
+    const day = dayOf(e, now, zone);
     return month === null ? day <= span.last : day.slice(0, 7) === month;
   };
   const all = found.filter(listed);
@@ -590,7 +605,7 @@ async function whatsOnList(deps: HomeDeps, me: SignedIn, view: HomeView): Promis
     base.filter((e) => listed(e) && !keeps(e)).length + laterBase.length - laterShown.length;
   const drawn = base.filter(keeps).map((e) => onRow(e, yours));
   const rows = drawn.filter((r) => listed(r.on));
-  const days = byDay(rows, now, at);
+  const days = byDay(rows, now, at, zone);
   // Without clashes shown, the toggle is there even with none, hidden: the script shows it
   // when Google's busy times take some out (F2b), adding to the count it holds.
   // Each link keeps the page's other settings (rc70's known, rc71's around), its month (rc76),
@@ -669,15 +684,14 @@ async function whatsOnList(deps: HomeDeps, me: SignedIn, view: HomeView): Promis
   };
   // On each of the days shown, from the day the list has it under.
   const placed = drawn.map((r) => {
-    const from = dayOf(r.when, now);
+    const from = dayOf(r.when, now, zone);
     return { row: r, from, days: daysOf(r.when, from < first ? first : from, end) };
   });
-  const today = now.slice(0, 10);
   const none = html`Nothing on when you're free ${monthTitle === null ? `from now to ${reach}` : `in ${monthTitle}`}.`;
   const lines = monthLines({
     later: laterShown,
     saved: savedRowsOf(
-      ahead.filter((e) => dayOf(e, now) > span.last),
+      ahead.filter((e) => dayOf(e, now, zone) > span.last),
       events,
       now,
     ),
@@ -691,7 +705,7 @@ async function whatsOnList(deps: HomeDeps, me: SignedIn, view: HomeView): Promis
   const year =
     month === null
       ? yearOf({
-          now,
+          today,
           times: [...placed.map((p) => ({ when: p.row.when, from: p.from })), ...laterShown],
           href: (to) => `${settings}${calendarQuery(to, null)}`,
           google,
@@ -706,14 +720,15 @@ ${toggle}
 ${around}
 <div${inView("list calendar", seen)}><p class="muted" data-none${rows.length === 0 ? "" : " hidden"}>${none}</p></div><div${inView("list", seen)}>${days.map(
     (d) =>
-      html`<h2 class="day">${dayTitle(d.day, d.rows[0]?.when.tzid ?? null, now)}</h2><ul class="one">${d.rows.map((r) => row(r, listCtx))}</ul>`,
+      html`<h2 class="day">${dayTitle(d.day, d.rows[0]?.when.tzid ?? zone, now)}</h2><ul class="one">${d.rows.map((r) => row(r, listCtx))}</ul>`,
   )}</div><div data-view="calendar" data-dots${seen === "calendar" ? "" : " hidden"}>${onCalendar({
     m: span.m,
     picked: picked ?? (span.m === today ? today : null),
     active: view.view === "calendar",
     now,
+    zone,
     // A calendar whose own zone is still in yesterday has rows there.
-    first: drawn.map((r) => dayOf(r.when, now)).reduce((a, b) => (b < a ? b : a), today),
+    first: drawn.map((r) => dayOf(r.when, now, zone)).reduce((a, b) => (b < a ? b : a), today),
     last: span.yearLast,
     placed,
     ctx,
@@ -734,6 +749,7 @@ function onCalendar(input: {
   /** The calendar is the view asked for: what Going made is said in it. */
   readonly active: boolean;
   readonly now: string;
+  readonly zone: string | null;
   readonly first: string;
   readonly last: string;
   readonly placed: readonly { readonly row: OnRow; readonly days: readonly string[] }[];
@@ -745,12 +761,13 @@ function onCalendar(input: {
   const { m, now, picked } = input;
   return monthCalendar({
     m,
-    today: now.slice(0, 10),
+    today: todayIn(now, input.zone),
     days: calendarDays(input.placed, now, {
       mark: (r) => ({ kind: "dot", colour: r.on.colour, dim: r.on.clashes, name: r.on.title }),
       draw: (r, d) =>
         row(r, { ...input.ctx, calendar: { m, day: d }, anchor: input.active && d === picked }),
       at: input.at,
+      zone: input.zone,
     }),
     picked,
     href: (to, on) => `${input.settings}${calendarQuery(to, on)}`,
@@ -827,15 +844,15 @@ const inView = (views: string, shown: HomeViews) =>
 
 /** The year of small months (rc76), from what the page's calendar has in each of them. */
 function yearOf(input: {
-  readonly now: string;
+  readonly today: string;
   readonly times: readonly { readonly when: Dated; readonly from?: string }[];
   readonly href: (month: string) => string;
   readonly google: boolean;
 }): Html {
-  const { now, times, href, google } = input;
-  const { first, last } = yearDays(now);
+  const { today, times, href, google } = input;
+  const { first, last } = yearDays(today);
   return yearCalendar({
-    today: now.slice(0, 10),
+    today,
     marked: daysMarked(times, first, last),
     href,
     google,
@@ -843,9 +860,9 @@ function yearOf(input: {
 }
 
 /** The first and last day of the year (rc76): this month and the eleven after it. */
-const yearDays = (now: string) => ({
-  first: `${now.slice(0, 7)}-01`,
-  last: plusDays(yearUntil(now).slice(0, 10), -1),
+const yearDays = (today: string) => ({
+  first: `${today.slice(0, 7)}-01`,
+  last: plusDays(yearUntil(midnight(today)).slice(0, 10), -1),
 });
 
 /** The marks a row puts on its days (rc72): your event a dot, an option its letter. */
@@ -878,6 +895,8 @@ export function calendarDays<R extends { readonly when: Dated }>(
     readonly mark: (r: R) => Mark;
     readonly draw: (r: R, day: string) => Html;
     readonly at?: InstantOf;
+    /** Whose clock says which day is today (clockOf). */
+    readonly zone?: string | null;
   },
 ): Map<string, CalendarDay> {
   const onDays = new Map<string, R[]>();
@@ -888,6 +907,7 @@ export function calendarDays<R extends { readonly when: Dated }>(
       else on.push(r);
     }
   const at = as.at ?? instants();
+  const zone = as.zone ?? null;
   const days = new Map<string, CalendarDay>();
   for (const [d, rs] of onDays) {
     const ordered = inDayOrder(rs, at);
@@ -897,8 +917,8 @@ export function calendarDays<R extends { readonly when: Dated }>(
     });
     days.set(d, {
       marks,
-      label: dayCalled(dayHeading(d, null, now), marks),
-      heading: dayTitle(d, null, now),
+      label: dayCalled(dayHeading(d, zone, now), marks),
+      heading: dayTitle(d, zone, now),
       rows: ordered.map((r) => as.draw(r, d)),
     });
   }
@@ -913,13 +933,14 @@ export function calendarDays<R extends { readonly when: Dated }>(
 function calendarOf(input: {
   readonly view: HomeView;
   readonly now: string;
+  readonly zone: string | null;
   readonly events: readonly EventAccess[];
   readonly options: readonly OptionRow[];
   readonly on: readonly OnRow[];
   readonly ctx: RowContext;
 }): Html {
-  const { view, now } = input;
-  const today = now.slice(0, 10);
+  const { view, now, zone } = input;
+  const today = todayIn(now, zone);
   const { m: asked, day } = askedOf(view);
   const m = asked ?? day ?? today;
   const picked = day ?? (asked === null ? today : null);
@@ -942,6 +963,7 @@ function calendarOf(input: {
           calendar: { m, day: d },
           anchor: view.view === "calendar" && d === picked,
         }),
+      zone,
     },
   );
   const base = view.show === "mine" ? `${MINE}&` : "/?";
@@ -1081,33 +1103,36 @@ export async function homeList(deps: HomeDeps, me: SignedIn, view: HomeView): Pr
       html`<a href="${ASK_PATH}/${d.id}">${draftName(d)}</a> <span class="muted">· not asked yet</span>`,
     );
 
-  const split = splitEvents(events, now);
+  const zone = clockOf(events);
+  const split = splitEvents(events, now, undefined, zone);
   // Your scheduled events in the days, as busy times, to name what something on clashes with.
   const at = instants();
-  const today = now.slice(0, 10);
+  const today = todayIn(now, zone);
   const listDays = { first: plusDays(today, -1), last: plusDays(listUntil(now).slice(0, 10), 1) };
   const yours = yoursNamed(events, followed, listDays, at);
   const on = followed
     // One you're going to is your event now, listed as one: never twice (rc62).
-    .filter((e) => !goes(e))
+    .filter((e) => !goes(e) && !dayOver(e, now, zone))
     .map((e) => onRow(e, yours));
   const saved = savedRowsOf(ahead, events, now);
   const soon: Row[] = [
     ...split.soon.map((s): Row => ({ kind: "event", ...s })),
-    ...options.filter((o) => readable(o.when) && placeOf(o.when, now) === "soon"),
+    ...options.filter((o) => readable(o.when) && placeOf(o.when, now, undefined, zone) === "soon"),
     ...on,
   ];
-  const days = byDay(soon, now, at);
+  const days = byDay(soon, now, at, zone);
   // rc76: then by month for a year, a series once in each.
-  const { months: inMonths, after } = eventsAhead(events, now);
+  const { months: inMonths, after } = eventsAhead(events, now, zone);
   const yearEnd = yearUntil(now);
-  const inYear = (r: Row) => placeOf(r.when, now, yearEnd) === "soon";
+  const inYear = (r: Row) => placeOf(r.when, now, yearEnd, zone) === "soon";
   const later: (Row & { readonly dates?: number })[] = [
     ...inMonths.map((m) => ({ kind: "event" as const, ...m })),
     // rc73: an option that waits for you shows however far it is.
     ...options.filter(
       (o) =>
-        readable(o.when) && placeOf(o.when, now) === "later" && (o.answer === null || inYear(o)),
+        readable(o.when) &&
+        placeOf(o.when, now, undefined, zone) === "later" &&
+        (o.answer === null || inYear(o)),
     ),
     ...saved.filter(inYear),
   ];
@@ -1148,13 +1173,18 @@ export async function homeList(deps: HomeDeps, me: SignedIn, view: HomeView): Pr
     },
     yearLink(`${base}view=year`, shown),
   ]);
-  const calendar = calendarOf({ view, now, events, options, on: [...on, ...saved], ctx });
-  const { first, last } = yearDays(now);
+  const calendar = calendarOf({ view, now, zone, events, options, on: [...on, ...saved], ctx });
+  const { first, last } = yearDays(today);
   const year = yearOf({
-    now,
+    today,
     // What was cancelled leaves its day free; the calendar still has it, dimmed.
     times: [
-      ...eventsBetween(events.filter((a) => !isOff(a)), first, last, MAX_YEAR),
+      ...eventsBetween(
+        events.filter((a) => !isOff(a)),
+        first,
+        last,
+        MAX_YEAR,
+      ),
       ...options,
       ...on,
       ...saved,
@@ -1173,7 +1203,7 @@ export async function homeList(deps: HomeDeps, me: SignedIn, view: HomeView): Pr
         ? html`<p class="muted">Nothing in the next ${LIST_DAYS} days.</p>`
         : days.map(
             (d) =>
-              html`<h2 class="day">${dayTitle(d.day, d.rows[0]?.when.tzid ?? null, now)}</h2><ul class="one">${d.rows.map((r) => row(r, listCtx))}</ul>`,
+              html`<h2 class="day">${dayTitle(d.day, d.rows[0]?.when.tzid ?? zone, now)}</h2><ul class="one">${d.rows.map((r) => row(r, listCtx))}</ul>`,
           )
   }
 ${months.map(

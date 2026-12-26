@@ -4,6 +4,7 @@ import { Temporal } from "temporal-polyfill";
 import { describe, expect, it } from "vitest";
 import {
   byDay,
+  clockOf,
   type Dated,
   dayOf,
   eventNeed,
@@ -12,6 +13,7 @@ import {
   placeOf,
   splitEvents,
   threadNeed,
+  todayIn,
 } from "../../src/events/day-list.js";
 import type { EventAccess } from "../../src/events/event.js";
 import type { ResponseKind, ResponseState } from "../../src/events/participation.js";
@@ -76,6 +78,55 @@ function access(
     },
   };
 }
+
+describe("what day it is where they are", () => {
+  const inZones = (...zones: (string | null)[]) =>
+    clockOf(
+      zones.map((tzid, i) =>
+        access(`e${i}`, { start: "2101-11-02T10:00", end: "2101-11-02T11:00", tzid }),
+      ),
+    );
+
+  it("is told by the zone most of their timed events are in, the later of two as common", () => {
+    expect(inZones()).toBeNull();
+    expect(inZones(null)).toBeNull();
+    expect(inZones("Asia/Tokyo", "Europe/Prague", "Europe/Prague", null, null, null)).toBe(
+      "Europe/Prague",
+    );
+    expect(inZones("Asia/Tokyo", "Europe/Prague")).toBe("Europe/Prague");
+    expect(inZones("Europe/Prague", "Asia/Tokyo")).toBe("Asia/Tokyo");
+    // Stored before zones were checked: no clock has it.
+    expect(inZones("Mars/Base", "Mars/Base", "Asia/Tokyo")).toBe("Asia/Tokyo");
+  });
+
+  it("is a day on in Prague after midnight, and a day back in New York in the evening", () => {
+    expect(todayIn("2101-11-01T23:30:00Z", "Europe/Prague")).toBe("2101-11-02");
+    expect(todayIn("2101-11-01T03:30:00Z", "America/New_York")).toBe("2101-10-31");
+    expect(todayIn("2101-11-01T23:30:00Z", null)).toBe("2101-11-01");
+    expect(todayIn("2101-11-01T23:30:00Z", "Mars/Base")).toBe("2101-11-01");
+  });
+
+  it("whole days begin and end at its midnight", () => {
+    const day = (start: string, end: string): Dated => ({
+      allDay: true,
+      startLocal: start,
+      endLocal: end,
+      tzid: null,
+    });
+    const late = "2101-11-01T23:30:00Z"; // 00:30 on the 2nd in Prague
+    const zone = "Europe/Prague";
+    expect(placeOf(day("2101-11-01", "2101-11-02"), late, undefined, zone)).toBe("past");
+    expect(placeOf(day("2101-11-01", "2101-11-02"), late)).toBe("soon");
+    expect(dayOf(day("2101-11-01", "2101-11-04"), late, zone)).toBe("2101-11-02");
+    const events = [
+      access("over", { start: "2101-11-01", end: "2101-11-02", allDay: true, tzid: null }),
+      access("on", { start: "2101-11-02", end: "2101-11-03", allDay: true, tzid: null }),
+    ];
+    const split = splitEvents(events, late, undefined, zone);
+    expect(split.past.map((a) => a.event.id)).toEqual(["over"]);
+    expect(split.soon.map((s) => s.access.event.id)).toEqual(["on"]);
+  });
+});
 
 describe("placeOf", () => {
   it("is past once it has ended, and an ended moment too", () => {

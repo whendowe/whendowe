@@ -3,7 +3,7 @@
 import type { Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import type { StoragePort } from "../../db/port.js";
-import { daysOf, eventsBetween } from "../../events/day-list.js";
+import { clockOf, daysOf, eventsBetween, todayIn } from "../../events/day-list.js";
 import { busyLineSchema, type EventAccess, listGroupEvents } from "../../events/event.js";
 import { MailCapReachedError } from "../../mail/capped.js";
 import type { MailPort } from "../../mail/port.js";
@@ -224,7 +224,8 @@ function eventsSection(
       current: shown === "calendar",
     },
   ]);
-  const today = now.slice(0, 10);
+  const zone = clockOf(events);
+  const today = todayIn(now, zone);
   const { m: month, day } = askedOf(asked);
   const m = month ?? day ?? today;
   const { start, end } = shownOf(m);
@@ -248,6 +249,7 @@ function eventsSection(
         // The list's row, a series dated by the occurrence on that day rather than by its first.
         draw: ({ access, when: { startLocal, endLocal } }) =>
           html`<li>${eventSummary({ ...access, event: { ...access.event, startLocal, endLocal } })}</li>`,
+        zone,
       },
     ),
     picked: day ?? (month === null ? today : null),
