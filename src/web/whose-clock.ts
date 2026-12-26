@@ -117,14 +117,16 @@ function instant(local: string, tzid: string): string | null {
 
 /**
  * When, as whenText writes it, with its instants for the script. `named`: the page's times are
- * in several zones, so no one line would be true and each time says its own.
+ * in several zones, so no one line would be true and each time says its own. Given `today`, a day
+ * of another year says it (rc78).
  */
-export function whenTime(e: Zoned, named = false): Html | string {
-  if (e.allDay || e.tzid === null) return whenText(e);
+export function whenTime(e: Zoned, named = false, today?: string): Html | string {
+  const text = whenText(e, today);
+  if (e.allDay || e.tzid === null) return text;
   const start = instant(e.startLocal, e.tzid);
   const end = instant(e.endLocal, e.tzid);
-  if (start === null || end === null) return whenText(e);
-  return html`<time datetime="${start}" data-until="${end}">${whenText(e)}</time>${named ? ` (${zonePlace(e.tzid)} time)` : ""}`;
+  if (start === null || end === null) return text;
+  return html`<time datetime="${start}" data-until="${end}">${text}</time>${named ? ` (${zonePlace(e.tzid)} time)` : ""}`;
 }
 
 /** Its start alone, where there is room for no more: it counts for the line, and stays as it is. */

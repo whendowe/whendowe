@@ -369,6 +369,11 @@ type Voter = Pick<ThreadAccess, "members" | "personId"> & {
   readonly consensus?: boolean;
   /** rc60: this instance sends no email, so agreeing a time emails nobody. */
   readonly noMail?: boolean;
+  /**
+   * rc78: today in that zone, on a page that is all its reader gets: its list then says every
+   * event of an option. Left out on the question's page, where each option has a page of its own.
+   */
+  readonly today?: string;
 };
 
 /** A vote form's value: an answer, or null to take one back (rc46). */
@@ -381,15 +386,42 @@ function mineOf(voter: Voter, p: Plan, chosen: ReadonlyMap<string, VoteValue>): 
     : (p.votes.find((v) => v.personId === voter.personId)?.answer ?? null);
 }
 
-/**
- * The times a list of options shows, in their question's zone (rc73): an option of several events
- * shows only its days, so a list of those has no time to say the zone of.
- */
+/** The times of these options, every event of each, in their question's zone (rc73, rc78). */
 export const timesOf = (plans: readonly Plan[], tzid: string): Zoned[] =>
-  plans.flatMap((p) => (p.events.length === 1 ? p.events.map((e) => ({ ...e, tzid })) : []));
+  plans.flatMap((p) => p.events.map((e) => ({ ...e, tzid })));
 
-/** A plan on the table: when, or its name and span, then who suggested it (rc65: no counts). */
-function planSummary(access: Voter, p: Plan): Html {
+/** An option of more events than this has the later ones behind a tap; one alone is not worth it. */
+const DATES_OPEN = 6;
+
+/**
+ * rc78: every event of an option of several: when, its own name where it has one, and the place,
+ * once when they share it. It is what they are asked to promise, so nothing is left out: the later
+ * ones of a long list are under a line that says which days they are.
+ */
+function optionDates(voter: Voter, p: Plan, today: string): Html {
+  const shared = new Set(p.events.map((e) => e.location)).size === 1;
+  const place = shared ? (p.events[0]?.location ?? null) : null;
+  const lines = (events: readonly PlanEvent[]) =>
+    html`<ul class="dates">${events.map(
+      (e) =>
+        html`<li>${whenTime({ ...e, tzid: voter.tzid }, false, today)}${e.title === p.name ? "" : html` · ${e.title}`}${
+          shared || e.location === null ? "" : html` · 📍 ${e.location}`
+        }</li>`,
+    )}</ul>`;
+  const open = p.events.length > DATES_OPEN + 1 ? DATES_OPEN : p.events.length;
+  const later = p.events.slice(open);
+  return html`${lines(p.events.slice(0, open))}${
+    later.length === 0
+      ? ""
+      : html`<details class="dates-more"><summary>${later.length} more, ${spanText(later, today)}</summary>${lines(later)}</details>`
+  }${place === null ? "" : html`<p>📍 ${place}</p>`}`;
+}
+
+/**
+ * A plan on the table: when, or its name and span, then who suggested it (rc65: no counts). Given
+ * `today`, all its events in place of their span (rc78); that has a list in it, so not in a <p>.
+ */
+function planSummary(access: Voter, p: Plan, today?: string): Html {
   const [e, ...more] = p.events;
   const author = access.members.find((m) => m.personId === p.authorId);
   const what =
@@ -397,8 +429,11 @@ function planSummary(access: Voter, p: Plan): Html {
       ? html`<strong>${whenTime({ ...e, tzid: access.tzid })}</strong>${busyClash(p.events)}${e.location === null ? "" : html`<br />📍 ${e.location}`}${
           e.description === null ? "" : html`<br /><span class="muted">${e.description}</span>`
         }`
-      : html`<strong>${p.name}</strong> · ${p.events.length} events, ${spanText(p.events)}${busyClash(p.events)}`;
-  return html`${what}${author === undefined ? "" : html`<br /><span class="muted small">from ${memberName(author)}</span>`}`;
+      : today === undefined
+        ? html`<strong>${p.name}</strong> · ${p.events.length} events, ${spanText(p.events)}${busyClash(p.events)}`
+        : html`<strong>${p.name}</strong> · ${p.events.length} events${busyClash(p.events)}${optionDates(access, p, today)}`;
+  const listed = today !== undefined && more.length > 0;
+  return html`${what}${author === undefined ? "" : html`${listed ? "" : html`<br />`}<span class="muted small">from ${memberName(author)}</span>`}`;
 }
 
 /** An answer, or none yet: what a person's sticker is filled by (rc65). */
@@ -814,7 +849,10 @@ function answerCard(
 
 const SAVED_AS_TAPPED = html`<p class="muted small">Each tap is saved as you make it.</p>`;
 
-/** The list: each option with its buttons, under a line of its own (rc46, rc65). */
+/**
+ * The list: each option by its letter, with its buttons, under a line of its own (rc46, rc65). The
+ * letters are the other views' (rc78), so "changes to A" names something here too.
+ */
 export function optionsList(
   voter: Voter,
   onTable: readonly Plan[],
@@ -822,8 +860,8 @@ export function optionsList(
   took: ReadonlyMap<string, Answer>,
 ): Html {
   return html`<ul class="stack" style="list-style:none;padding:0;margin:0">${onTable.map(
-    (p) =>
-      html`<li${mineOf(voter, p, chosen) === null ? html` class="waits"` : ""}>${planSummary(voter, p)}${answerCard(voter, p, chosen, took)}</li>`,
+    (p, i) =>
+      html`<li${mineOf(voter, p, chosen) === null ? html` class="waits"` : ""}><div class="opt"><span class="letter">${p.letter ?? letterFor(i)}</span><div>${planSummary(voter, p, voter.today)}</div></div>${answerCard(voter, p, chosen, took)}</li>`,
   )}</ul>${SAVED_AS_TAPPED}`;
 }
 
@@ -903,6 +941,7 @@ async function votePage(
   now: string,
 ): Promise<string> {
   const plans = await listPlans(storage, access);
+  const today = todayIn(now, access.thread.tzid);
   const ownSwitch =
     mailed && access.thread.verifiedAt === null
       ? ownAnswersForm({
@@ -946,7 +985,7 @@ async function votePage(
       : html`<form class="stack" method="post" action="${VOTE_PATH}">
   <input type="hidden" name="t" value="${token}" />
   ${answerPart(
-    { ...access, tzid: access.thread.tzid, consensus: decidesByConsensus(access), noMail },
+    { ...access, tzid: access.thread.tzid, consensus: decidesByConsensus(access), noMail, today },
     onTable,
     html`<p><label>Anything to add? <span class="muted">(optional — everyone asked sees it, e.g. "Thursday's bad next week")</span><br />
   <textarea name="note" rows="2" maxlength="500" class="wide"></textarea></label></p>`,
@@ -955,7 +994,7 @@ async function votePage(
     took,
     {
       asked,
-      today: todayIn(now, access.thread.tzid),
+      today,
       href: (to) => {
         const query = new URLSearchParams({ t: token });
         setAsked(query, to);
