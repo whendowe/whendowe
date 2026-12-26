@@ -252,7 +252,7 @@ export function summary(done: readonly Part[], parts: number, source: string): s
         ? `The worst ${worst.length} of ${number(byLine.size)} lines. `
         : "";
     out.push(
-      `${shown}Missed now, and not in the results this run started from. After a partial night that includes older ones it had not reached.`,
+      `${shown}Missed now, and not in the results this run started from. After a night cut short, that includes older ones it had not reached.`,
       "",
       "| Line | Missed | For example | Became | Why |",
       "| --- | ---: | --- | --- | --- |",
