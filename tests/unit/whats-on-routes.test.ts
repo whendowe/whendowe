@@ -91,7 +91,7 @@ async function following(now = NOW): Promise<{ b: Browser; csrf: string; calenda
   return { b, csrf, calendarId: String(row?.id) };
 }
 
-const text = async (b: Browser, path: string) => (await b.request(path)).text();
+const text = async (b: Browser, path: string) => written(await (await b.request(path)).text());
 /** rc72: the list view alone; the calendar beside it lists the same rows again, by day. */
 const listView = (text: string) =>
   text.slice(text.indexOf('data-view="list"'), text.indexOf('data-view="calendar"'));
@@ -108,7 +108,7 @@ it("the old page redirects to the filter, keeping its query; the filter writes n
   const before = b.writes;
   const res = await b.request(WHATS_ON_VIEW);
   expect(res.status).toBe(200);
-  const page = await res.text();
+  const page = written(await res.text());
   expect(page).toContain("<h1>What's on</h1>");
   expect(page).toContain("<strong>What's on</strong></p>");
   // Nothing on: no toggle and no script, as there is nothing to take out (F2b).

@@ -178,7 +178,7 @@ it("home shows an option past its 14 days under its month, whether or not it wai
   expect(letters((await home(b)).text)).toEqual(["A", "B"]);
   const lea = b.another();
   await addAccount(lea, "lea@example.org");
-  const text = (await home(lea)).text;
+  const text = written((await home(lea)).text);
   expect(letters(text)).toEqual(["A", "B"]);
   expect(list(text)).toMatch(/<span class="n">10<\/span>[\s\S]*<span class="when">\w+ 18 /);
   expect(list(text)).toContain("· not answered");
