@@ -14,7 +14,7 @@ import {
   WHATS_ON_PATH,
   WHATS_ON_VIEW,
 } from "../../src/web/routes/whats-on.js";
-import { addAccount, type Browser, browser, home, post } from "../property/one-browser.js";
+import { addAccount, type Browser, browser, home, post, written } from "../property/one-browser.js";
 
 // What's on for the year (DESIGN §10 rc76, Y2): after the days to the end of next month, a line
 // for each month with how much is on, which opens that month by day under the same settings; what
@@ -123,7 +123,7 @@ const save = (b: Browser, csrf: string, title: string, day: string) =>
     }),
   );
 
-const page = async (b: Browser, path: string) => (await b.request(path)).text();
+const page = async (b: Browser, path: string) => written(await (await b.request(path)).text());
 const lines = (text: string) =>
   [...text.matchAll(/<h2 class="day later"><a href="([^"]+)">([^<]+)<\/a><\/h2>/g)].map((m) => [
     m[2],

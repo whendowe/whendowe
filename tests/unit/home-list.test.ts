@@ -8,7 +8,7 @@ import { castVote, createPollThread, withdrawPlan } from "../../src/plans/plan.j
 import { issueShareLink, turnOffShareLink } from "../../src/plans/share.js";
 import { findThreadForMember } from "../../src/plans/thread.js";
 import { draftName, started, timeOf } from "../../src/web/routes/home.js";
-import { addAccount, type Browser, browser, home, post } from "../property/one-browser.js";
+import { addAccount, type Browser, browser, home, post, written } from "../property/one-browser.js";
 
 /** rc72: home's list view alone; its calendar lists the same rows again, by day. */
 const listView = (text: string) =>
@@ -54,7 +54,7 @@ it("draws each option of an open question dashed on its day, with its letter and
   const path = `/plans/${q.threadId}`;
 
   // Ann asked, and her own options start as her yes; it waits for Bob.
-  let text = (await home(b)).text;
+  let text = written((await home(b)).text);
   expect(text).toContain('<h2 class="day">Thursday <span class="n">3</span> November</h2>');
   expect(text).toContain(
     `<li class="opt"><span class="when">19:00–22:00</span><span class="letter">A</span><a href="${path}">When next?</a> <span class="muted">· you: yes</span></li>`,
@@ -62,7 +62,7 @@ it("draws each option of an open question dashed on its day, with its letter and
   expect(text).not.toContain("B · "); // the 20th is after the 14 days
 
   await addAccount(b, "bob@example.org");
-  text = (await home(b)).text;
+  text = written((await home(b)).text);
   expect(text).toContain(
     `<span class="letter">A</span><a href="${path}">When next?</a> <span class="muted">· not answered</span>`,
   );
@@ -70,7 +70,7 @@ it("draws each option of an open question dashed on its day, with its letter and
 
   await vote(b, q.threadId, bob, q.planIds[0] ?? "");
   const before = b.writes;
-  text = (await home(b)).text;
+  text = written((await home(b)).text);
   expect(b.writes).toBe(before);
   // Two of them, both yes: A is agreed, so it's his event, solid, and nothing is asked.
   expect(text).toMatch(
@@ -91,7 +91,7 @@ it("tells the organizer to choose once everyone has answered every option", asyn
   );
   const q = await poll(b, ann, [bob, cat]);
   for (const who of [ann, bob]) for (const p of q.planIds) await vote(b, q.threadId, who, p);
-  let text = (await home(b)).text;
+  let text = written((await home(b)).text);
   expect(text).not.toContain("everyone answered: choose"); // Cat hasn't
   expect(text).toContain("1 question waiting for others");
   // rc67 H3: nothing waits for Ann, so there is no Needs you box; only the folded line.
@@ -101,7 +101,7 @@ it("tells the organizer to choose once everyone has answered every option", asyn
   );
 
   for (const p of q.planIds) await vote(b, q.threadId, cat, p);
-  text = (await home(b)).text;
+  text = written((await home(b)).text);
   expect(text).toContain(
     `<a href="/plans/${q.threadId}">When next?</a> · <strong class="attn">everyone answered: choose</strong>`,
   );
@@ -128,7 +128,7 @@ it("a question shared by a link never says everyone answered, only how many have
   const votes = Object.fromEntries(q.planIds.map((p) => [`plan_${p}`, "yes"]));
   const said = await b.another().request("/s", post({ t: link.token, name: "Bob", ...votes }));
   expect(said.status).toBe(200);
-  const text = (await home(b)).text;
+  const text = written((await home(b)).text);
   expect(text).toContain(line("2 answered so far: choose"));
   expect(text).not.toContain("everyone answered");
   const thread = async () => (await b.request(`/plans/${q.threadId}`)).text();
@@ -146,7 +146,7 @@ it("lists a draft with something in it, named by its first day when it has no ti
   const [ann = ""] = await people(b, "ann@example.org");
   // Nothing in it: not listed, and no Needs you at all.
   await startAskDraft(b.storage, { authorId: ann, groupId: null, now: NOW });
-  let text = (await home(b)).text;
+  let text = written((await home(b)).text);
   expect(text).not.toContain("Needs you");
   expect(text).toContain("Nothing planned yet");
 
@@ -159,7 +159,7 @@ it("lists a draft with something in it, named by its first day when it has no ti
     body: { ...EMPTY_ASK, options: [[{ ...day, startLocal: "" }], [day]] },
     now: NOW,
   });
-  text = (await home(b)).text;
+  text = written((await home(b)).text);
   expect(text).toContain(
     `<a href="/ask/${draft.id}">Fri 2 Dec?</a> <span class="muted">· not asked yet</span>`,
   );
@@ -189,7 +189,7 @@ it("says when nothing is in the 14 days but something is later", async () => {
     people: [bob],
     now: NOW,
   });
-  const text = (await home(b)).text;
+  const text = written((await home(b)).text);
   expect(text).toContain("Nothing in the next 14 days.");
   expect(text).not.toContain("Nothing planned yet");
   // rc76: under its month, with its date, and no day of its own.
@@ -221,7 +221,7 @@ it("counts questions waiting for others, and draws no option that isn't on the t
   const access = await findThreadForMember(b.storage, one.threadId, ann);
   if (access === null) throw new Error("member");
   await withdrawPlan(b.storage, access, { planId: one.planIds[0] ?? "", now: NOW });
-  const text = (await home(b)).text;
+  const text = written((await home(b)).text);
   expect(text).toContain("2 questions waiting for others");
   expect(text).toContain(`<span class="letter">A</span><a href="/plans/`);
   expect(text).not.toContain(`<span class="letter">A</span><a href="/plans/${one.threadId}">`);
@@ -244,7 +244,7 @@ it("marks a repeating event's days with how it repeats", async () => {
     }),
   );
   expect(res.status, await res.clone().text()).toBe(303);
-  const text = (await home(b)).text;
+  const text = written((await home(b)).text);
   const [days = "", months = ""] = listView(text).split('<h2 class="day">November</h2>');
   expect(days.split("↻ Every week").length - 1).toBe(2); // the 2nd and the 9th
   // rc76: then once in each month of the year, November to October.
