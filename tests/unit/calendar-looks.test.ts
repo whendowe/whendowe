@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { expect, it } from "vitest";
-import { createEvent } from "../../src/events/event.js";
+import { createEvent, findEventForParticipant, setCancelled } from "../../src/events/event.js";
 import { createGroup, findGroupForMember } from "../../src/people/group.js";
 import { findOrCreatePerson } from "../../src/people/person.js";
-import { backTo } from "../../src/web/views.js";
+import { backTo, dayCalled } from "../../src/web/views.js";
 import { addAccount, type Browser, browser } from "../property/one-browser.js";
 
 // What the calendars say of an event (DESIGN §10 rc72, rc75), and the way back to their day.
@@ -74,4 +74,40 @@ it("an event's page links back to the day it was opened from, else to Your event
   expect(await page(b, grouped, from(`/groups/${id}`))).toContain(
     `<a href="/groups/${id}${query}">← Back to the group</a>`,
   );
+});
+
+it("a cancelled event is struck through with an outlined dot, and the word is there to hear", async () => {
+  const b = await browser({ now: () => NOW });
+  await addAccount(b, "ann@example.org");
+  const ann = await idOf(b, "ann@example.org");
+  const { id } = await createGroup(b.storage, { name: "Table", creatorId: ann, now: NOW });
+  const event = await createEvent(b.storage, {
+    creatorId: ann,
+    group: await findGroupForMember(b.storage, id, ann),
+    fields: fields("Dentist", "2026-11-25T15:30", "2026-11-25T16:30"),
+    now: NOW,
+  });
+  const access = await findEventForParticipant(b.storage, event.id, ann);
+  if (access === null) throw new Error("not hers");
+  await setCancelled(b.storage, access, { cancelled: true, now: NOW });
+  const link = `<a href="/events/${event.id}"><s>Dentist</s></a> <span class="muted">(cancelled)</span>`;
+  for (const at of ["/", `/groups/${id}`]) {
+    const text = await page(b, `${at}?view=calendar`);
+    // The whole name is there however narrow the day, with nothing after it to be cut off.
+    expect(text).toContain(
+      'aria-label="Wednesday 25 November: 15:30 Dentist (cancelled)"><b>25</b><span class="marks"><i class="dot off"></i><s class="nm">15:30 Dentist</s></span></a>',
+    );
+    // In the list and in the day's own.
+    expect(text.split(link)).toHaveLength(3);
+  }
+});
+
+it("only what is off says so in what a day is called", () => {
+  const dot = { kind: "dot", colour: null } as const;
+  expect(
+    dayCalled("Friday", [
+      { ...dot, name: "Tea", off: "(cancelled)" },
+      { ...dot, name: "Social" },
+    ]),
+  ).toBe("Friday: Tea (cancelled), Social");
 });

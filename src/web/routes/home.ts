@@ -78,14 +78,14 @@ import {
   clashNames,
   clashText,
   describeRRule,
+  eventMark,
   eventSummary,
   isOff,
   type NamedBusy,
   namedBusy,
-  nameOnDay,
   namesNear,
-  statusBadge,
   titleAt,
+  titleLink,
 } from "./events.js";
 import { FOLLOW_STYLE, FOLLOWING_PATH } from "./following.js";
 import { chosenPlan, PLANS_PATH } from "./plans.js";
@@ -350,7 +350,7 @@ function row(r: Row, ctx: RowContext): Html {
       r.answer === null ? "not answered" : `you: ${ANSWER[r.answer]}`
     }</span></li>`;
   const e = r.access.event;
-  return html`<li>${when}<a href="${EVENTS_PATH}/${e.id}">${titleAt(r.access)}</a>${statusBadge(r.access)}${
+  return html`<li>${when}${titleLink(r.access)}${
     e.rrule === null
       ? ""
       : html` <span class="muted">· ↻ ${describeRRule(e.rrule)}${
@@ -881,7 +881,7 @@ const yearDays = (today: string) => ({
 function markOf(r: Row): Mark {
   if (r.kind === "option") return { kind: "letter", letter: r.letter, name: r.name };
   if (r.kind === "on") return { kind: "dot", colour: r.on.colour, name: r.on.title };
-  return { kind: "dot", colour: null, dim: isOff(r.access), name: nameOnDay(r.access) };
+  return eventMark(r.access);
 }
 
 /** The month or weeks and the day a calendar's link asks for (rc72); nonsense is null. */
