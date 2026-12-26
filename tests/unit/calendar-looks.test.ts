@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { expect, it } from "vitest";
 import { createEvent, findEventForParticipant, setCancelled } from "../../src/events/event.js";
+import { SIGNED_IN, setAttendance } from "../../src/events/response.js";
 import { createGroup, findGroupForMember } from "../../src/people/group.js";
 import { findOrCreatePerson } from "../../src/people/person.js";
 import { backTo, dayCalled } from "../../src/web/views.js";
@@ -110,4 +111,26 @@ it("only what is off says so in what a day is called", () => {
       { ...dot, name: "Social" },
     ]),
   ).toBe("Friday: Tea (cancelled), Social");
+});
+
+it("your Maybe is said on its row, in the list and on its day; Going needs no word", async () => {
+  const b = await browser({ now: () => NOW });
+  await addAccount(b, "ann@example.org");
+  const ann = await idOf(b, "ann@example.org");
+  const event = await createEvent(b.storage, {
+    creatorId: ann,
+    group: null,
+    fields: fields("Planning", "2026-11-25T10:00", "2026-11-25T11:00"),
+    now: NOW,
+  });
+  const say = async (attendance: "maybe" | "going") => {
+    const access = await findEventForParticipant(b.storage, event.id, ann);
+    if (access === null) throw new Error("not hers");
+    await setAttendance(b.storage, access, { attendance, now: NOW, arrival: SIGNED_IN });
+    return page(b, "/?view=calendar");
+  };
+  const link = `<a href="/events/${event.id}">Planning</a>`;
+  const row = `${link} <span class="muted">· you: maybe</span></li>`;
+  expect((await say("maybe")).split(row)).toHaveLength(3);
+  expect((await say("going")).split(`${link}</li>`)).toHaveLength(3);
 });

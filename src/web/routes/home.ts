@@ -344,14 +344,16 @@ function row(r: Row, ctx: RowContext): Html {
       r.answer === null ? "not answered" : `you: ${ANSWER[r.answer]}`
     }</span></li>`;
   const e = r.access.event;
+  const maybe = e.status === "scheduled" && r.access.participation.attendance === "maybe";
+  const said = [
+    ...(maybe ? ["you: maybe"] : []),
+    ...(e.rrule === null ? [] : [`↻ ${describeRRule(e.rrule)}`]),
+    ...(ctx.month === undefined || ctx.month.dates < 2
+      ? []
+      : [`${ctx.month.dates} dates in ${ctx.month.name}`]),
+  ];
   return html`<li>${when}${titleLink(r.access)}${
-    e.rrule === null
-      ? ""
-      : html` <span class="muted">· ↻ ${describeRRule(e.rrule)}${
-          ctx.month === undefined || ctx.month.dates < 2
-            ? ""
-            : ` · ${ctx.month.dates} dates in ${ctx.month.name}`
-        }</span>`
+    said.length === 0 ? "" : html` <span class="muted">· ${said.join(" · ")}</span>`
   }${wentLine(e.id, titleAt(r.access), ctx)}</li>`;
 }
 
