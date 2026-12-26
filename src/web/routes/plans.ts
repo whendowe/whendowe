@@ -1173,7 +1173,9 @@ function threadPage(
     onTable.length === 0 &&
     v.plans.some((p) => p.status !== "draft") &&
     !decidesByConsensus(v.access);
-  const times = [...v.decided, ...timesOf(onTable, t.tzid), ...drawn(v, model, blocks)];
+  // An option of several events shows no times here, only on its own page.
+  const single = onTable.filter((p) => p.events.length === 1);
+  const times = [...v.decided, ...timesOf(single, t.tzid), ...drawn(v, model, blocks)];
   const shown = showing(v, times);
   const groups: [string, Plan[]][] = [
     [
