@@ -276,7 +276,7 @@ it("a question of whole days names no zone", async () => {
   }
 });
 
-it("the question shows only the days of options of several events, so no zone; a page with their times says it", async () => {
+it("the question and its link both show the times of options of several events, and say the zone", async () => {
   const b = await browser({ now: () => NOW });
   await addAccount(b, "mara@example.org");
   const mara = await findOrCreatePerson(b.storage, "mara@example.org", { now: NOW });
@@ -311,9 +311,9 @@ it("the question shows only the days of options of several events, so no zone; a
   if (shared.kind !== "issued") throw new Error(shared.kind);
   const thread = `${PLANS_PATH}/${threadId}`;
   const own = await (await b.request(thread)).text();
-  expect(own).toContain("2 events, Sun 4 Dec – Mon 5 Dec");
-  expect(own).not.toContain("<time");
-  expect(own).not.toContain("Times are in");
+  // rc78: the question's page lists every one of them, as the link's does.
+  expect(own).toMatch(/<time [^>]+>Sun 4 Dec, 19:00–21:00<\/time>/);
+  expect(own).toContain("Times are in Prague");
   // rc78: whoever has only the link reads every one of them there, so it says the zone.
   const link = await (
     await b.request(`${SHARE_PATH}?t=${encodeURIComponent(shared.token)}`)

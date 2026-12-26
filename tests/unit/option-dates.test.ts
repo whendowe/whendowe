@@ -58,6 +58,9 @@ async function asked(
   const get = async (path: string) => (await b.request(path)).text();
   return {
     thread: () => get(`${PLANS_PATH}/${threadId}`),
+    /** The shared link as a chat reads it, signed in to nothing. */
+    unknown: async () =>
+      (await b.another().request(`${SHARE_PATH}?t=${encodeURIComponent(shared.token)}`)).text(),
     /** Both links' pages: they must say the same. */
     links: async () => [
       await get(`${VOTE_PATH}?t=${encodeURIComponent(mine)}`),
@@ -149,7 +152,7 @@ it("puts the later ones of a long list behind a line that says which, and drops 
   }
 });
 
-it("letters the question's own list too, whose options' pages have the times", async () => {
+it("the question's own page lists them all too, for a member who answers there", async () => {
   const b = await browser({ now: () => NOW });
   const q = await asked(b, [
     [evening("2101-11-10"), evening("2101-11-17")],
@@ -157,9 +160,27 @@ it("letters the question's own list too, whose options' pages have the times", a
   ]);
   const page = await q.thread();
   const [a = "", second = ""] = before(page);
-  expect(words(a)).toMatch(/^ACourse · 2 events, Thu 10 Nov – Thu 17 Nov/);
-  expect(words(second)).toMatch(/^BCourse · 2 events, Sat 12 Nov – Sat 19 Nov/);
-  expect(page).not.toContain("Times are in");
+  expect(words(a)).toMatch(/^ACourse · 2 eventsThu 10 Nov, 19:00–21:00\|Thu 17 Nov, 19:00–21:00\|/);
+  expect(words(second)).toMatch(/^BCourse · 2 eventsSat 12 Nov, 19:00–21:00\|Sat 19 Nov, /);
+  expect(page.split("Times are in Prague.")).toHaveLength(2);
+});
+
+it("an option of one event says its year when it isn't this one, wherever it stands", async () => {
+  const b = await browser({ now: () => NOW });
+  const q = await asked(b, [[evening("2101-12-29")], [evening("2102-01-05")]]);
+  const pages = [await q.thread(), ...(await q.links())];
+  for (const page of pages) {
+    const [a = "", second = ""] = before(page);
+    expect(words(a)).toMatch(/^AThu 29 Dec, 19:00–21:00/);
+    expect(words(second)).toMatch(/^BThu 5 Jan 2102, 19:00–21:00/);
+    // In the list, the table and the calendar alike.
+    expect(page).toContain("Thu 5 Jan 2102, ");
+    expect(words(page)).not.toMatch(/Thu 5 Jan, 19:00/);
+  }
+  // The card a chat draws of the link.
+  expect(await q.unknown()).toMatch(
+    /og:description" content="[^"]*Thu 29 Dec, 19:00–21:00 · Thu 5 Jan 2102, 19:00/,
+  );
 });
 
 it("a day says its year only when it isn't this one's", () => {
