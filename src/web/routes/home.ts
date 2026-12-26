@@ -27,6 +27,7 @@ import {
   yearUntil,
 } from "../../events/day-list.js";
 import { type EventAccess, listEventsFor } from "../../events/event.js";
+import { canSee, ownersOn } from "../../events/participation.js";
 import type { Answer } from "../../events/poll.js";
 import { readable } from "../../events/range.js";
 import { goingFields, undoable } from "../../following/going.js";
@@ -41,6 +42,7 @@ import {
   whatsOnUntil,
 } from "../../following/whats-on.js";
 import { type HeldAction, heldOn } from "../../held.js";
+import { listGroupsFor } from "../../people/group.js";
 import { type AskDraft, listAskDrafts } from "../../plans/ask.js";
 import { listPlans, type Plan, timesWord } from "../../plans/plan.js";
 import { decidesByConsensus, findThreadForMember, listThreadsFor } from "../../plans/thread.js";
@@ -257,6 +259,8 @@ interface RowContext {
   readonly undo: { readonly calendarId: string; readonly uid: string } | null;
   /** rc71 D4: What's on shows what's around here, to come back to after Going or Undo. */
   readonly around: boolean;
+  /** Whose an event is (whoseOf), said on its row. */
+  readonly whose?: ReadonlyMap<string, string>;
   /** rc72: the day of the calendar a row is under, and its weeks, to come back to. */
   readonly calendar?: { readonly m: string; readonly day: string };
   /** rc72: false where the row is drawn again, out of view: a page has one #went. */
@@ -345,7 +349,9 @@ function row(r: Row, ctx: RowContext): Html {
     }</span></li>`;
   const e = r.access.event;
   const maybe = e.status === "scheduled" && r.access.participation.attendance === "maybe";
+  const whose = ctx.whose?.get(e.id);
   const said = [
+    ...(whose === undefined ? [] : [whose]),
     ...(maybe ? ["you: maybe"] : []),
     ...(e.rrule === null ? [] : [`↻ ${describeRRule(e.rrule)}`]),
     ...(ctx.month === undefined || ctx.month.dates < 2
@@ -956,6 +962,31 @@ function calendarOf(input: {
   });
 }
 
+/**
+ * Whose each event is, as a followed calendar's name is on its rows: the group it is from, to who
+ * is in that group, else the person who made it, when that isn't you and you may see its people
+ * (rc69). Two reads at most, however many events.
+ */
+async function whoseOf(
+  storage: StoragePort,
+  personId: string,
+  events: readonly EventAccess[],
+): Promise<ReadonlyMap<string, string>> {
+  const groups = events.some((a) => a.event.groupId !== null)
+    ? new Map((await listGroupsFor(storage, personId)).map((g) => [g.id, g.name]))
+    : new Map<string, string>();
+  const whose = new Map<string, string>();
+  const theirs: string[] = [];
+  for (const { event, participation } of events) {
+    const group = event.groupId === null ? undefined : groups.get(event.groupId);
+    if (group !== undefined) whose.set(event.id, group);
+    else if (event.ownerId !== personId && canSee(participation.visibility, "participants"))
+      theirs.push(event.id);
+  }
+  for (const [id, name] of await ownersOn(storage, theirs, personId)) whose.set(id, name);
+  return whose;
+}
+
 async function rowContext(
   deps: HomeDeps,
   me: SignedIn,
@@ -1082,6 +1113,11 @@ export async function homeList(deps: HomeDeps, me: SignedIn, view: HomeView): Pr
       html`<a href="${ASK_PATH}/${d.id}">${draftName(d)}</a> <span class="muted">· not asked yet</span>`,
     );
 
+  const whose = await whoseOf(deps.storage, me.personId, events);
+  const summary = (a: EventAccess) => {
+    const name = whose.get(a.event.id);
+    return html`${eventSummary(a, now)}${name === undefined ? "" : html` <span class="muted">· ${name}</span>`}`;
+  };
   const split = splitEvents(events, now);
   // Your scheduled events in the days, as busy times, to name what something on clashes with.
   const at = instants();
@@ -1115,7 +1151,7 @@ export async function homeList(deps: HomeDeps, me: SignedIn, view: HomeView): Pr
   const months = byMonth(later);
   // After the year, folded: your events, and what you saved.
   const folded = [
-    ...after.map((a) => ({ start: a.event.startLocal, line: eventSummary(a, now) })),
+    ...after.map((a) => ({ start: a.event.startLocal, line: summary(a) })),
     ...saved
       .filter((r) => !inYear(r))
       .map((r) => ({
@@ -1130,8 +1166,8 @@ export async function homeList(deps: HomeDeps, me: SignedIn, view: HomeView): Pr
     months.length === 0 &&
     folded.length === 0;
   const range = busyRange(now, listUntil(now));
-  const ctx = await rowContext(deps, me, "all", view.went);
-  const summaries = (list: readonly EventAccess[]) => items(list.map((a) => eventSummary(a, now)));
+  const ctx = { ...(await rowContext(deps, me, "all", view.went)), whose };
+  const summaries = (list: readonly EventAccess[]) => items(list.map(summary));
 
   // rc72: the list, or the same days as a calendar, chosen by the icons beside the heading.
   const shown: HomeViews = view.view ?? "list";
