@@ -1152,6 +1152,12 @@ const moreReport = await app.request(reportedMore.headers.get("location") ?? "",
   headers: { cookie },
 });
 writeFileSync(new URL("problem-report-more.html", OUT), await moreReport.text());
+// Deleted again: the operators' list below is of the two others.
+await app.request(`${reportedMore.headers.get("location")}/delete`, {
+  method: "POST",
+  headers: { cookie, "content-type": "application/x-www-form-urlencoded" },
+  body: new URLSearchParams({ csrf: await csrfOf(cookie) }).toString(),
+});
 
 const failing = new Hono<AppEnv>();
 failing.get("/events/:id", () => {

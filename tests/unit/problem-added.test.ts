@@ -35,11 +35,11 @@ const alert = (page: string) => unescaped(/role="alert">([^<]*)</.exec(page)?.[1
 
 type Vis = "FULL" | "DETAILS" | "BUSY" | "HIDDEN";
 /** Ann's event with Bea and Cy on it, and Bea's browser; Dan is on nothing. */
-async function dinner(bea: Vis = "FULL") {
+async function dinner(bea: Vis = "FULL", operators: readonly string[] = []) {
   const b = await browser({
     now: () => NOW,
     feedCipher: cipher,
-    capabilities: { default: "all", operators: ["op@example.org"] },
+    capabilities: { default: "all", operators },
   });
   const id = async (name: string) =>
     (await findOrCreatePerson(b.storage, `${name}@example.org`, { now: NOW })).id;
@@ -387,7 +387,7 @@ describe("the instance's operators", () => {
   }
 
   it("read what was added, without who sent it, and change none of it", async () => {
-    const { b, path } = await dinner();
+    const { b, path } = await dinner("FULL", ["op@example.org"]);
     const link = linkOf(
       await send(b, await formFor(b, path), {
         add_about: "1",
