@@ -203,7 +203,9 @@ const ledgerRowSchema = z.object({
 /**
  * After a restore from backup: purge again whatever the ledger says was purged and is
  * back. Persons are re-erased by erasure.ts (R3); this handles the containers. Run before
- * the instance serves (DESIGN §10 rc21 *the backup tail*).
+ * the instance serves (DESIGN §10 rc21 *the backup tail*). An event's copies in calendars
+ * don't hold it up, as they do in purge(): it was purged once, so they were gone by then,
+ * and only the backup's rows still say otherwise.
  */
 export async function reapplyLedger(storage: StoragePort, now: string): Promise<number> {
   const rows = (
@@ -218,7 +220,8 @@ export async function reapplyLedger(storage: StoragePort, now: string): Promise<
   for (const r of rows) {
     if (r.kind === "person") continue;
     if ((await storage.query({ sql: present[r.kind], params: [r.id] })).length === 0) continue;
-    if ((await purge(storage, r.kind, r.id, now)).kind === "purged") again += 1;
+    await storage.batch(STATEMENTS[r.kind](r.id, now));
+    again += 1;
   }
   return again;
 }
