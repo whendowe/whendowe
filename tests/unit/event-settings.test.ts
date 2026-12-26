@@ -91,7 +91,9 @@ it("a name on a calendar's day says what its row does: Busy, and cancelled (rc75
   expect(cid).toContain('<span class="nm">20:00 Busy</span>');
   expect(cid).not.toContain("Party");
   await send(b("ann"), `${path}/cancel`);
-  expect(await text(b("ann"), month)).toContain('<span class="nm">20:00 Party (cancelled)</span>');
+  const ann = await text(b("ann"), month);
+  expect(ann).toContain('<s class="nm">20:00 Party</s>');
+  expect(ann).toContain(': 20:00 Party (cancelled)"');
 });
 
 it("yours first, then the event's: its editor sets everything, a guest their own", async () => {
