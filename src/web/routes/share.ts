@@ -310,7 +310,11 @@ ${q.open ? html`<p class="muted">Anyone with this link can answer${who.kind === 
   // Signed in, the page acts as the account: its header says which (§13 rc18).
   return who.kind === "account"
     ? page(c, q.thread.name, content)
-    : linkPage(q.thread.name, content, questionPreview(q.thread.name, q.open ? s.onTable : []));
+    : linkPage(
+        q.thread.name,
+        content,
+        questionPreview(q.thread.name, q.open ? s.onTable : [], today),
+      );
 }
 
 /** rc73: a tap or a note before the name is kept, and this page asks for the name. */

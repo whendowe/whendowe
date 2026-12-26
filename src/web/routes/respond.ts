@@ -205,15 +205,16 @@ export function oneTime(onTable: readonly Plan[]): PlanEvent | null {
   return others.length === 0 && more.length === 0 ? (e ?? null) : null;
 }
 
-export function questionPreview(name: string, onTable: readonly Plan[]): Preview {
+export function questionPreview(name: string, onTable: readonly Plan[], today: string): Preview {
   if (onTable.length === 0) return { title: name, description: "Nothing to answer any more." };
   const one = oneTime(onTable);
-  if (one !== null) return { title: name, description: `Does this work for you? ${whenText(one)}` };
+  if (one !== null)
+    return { title: name, description: `Does this work for you? ${whenText(one, today)}` };
   const times = onTable.map((p) => {
     const [e, ...more] = p.events;
     return e !== undefined && more.length === 0
-      ? whenText(e)
-      : `${p.events.length} events, ${spanText(p.events)}`;
+      ? whenText(e, today)
+      : `${p.events.length} events, ${spanText(p.events, today)}`;
   });
   const rest = times.length - PREVIEW_TIMES;
   return {
@@ -370,11 +371,8 @@ type Voter = Pick<ThreadAccess, "members" | "personId"> & {
   readonly consensus?: boolean;
   /** rc60: this instance sends no email, so agreeing a time emails nobody. */
   readonly noMail?: boolean;
-  /**
-   * rc78: today in that zone, on a page that is all its reader gets: its list then says every
-   * event of an option. Left out on the question's page, where each option has a page of its own.
-   */
-  readonly today?: string;
+  /** Today in that zone (rc78): a day of another year says it. */
+  readonly today: string;
 };
 
 /** A vote form's value: an answer, or null to take one back (rc46). */
@@ -399,7 +397,8 @@ const DATES_OPEN = 6;
  * once when they share it. It is what they are asked to promise, so nothing is left out: the later
  * ones of a long list are under a line that says which days they are.
  */
-function optionDates(voter: Voter, p: Plan, today: string): Html {
+function optionDates(voter: Voter, p: Plan): Html {
+  const { today } = voter;
   const shared = new Set(p.events.map((e) => e.location)).size === 1;
   const place = shared ? (p.events[0]?.location ?? null) : null;
   const lines = (events: readonly PlanEvent[]) =>
@@ -419,21 +418,21 @@ function optionDates(voter: Voter, p: Plan, today: string): Html {
 }
 
 /**
- * A plan on the table: when, or its name and span, then who suggested it (rc65: no counts). Given
- * `today`, all its events in place of their span (rc78); that has a list in it, so not in a <p>.
+ * A plan on the table: when, or its name and span, then who suggested it (rc65: no counts). With
+ * `every`, all its events in place of their span (rc78); that has a list in it, so not in a <p>.
  */
-function planSummary(access: Voter, p: Plan, today?: string): Html {
+function planSummary(access: Voter, p: Plan, every = false): Html {
   const [e, ...more] = p.events;
   const author = access.members.find((m) => m.personId === p.authorId);
   const what =
     e !== undefined && more.length === 0
-      ? html`<strong>${whenTime({ ...e, tzid: access.tzid })}</strong>${busyClash(p.events)}${e.location === null ? "" : html`<br />📍 ${e.location}`}${
+      ? html`<strong>${whenTime({ ...e, tzid: access.tzid }, false, access.today)}</strong>${busyClash(p.events)}${e.location === null ? "" : html`<br />📍 ${e.location}`}${
           e.description === null ? "" : html`<br /><span class="muted">${e.description}</span>`
         }`
-      : today === undefined
-        ? html`<strong>${p.name}</strong> · ${p.events.length} events, ${spanText(p.events)}${busyClash(p.events)}`
-        : html`<strong>${p.name}</strong> · ${p.events.length} events${busyClash(p.events)}${optionDates(access, p, today)}`;
-  const listed = today !== undefined && more.length > 0;
+      : every
+        ? html`<strong>${p.name}</strong> · ${p.events.length} events${busyClash(p.events)}${optionDates(access, p)}`
+        : html`<strong>${p.name}</strong> · ${p.events.length} events, ${spanText(p.events, access.today)}${busyClash(p.events)}`;
+  const listed = every && more.length > 0;
   return html`${what}${author === undefined ? "" : html`${listed ? "" : html`<br />`}<span class="muted small">from ${memberName(author)}</span>`}`;
 }
 
@@ -863,7 +862,7 @@ export function optionsList(
 ): Html {
   return html`<ul class="stack" style="list-style:none;padding:0;margin:0">${onTable.map(
     (p, i) =>
-      html`<li${mineOf(voter, p, chosen) === null ? html` class="waits"` : ""}><div class="opt"><span class="letter">${p.letter ?? letterFor(i)}</span><div>${planSummary(voter, p, voter.today)}</div></div>${answerCard(voter, p, chosen, took)}</li>`,
+      html`<li${mineOf(voter, p, chosen) === null ? html` class="waits"` : ""}><div class="opt"><span class="letter">${p.letter ?? letterFor(i)}</span><div>${planSummary(voter, p, true)}</div></div>${answerCard(voter, p, chosen, took)}</li>`,
   )}</ul>${SAVED_AS_TAPPED}`;
 }
 
@@ -1018,7 +1017,7 @@ ${ownSwitch}
 <p class="muted">${
       givenBy === null ? "" : html`${givenBy} gave you this link, and your answer will say so. `
     }This link is just for you — please don't forward it. No account needed.</p></div>${own ? busyAssets() : ""}`,
-    questionPreview(access.thread.name, onTable),
+    questionPreview(access.thread.name, onTable, today),
   );
 }
 
