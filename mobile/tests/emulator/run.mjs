@@ -420,8 +420,26 @@ try {
   await see("Android's question", { match: says(/^allow$/i) });
   screenshot("permission");
   await tap("Allow", { match: says(/^allow$/i) });
+  // Straight on to connecting it; and left there, nothing is on, half or otherwise.
+  await onPage("heading", "Connect this phone?", { seconds: 90 });
+  screenshot("connect-page");
+  must(ours().length === 0, "no calendar until the page has agreed");
+  await tapOnPage("link", "Not now");
+  await onPage("heading", "Your events", { seconds: 90 });
+  must(!lastXml.includes("so what you add to it"), "nothing asks to be finished");
+  await tap("App settings");
+  await tap("Turn on the calendar", { scroll: true });
+  await onPage("heading", "Connect this phone?", { seconds: 90 });
+  await tapOnPage("button", "Connect");
+  await see(/^On, and connected to your account/, { seconds: 90 });
+  await see(/^Last synced/, { seconds: 90, scroll: true });
   await see("Nothing has been added to it.", { scroll: true });
   screenshot("settings-on");
+  await tap("Back to WhenDoWe", { scroll: true });
+  await see("App settings");
+  // The same look at the screen that found the settings' button.
+  must(!lastXml.includes("so what you add to it"), "the pages say nothing is missing");
+  await tap("App settings");
 
   const [calendar, ...more] = ours();
   must(calendar !== undefined && more.length === 0, "one calendar named WhenDoWe");
@@ -456,23 +474,7 @@ try {
   screenshot("settings-with-an-event");
 
   if (withApi) {
-    // --- connecting, and what was added is saved ---
-    await see("Not saved to What's on: connect the calendar first", { scroll: true });
-    // Offered under the pages too, as somebody who hasn't been in the settings since sees it.
-    await tap("Back to WhenDoWe", { scroll: true });
-    await see(/^This phone's calendar isn't connected/);
-    screenshot("not-connected");
-    await tap("Connect");
-    await onPage("heading", "Connect this phone?", { seconds: 90 });
-    screenshot("connect-page");
-    await tapOnPage("button", "Connect");
-    await see(/^Last synced/, { seconds: 90, scroll: true });
-    screenshot("connected");
-    await tap("Back to WhenDoWe", { scroll: true });
-    await see("App settings");
-    // The same look at the screen that found the settings' button.
-    must(!lastXml.includes("so what you add to it"), "the pages no longer ask to connect");
-    await tap("App settings");
+    // --- what was added is saved ---
     await see("Saved to What's on", { scroll: true });
     must(eventsIn(calendar._id) === inIt, "what the other app added is still as it was");
 
@@ -525,7 +527,13 @@ try {
     screenshot("connect-again");
     must(eventsIn(calendar._id) === before, "disconnecting removes nothing");
     website("go");
-    await tap("Connect again", { scroll: true });
+    // Added while it isn't connected, and said under the pages too, for somebody who hasn't been in
+    // the settings since.
+    insertEvent({ ...added, title: ["s", "Theatre from another app"], description: ["s", ""] });
+    await tap("Back to WhenDoWe", { scroll: true });
+    await see(/^This phone's calendar isn't connected any more/);
+    screenshot("not-connected");
+    await tap("Connect again");
     await onPage("heading", "Connect this phone?", { seconds: 90 });
     await tapOnPage("button", "Connect");
     await see(/^Last synced/, { seconds: 90, scroll: true });
@@ -533,12 +541,21 @@ try {
     const again = eventsIn(calendar._id);
     console.log(again);
     must(count(again, "title=Cinema from another app") === 1, "gone to meanwhile: one entry");
-    must(count(again, "title=") === count(before, "title="), "and nothing else has changed");
-    must(JSON.parse(website("saved")).length === 0, "and nothing was saved a second time");
-
-    // --- for the steps below: something another app added, and still there ---
-    insertEvent({ ...added, title: ["s", "Theatre from another app"], description: ["s", ""] });
-    await syncNow();
+    must(
+      count(again, "title=Theatre from another app") === 1,
+      "added while not connected: one too",
+    );
+    must(count(again, "title=") === count(before, "title=") + 1, "and nothing else has changed");
+    must(
+      JSON.parse(website("saved"))
+        .map((s) => s.title)
+        .join() === "Theatre from another app",
+      "that one is saved now, and nothing a second time",
+    );
+    await tap("Back to WhenDoWe", { scroll: true });
+    await see("App settings");
+    must(!lastXml.includes("so what you add to it"), "the pages no longer ask to connect");
+    await tap("App settings");
     await see("Theatre from another app", { scroll: true });
     screenshot("settings-synced");
 

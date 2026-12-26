@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { expect, test } from "vitest";
 import { findInstance } from "../../src/instance";
-import { mustConnect, NOTHING_KEPT, parseKept } from "../../src/kept";
+import { type CalendarNow, calendarNow, NOTHING_KEPT, parseKept, toMend } from "../../src/kept";
 
 const answering =
   (body: string, init: { status?: number; url?: string } = {}): typeof fetch =>
@@ -77,12 +77,35 @@ test("what the first builds kept, before there was anything to connect, is still
   });
 });
 
-test("a calendar that is on wants an account, and wants one again when its key has ended", () => {
-  const account = { account: "https://a.example 1", id: "1", ended: false };
-  const on = { ...NOTHING_KEPT, instance: "https://a.example", calendar: "7" };
-  expect(mustConnect(NOTHING_KEPT)).toBe(false);
-  expect(mustConnect(on)).toBe(true);
-  expect(mustConnect({ ...on, connection: account })).toBe(false);
-  expect(mustConnect({ ...on, connection: { ...account, ended: true } })).toBe(true);
-  expect(mustConnect({ ...on, calendar: null, connection: account })).toBe(false);
+const account = { account: "https://a.example 1", id: "1", ended: false };
+const there = { ...NOTHING_KEPT, instance: "https://a.example", calendar: "7" };
+
+test("a calendar is on only when it is there and an account is connected to it", () => {
+  expect(calendarNow(NOTHING_KEPT, "off")).toBe("off");
+  expect(calendarNow(there, "on")).toBe("unconnected");
+  expect(calendarNow({ ...there, connection: account }, "on")).toBe("on");
+  expect(calendarNow({ ...there, connection: { ...account, ended: true } }, "on")).toBe("ended");
+  expect(calendarNow({ ...there, calendar: null, connection: account }, "off")).toBe("off");
+});
+
+test("what is kept counts, though the last look was before it", () => {
+  // Just made and connected, and not looked at yet; and just removed.
+  expect(calendarNow({ ...there, connection: account }, "off")).toBe("on");
+  expect(calendarNow({ ...NOTHING_KEPT, connection: account }, "on")).toBe("off");
+});
+
+test("connected and yet not working is not on; Android's permission is mended first", () => {
+  const connected = { ...there, connection: account };
+  for (const seen of ["locked", "hidden", "failed"] as const)
+    expect(calendarNow(connected, seen)).toBe(seen);
+  expect(calendarNow(there, "locked")).toBe("locked");
+  expect(calendarNow(there, "hidden")).toBe("unconnected");
+});
+
+test("one button mends what a press can, and nothing is offered when it works or is off", () => {
+  const press = (now: CalendarNow) => toMend(now)?.press;
+  expect(press("unconnected")).toBe("Connect");
+  expect(press("ended")).toBe("Connect again");
+  expect(press("locked")).toBe("Open Android's settings");
+  for (const now of ["off", "hidden", "failed", "on"] as const) expect(toMend(now)).toBeNull();
 });
