@@ -190,7 +190,7 @@ import {
   requireSignedIn,
   verifyFormCsrf,
 } from "../session.js";
-import { backTo } from "../views.js";
+import { backTo, type Mark } from "../views.js";
 import { clockLine, type ListClock, timeIn, whenTime } from "../whose-clock.js";
 import { saveAppearance } from "./account.js";
 import { eventSettingsPage, eventSettingsPath, type SettingsSection } from "./event-settings.js";
@@ -279,6 +279,19 @@ export function nameOnDay(access: EventAccess): string {
 /** Cancelled, declined or withdrawn: still in the lists, saying so, but nothing is on then. */
 export const isOff = ({ event }: EventAccess): boolean =>
   event.status === "cancelled" || event.status === "declined" || event.status === "withdrawn";
+
+/** Its mark on a day of a calendar (rc72): one that's off is drawn so, and says why in words. */
+export function eventMark(access: EventAccess): Mark {
+  return isOff(access)
+    ? { kind: "dot", colour: null, name: titleAt(access), off: statusText(access) }
+    : { kind: "dot", colour: null, name: nameOnDay(access) };
+}
+
+/** Its title in a list, a link to it: struck through when it's off, which its words say too. */
+export function titleLink(access: EventAccess): Html {
+  const title = titleAt(access);
+  return html`<a href="${EVENTS_PATH}/${access.event.id}">${isOff(access) ? html`<s>${title}</s>` : title}</a>${statusBadge(access)}`;
+}
 
 /** One of your scheduled events in the days, by name, as a busy time (rc62). */
 export interface NamedBusy {
@@ -387,7 +400,7 @@ function statusText(access: EventAccess): string {
   return text === "" ? "" : `(${text})`;
 }
 
-export function statusBadge(access: EventAccess): Html | string {
+function statusBadge(access: EventAccess): Html | string {
   const text = statusText(access);
   return text === "" ? "" : html` <span class="muted">${text}</span>`;
 }
@@ -470,8 +483,7 @@ export function eventSummary(
   clock: ListClock,
   now: string | null = null,
 ): Html {
-  const { event, participation } = access;
-  const title = titleFor(event, participation);
+  const { event } = access;
   // In a list, the day as every other list shows it ("Fri 4 Dec, 19:00–21:00").
   const first = dayLabel(event.startLocal.slice(0, 10));
   const year = event.startLocal.slice(0, 4);
@@ -480,7 +492,7 @@ export function eventSummary(
       ? whenText(event)
       : whenText(event).replace(first, `${first} ${year}`);
   const repeats = event.rrule === null ? "" : ` · ↻ ${describeRRule(event.rrule)}`;
-  return html`<a href="${EVENTS_PATH}/${event.id}">${title}</a>${statusBadge(access)} <span class="muted">· ${timeIn(event, when, clock)}${repeats}</span>`;
+  return html`${titleLink(access)} <span class="muted">· ${timeIn(event, when, clock)}${repeats}</span>`;
 }
 
 interface FormValues {
