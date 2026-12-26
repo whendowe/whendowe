@@ -26,7 +26,7 @@ test("the form says everything that is sent with it", async ({ page }) => {
   const errors = await open(page, "problem-form");
   await expect(page.getByLabel("What happened, and what did you expect?")).toBeVisible();
   await expect(page.getByText("Firefox 146 on Android 16")).toBeVisible();
-  await expect(page.getByText("/events/:id")).toBeVisible();
+  await expect(page.getByText("Page: /events/:id", { exact: true })).toBeVisible();
   const shown = page.locator("[data-tab]");
   await expect(shown.locator("[data-tab-steps] li")).toHaveText([
     "2026-10-24 08:00:01 UTC · / · answered 200",
