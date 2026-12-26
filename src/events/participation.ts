@@ -238,6 +238,39 @@ export async function listParticipantsOn(
   });
 }
 
+const ownerRowSchema = shownRowSchema.extend({
+  canonical_event_id: z.string(),
+  person_id: z.string(),
+});
+
+/**
+ * Whose each of these events is, in one read: the owner's name as `viewerId` sees it, by event.
+ * For events whose people the viewer may see (`canSee`): one who organizes an event is named to
+ * all of those, whatever its guest list (rc69, `namesFor`).
+ */
+export async function ownersOn(
+  storage: StoragePort,
+  eventIds: readonly string[],
+  viewerId: string,
+): Promise<Map<string, string>> {
+  if (eventIds.length === 0) return new Map();
+  const rows = await storage.query({
+    sql: `SELECT ep.canonical_event_id, ep.person_id, p.email, p.display_name, ep.handle,
+                 ${shownEmailSql("ep")} AS show_email, ep.added_by
+          FROM canonical_event e
+            JOIN event_participation ep ON ep.canonical_event_id = e.id AND ep.person_id = e.owner_id
+            JOIN person p ON p.id = ep.person_id
+          WHERE ep.edit_tier = 'edit' AND e.id IN (SELECT value FROM json_each(?))`,
+    params: [JSON.stringify(eventIds)],
+  });
+  return new Map(
+    rows.map((row) => {
+      const r = ownerRowSchema.parse(row);
+      return [r.canonical_event_id, shownAs(r.person_id, r, r.canonical_event_id, viewerId).name];
+    }),
+  );
+}
+
 // --- What each visibility tier may see (WORKFLOWS §3, DESIGN §9 visibility integrity)
 //
 // THE single source of truth for "who sees what", used by every view: the event page,
