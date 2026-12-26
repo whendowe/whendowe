@@ -28,11 +28,12 @@ it("a day is called by its date and the names drawn on it, then how many more", 
   );
 });
 
-it("a name has the time it starts, on the day it does; all day has none", () => {
-  const night = { allDay: false, startLocal: "2026-10-30T22:00" };
+it("a name has the time it starts, on the day it does, and its end on its last; all day has none", () => {
+  const night = { allDay: false, startLocal: "2026-10-30T22:00", endLocal: "2026-10-31T02:00" };
   expect(timedName(night, "2026-10-30", "Night walk")).toBe("22:00 Night walk");
-  expect(timedName(night, "2026-10-31", "Night walk")).toBe("Night walk");
-  expect(timedName({ allDay: true, startLocal: "2026-10-30" }, "2026-10-30", "Fair")).toBe("Fair");
+  expect(timedName(night, "2026-10-31", "Night walk")).toBe("until 02:00 Night walk");
+  const fair = { allDay: true, startLocal: "2026-10-30", endLocal: "2026-10-31" };
+  expect(timedName(fair, "2026-10-30", "Fair")).toBe("Fair");
 });
 
 it("a name is escaped, and only a page with room has the day beside the month", () => {
