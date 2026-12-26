@@ -233,7 +233,7 @@ it("a question of whole days names no zone", async () => {
   }
 });
 
-it("options of several events show only their days, so no zone; the page that draws their times says it", async () => {
+it("the question shows only the days of options of several events, so no zone; a page with their times says it", async () => {
   const b = await browser({ now: () => NOW });
   await addAccount(b, "mara@example.org");
   const mara = await findOrCreatePerson(b.storage, "mara@example.org", { now: NOW });
@@ -267,12 +267,16 @@ it("options of several events show only their days, so no zone; the page that dr
   const shared = await issueShareLink(b.storage, access, { now: NOW });
   if (shared.kind !== "issued") throw new Error(shared.kind);
   const thread = `${PLANS_PATH}/${threadId}`;
-  for (const path of [thread, `${SHARE_PATH}?t=${encodeURIComponent(shared.token)}`]) {
-    const page = await (await b.request(path)).text();
-    expect(page).toContain("2 events, Sun 4 Dec – Mon 5 Dec");
-    expect(page).not.toContain("<time");
-    expect(page).not.toContain("Times are in");
-  }
+  const own = await (await b.request(thread)).text();
+  expect(own).toContain("2 events, Sun 4 Dec – Mon 5 Dec");
+  expect(own).not.toContain("<time");
+  expect(own).not.toContain("Times are in");
+  // rc78: whoever has only the link reads every one of them there, so it says the zone.
+  const link = await (
+    await b.request(`${SHARE_PATH}?t=${encodeURIComponent(shared.token)}`)
+  ).text();
+  expect(link).toContain('<time datetime="2101-12-04T19:00+01:00"');
+  expect(link.split(LINE)).toHaveLength(2);
   const page = await (await b.request(`${thread}/p/${planIds[0] ?? ""}`)).text();
   expect(page).toContain('<time datetime="2101-12-04T19:00+01:00"');
   expect(page.split(LINE)).toHaveLength(2);
