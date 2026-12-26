@@ -125,7 +125,8 @@ function tally(mutants: readonly Mutant[]): Tally {
   };
 }
 
-/** Stryker's own score: noticed, of all that could have been. */
+/** Stryker's own score: noticed, of all that could have been. A partial night's would flatter: what
+ *  is tested again, and so comes late, is mostly what survived before. */
 function score({ noticed, survived, untested }: Tally): string {
   const all = noticed + survived + untested;
   return all === 0 ? "none" : `${((100 * noticed) / all).toFixed(1)}%`;
@@ -220,9 +221,11 @@ export function summary(done: readonly Part[], parts: number, source: string): s
         `**Part ${n} of ${parts} failed, and none of its files are counted here**: see its log.`,
       );
     }
+    const lowest = score({ ...all, survived: all.survived + left });
+    const highest = score({ ...all, noticed: all.noticed + left });
     out.push(
       "",
-      `Score so far, over the mutants with a result only: ${score(all)}. What is missing can change it either way.`,
+      `**No score yet**: from ${lowest} to ${highest}${lost.length > 0 ? " for the files counted" : ""}, by how the rest turn out.`,
     );
   } else {
     out.push(`**All ${number(total)} mutants have a result. Score: ${score(all)}.**`);
@@ -275,7 +278,7 @@ export function summary(done: readonly Part[], parts: number, source: string): s
     "| --- | ---: | ---: | ---: | ---: |",
     ...files.slice(0, FILES_SHOWN).map((f) => {
       const unreached = waiting.find((w) => w.file === f.file)?.left ?? 0;
-      return `| [${f.file}](${source}/${f.file}) | ${score(f)} | ${f.survived} | ${f.untested} | ${unreached} |`;
+      return `| [${f.file}](${source}/${f.file}) | ${unreached > 0 ? "not yet" : score(f)} | ${f.survived} | ${f.untested} | ${unreached} |`;
     }),
   );
   if (waiting.length > 0) {
