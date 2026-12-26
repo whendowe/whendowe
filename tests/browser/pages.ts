@@ -24,6 +24,7 @@ import { CONFIRM_PATH, SIGN_IN_PATH, SWITCH_PATH } from "../../src/web/routes/au
 import { CURATE_PATH, DIRECTORY_PATH } from "../../src/web/routes/directory.js";
 import { FOLLOWING_PATH } from "../../src/web/routes/following.js";
 import { GROUPS_PATH } from "../../src/web/routes/groups.js";
+import { OPERATOR_PATH } from "../../src/web/routes/operator.js";
 import { ORGANIZE_PATH } from "../../src/web/routes/organize.js";
 import { PLANS_PATH } from "../../src/web/routes/plans.js";
 import { SAVE_PATH } from "../../src/web/routes/save.js";
@@ -1103,6 +1104,19 @@ const reported = await app.request(PROBLEM_PATH, {
     csrf: await csrfOf(cookie),
     details: must(/name="details" value="([^"]+)"/.exec(reportForm)?.[1], "report details"),
     words: "I tapped Going and the page came back the same.\nI expected it to say I'm going.",
+    // What the form's script fills in (rc77 B3).
+    tab: JSON.stringify({
+      width: 412,
+      height: 915,
+      dark: false,
+      text: 16,
+      zone: "Europe/Prague",
+      steps: [
+        { page: "/", at: "2026-10-24T07:58:40Z", answered: 200 },
+        { page: "/events/:id", at: "2026-10-24T07:59:12Z", answered: 200 },
+      ],
+      errors: [],
+    }),
   }).toString(),
 });
 if (reported.status !== 303) throw new Error(`reporting answered ${reported.status}`);
@@ -1121,4 +1135,25 @@ const failedText = (await failedAt.text()).replace(
   "<strong>K7QM-2XRD</strong>",
 );
 writeFileSync(new URL("page-failed.html", OUT), failedText);
+
+// The operators' list of reports (rc77 B3): the one above, and one from the page that failed,
+// whose code is again a fixed one here.
+const fromFailed = await app.request(PROBLEM_PATH, {
+  method: "POST",
+  headers: { ...firefox, "content-type": "application/x-www-form-urlencoded" },
+  body: new URLSearchParams({
+    csrf: await csrfOf(cookie),
+    details: must(/name="details" value="([^"]+)"/.exec(failedText)?.[1], "failed page's details"),
+    words: "It failed twice.",
+  }).toString(),
+});
+if (fromFailed.status !== 303) throw new Error(`reporting answered ${fromFailed.status}`);
+const operatorsPhone = await signIn("operator@example.org");
+const operated = await withGoogle.request(OPERATOR_PATH, { headers: { cookie: operatorsPhone } });
+if (operated.status !== 200) throw new Error(`the operator page answered ${operated.status}`);
+const reportsText = (await operated.text()).replace(
+  /(a page that failed, <strong[^>]*>)[^<]+/,
+  "$1K7QM-2XRD",
+);
+writeFileSync(new URL("operator-problems.html", OUT), reportsText);
 console.log(`rendered ${Object.keys(pages).length + 4} pages`);
