@@ -51,6 +51,9 @@ export const PLAN_STYLE = html`<style>
   .pl #cal-day { scroll-margin-top: 7rem; }
   .pl .cal .wkrow.head { position: static; padding: 0; border: 0; }
   .pl .opt { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; align-items: start; margin-bottom: 8px; }
+  /* rc78: every event of an option, a line each; the later ones of a long list behind a tap. */
+  .pl .dates { list-style: none; margin: 4px 0; padding: 0; display: grid; gap: 4px; }
+  .pl .dates-more > summary { padding: 10px 0; line-height: 24px; cursor: pointer; }
   .pl .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   .pl .spread { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
   .pl .notice { padding: 8px 10px; border-radius: 8px; background: var(--tile); }

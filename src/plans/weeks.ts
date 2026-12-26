@@ -77,17 +77,28 @@ export function dayKeys(e: Timed): string[] {
 
 const hm = (t: string) => t.slice(11, 16);
 
-/** "Thu 5 Nov, 19:00–23:00", "Sat 26 Dec, all day", "Mon 9 Nov – Sun 15 Nov". */
-export function whenText(e: Timed): string {
+/** A day; given `today`, with its year when that isn't this one: "Thu 7 Jan 2027". */
+function dayText(k: string, today?: string): string {
+  const year = k.slice(0, 4);
+  return today === undefined || year === today.slice(0, 4) ? dayLabel(k) : `${dayLabel(k)} ${year}`;
+}
+
+/**
+ * "Thu 5 Nov, 19:00–23:00", "Sat 26 Dec, all day", "Mon 9 Nov – Sun 15 Nov"; given `today`, a day
+ * of another year says it.
+ */
+export function whenText(e: Timed, today?: string): string {
   const a = e.startLocal.slice(0, 10);
   if (e.allDay) {
     const z = lastDay(e);
-    return z === a ? `${dayLabel(a)}, all day` : `${dayLabel(a)} – ${dayLabel(z)}`;
+    return z === a
+      ? `${dayText(a, today)}, all day`
+      : `${dayText(a, today)} – ${dayText(z, today)}`;
   }
   const z = e.endLocal.slice(0, 10);
   return z === a
-    ? `${dayLabel(a)}, ${hm(e.startLocal)}–${hm(e.endLocal)}`
-    : `${dayLabel(a)} ${hm(e.startLocal)} – ${dayLabel(z)} ${hm(e.endLocal)}`;
+    ? `${dayText(a, today)}, ${hm(e.startLocal)}–${hm(e.endLocal)}`
+    : `${dayText(a, today)} ${hm(e.startLocal)} – ${dayText(z, today)} ${hm(e.endLocal)}`;
 }
 
 /** "Thu 19 Nov → Thu 26 Nov" when only the day changes; the times only when they change. */
@@ -104,12 +115,14 @@ export function moveText(a: Timed, b: Timed): string {
   return `${whenText(a)} → ${whenText(b)}`;
 }
 
-/** "9 Nov – 15 Nov" for a plan's events, or one day. Empty for none. */
-export function spanText(events: readonly Timed[]): string {
+/** "9 Nov – 15 Nov" for a plan's events, or one day; years as whenText's. Empty for none. */
+export function spanText(events: readonly Timed[], today?: string): string {
   if (events.length === 0) return "";
   const first = events.map((e) => e.startLocal.slice(0, 10)).sort()[0] ?? "";
   const last = events.map(lastDay).sort().at(-1) ?? first;
-  return first === last ? dayLabel(first) : `${dayLabel(first)} – ${dayLabel(last)}`;
+  return first === last
+    ? dayText(first, today)
+    : `${dayText(first, today)} – ${dayText(last, today)}`;
 }
 
 // --- who and colour ---------------------------------------------------------------------
