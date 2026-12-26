@@ -59,15 +59,6 @@ function previousReport(part: number, parts: number): Report | undefined {
   const listed = gh("api", `repos/${repo}/actions/artifacts?name=${name}&per_page=100`);
   const run = runToStartFrom(Artifacts.parse(JSON.parse(listed)), env("GITHUB_REF_NAME"));
   if (run === undefined) {
-    // TEMPORARY: the cache of 24 December, once.
-    if (existsSync("reports/stryker-incremental.json")) {
-      console.log("Starting from the old cache.");
-      return onlyPart(
-        Report.parse(readJson("reports/stryker-incremental.json")),
-        part,
-        parts,
-      );
-    }
     console.log("No earlier results: starting from nothing.");
     return undefined;
   }
