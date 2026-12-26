@@ -5,6 +5,7 @@ import { z } from "zod";
 import { createTokenCipher } from "../../src/crypto/tokens.js";
 import { stmt } from "../../src/db/port.js";
 import { NO_TAB, type Tab, tabLines, tabOf, tabSchema } from "../../src/people/problem-tab.js";
+import { exportPerson } from "../../src/privacy/export.js";
 import { problemTabAssets } from "../../src/web/problem-tab.js";
 import { OPERATOR_PATH } from "../../src/web/routes/operator.js";
 import { STEPS_KEY, stepsAssets } from "../../src/web/steps.js";
@@ -282,8 +283,10 @@ describe("a report", () => {
     expect(page).not.toContain(NO_TAB);
     expect(text).toContain("Time zone: Europe/Prague\n");
     expect(text).toContain("Last steps:\n- 2027-01-04 09:59:07 UTC · /groups · answered 200\n");
-    const [row] = await b.storage.query(stmt("SELECT facts FROM problem_report"));
+    const [row] = await b.storage.query(stmt("SELECT person_id, facts FROM problem_report"));
     expect(JSON.parse(z.string().parse(row?.facts)).tab).toEqual({ ...TAB, steps });
+    const mine = await exportPerson(b.storage, z.string().parse(row?.person_id), NOW);
+    expect(mine.problems_you_reported).toMatchObject([{ from_your_browser: { ...TAB, steps } }]);
   });
 
   it("without scripts says there are no steps, and why: before it is sent, and after", async () => {
