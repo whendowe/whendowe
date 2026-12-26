@@ -74,8 +74,8 @@ test.beforeEach(async () => {
 });
 
 const LINE = "Times are in Prague.";
-const FIRST = "Wed 2 Nov, 19:00–21:00 · 14:00–16:00 for you";
-const SECOND = "Sat 17 Dec, 02:00–04:00 · Fri 16 Dec, 20:00–22:00 for you";
+const FIRST = "Wed 2 Nov 2101, 19:00–21:00 · 14:00–16:00 for you";
+const SECOND = "Sat 17 Dec 2101, 02:00–04:00 · Fri 16 Dec, 20:00–22:00 for you";
 const list = (page: Page) => page.locator('[data-view="list"]');
 const own = (page: Page) => page.locator(".wd-yours");
 
@@ -133,7 +133,7 @@ test.describe("in Prague", () => {
 
   test("neither the line nor a second time is shown", async ({ page }) => {
     await page.goto(origin + vote);
-    await expect(list(page).getByText("Wed 2 Nov, 19:00–21:00")).toBeVisible();
+    await expect(list(page).getByText("Wed 2 Nov 2101, 19:00–21:00")).toBeVisible();
     await expect(page.getByText(LINE)).toBeHidden();
     await expect(own(page)).toHaveCount(0);
   });
