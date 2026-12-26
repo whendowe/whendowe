@@ -159,7 +159,8 @@ test("every date of an option, with its time and place, is above its buttons (rc
   await expect(dates).toHaveCount(8);
   await expect(dates.last()).toHaveText("Thu 21 Jan 2027, 19:00–20:30 · Practice with a band");
   const last = box.parse(await dates.last().boundingBox());
-  const buttons = box.parse(await course.getByRole("group").boundingBox());
+  const answer = course.getByRole("group", { name: "Your answer" });
+  const buttons = box.parse(await answer.boundingBox());
   expect(last.y + last.height).toBeLessThanOrEqual(buttons.y);
   expect(errors).toEqual([]);
 });
