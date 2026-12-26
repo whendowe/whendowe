@@ -257,17 +257,30 @@ function mark(m: Mark): Html {
     : html`<i class="lt">${m.letter}</i>${name}`;
 }
 
+/** When something is, as far as a day of a calendar says it. */
+interface OnDay {
+  readonly allDay: boolean;
+  readonly startLocal: string;
+  readonly endLocal: string;
+}
+
+/** "until 00:30": what began before `day` and ends on it. Null on any other day, and all day. */
+export function untilOn(when: OnDay, day: string): string | null {
+  const ends = when.startLocal.slice(0, 10) < day && when.endLocal.slice(0, 10) === day;
+  return when.allDay || !ends ? null : `until ${when.endLocal.slice(11, 16)}`;
+}
+
 /**
  * A name as a day has it (rc75): "19:00 Game night", its start on its own clock, as on its row.
- * All day has no time, and a time of several days has it on its first.
+ * All day has no time, and a time of several days has its start on its first and its end on its
+ * last: "until 00:30 Game night".
  */
-export function timedName(
-  when: { readonly allDay: boolean; readonly startLocal: string },
-  day: string,
-  name: string,
-): string {
-  if (when.allDay || when.startLocal.slice(0, 10) !== day) return name;
-  return `${when.startLocal.slice(11, 16)} ${name}`;
+export function timedName(when: OnDay, day: string, name: string): string {
+  const at =
+    when.allDay || when.startLocal.slice(0, 10) !== day
+      ? untilOn(when, day)
+      : when.startLocal.slice(11, 16);
+  return at === null ? name : `${at} ${name}`;
 }
 
 /**

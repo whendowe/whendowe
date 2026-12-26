@@ -63,6 +63,7 @@ import {
   shownOf,
   shows,
   timedName,
+  untilOn,
   VIEWS_STYLE,
   type ViewLink,
   viewAssets,
@@ -321,6 +322,8 @@ export function datedTime(d: Dated): string {
 }
 
 function whenOf(d: Dated, ctx: RowContext): string {
+  const until = ctx.calendar === undefined ? null : untilOn(d, ctx.calendar.day);
+  if (until !== null) return until;
   return ctx.month === undefined
     ? timeOf(d)
     : `${ctx.month.dates > 1 ? "from " : ""}${datedTime(d)}`;
