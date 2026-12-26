@@ -26,6 +26,7 @@ import { createApp, heldRunners } from "../../src/web/app.js";
 import { ACCOUNT_PATH } from "../../src/web/layout.js";
 import { CONFIRM_PATH, SIGN_IN_PATH, SWITCH_PATH } from "../../src/web/routes/auth.js";
 import { CURATE_PATH, DIRECTORY_PATH } from "../../src/web/routes/directory.js";
+import { NEW_IN_WHATS_ON } from "../../src/web/routes/events.js";
 import { FOLLOWING_PATH } from "../../src/web/routes/following.js";
 import { GROUPS_PATH } from "../../src/web/routes/groups.js";
 import { ORGANIZE_PATH } from "../../src/web/routes/organize.js";
@@ -466,6 +467,8 @@ const pages: Record<string, string> = {
   "plan-draft": `${kid}/draft`,
   "plan-draft-editing": `${kid}/draft?e=${stretch}`,
   "event-new": `${group}/events/new`,
+  // rc78: as What's on opens it, to be saved there alone.
+  "event-new-on": NEW_IN_WHATS_ON,
   "event-edit": `${event}/edit`,
   "poll-new": `${group}/polls/new`,
   "account-feed": `${ACCOUNT_PATH}#feed`,
