@@ -452,7 +452,8 @@ export interface CalendarGrants {
 }
 
 /**
- * How long past its day an erasure waits for the push tick to remove the copies (rc40).
+ * How long past its day an erasure waits for Google: for the push tick to remove the copies
+ * (rc40), or for a grant that can't be revoked (rc79), such as one whose key can't be read.
  * Past it, the account is erased anyway: being erased mustn't hang on Google.
  */
 export const COPIES_GRACE_MS = 24 * 60 * 60 * 1000;
@@ -632,7 +633,30 @@ export async function googleCopiesOf(
   };
 }
 
-/** What erasing came to: already gone, erased, or waiting for its copies in Google (rc40). */
+/**
+ * Revoke their grants. False if that failed and the grace isn't over: it is tried again. Each
+ * failure is told, and once the grace is over the grant stays at Google, for them to remove.
+ */
+async function revoked(
+  storage: StoragePort,
+  personId: string,
+  input: {
+    readonly now: string;
+    readonly calendars?: CalendarGrants;
+    readonly failed?: Failed;
+  },
+): Promise<boolean> {
+  try {
+    await input.calendars?.revoke(await connectionsOf(storage, personId));
+    return true;
+  } catch (error) {
+    input.failed?.(error);
+    const due = await pendingDeletion(storage, personId);
+    return due === null || Date.parse(input.now) >= Date.parse(due) + COPIES_GRACE_MS;
+  }
+}
+
+/** What erasing came to: already gone, erased, or waiting for Google (rc40, rc79). */
 export type Erased = "gone" | "erased" | "removing";
 
 /**
@@ -642,7 +666,11 @@ export type Erased = "gone" | "erased" | "removing";
 async function eraseWithGrants(
   storage: StoragePort,
   personId: string,
-  input: { readonly now: string; readonly calendars?: CalendarGrants },
+  input: {
+    readonly now: string;
+    readonly calendars?: CalendarGrants;
+    readonly failed?: Failed;
+  },
 ): Promise<Erased> {
   const exists = await storage.query({
     sql: "SELECT 1 FROM person WHERE id = ?",
@@ -650,6 +678,7 @@ async function eraseWithGrants(
   });
   if (exists.length === 0) return "gone";
   if (await copiesFirst(storage, personId, input)) return "removing";
+  if (!(await revoked(storage, personId, input))) return "removing";
   // Asked for on the deletion page: the address is opted out before it goes, since the
   // address is what the opt-out is kept by (hashed; rc24).
   const asked = await storage.query({
@@ -666,8 +695,6 @@ async function eraseWithGrants(
       },
     ]);
   }
-  if (input.calendars !== undefined)
-    await input.calendars.revoke(await connectionsOf(storage, personId));
   await eraseAccount(storage, personId, { now: input.now });
   return "erased";
 }
