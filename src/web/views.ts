@@ -226,9 +226,10 @@ export function shownOf(m: string): Shown {
 
 /**
  * What a day of a calendar carries (rc72): a dot in a colour, or an option's letter; and its
- * name, shown beside it where there is room (rc75).
+ * name, shown beside it where there is room (rc75). With `off`, it isn't on: its name is struck
+ * through, its dot is an outline, and `off` says why, "(cancelled)", in what the day is called.
  */
-export type Mark = { readonly name?: string } & (
+export type Mark = { readonly name?: string; readonly off?: string } & (
   | { readonly kind: "dot"; readonly colour: string | null; readonly dim?: boolean }
   | { readonly kind: "letter"; readonly letter: string }
 );
@@ -245,9 +246,14 @@ export interface CalendarDay {
 const MAX_MARKS = 3;
 
 function mark(m: Mark): Html {
-  const name = m.name === undefined ? "" : html`<span class="nm">${m.name}</span>`;
+  const name =
+    m.name === undefined
+      ? ""
+      : m.off === undefined
+        ? html`<span class="nm">${m.name}</span>`
+        : html`<s class="nm">${m.name}</s>`;
   return m.kind === "dot"
-    ? html`<i class="dot${m.colour === null ? "" : ` fc-${m.colour}`}${m.dim === true ? " dim" : ""}"></i>${name}`
+    ? html`<i class="dot${m.colour === null ? "" : ` fc-${m.colour}`}${m.dim === true ? " dim" : ""}${m.off === undefined ? "" : " off"}"></i>${name}`
     : html`<i class="lt">${m.letter}</i>${name}`;
 }
 
@@ -269,7 +275,9 @@ export function timedName(
  * 20:00 Social and 2 more" — those its marks show. What's on's script writes it again the same way.
  */
 export function dayCalled(date: string, marks: readonly Mark[]): string {
-  const names = marks.slice(0, MAX_MARKS).flatMap((m) => (m.name === undefined ? [] : [m.name]));
+  const names = marks
+    .slice(0, MAX_MARKS)
+    .flatMap((m) => (m.name === undefined ? [] : [`${m.name} ${m.off ?? ""}`.trim()]));
   const more = marks.length - MAX_MARKS;
   if (names.length === 0) return date;
   return `${date}: ${names.join(", ")}${more > 0 ? ` and ${String(more)} more` : ""}`;
@@ -357,6 +365,7 @@ export const CALENDAR_STYLE = html`<style>
   .cal .marks { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 2px; line-height: 14px; }
   .cal .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--fc, var(--fg)); }
   .cal .dot.dim { opacity: .5; }
+  .cal .dot.off { box-sizing: border-box; border: 1.5px solid var(--fc, var(--fg)); background: none; }
   .cal .lt { display: inline-grid; place-items: center; box-sizing: border-box; width: 14px; height: 14px; border: 1.5px solid var(--fg);
     border-radius: 4px; font-family: var(--display); font-style: normal; font-weight: 700; font-size: 9px; line-height: 1; }
   .cal .more { font-size: 10px; color: var(--muted); }
