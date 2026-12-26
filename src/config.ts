@@ -105,11 +105,13 @@ export const configSchema = z.object({
   APP_TEST_BUILDS: z.enum(["off", "on"]).default("off"),
 
   // rc77: which version this is, a tag or a commit, for the log line of a page that failed. The
-  // deployment sets it; unset, the line says "unknown".
+  // deployment sets it; unset, the line says "unknown". So does one that isn't a version, an empty
+  // one too: a label is no reason not to start.
   APP_VERSION: z
     .string()
     .regex(/^[\w.+-]{1,64}$/)
-    .optional(),
+    .optional()
+    .catch(undefined),
 
   // rc60, Node only. Without TOKEN_ENCRYPTION_KEY, the key is generated into this file on first
   // start and read from it after (deploy/node/key-file.ts): keep it in a volume of its own.
