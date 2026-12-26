@@ -14,7 +14,13 @@ import type { MailMessage } from "../../src/mail/port.js";
 import { createPkcePair } from "../../src/oauth/pkce.js";
 import { acceptInvite } from "../../src/people/invite.js";
 import { findOrCreatePerson } from "../../src/people/person.js";
-import { acceptPlan, createPollThread, listPlans } from "../../src/plans/plan.js";
+import {
+  acceptPlan,
+  createPollThread,
+  listPlans,
+  questionThreadStatements,
+} from "../../src/plans/plan.js";
+import { issueShareLink } from "../../src/plans/share.js";
 import { findThreadForMember } from "../../src/plans/thread.js";
 import { createApp, heldRunners } from "../../src/web/app.js";
 import { ACCOUNT_PATH } from "../../src/web/layout.js";
@@ -25,6 +31,7 @@ import { GROUPS_PATH } from "../../src/web/routes/groups.js";
 import { ORGANIZE_PATH } from "../../src/web/routes/organize.js";
 import { PLANS_PATH } from "../../src/web/routes/plans.js";
 import { SAVE_PATH } from "../../src/web/routes/save.js";
+import { SHARE_PATH } from "../../src/web/routes/share.js";
 import { sheetPath, WHATS_ON_PATH, WHATS_ON_VIEW } from "../../src/web/routes/whats-on.js";
 import { loadMigrationSql } from "../conftest.js";
 
@@ -1086,4 +1093,48 @@ for (const [name, path, phone] of [
   if (res.status !== 200) throw new Error(`${path} answered ${res.status}`);
   writeFileSync(new URL(`${name}.html`, OUT), await res.text());
 }
+
+// A course of eight evenings over the new year against one of two (rc78), as someone with only
+// the shared link reads them. Tereza asks nobody else yet, and is on no other page.
+await signIn("tereza@example.org");
+const tereza = await findOrCreatePerson(storage, "tereza@example.org", { now: NOW });
+const lesson = (day: string, title?: string) => ({
+  allDay: false,
+  startLocal: `${day}T19:00`,
+  endLocal: `${day}T20:30`,
+  ...(title === undefined ? {} : { title }),
+});
+const course = await questionThreadStatements(storage, {
+  creatorId: tereza.id,
+  group: null,
+  fields: {
+    title: "Swing for beginners",
+    location: "Dance hall, Long Street 4",
+    description: null,
+    tzid: "Europe/Prague",
+    rrule: null,
+  },
+  options: [
+    [
+      lesson("2026-11-19", "Welcome evening"),
+      lesson("2026-11-26"),
+      lesson("2026-12-03"),
+      lesson("2026-12-10"),
+      lesson("2026-12-17"),
+      lesson("2027-01-07"),
+      lesson("2027-01-14"),
+      lesson("2027-01-21", "Practice with a band"),
+    ],
+    [lesson("2026-11-21"), lesson("2026-11-28")],
+  ],
+  now: NOW,
+});
+await storage.batch(course.statements);
+const courseAccess = await findThreadForMember(storage, course.threadId, tereza.id);
+if (courseAccess === null) throw new Error("Tereza isn't in the course question");
+const courseLink = await issueShareLink(storage, courseAccess, { now: NOW });
+if (courseLink.kind !== "issued") throw new Error(`the course link: ${courseLink.kind}`);
+const courseGuest = await app.request(`${SHARE_PATH}?t=${encodeURIComponent(courseLink.token)}`);
+if (courseGuest.status !== 200) throw new Error(`the course link answered ${courseGuest.status}`);
+writeFileSync(new URL("share-dates.html", OUT), await courseGuest.text());
 console.log(`rendered ${Object.keys(pages).length + 4} pages`);
