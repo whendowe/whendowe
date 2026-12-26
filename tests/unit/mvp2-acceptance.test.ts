@@ -211,6 +211,8 @@ it("US-14: the D&D table finds a date and says who's coming — players never si
   const dee = new RegExp(`<li>(Guest \\d{4}): Maybe ${mailed}</li>`).exec(final)?.[1] ?? "no maybe";
   expect(final).toMatch(new RegExp(`${dee}: <span[^>]*>might be late</span> ${mailed}`));
   expect(final).not.toContain("dee@example.org");
-  // …and the group page shows the session at its time.
-  expect(await dmGet(group)).toContain("Tue 8 Nov 2101, 18:00–22:00");
+  // …and the group page says the session is next, at its time.
+  const table = await dmGet(group);
+  expect(table).toContain('Next · Tuesday <span class="n">8</span> November 2101</h2>');
+  expect(table).toContain("<p>18:00–22:00</p>");
 });
