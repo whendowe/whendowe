@@ -8,7 +8,7 @@ import {
 } from "../people/invite.js";
 import type { KnownPerson } from "../people/known.js";
 import { handleSchema, normalizeEmail } from "../people/person.js";
-import { type Html, html } from "./layout.js";
+import { enterButton, type Html, html } from "./layout.js";
 
 // The people picker (DESIGN §10 *Asking when*, rc48): one component wherever people are named —
 // the Ask page, a new event or poll, a group's invites (an event already made has one Add
@@ -151,10 +151,16 @@ export function leversValid(form: Record<string, unknown>, allowHidden: boolean)
   return true;
 }
 
-/** The picker button pressed, if it was one. */
+/**
+ * The picker button pressed, if it was one. Enter is the form's own button (enterButton) — but
+ * with an address and the name for it both typed and not added yet, it is Add, as Enter in that
+ * name means it.
+ */
 export function pickerAction(form: Record<string, unknown>): string | null {
   const v = field(form, "pp");
-  return v === "" ? null : v;
+  if (v !== "") return v;
+  const waiting = field(form, "email").trim() !== "" && field(form, "newName").trim() !== "";
+  return field(form, "enter") !== "" && waiting ? "add" : null;
 }
 
 export interface Picked {
@@ -327,7 +333,10 @@ const PICKER_STYLE = html`<style>
   .people textarea[aria-invalid] { border: 2px dashed var(--bad); }
 </style>`;
 
-/** The picker: chips, the field to paste into, and suggestions from people you know. */
+/**
+ * The picker: chips, the field to paste into, and suggestions from people you know. It begins
+ * with enterButton, so that in any form Enter is that form's button and none of the picker's.
+ */
 export function peoplePicker(v: PickerView): Html {
   const chosen = new Set(v.chips.filter((c) => c.kind === "person").map((c) => c.value));
   const chips = v.chips.map((c, i) => {
@@ -393,7 +402,7 @@ ${
           } <span class="muted small">· ${k.places.map((p) => p.name).join(", ")}</span></li>`,
       )}</ul>`
 }`;
-  return html`${PICKER_STYLE}<fieldset class="people"><legend>People</legend>
+  return html`${PICKER_STYLE}${enterButton()}<fieldset class="people"><legend>People</legend>
 <p class="muted">${v.lead}</p>
 ${v.chips.length === 0 && v.group === null ? "" : html`<ul class="chips">${groupChip}${chips}</ul>`}
 <p><label>Add by email <span class="muted">(several at once: spaces, commas or new lines between them)</span><br /><textarea name="email" rows="2" style="width:100%"></textarea></label></p>

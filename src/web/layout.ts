@@ -49,6 +49,16 @@ export function html(strings: TemplateStringsArray, ...values: readonly Interpol
 }
 
 /**
+ * What Enter in a field presses is its form's first submit button, whichever that is. So a form
+ * with others before its main one begins with this, and takes it (`enter`) as that one. It is out
+ * of the way of screen readers and Tab, and hidden by .wd-sr, not by `hidden`, as Safari passes
+ * over a button that isn't drawn.
+ */
+export function enterButton(): Html {
+  return html`<button class="wd-sr" type="submit" name="enter" value="1" tabindex="-1" aria-hidden="true"></button>`;
+}
+
+/**
  * rc67 H1 (DESIGN §10 *The header and home*): the icon's face, drawn inline before the wordmark.
  * The one Html not made by the tag above: FACE_SVG is generated from the committed icon.svg by
  * scripts/icons.mjs, never from anything a person typed, and a unit test pins it to drawing
