@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { Temporal } from "temporal-polyfill";
 import { canSee } from "../events/participation.js";
+import { LAST_YEAR } from "../events/range.js";
 import type { Visibility } from "../people/group.js";
+import { formatRRule, parseRRule } from "../recurrence.js";
 
 // A calendar feed as RFC 5545 text (DESIGN §10 rc34 *Calendar feeds*). Pure: events at
 // the reader's tier in, the feed's body out. Serializing is an injection surface (§13):
@@ -124,6 +126,22 @@ function utcStamp(instant: Temporal.Instant): string {
   return `${basic(instant.toZonedDateTimeISO("UTC").toPlainDateTime().toString({ smallestUnit: "second" }))}Z`;
 }
 
+/**
+ * A series' rule as other calendars read it (RFC 5545 §3.3.10). Ours keeps UNTIL as a wall clock
+ * (recurrence.ts); beside a start in a zone it must be in UTC, and beside a date (`tzid` null) a
+ * date, or the series would lose or gain one, or be refused.
+ */
+export function ruleOut(rrule: string, tzid: string | null): string {
+  const { until, ...rule } = parseRRule(rrule);
+  // One past any year an event may have is no end, and its UTC year may need five digits.
+  if (until === undefined || Number(until.slice(0, 4)) > LAST_YEAR) return formatRRule(rule);
+  const end =
+    tzid === null
+      ? basic(until.slice(0, 10))
+      : utcStamp(Temporal.PlainDateTime.from(until).toZonedDateTime(tzid).toInstant());
+  return `${formatRRule(rule)};UNTIL=${end}`;
+}
+
 /** `+01:00` → `+0100`; `+05:45` → `+0545`. */
 function offsetValue(nanoseconds: number): string {
   const sign = nanoseconds < 0 ? "-" : "+";
@@ -203,7 +221,8 @@ function vevent(e: FeedEntry, host: string): string[] {
     `SEQUENCE:${Math.max(0, Math.trunc(e.revision))}`,
     ...times(e),
   ];
-  if (e.rrule !== null) lines.push(`RRULE:${checked("rrule", e.rrule)}`);
+  if (e.rrule !== null)
+    lines.push(`RRULE:${checked("rrule", ruleOut(e.rrule, e.allDay ? null : e.tzid))}`);
   lines.push(`SUMMARY:${escapeText(see("title") ? e.title : (e.busyLine ?? BUSY_SUMMARY))}`);
   if (see("location") && e.location !== null) lines.push(`LOCATION:${escapeText(e.location)}`);
   if (see("description") && e.description !== null)

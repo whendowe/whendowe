@@ -2,7 +2,7 @@
 import { z } from "zod";
 import { bytesToBase64Url } from "../crypto/base64.js";
 import type { CanonicalEventRow } from "../db/schema.js";
-import { BUSY_SUMMARY, type FeedEntry } from "../feeds/ics.js";
+import { BUSY_SUMMARY, type FeedEntry, ruleOut } from "../feeds/ics.js";
 import type { EventFields } from "../providers/base.js";
 import { assertNever } from "./actions.js";
 
@@ -50,6 +50,16 @@ export function fromWhenDoWeLine(url: string, repeating = false): string {
   return repeating ? `${line} Changes to one date aren't kept: change the whole series.` : line;
 }
 
+/** The copy's rule, as the feed writes it; one stored that can't be written goes as it is. */
+function copyRule(entry: FeedEntry): string | null {
+  if (entry.rrule === null) return null;
+  try {
+    return ruleOut(entry.rrule, entry.allDay ? null : entry.tzid);
+  } catch {
+    return entry.rrule; // Google refuses that one event, and the rest of the tick goes on.
+  }
+}
+
 /**
  * A feed entry as its copy in a calendar (§10 rc40): exactly what the feed shows, at the
  * reader's tier. `BUSY` is "Busy" — or the event's line (rc69) — with no place, notes or link,
@@ -61,7 +71,7 @@ export function projectEntry(entry: FeedEntry): EventFields {
     endLocal: entry.endLocal,
     tzid: entry.tzid,
     allDay: entry.allDay,
-    rrule: entry.rrule,
+    rrule: copyRule(entry),
   };
   if (entry.visibility === "BUSY" || entry.url === null) {
     // rc69: a BUSY copy is titled with the event's line where its reader is shown one.

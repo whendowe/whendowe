@@ -3,10 +3,8 @@ import { Temporal } from "temporal-polyfill";
 import { z } from "zod";
 import { type StoragePort, stmt } from "../db/port.js";
 import { canSee } from "../events/participation.js";
-import { LAST_YEAR } from "../events/range.js";
 import { feedEntries } from "../feeds/feed.js";
-import { BUSY_SUMMARY, type FeedEntry } from "../feeds/ics.js";
-import { formatRRule, parseRRule } from "../recurrence.js";
+import { BUSY_SUMMARY, type FeedEntry, ruleOut } from "../feeds/ics.js";
 import { type AppEvent, appEventSchema, type EventsResponse } from "./contract.js";
 import type { Phone } from "./device.js";
 
@@ -16,22 +14,6 @@ import type { Phone } from "./device.js";
 
 const instantOf = (local: string, zone: string) =>
   Temporal.PlainDateTime.from(local).toZonedDateTime(zone).toInstant();
-
-/**
- * The rule as contract.ts promises it. Ours keeps UNTIL as a wall clock (recurrence.ts); a
- * phone's calendar reads one without a Z as if it were in UTC, and would lose or add a date.
- */
-export function phoneRule(rrule: string, tzid: string | null): string {
-  const { until, ...rule } = parseRRule(rrule);
-  // One past any year an event may have is no end, and its UTC year may need five digits.
-  if (until === undefined || Number(until.slice(0, 4)) > LAST_YEAR) return formatRRule(rule);
-  const bare = (s: string) => s.replaceAll(/[-:]/g, "");
-  const end =
-    tzid === null
-      ? bare(until.slice(0, 10))
-      : bare(instantOf(until, tzid).toString({ smallestUnit: "second" }));
-  return `${formatRRule(rule)};UNTIL=${end}`;
-}
 
 /** A feed's entry for the phone: what its reader may not see is never in it. */
 export function appEvent(e: FeedEntry): AppEvent {
@@ -52,7 +34,7 @@ export function appEvent(e: FeedEntry): AppEvent {
     tzid: zone,
     startUtc: utc(e.startLocal),
     endUtc: utc(e.endLocal),
-    rrule: e.rrule === null ? null : phoneRule(e.rrule, zone),
+    rrule: e.rrule === null ? null : ruleOut(e.rrule, zone),
     // §16: no code takes a date out of a series yet, so the feed has none to give either.
     removed: [],
   };

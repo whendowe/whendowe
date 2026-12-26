@@ -25,6 +25,7 @@ import type {
 } from "../../src/providers/base.js";
 import { FakeCalendarProvider } from "../../src/providers/fake.js";
 import { RETRY_FIRST_MS } from "../../src/reconcile/decide.js";
+import { fieldsHash } from "../../src/reconcile/project.js";
 import {
   connectionsToTick,
   PULL_EVERY_MINUTES,
@@ -305,6 +306,31 @@ export function runPushTickContract(makePort: () => Promise<StoragePort>): void 
       await setCancelled(t.inner, await t.access(dinner), { cancelled: false, now: at(4000) });
       expect((await t.tick()).decisions).toEqual([{ eventId: dinner, reason: "pushed" }]);
       expect(await t.google().fake.findByMetadata(dinner)).not.toBeNull();
+    });
+
+    it("a copy whose repeat ended without UTC is written once more, then a tick writes nothing", async () => {
+      const t = await setUp(makePort, "until-utc");
+      const series = { ...DINNER, rrule: "FREQ=WEEKLY;UNTIL=21020131T235959" };
+      const weekly = await t.event(series);
+      await t.tick();
+      const rrule = "FREQ=WEEKLY;UNTIL=21020131T225959Z";
+      const copy = await t.copyId(weekly);
+      expect(t.google().fake.holds(copy)?.fields.rrule).toBe(rrule);
+      // As a version before this one left it: the hash of the fields it sent, UNTIL as we keep it.
+      const held = t.google().fake.holds(copy)?.fields;
+      if (held === undefined) throw new Error("no copy");
+      const before = await fieldsHash({ ...held, rrule: series.rrule });
+      await t.inner.batch([
+        stmt(
+          "UPDATE projection SET last_pushed_hash = ? WHERE provider_event_id = ?",
+          before,
+          copy,
+        ),
+      ]);
+      expect((await t.tick()).decisions).toEqual([{ eventId: weekly, reason: "pushed" }]);
+      const [writes, calls] = [t.port.writes, t.google().calls];
+      expect((await t.tick()).decisions).toEqual([]);
+      expect([t.port.writes, t.google().calls]).toEqual([writes, calls]);
     });
 
     it("an event kept out of your calendar loses its copy; put back, it is pushed again (G3)", async () => {
