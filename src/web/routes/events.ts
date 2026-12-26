@@ -275,6 +275,10 @@ export function nameOnDay(access: EventAccess): string {
   return `${titleAt(access)} ${statusText(access)}`.trim();
 }
 
+/** Cancelled, declined or withdrawn: still in the lists, saying so, but nothing is on then. */
+export const isOff = ({ event }: EventAccess): boolean =>
+  event.status === "cancelled" || event.status === "declined" || event.status === "withdrawn";
+
 /** One of your scheduled events in the days, by name, as a busy time (rc62). */
 export interface NamedBusy {
   readonly name: string;
