@@ -202,6 +202,7 @@ it("erased-list prints the list, and erase-again takes only a whole one", async 
     taken_at: "2026-11-02T10:00:00.000Z",
     erased: [{ kind: "event", id: "e-1", erased_at: "2026-11-01T10:00:00.000Z" }],
     waiting: [],
+    opted_out: [],
   });
   await storage.batch([{ sql: "DELETE FROM erasure_ledger", params: [] }]);
   for (const bad of ["", "{}", list.said.slice(0, -10)]) {
