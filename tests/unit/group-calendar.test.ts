@@ -72,7 +72,7 @@ it("lists by default; the icons beside the events' heading link to each view, wr
   expect(text).toContain(
     `<a href="${at}?view=calendar" data-show="calendar" aria-current="false">`,
   );
-  expect(text).toContain('<div data-view="list"><ul><li>');
+  expect(text).toContain('<div data-view="list"><div class="next">');
   expect(text).toContain('<div data-view="calendar" hidden><div class="calbox"><div class="cal">');
 
   const calendar = await page(b, `${at}?view=calendar`);
@@ -127,7 +127,9 @@ it("shows another month and a day picked in it; a junk month or day is this week
   expect(junk).toContain("<strong>November – December 2026</strong>");
   expect(junk).toContain('data-pick="2026-11-21" aria-current="true"');
   // A view that isn't one is the list.
-  expect(await page(b, `${at}?view=nonsense`)).toContain('<div data-view="list"><ul>');
+  expect(await page(b, `${at}?view=nonsense`)).toContain(
+    '<div data-view="list"><div class="next">',
+  );
 });
 
 it("shows a member only what their list does: not an event they aren't on, nor a Busy one's title", async () => {
@@ -169,7 +171,7 @@ it("has no year (rc76): a link that asks for one shows the list", async () => {
   const { b, at, make } = await table("bob@example.org", "FULL");
   await make("Dinner", "2026-11-21T19:00", "2026-11-21T21:00");
   const text = await page(b, `${at}?view=year`);
-  expect(text).toContain('<div data-view="list"><ul><li>');
+  expect(text).toContain('<div data-view="list"><div class="next">');
   expect(text).not.toContain('data-show="year"');
   expect(text).not.toContain('class="year"');
 });

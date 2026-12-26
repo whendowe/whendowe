@@ -1062,20 +1062,34 @@ await app.request(
 );
 const samsInvite = must(/\/invite\?t=(\S+)/.exec(sent.at(-1)?.text ?? "")?.[1], "Sam's invite");
 await app.request("/invite", asPost({ t: decodeURIComponent(samsInvite) }, samsPhone));
-const climbing = await app.request(
-  `${mondays}/events`,
-  asPost(
-    {
-      csrf: await csrfOf(noorsPhone),
-      title: "Climbing at the hall",
-      start: "2026-11-02T18:00",
-      end: "2026-11-02T20:00",
-      tzid: "Europe/Prague",
-    },
-    noorsPhone,
-  ),
-);
-if (climbing.status !== 303) throw new Error(`the climbers' event answered ${climbing.status}`);
+// rc78: two gone, one going on every week since September, and three to come, one next year.
+const noorsCsrf = await csrfOf(noorsPhone);
+const climbs: Record<string, string>[] = [
+  { title: "First climb", start: "2026-08-31T18:00", end: "2026-08-31T20:00" },
+  {
+    title: "Monday climbing",
+    location: "The hall by the river",
+    start: "2026-09-07T18:00",
+    end: "2026-09-07T20:00",
+    repeat: "FREQ=WEEKLY",
+  },
+  { title: "Bouldering", start: "2026-10-10T10:00", end: "2026-10-10T13:00" },
+  { title: "Rope course", start: "2026-11-01T10:00", end: "2026-11-01T16:00" },
+  {
+    title: "Weekend in the rocks",
+    start: "2026-12-05T00:00",
+    end: "2026-12-06T00:00",
+    allDay: "on",
+  },
+  { title: "New Year climb", start: "2027-01-09T10:00", end: "2027-01-09T13:00" },
+];
+for (const more of climbs) {
+  const res = await app.request(
+    `${mondays}/events`,
+    asPost({ csrf: noorsCsrf, tzid: "Europe/Prague", ...more }, noorsPhone),
+  );
+  if (res.status !== 303) throw new Error(`the climbers' event answered ${res.status}`);
+}
 for (const [name, path, phone] of [
   ["group-page", mondays, noorsPhone],
   ["group-settings", `${mondays}/settings`, noorsPhone],
