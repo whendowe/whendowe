@@ -65,6 +65,26 @@ test.describe("event form", () => {
     expect(errors).toEqual([]);
   });
 
+  test("from What's on: saved there alone, or in my calendar with the rest of the form", async ({
+    page,
+  }) => {
+    const errors = await open(page, "event-new-on");
+    const here = page.getByRole("radio", { name: "Just in What's on" });
+    await expect(here).toBeChecked();
+    // What it can't have is out of the way, and the days still are the picker's.
+    await expect(page.getByLabel("Repeats")).toBeHidden();
+    await expect(page.getByRole("group", { name: "People" })).toBeHidden();
+    await expect(picker(page)).toBeVisible();
+    await shot(page, "event-new-on.png");
+
+    await page.getByLabel("Title").fill("Night market");
+    await page.getByRole("radio", { name: "In my calendar" }).check();
+    await expect(page.getByLabel("Repeats")).toBeVisible();
+    await expect(page.getByRole("group", { name: "People" })).toBeVisible();
+    await expect(page.getByLabel("Title")).toHaveValue("Night market");
+    expect(errors).toEqual([]);
+  });
+
   test("an edit opens on the event's own day and length", async ({ page }) => {
     const errors = await open(page, "event-edit");
     await expect(page.locator(".wd-summary")).toContainText("Fri 30 Oct · 19:00–22:00");
@@ -239,6 +259,17 @@ test.describe("busy times while you pick (rc41)", () => {
 
 test.describe("without JavaScript (DESIGN rc15: every form works without it)", () => {
   test.use({ javaScriptEnabled: false });
+
+  test("where a new event goes is a plain choice, and hides what doesn't apply", async ({
+    page,
+  }) => {
+    await page.goto(new URL("./.pages/event-new-on.html", import.meta.url).href);
+    await expect(page.getByLabel("Repeats")).toBeHidden();
+    await page.getByRole("radio", { name: "In my calendar" }).check();
+    await expect(page.getByLabel("Repeats")).toBeVisible();
+    await page.getByRole("radio", { name: "Just in What's on" }).check();
+    await expect(page.getByLabel("Repeats")).toBeHidden();
+  });
 
   for (const name of ["event-new", "poll-new"]) {
     test(`${name}: the plain fields are there, complete`, async ({ page }) => {
