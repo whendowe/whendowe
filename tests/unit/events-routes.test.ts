@@ -223,10 +223,11 @@ it("BUSY sees only that the time is taken — on the page and in the group list"
   const grandma = await join(h, dm, group, "grandma@example.org", "view", "BUSY");
   const event = await createVia(h, dm, group);
   const [page, list] = [await text(h, event, grandma), await text(h, group, grandma)];
-  // The event's page keeps its zone; a list shows the day as every list does, with its year
-  // when it is another one.
+  // The event's page keeps its zone; the group's, where it is next, says its day large, with its
+  // year when it is another one.
   expect(page).toContain("Thu 20 Oct, 19:00");
-  expect(list).toContain("Thu 20 Oct 2101, 19:00");
+  expect(list).toContain('Next · Thursday <span class="n">20</span> October 2101</h2>');
+  expect(written(list)).toContain("<p>19:00–23:00</p>");
   // The event itself is named Busy: its page's heading, and its row in the list (rc69: every
   // group page now also offers "Busy" as a choice for your own calendar, so the word alone
   // says nothing).

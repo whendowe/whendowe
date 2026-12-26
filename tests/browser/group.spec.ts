@@ -20,7 +20,13 @@ test.use({ javaScriptEnabled: false });
 
 test("the organizer's page: its events, its people, inviting, then Settings", async ({ page }) => {
   await open(page, "group-page");
-  expect(await headings(page, 2)).toEqual(["Events with these people", "People", "Invite people"]);
+  expect(await headings(page, 2)).toEqual([
+    "Events with these people",
+    "Next · Monday 26 October",
+    "Also coming up",
+    "People",
+    "Invite people",
+  ]);
   await expect(page.getByRole("link", { name: "Settings" })).toHaveAttribute(
     "href",
     /^\/groups\/[^/]+\/settings$/,
@@ -31,8 +37,29 @@ test("the organizer's page: its events, its people, inviting, then Settings", as
 
 test("a member's page: the same, with nobody to invite", async ({ page }) => {
   await open(page, "group-page-member");
-  expect(await headings(page, 2)).toEqual(["Events with these people", "People"]);
+  expect(await headings(page, 2)).toEqual([
+    "Events with these people",
+    "Next · Monday 26 October",
+    "Also coming up",
+    "People",
+  ]);
   await expect(page.getByRole("link", { name: "Settings" })).toBeVisible();
+});
+
+test("what is next is said first, a series by its next date; the past is folded", async ({
+  page,
+}) => {
+  await open(page, "group-page-member");
+  const next = page.locator(".next");
+  await expect(next).toContainText("Monday climbing");
+  await expect(next).toContainText("The hall by the river");
+  await expect(next).toContainText("Are you coming?");
+  await expect(next.getByRole("link", { name: "Answer" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "New Year climb" })).toBeVisible();
+  const past = page.getByRole("link", { name: "First climb" });
+  await expect(past).toBeHidden();
+  await page.getByText("Past (2)").click();
+  await expect(past).toBeVisible();
 });
 
 test("its settings: yours, then the group's; a section's address scrolls to it", async ({
