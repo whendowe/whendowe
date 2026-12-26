@@ -123,6 +123,7 @@ import {
   type CopiedLinks,
   cappedText,
   copiedLink,
+  enterButton,
   type Html,
   html,
   madeLinksNote,
@@ -1576,7 +1577,7 @@ function editor(
   const action = e === null ? `${draftPath(t.id)}/events` : `${draftPath(t.id)}/events/${e.sid}`;
   const clash = e !== null && v.agreed.some((a) => overlaps(a, e));
   const ev = e === null ? tone("person", 0) : colour(v, e);
-  return html`<form method="post" action="${action}" class="ed" id="editor" style="--ev:${ev}" data-sid="${e?.sid ?? ""}">${csrf}
+  return html`<form method="post" action="${action}" class="ed" id="editor" style="--ev:${ev}" data-sid="${e?.sid ?? ""}">${csrf}${enterButton()}
 <div class="spread"><h3>${e === null ? "A new event" : "Change this event"}</h3><a class="x" href="${draftPath(t.id)}" aria-label="Close">×</a></div>
 <div class="eh"><span class="dot"></span><input name="title" value="${e?.title ?? ""}" placeholder="What is it? e.g. Session 15" aria-label="What is it" maxlength="200" required /></div>
 <div class="kind" role="radiogroup" aria-label="Kind"><label><input type="radio" name="kind" value="time"${allDay ? "" : html` checked`} /> A time on a day</label><label><input type="radio" name="kind" value="days"${allDay ? html` checked` : ""} /> Whole days</label></div>
