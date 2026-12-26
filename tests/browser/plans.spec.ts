@@ -137,6 +137,33 @@ test("the shared link, on a phone with no account: a name and the votes, one for
   expect(errors).toEqual([]);
 });
 
+test("every date of an option, with its time and place, is above its buttons (rc78)", async ({
+  page,
+}) => {
+  const errors = await open(page, "share-dates");
+  const list = page.locator("[data-view=list]");
+  const course = list.locator("ul.stack > li").first();
+  await expect(course.locator(".letter")).toHaveText("A");
+  const dates = course.locator(".dates > li").filter({ visible: true });
+  await expect(dates).toHaveCount(6);
+  await expect(dates.first()).toHaveText("Thu 19 Nov, 19:00–20:30 · Welcome evening");
+  await expect(dates.last()).toHaveText("Thu 7 Jan 2027, 19:00–20:30");
+  await expect(course.getByText("📍 Dance hall, Long Street 4")).toBeVisible();
+  await expect(list).toHaveScreenshot("share-dates.png");
+  // The rest are a tap away, under a line at least 44 px tall that says which days they are.
+  const more = course.locator("summary");
+  await expect(more).toHaveText("2 more, Thu 14 Jan 2027 – Thu 21 Jan 2027");
+  const box = z.object({ y: z.number(), height: z.number() });
+  expect(box.parse(await more.boundingBox()).height).toBeGreaterThanOrEqual(44);
+  await more.click();
+  await expect(dates).toHaveCount(8);
+  await expect(dates.last()).toHaveText("Thu 21 Jan 2027, 19:00–20:30 · Practice with a band");
+  const last = box.parse(await dates.last().boundingBox());
+  const buttons = box.parse(await course.getByRole("group").boundingBox());
+  expect(last.y + last.height).toBeLessThanOrEqual(buttons.y);
+  expect(errors).toEqual([]);
+});
+
 test("one time on the shared page: each answer is a button; Enter in the name picks none", async ({
   page,
 }) => {
