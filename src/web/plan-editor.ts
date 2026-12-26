@@ -316,7 +316,7 @@ export const PLAN_STYLE = html`<style>
   .pl.ask .or { text-align: center; }
   .pl.ask .row.wrap { flex-wrap: wrap; align-items: end; gap: 8px; }
   .pl.ask .days { display: grid; gap: 4px; }
-  .pl.ask .days .nav { justify-content: space-between; align-items: center; }
+  .pl.ask .days .nav { flex-wrap: nowrap; justify-content: space-between; align-items: center; text-align: center; }
   .pl.ask .days .nav button { min-width: 44px; min-height: 44px; }
   .pl.ask .wkrow { display: grid; grid-template-columns: 1.4rem repeat(7, minmax(0, 1fr)); gap: 4px; }
   .pl.ask .wkrow.head span, .pl.ask .wk { font-size: .7rem; color: var(--muted); text-align: center; align-self: center; }
@@ -332,7 +332,7 @@ export const PLAN_STYLE = html`<style>
   .pl.ask .spread { justify-content: space-between; align-items: center; }
   .pl.ask .viewswitch button { min-height: 40px; padding: 0 14px; }
   .pl.ask .hours { display: grid; gap: 3px; }
-  .pl.ask .hours .nav { justify-content: space-between; align-items: center; }
+  .pl.ask .hours .nav { flex-wrap: nowrap; justify-content: space-between; align-items: center; text-align: center; }
   .pl.ask .hours .nav button { min-width: 44px; min-height: 44px; }
   .pl.ask .hrow { display: grid; grid-template-columns: 2.6rem repeat(4, minmax(0, 1fr)); gap: 3px; }
   .pl.ask .hrow.head span { font-size: .75rem; text-align: center; color: var(--muted); }
