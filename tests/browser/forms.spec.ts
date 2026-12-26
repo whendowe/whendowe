@@ -51,6 +51,22 @@ test.describe("event form", () => {
     expect(errors).toEqual([]);
   });
 
+  test("Enter in the title is Create, never the people's Add, and Tab stops at neither", async ({
+    page,
+  }) => {
+    await open(page, "event-new");
+    // A string, run in the page: this file is typed without the DOM.
+    await page.evaluate(`document.addEventListener("submit", function (e) {
+      e.preventDefault();
+      window.pressed = e.submitter.name;
+    })`);
+    await page.getByLabel("Title").fill("Dentist");
+    await page.getByLabel("Title").press("Enter");
+    expect(await page.evaluate("window.pressed")).toBe("enter");
+    await expect(page.locator("[name=enter]")).toHaveAttribute("tabindex", "-1");
+    await expect(page.locator("[name=enter]").and(page.getByRole("button"))).toHaveCount(0);
+  });
+
   test("several days across the month boundary", async ({ page }) => {
     const errors = await open(page, "event-new");
     await picker(page).getByLabel("Length").selectOption("days");
