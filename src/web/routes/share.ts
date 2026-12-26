@@ -210,7 +210,9 @@ async function sharePage(
     held?.token === undefined ? "" : html`<input type="hidden" name="c" value="${held.token}" />`;
   const access = accessOf(who);
   const s = await shown(deps.storage, q);
-  const voter = { members: s.members, personId: access?.personId ?? "", tzid: q.thread.tzid };
+  const { tzid } = q.thread;
+  const today = todayIn(deps.now(), tzid);
+  const voter = { members: s.members, personId: access?.personId ?? "", tzid, today };
   const mine = access?.members.find((m) => m.personId === access.personId);
   const lead =
     who.kind === "account"
@@ -265,7 +267,7 @@ async function sharePage(
     took,
     {
       asked,
-      today: todayIn(deps.now(), q.thread.tzid),
+      today,
       href: (to) => viewHref(token, held?.token ?? null, to),
     },
   )}
