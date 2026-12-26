@@ -57,10 +57,10 @@ it("home names the zone once, and an event of another zone in its row and on its
   const page = await text(b, "/");
   expect(b.writes).toBe(before);
   expect(page.split(MIXED)).toHaveLength(2);
-  // In the list, and under its day in the calendar.
+  // In the list, and under its day in the calendar, with the group it is from.
   expect(
     page.split(
-      `<li><span class="when">${NEW_YORK}</span><a href="/events/${meeting.id}">Board</a></li>`,
+      `<li><span class="when">${NEW_YORK}</span><a href="/events/${meeting.id}">Board</a> <span class="muted">· Table</span></li>`,
     ),
   ).toHaveLength(3);
   // On the day itself, for the eye and in what it is called.
