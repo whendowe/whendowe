@@ -7,6 +7,7 @@ import { META_CONTENT_SECURITY_POLICY } from "./csp.js";
 import { escapeHtml } from "./escape.js";
 import { APPLE_TOUCH_ICON, FACE_SVG } from "./icons/icons.js";
 import { iconUrl, MANIFEST_PATH, PAPER } from "./offline.js";
+import { keepAssets } from "./problem-keep.js";
 import { SPACE_GROTESK_URL } from "./routes/fonts.js";
 
 // The page shell, and a template tag that makes escaping the DEFAULT (§13).
@@ -75,6 +76,8 @@ export interface Viewer extends Avatar {
   readonly here: string;
   /** This page's pattern, "/event/:id", never its address: what a report from it says (rc77). */
   readonly pattern?: string;
+  /** "/events/<id>", on a page of an event, question or group: a report may add it (rc77 B4). */
+  readonly about?: string | null;
   /** When the active account will be deleted, if its deletion was asked for (§10 rc22). */
   readonly deletesAt: string | null;
   /** Google stopped accepting the active account's calendar connection (rc40); see SignedIn. */
@@ -252,7 +255,7 @@ function accountHeader(v: Viewer): Html {
           ? html`<a href="${ADD_ACCOUNT_PATH}">Add another account</a>`
           : html`<p class="muted">Four accounts are signed in here, the most one browser holds.</p>`
       }
-      <a href="${PROBLEM_PATH}${v.pattern === undefined ? "" : `?from=${encodeURIComponent(v.pattern)}`}">Report a problem</a>
+      <a href="${PROBLEM_PATH}${v.pattern === undefined ? "" : `?from=${encodeURIComponent(v.pattern)}`}${v.about == null ? "" : `&about=${encodeURIComponent(v.about)}`}">Report a problem</a>
       <form method="post" action="${SIGN_OUT_PATH}">${csrf}<button type="submit">Sign out of ${v.email}</button></form>
       ${
         several
@@ -261,7 +264,7 @@ function accountHeader(v: Viewer): Html {
       }
     </div>
   </details>
-</header>`;
+${keepAssets()}</header>`;
 }
 
 /**

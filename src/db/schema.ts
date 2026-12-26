@@ -1539,11 +1539,31 @@ export const problemReport = sqliteTable(
     code: text("code"),
     words: text("words").notNull(),
     facts: text("facts").notNull(),
+    // B4: what the reporter ticked to add (people/problem-added.ts), as JSON; null: nothing.
+    added: text("added"),
     createdAt: text("created_at").notNull(),
     expiresAt: text("expires_at").notNull(),
   },
   (t) => [
     index("problem_report_expires_ix").on(t.expiresAt),
     index("problem_report_person_ix").on(t.personId, t.createdAt),
+  ],
+);
+
+// rc77 B4: a report's pictures, at most three, their metadata already removed as an account's is
+// (people/picture-file.ts). They go with the report.
+export const problemPicture = sqliteTable(
+  "problem_picture",
+  {
+    id: text("id").primaryKey(),
+    reportId: text("report_id")
+      .notNull()
+      .references(() => problemReport.id, { onDelete: "cascade" }),
+    type: text("type").notNull(),
+    data: blob("data", { mode: "buffer" }).notNull(),
+  },
+  (t) => [
+    index("problem_picture_report_ix").on(t.reportId),
+    check("problem_picture_type_chk", sql`${t.type} IN ('image/jpeg', 'image/png', 'image/webp')`),
   ],
 );

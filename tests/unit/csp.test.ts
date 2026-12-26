@@ -12,6 +12,7 @@ import { REGISTER_WORKER, SHARE_BUTTONS, ZONE_GUESS } from "../../src/web/layout
 import { pickerAssets } from "../../src/web/picker.js";
 import { pictureShrinkAssets } from "../../src/web/picture-shrink.js";
 import { busyAssets, planAssets } from "../../src/web/plan-editor.js";
+import { addMoreAssets, keepAssets } from "../../src/web/problem-keep.js";
 import { answerViewAssets } from "../../src/web/routes/respond.js";
 import { whatsOnBusyAssets } from "../../src/web/whats-on-busy.js";
 import { clockAssets } from "../../src/web/whose-clock.js";
@@ -34,6 +35,8 @@ const SHIPPED = [
   heldReloadAssets().value,
   askCountAssets().value,
   clockAssets().value,
+  keepAssets().value,
+  addMoreAssets().value,
 ];
 
 function bodyOf(assets: string): string {
