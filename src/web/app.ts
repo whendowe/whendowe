@@ -18,7 +18,12 @@ import { keepCopy, registerAppShellRoutes } from "./routes/app-shell.js";
 import { registerAskRoutes } from "./routes/ask.js";
 import { type AuthDeps, registerAuthRoutes, SIGN_IN_PATH } from "./routes/auth.js";
 import { registerDirectoryRoutes } from "./routes/directory.js";
-import { EVENTS_PATH, googleNoticeRunner, registerEventRoutes } from "./routes/events.js";
+import {
+  EVENTS_PATH,
+  googleNoticeRunner,
+  NEW_IN_WHATS_ON,
+  registerEventRoutes,
+} from "./routes/events.js";
 import { registerFeedRoutes } from "./routes/feeds.js";
 import { FOLLOWING_PATH, registerFollowingRoutes } from "./routes/following.js";
 import { registerFontRoutes } from "./routes/fonts.js";
@@ -189,7 +194,7 @@ export function createApp(options: AppOptions = {}): Hono<AppEnv> {
 <p>Agree on a date with the people you do things with, without anyone installing anything.</p>
 ${account}`
           : html`${await nameNudge(auth, signedIn.personId)}${await homeList(auth, signedIn, view)}
-<p class="muted"><a href="${EVENTS_PATH}/new">New event</a></p>
+<p class="muted"><a href="${view.show === "on" ? NEW_IN_WHATS_ON : `${EVENTS_PATH}/new`}">New event</a></p>
 <p><a href="${GROUPS_PATH}">Your groups</a> · <a href="${FOLLOWING_PATH}">Calendars you follow</a></p>`,
       ),
     );
