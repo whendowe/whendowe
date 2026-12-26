@@ -5,7 +5,7 @@ import { SIGNED_IN, setAttendance } from "../../src/events/response.js";
 import { createGroup, findGroupForMember } from "../../src/people/group.js";
 import { findOrCreatePerson } from "../../src/people/person.js";
 import { backTo, dayCalled } from "../../src/web/views.js";
-import { addAccount, type Browser, browser } from "../property/one-browser.js";
+import { addAccount, type Browser, browser, nameActive } from "../property/one-browser.js";
 
 // What the calendars say of an event (DESIGN §10 rc72, rc75), and the way back to their day.
 
@@ -133,4 +133,65 @@ it("your Maybe is said on its row, in the list and on its day; Going needs no wo
   const row = `${link} <span class="muted">· you: maybe</span></li>`;
   expect((await say("maybe")).split(row)).toHaveLength(3);
   expect((await say("going")).split(`${link}</li>`)).toHaveLength(3);
+});
+
+it("someone else's event says whose it is, a group's which group, to who may know", async () => {
+  const ann = await browser({ now: () => NOW });
+  const bea = ann.another();
+  const cid = ann.another();
+  for (const [b, name] of [
+    [ann, "ann"],
+    [bea, "bea"],
+    [cid, "cid"],
+  ] as const) {
+    await addAccount(b, `${name}@example.org`);
+    await nameActive(b, `${name}@example.org`);
+  }
+  const [annId, beaId, cidId] = [
+    await idOf(ann, "ann@example.org"),
+    await idOf(ann, "bea@example.org"),
+    await idOf(ann, "cid@example.org"),
+  ];
+  const { id } = await createGroup(ann.storage, { name: "Table", creatorId: annId, now: NOW });
+  const people = [
+    { personId: beaId, editTier: "view", visibility: "FULL" },
+    { personId: cidId, editTier: "view", visibility: "BUSY" },
+  ] as const;
+  const make = async (title: string, day: string, group: string | null) =>
+    (
+      await createEvent(ann.storage, {
+        creatorId: annId,
+        group: group === null ? null : await findGroupForMember(ann.storage, group, annId),
+        fields: fields(title, `${day}T19:00`, `${day}T21:00`),
+        people,
+        peopleShown: "editors",
+        now: NOW,
+      })
+    ).id;
+  const party = await make("Party", "2026-11-25", null);
+  const game = await make("Game", "2026-11-26", id);
+  const gone = await make("Gone", "2026-11-10", null);
+  const said = (event: string, title: string, whose: string) =>
+    `<a href="/events/${event}">${title}</a> <span class="muted">· ${whose}</span></li>`;
+
+  // Hers: only which group.
+  const hers = await page(ann, "/?view=calendar");
+  expect(hers).toContain(`<a href="/events/${party}">Party</a></li>`);
+  expect(hers.split(said(game, "Game", "Table"))).toHaveLength(3);
+
+  // Bea sees who organizes it, though the guest list isn't hers to see; and isn't in the group.
+  const reads = bea.writes;
+  const beas = await page(bea, "/?view=calendar");
+  expect(bea.writes).toBe(reads);
+  expect(beas.split(said(party, "Party", "ann"))).toHaveLength(3);
+  expect(beas.split(said(game, "Game", "ann"))).toHaveLength(3);
+  expect(beas).not.toContain("Table");
+  expect(beas).toMatch(
+    new RegExp(`<a href="/events/${gone}">Gone</a> <span class="muted">· [^<]*</span> <span class="muted">· ann</span></li>`),
+  );
+
+  // Cid sees only that the time is taken: nobody is named.
+  const cids = await page(cid, "/?view=calendar");
+  expect(cids).toContain(`<a href="/events/${party}">Busy</a></li>`);
+  expect(cids).not.toContain("· ann");
 });
