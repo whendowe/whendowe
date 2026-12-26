@@ -73,7 +73,7 @@ import {
 import { saveAppearance } from "./account.js";
 import { ASK_PATH } from "./ask.js";
 import { SIGN_IN_PATH } from "./auth.js";
-import { eventSummary, nameOnDay, verifyRefusal } from "./events.js";
+import { eventSummary, isOff, nameOnDay, verifyRefusal } from "./events.js";
 import { type GroupSection, groupSettingsPage, groupSettingsPath } from "./group-settings.js";
 import { askedOf, calendarDays, STYLE as HOME_STYLE, type HomeShows, homeShowsOf } from "./home.js";
 import { PICTURES_FULL, receivedPicture, UPLOAD_BODY_LIMIT } from "./picture.js";
@@ -239,7 +239,12 @@ function eventsSection(
       })),
       now,
       {
-        mark: ({ access }) => ({ kind: "dot", colour: null, name: nameOnDay(access) }),
+        mark: ({ access }) => ({
+          kind: "dot",
+          colour: null,
+          dim: isOff(access),
+          name: nameOnDay(access),
+        }),
         // The list's row, a series dated by the occurrence on that day rather than by its first.
         draw: ({ access, when: { startLocal, endLocal } }) =>
           html`<li>${eventSummary({ ...access, event: { ...access.event, startLocal, endLocal } })}</li>`,
