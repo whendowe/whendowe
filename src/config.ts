@@ -128,6 +128,65 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
   return configSchema.parse(env);
 }
 
+/** Whether an address only means this machine: nobody else can open a link that starts with it. */
+function onlyHere(url: URL): boolean {
+  const { hostname } = url;
+  return (
+    hostname === "localhost" ||
+    hostname.endsWith(".localhost") ||
+    /^127\./.test(hostname) ||
+    hostname === "0.0.0.0" ||
+    hostname === "[::1]"
+  );
+}
+
+const WRONG_ADDRESS =
+  "PUBLIC_BASE_URL is not this instance's https address, and every link it hands out starts with it. Set it to the https address people open.";
+
+/**
+ * Refuse settings that are fine on one's own machine and unsafe on a real address; each
+ * deployment calls it once, before it opens anything. Only what the settings themselves prove
+ * is refused: an http address may be a home network, and no mail provider is a way to run
+ * (rc60). The message names settings and never a value.
+ */
+export function refuseUnsafe<
+  C extends Pick<Config, "PUBLIC_BASE_URL" | "MAIL_PROVIDER" | "GOOGLE_REDIRECT_URI">,
+>(c: C): C {
+  const real = (address: string) => {
+    const url = new URL(address);
+    return url.protocol === "https:" && !onlyHere(url);
+  };
+  const problems: string[] = [];
+  if (c.MAIL_PROVIDER === "console" && real(c.PUBLIC_BASE_URL))
+    problems.push(
+      "MAIL_PROVIDER prints sign-in links into the log, which is only for development. Set it to cloudflare to send email, or to disabled to copy each link yourself.",
+    );
+  // Google sends people back to this instance, so that address is one it is served at. With
+  // another scheme in PUBLIC_BASE_URL, the sign-in cookie would go without Secure there too.
+  if (
+    c.GOOGLE_REDIRECT_URI !== undefined &&
+    real(c.GOOGLE_REDIRECT_URI) &&
+    !real(c.PUBLIC_BASE_URL)
+  )
+    problems.push(`${WRONG_ADDRESS} GOOGLE_REDIRECT_URI already has one.`);
+  if (problems.length > 0)
+    throw new Error(`Not starting, these settings are unsafe here:\n- ${problems.join("\n- ")}`);
+  return c;
+}
+
+/**
+ * Refuse to answer at a real https name while links still start with this machine's own
+ * address. For Workers, where a request's address is the one it was routed by; on Node it is
+ * the Host header, which anyone can write, so there it proves nothing.
+ */
+export function refuseLocalLinks(c: Pick<Config, "PUBLIC_BASE_URL">, servedAt: string): void {
+  if (!onlyHere(new URL(c.PUBLIC_BASE_URL))) return;
+  const at = new URL(servedAt);
+  // An address in numbers is a developer's own network: a Worker is always reached by name.
+  const numbers = /^[\d.]+$|^\[/.test(at.hostname);
+  if (at.protocol === "https:" && !onlyHere(at) && !numbers) throw new Error(WRONG_ADDRESS);
+}
+
 /** The Google OAuth credentials, proven present. */
 export type GoogleOAuthConfig = z.infer<typeof googleOAuthSchema>;
 

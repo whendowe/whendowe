@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { expect, it } from "vitest";
-import { loadConfig, requireGoogleOAuth } from "../../src/config.js";
+import {
+  loadConfig,
+  refuseLocalLinks,
+  refuseUnsafe,
+  requireGoogleOAuth,
+} from "../../src/config.js";
 
 // Base64 of 32 zero bytes: the shape TOKEN_ENCRYPTION_KEY demands. Obviously not
 // a real key — if this fixture were the wrong length the "accepts" test below fails.
@@ -106,4 +111,65 @@ it("takes an email address or an http(s) link as the instance's contact (rc71), 
   expect(loadConfig({}).INSTANCE_CONTACT).toBeUndefined();
   for (const bad of ["javascript:alert(1)", "someone", "example.org/contact"])
     expect(() => loadConfig({ INSTANCE_CONTACT: bad }), bad).toThrow();
+});
+
+// --- settings that are unsafe on a real address ---
+
+const refused = (env: Record<string, string>) => {
+  try {
+    refuseUnsafe(loadConfig(env));
+    return null;
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+};
+const REAL = "https://dates.example.org";
+
+it("refuses to print sign-in links into the log of an instance at an https address", () => {
+  const message = refused({ PUBLIC_BASE_URL: REAL, MAIL_PROVIDER: "console" });
+  expect(message).toMatch(/MAIL_PROVIDER .* Set it to cloudflare .* or to disabled/);
+  expect(message).not.toContain("dates.example.org");
+});
+
+it("refuses links to somewhere else once Google sends people back to an https address", () => {
+  const google = { GOOGLE_REDIRECT_URI: `${REAL}/oauth/google/callback` };
+  const elsewhere: Record<string, string>[] = [
+    {},
+    { PUBLIC_BASE_URL: "http://127.0.0.1:8080" },
+    { PUBLIC_BASE_URL: "http://dates.example.org" },
+  ];
+  for (const base of elsewhere) {
+    const message = refused({ ...google, ...base });
+    expect(message).toMatch(/PUBLIC_BASE_URL .* Set it to the https address people open\./);
+    expect(message).not.toMatch(/dates\.example|127\.0|localhost/);
+  }
+  expect(refused({ ...google, PUBLIC_BASE_URL: REAL })).toBeNull();
+});
+
+it("starts with everything a developer, a home network or an instance without mail uses", () => {
+  const fine: Record<string, string>[] = [
+    {}, // npm run dev:node, dev:cf
+    { ...GOOGLE_ENV, MAIL_PROVIDER: "console", PUBLIC_BASE_URL: "http://localhost:8080" }, // .env.example
+    { MAIL_PROVIDER: "console", PUBLIC_BASE_URL: "https://localhost:8787" },
+    { MAIL_PROVIDER: "console", PUBLIC_BASE_URL: "http://192.168.1.20:8080" },
+    { MAIL_PROVIDER: "disabled", PUBLIC_BASE_URL: "http://10.0.2.2:8080", APP_TEST_BUILDS: "on" }, // the emulator job
+    { PUBLIC_BASE_URL: REAL }, // no mail provider (rc60)
+    { PUBLIC_BASE_URL: REAL, APP_TEST_BUILDS: "on" }, // where the app is tested
+    { PUBLIC_BASE_URL: REAL, MAIL_PROVIDER: "cloudflare" },
+  ];
+  for (const env of fine) expect(refused(env), JSON.stringify(Object.keys(env))).toBeNull();
+});
+
+it("a Worker reached at a real name refuses to hand out links to this machine", () => {
+  const at = (servedAt: string, env: Record<string, string> = {}) => {
+    refuseLocalLinks(loadConfig(env), servedAt);
+  };
+  expect(() => at(`${REAL}/healthz`)).toThrow(/PUBLIC_BASE_URL .* Set it to/);
+  expect(() => at(`${REAL}/healthz`)).not.toThrow(/dates\.example|localhost/);
+  expect(() => at(`${REAL}/`, { PUBLIC_BASE_URL: REAL })).not.toThrow();
+  // wrangler dev: here, over https too, and from a phone on the same network.
+  for (const here of ["http://localhost:8787/", "https://localhost:8787/", "http://[::1]:8787/"])
+    expect(() => at(here)).not.toThrow();
+  for (const near of ["http://192.168.1.20:8787/", "https://192.168.1.20:8787/"])
+    expect(() => at(near)).not.toThrow();
 });
