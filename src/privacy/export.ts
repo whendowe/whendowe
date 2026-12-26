@@ -425,6 +425,7 @@ export async function exportPerson(storage: StoragePort, personId: string, now: 
     problems_you_reported: (await listReports(storage, personId)).map((r) => ({
       you_wrote: r.words,
       sent_with_it: Object.fromEntries(factLines(r.facts)),
+      ...(r.facts.tab === undefined ? {} : { from_your_browser: r.facts.tab }),
       sent_at: r.createdAt,
       kept_until: r.expiresAt,
     })),

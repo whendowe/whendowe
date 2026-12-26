@@ -11,6 +11,7 @@ import {
   type Facts,
   findReport,
 } from "../../src/people/problem.js";
+import { recentReports, reportById } from "../../src/people/problem-list.js";
 import { hashToken } from "../../src/people/tokens.js";
 import { eraseAccount } from "../../src/privacy/erasure.js";
 import { exportPerson } from "../../src/privacy/export.js";
@@ -57,6 +58,29 @@ export function runProblemContract(makePort: () => Promise<StoragePort>): void {
       expect(rows).toHaveLength(1);
       expect(rows[0]).toMatchObject({ token_hash: await hashToken(token), code: "K7QM-2XRD" });
       expect(JSON.stringify(rows)).not.toContain(token);
+    });
+
+    it("is in the operators' list, the latest first, and opens by id until its days are up", async () => {
+      const port = await makePort();
+      const ann = await person(port, "listed");
+      // Later than any other test's, as they share a database.
+      const [first, second] = ["2028-01-04T10:00:00.000Z", "2028-01-05T10:00:00.000Z"];
+      await sent(port, ann, first);
+      await sent(port, ann, second);
+      const listed = await recentReports(port, second);
+      expect(listed).toEqual([
+        { id: listed[0]?.id, at: second, page: "/event/:id", code: "K7QM-2XRD" },
+        { id: listed[1]?.id, at: first, page: "/event/:id", code: "K7QM-2XRD" },
+      ]);
+      const older = listed[1]?.id ?? "";
+      expect(await reportById(port, older, second)).toMatchObject({
+        facts: FACTS,
+        createdAt: first,
+      });
+      expect(await reportById(port, "nobody", second)).toBeNull();
+      const end = "2028-02-03T10:00:00.000Z";
+      expect(await reportById(port, older, end)).toBeNull();
+      expect((await recentReports(port, end)).map((r) => r.at)).toEqual([second]);
     });
 
     it("is deleted by its reporter only", async () => {

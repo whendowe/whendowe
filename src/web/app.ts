@@ -45,6 +45,7 @@ import { ownerNotice, registerSetupRoutes } from "./routes/setup.js";
 import { registerShareRoutes, SHARE_PATH } from "./routes/share.js";
 import { registerWhatsOnRoutes } from "./routes/whats-on.js";
 import { type AppEnv, page, sessionMiddleware } from "./session.js";
+import { stepMarks } from "./steps.js";
 
 // The Hono app is shared verbatim by both deployments (DESIGN.md §6): workerd mounts
 // it in deploy/cloudflare/worker.ts, Node in deploy/node/server.ts. Pages render
@@ -147,6 +148,8 @@ export function createApp(options: AppOptions = {}): Hono<AppEnv> {
   app.notFound(missingPage);
   // First, so every response — errors and redirects included — carries them (§13 rc21).
   app.use(securityHeaders());
+  // rc77 B3: every page says which kind it is and how it was answered, for the steps in its tab.
+  app.use(stepMarks());
   // rc64: the self-hosted font, ahead of the session — a font request reads no cookie or storage.
   registerFontRoutes(app);
   // rc66: the manifest, the icons, the service worker and its offline page; no cookie either.

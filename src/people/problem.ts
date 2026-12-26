@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { TokenCipher } from "../crypto/tokens.js";
 import { type SqlStatement, type StoragePort, stmt } from "../db/port.js";
 import { uuidv7 } from "../ids.js";
+import { tabSchema, tabText } from "./problem-tab.js";
 import { hashToken, issueToken } from "./tokens.js";
 
 // A problem report (DESIGN §10 *Report a problem*, rc77 B2): what someone wrote, and the facts
@@ -40,6 +41,8 @@ export const factsSchema = z.strictObject({
       failure: z.strictObject({ kind: z.string().max(60), at: instant }).nullable(),
     })
     .nullable(),
+  /** rc77 B3: what the browser tab adds; absent when the pages' scripts weren't running. */
+  tab: tabSchema.optional(),
 });
 export type Facts = z.infer<typeof factsSchema>;
 
@@ -179,6 +182,8 @@ export function reportText(r: {
     "A problem with WhenDoWe",
     "",
     ...factLines(r.facts).map(([label, text]) => `${label}: ${text}`),
+    ...tabText(r.facts.tab),
+    "",
     ...(r.createdAt === undefined ? [] : [`Sent: ${minuteOf(r.createdAt)}`]),
     ...(r.expiresAt === undefined ? [] : [`Kept until: ${minuteOf(r.expiresAt)}`]),
     "",
@@ -270,7 +275,7 @@ export async function createReport(
   return rows.length > 0 ? token : null;
 }
 
-const reportRow = z
+export const reportRow = z
   .object({
     person_id: z.string().nullable(),
     words: z.string(),
