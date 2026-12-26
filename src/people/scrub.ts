@@ -29,10 +29,17 @@ function withoutQuery(word: string): string {
   return cut === -1 ? word : `${word.slice(0, at + cut)}?${REMOVED}`;
 }
 
-/** A run of base64, which has "/" in it as a path does: the path's own words before it stay. */
-function secretBase64(run: string): string {
-  if (/^[/]?([A-Za-z]{1,19}[/])*[A-Za-z]{0,19}$/.test(run)) return run;
-  return `${/^[/]?([a-z]{1,12}[/]){0,3}/.exec(run)?.[0] ?? ""}${REMOVED}`;
+/**
+ * A run of forty or more, "/" counted in, as base64 and a path have it. A path of words and ids
+ * stays; otherwise it ends at the first piece that is neither, so no end of a token is left over.
+ */
+function longRun(run: string): string {
+  const pieces = run.split("/");
+  const plain = /^([A-Za-z]{0,19}|[a-z-]+|[0-9]{1,12})$/;
+  if (pieces.every((p) => UUID.test(p) || plain.test(p)) && !run.slice(2).includes("//"))
+    return run;
+  const bad = pieces.findIndex((p) => !UUID.test(p) && !/^[a-z]{0,12}$/.test(p));
+  return [...pieces.slice(0, Math.max(0, bad)), REMOVED].join("/");
 }
 
 /** Text without anything that lets someone in. Doing it twice changes nothing more. */
@@ -43,7 +50,7 @@ export function scrub(text: string): string {
       .replace(/:\/\/[^ \t\n\r/]*@/g, "://")
       .replace(/[^ \t\n\r]+/g, withoutQuery)
       .replace(/[?&#;][A-Za-z0-9_.%-]+=[^ \t\n\r]*/g, `?${REMOVED}`)
-      .replace(/[A-Za-z0-9+/]{40,}={0,2}/g, secretBase64)
+      .replace(/[A-Za-z0-9+/_-]{40,}={0,2}/g, longRun)
       // An organizer's code (following/organizer.ts).
       .replace(/whendowe-[A-Za-z0-9]{4}-[A-Za-z0-9]{4}/gi, REMOVED)
       .replace(/[A-Za-z0-9_-]{20,}/g, secretRun)

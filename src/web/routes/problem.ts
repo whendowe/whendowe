@@ -279,7 +279,7 @@ ${SHARE_BUTTONS}`,
     const more =
       mine === null || (sections.length === 3 && pictures.length >= MAX_PICTURES)
         ? ""
-        : html`<details${again === null ? "" : html` open`}><summary>Add more to this report</summary>
+        : html`<details style="margin:0 0 16px"${again === null ? "" : html` open`}><summary>Add more to this report</summary>
 ${again === null ? "" : html`<p class="error" role="alert">${again.problem}</p>`}
 <form method="post" action="${here}/add" enctype="multipart/form-data"><input type="hidden" name="csrf" value="${mine.csrfToken}" />
 ${await moreFor(deps, mine.personId, again?.form ?? {}, { asks: true, has })}

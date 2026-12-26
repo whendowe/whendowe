@@ -39,16 +39,19 @@ export const keepAssets = (): Html => html`<script>
     var cut = at === -1 ? -1 : word.slice(at).search(/[?#]./);
     return cut === -1 ? word : word.slice(0, at + cut) + "?" + REMOVED;
   }
-  function base64(r) {
-    if (/^[/]?([A-Za-z]{1,19}[/])*[A-Za-z]{0,19}$/.test(r)) return r;
-    return /^[/]?([a-z]{1,12}[/]){0,3}/.exec(r)[0] + REMOVED;
+  function long(r) {
+    var pieces = r.split("/");
+    var plain = pieces.every(function (p) { return UUID.test(p) || /^([A-Za-z]{0,19}|[a-z-]+|[0-9]{1,12})$/.test(p); });
+    if (plain && r.slice(2).indexOf("//") === -1) return r;
+    var bad = pieces.findIndex(function (p) { return !UUID.test(p) && !/^[a-z]{0,12}$/.test(p); });
+    return pieces.slice(0, Math.max(0, bad)).concat(REMOVED).join("/");
   }
   function scrub(text) {
     return text
       .replace(SIGNED_IN_AS, "://")
       .replace(WORD, query)
       .replace(FIELD, "?" + REMOVED)
-      .replace(/[A-Za-z0-9+/]{40,}={0,2}/g, base64)
+      .replace(/[A-Za-z0-9+/_-]{40,}={0,2}/g, long)
       .replace(/whendowe-[A-Za-z0-9]{4}-[A-Za-z0-9]{4}/gi, REMOVED)
       .replace(/[A-Za-z0-9_-]{20,}/g, run);
   }
@@ -91,11 +94,15 @@ export const keepAssets = (): Html => html`<script>
       var style = getComputedStyle(node);
       if (style.display === "none" || style.visibility === "hidden") return;
       var block = style.display.indexOf("inline") !== 0;
+      // Two boxes side by side are two words, whether or not a space is written between them.
+      var beside = !block && style.display !== "inline";
       if (block) line();
+      if (beside && out !== "" && !/[ ]$/.test(out) && out.slice(-1) !== NL) out += " ";
       node.childNodes.forEach(function (child) {
         if (node.tagName !== "DETAILS" || node.open || child.tagName === "SUMMARY") walk(child);
       });
       if (block) line();
+      if (beside) out += " ";
     }
     walk(root);
     return out;
@@ -187,7 +194,6 @@ export const addMoreAssets = (): Html => html`<script>
   var TRIES = [[2000, 0.85], [2000, 0.6], [1400, 0.6], [900, 0.6]];
   var input = pictures.item.querySelector("input[type=file]");
   var shown = pictures.item.querySelector("[data-shown]");
-  var submit = input.form.querySelector("button[type=submit]");
   var turns = 0;
 
   function drawn(bitmap, n) {
@@ -225,6 +231,8 @@ export const addMoreAssets = (): Html => html`<script>
   }
   input.addEventListener("change", function () {
     var mine = ++turns;
+    // Found now: the form goes on after this script.
+    var submit = input.form.querySelector("button[type=submit]");
     shown.textContent = "";
     pictures.turn(input.files.length > 0);
     submit.disabled = true;

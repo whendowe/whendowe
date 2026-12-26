@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { expect, it } from "vitest";
+import { bytesToBase64Url } from "../../src/crypto/base64.js";
 import { createTokenCipher } from "../../src/crypto/tokens.js";
 import { addedSteps, addedText, MAX_ADDED } from "../../src/people/problem-added.js";
 import { cleanAddress, scrub } from "../../src/people/scrub.js";
@@ -10,6 +11,13 @@ import { keepAddress, keepScrub, keepSource } from "../property/keep-script.js";
 // code makes and a few of others' links that let someone in. Any text: scrub.property.test.ts.
 
 const { token } = await issueToken();
+/** Tokens with "-" and "_" early, late and nowhere: none leaves an end of itself behind. */
+const TOKENS = [
+  token,
+  bytesToBase64Url(new Uint8Array(32).fill(0xfb)),
+  bytesToBase64Url(Uint8Array.from({ length: 32 }, (_, i) => (i === 27 ? 0xfb : 0x41 + i))),
+  bytesToBase64Url(Uint8Array.from({ length: 32 }, (_, i) => 0x41 + i)),
+];
 const ID = "0193a5c0-1f2e-7abc-8def-0123456789ab";
 
 it("takes out every link and key the app gives anyone", async () => {
@@ -40,12 +48,24 @@ it("takes out every link and key the app gives anyone", async () => {
     ["https://ann:hunter2@cal.example/a.ics", "https://cal.example/a.ics"],
     [
       "https://calendar.example/ical/ann/private-0123456789abcdef0123456789abcdef/basic.ics",
-      "https://calendar.example/ical/ann/[removed]/basic.ics",
+      "https://calendar.example/ical/ann/[removed].ics",
     ],
   ] as const) {
     expect(scrub(said)).toBe(left);
     expect(keepScrub(said)).toBe(left);
   }
+});
+
+it("takes a token out whole, wherever its hyphens are", () => {
+  for (const t of TOKENS)
+    for (const [said, left] of [
+      [`https://whendowe.example/feed/${t}.ics`, "https://whendowe.example/feed/[removed].ics"],
+      [`${t} and ${t}`, "[removed] and [removed]"],
+      [`(/c/${t})`, "(/c/[removed])"],
+    ] as const) {
+      expect(scrub(said)).toBe(left);
+      expect(keepScrub(said)).toBe(left);
+    }
 });
 
 it("leaves what people write, and ids, which open nothing", () => {
@@ -55,6 +75,7 @@ it("leaves what people write, and ids, which open nothing", () => {
     "a very-long-hyphenated-kind-of-word",
     "ann@example.org, +420 123 456 789",
     `Id: ${ID}`,
+    `https://whendowe.example/events/${ID}/edit`,
     "https://en.example.org/wiki/Prague",
     "K7QM-2XRD",
     "",

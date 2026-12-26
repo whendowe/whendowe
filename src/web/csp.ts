@@ -24,8 +24,8 @@ export const SCRIPT_HASHES: readonly string[] = [
   "sha256-ahY4Ftwajdq+O+CUCUncJQB4cGlnWxc7wTTC42zvJPY=",
   "sha256-62tJ95J+ekz9thuAwuLvrqFDCqe+eYlvCsvvjsZ/x2w=",
   // problem-keep.ts
-  "sha256-QZrnHOP9iStzEpmHxXvqMmVYfF1dSRe0G4QBLepLojI=",
-  "sha256-vhd4A+UWLVWymYHDHSZUgLC/xe+pyrWxwvsA5WX1rSc=",
+  "sha256-f0YhwpBiBWSwvLU2kDo889Zh4hFZbGuW7pSYUovQMGQ=",
+  "sha256-cnLHwG/L8J9zVAG9wDcgDwdIS5v0+ZbHKq70WUjQbnE=",
 ];
 
 /**

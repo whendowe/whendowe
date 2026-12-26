@@ -264,7 +264,9 @@ describe("the event is only as its reporter may see it", () => {
     ]);
     const shown = preview(await formFor(busy.b, busy.path));
     expect(shown).toContain("Event: Busy");
-    expect(shown).not.toMatch(/Kestrel|Old Mill|folder|renamed|Guest|Taking part/);
+    // Its author is in the history at every tier, as on the page (rc13).
+    expect(shown).toMatch(/Guest \d{4} created it/);
+    expect(shown).not.toMatch(/Kestrel|Old Mill|folder|renamed|Taking part/);
     const details = await dinner("DETAILS");
     const some = preview(await formFor(details.b, details.path));
     expect(some).toContain(`Place: ${PLACE}`);
