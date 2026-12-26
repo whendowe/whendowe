@@ -65,6 +65,28 @@ test.describe("event form", () => {
     expect(errors).toEqual([]);
   });
 
+  test("any minute is a start: quarter hours are offered, never required", async ({ page }) => {
+    const errors = await open(page, "event-edit");
+    const sent: string[] = [];
+    await page.exposeFunction("sent", (start: string) => sent.push(start));
+    // The browser sends "submit" only once every field has passed its check.
+    await page.evaluate(`document.addEventListener("submit", (e) => {
+      e.preventDefault();
+      globalThis.sent(document.querySelector("input[name=start]").value);
+    })`);
+    const starts = picker(page).getByLabel("Starts");
+    await expect(starts).toHaveAttribute("step", "900");
+    await starts.fill("07:42");
+    await form(page).getByRole("button", { name: "Save" }).click();
+    await expect.poll(() => sent).toEqual(["2026-10-30T07:42"]);
+    await expect(starts).toHaveAttribute("step", "900");
+    // Enter in the title, with only that changed.
+    await page.locator("[name=title]").fill("Game night, early");
+    await page.locator("[name=title]").press("Enter");
+    await expect.poll(() => sent).toEqual(["2026-10-30T07:42", "2026-10-30T07:42"]);
+    expect(errors).toEqual([]);
+  });
+
   test("an edit opens on the event's own day and length", async ({ page }) => {
     const errors = await open(page, "event-edit");
     await expect(page.locator(".wd-summary")).toContainText("Fri 30 Oct · 19:00–22:00");
