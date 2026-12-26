@@ -819,6 +819,19 @@ const PICKER_SCRIPT = html`<script>
     render();
   }
 
+  /*
+   * A start offers quarter hours, but any minute is one: a step is also what the browser checks as
+   * a form is sent, just after the click, so there is none then (Enter in a field clicks too).
+   */
+  document.addEventListener("click", function (ev) {
+    var b = ev.target.closest("button, input");
+    if (!b || b.type !== "submit" || !b.form) return;
+    var times = b.form.querySelectorAll(".wd-picker input[type=time]");
+    function step(s) { times.forEach(function (t) { t.step = s; }); }
+    step("any");
+    setTimeout(function () { step("900"); }, 0);
+  });
+
   var forms = document.querySelectorAll("form[data-picker=event]");
   for (var i = 0; i < forms.length; i++) enhanceEvent(forms[i]);
   var polls = document.querySelectorAll("form[data-picker=poll]");
