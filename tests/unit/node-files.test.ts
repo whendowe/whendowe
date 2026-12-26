@@ -173,3 +173,51 @@ it("the image runs as an unprivileged user that owns its two volumes", async () 
   ).toBe(true);
   expect(lines).toContain("ENV DATABASE_URL=file:/data/whendowe.db KEY_FILE=/keys/token-key");
 });
+
+it("erased-list prints the list, and erase-again takes only a whole one", async () => {
+  const client = createClient({ url: ":memory:" });
+  for (const sql of await loadMigrationSql()) await client.executeMultiple(sql);
+  const storage = sqliteStoragePort(client);
+  await storage.batch([
+    {
+      sql: "INSERT INTO erasure_ledger (kind, id, erased_at) VALUES ('event', 'e-1', ?)",
+      params: ["2026-11-01T10:00:00.000Z"],
+    },
+  ]);
+  const run = async (command: string, piped = "") => {
+    const said: string[] = [];
+    const code = await runCli([command], {
+      storage,
+      config: loadConfig({}),
+      now: () => "2026-11-02T10:00:00.000Z",
+      out: (line) => said.push(line),
+      input: () => Promise.resolve(piped),
+    });
+    return { code, said: said.join("") };
+  };
+  const list = await run("erased-list");
+  expect(list.code).toBe(0);
+  expect(JSON.parse(list.said)).toEqual({
+    whendowe: "erased-list",
+    taken_at: "2026-11-02T10:00:00.000Z",
+    erased: [{ kind: "event", id: "e-1", erased_at: "2026-11-01T10:00:00.000Z" }],
+    waiting: [],
+  });
+  await storage.batch([{ sql: "DELETE FROM erasure_ledger", params: [] }]);
+  for (const bad of ["", "{}", list.said.slice(0, -10)]) {
+    expect(await run("erase-again", bad)).toEqual({
+      code: 1,
+      said: "That isn't a whole list from erased-list. Nothing was changed.\n",
+    });
+  }
+  expect(JSON.parse((await run("erased-list")).said).erased).toEqual([]);
+  expect((await run("erase-again", list.said)).code).toBe(0);
+  expect((await run("erased-list")).said).toBe(list.said);
+  client.close();
+});
+
+it("the image has the commands for restoring a backup, and migrates before it erases again", async () => {
+  const dockerfile = await readFile("deploy/node/Dockerfile", "utf8");
+  expect(dockerfile).toContain("cli.js erased-list");
+  expect(dockerfile).toContain("migrate.js && exec node /app/dist/deploy/node/cli.js erase-again");
+});
