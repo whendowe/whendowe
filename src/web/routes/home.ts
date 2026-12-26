@@ -77,6 +77,7 @@ import {
   describeRRule,
   eventSummary,
   type NamedBusy,
+  isOff,
   namedBusy,
   nameOnDay,
   namesNear,
@@ -851,7 +852,7 @@ const yearDays = (now: string) => ({
 function markOf(r: Row): Mark {
   if (r.kind === "option") return { kind: "letter", letter: r.letter, name: r.name };
   if (r.kind === "on") return { kind: "dot", colour: r.on.colour, name: r.on.title };
-  return { kind: "dot", colour: null, name: nameOnDay(r.access) };
+  return { kind: "dot", colour: null, dim: isOff(r.access), name: nameOnDay(r.access) };
 }
 
 /** The month or weeks and the day a calendar's link asks for (rc72); nonsense is null. */
@@ -1151,7 +1152,13 @@ export async function homeList(deps: HomeDeps, me: SignedIn, view: HomeView): Pr
   const { first, last } = yearDays(now);
   const year = yearOf({
     now,
-    times: [...eventsBetween(events, first, last, MAX_YEAR), ...options, ...on, ...saved],
+    // What was cancelled leaves its day free; the calendar still has it, dimmed.
+    times: [
+      ...eventsBetween(events.filter((a) => !isOff(a)), first, last, MAX_YEAR),
+      ...options,
+      ...on,
+      ...saved,
+    ],
     href: (to) => `${base}view=calendar&m=${to}`,
     google: view.google,
   });
