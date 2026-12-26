@@ -94,6 +94,12 @@ export async function comingPart(
   return html`${parts}<p class="muted small">Each tap is saved as you make it.</p>${refused}`;
 }
 
+/** Whether you're coming, in words, or that you haven't said. */
+export const comingState = (mine: Attendance | null): Html =>
+  mine === null
+    ? html`Are you coming? <strong class="attn small">Not answered</strong>`
+    : html`${MINE[mine]}`;
+
 function eventPart(
   access: EventAccess,
   people: readonly ParticipantView[],
@@ -106,10 +112,7 @@ function eventPart(
 ): Html {
   const { event, participation } = access;
   const mine = participation.attendance;
-  const state =
-    mine === null
-      ? html`Are you coming? <strong class="attn small">Not answered</strong>`
-      : html`${MINE[mine]}`;
+  const state = comingState(mine);
   const heading = page.several
     ? html`<h2>${titleFor(event, participation)}, ${whenTime(event, page.zoned)}</h2><p><strong>${state}</strong></p>`
     : html`<h2>${state}</h2>`;

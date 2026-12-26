@@ -153,6 +153,15 @@ describe("placeOf", () => {
     expect(placeOf(timed("2101-11-01T10:00", "2101-11-01T10:30", null), NOW)).toBe("soon");
   });
 
+  it("knows what ended before yesterday is over, whatever its zone, and nothing sooner", () => {
+    // The zone furthest behind UTC, at the last minute of a day: noon the day after, in UTC.
+    const last = (day: string) => timed(`${day}T20:00`, `${day}T23:59`, "Etc/GMT+12");
+    expect(placeOf(last("2101-10-30"), NOW)).toBe("past");
+    expect(placeOf(last("2101-10-31"), NOW)).toBe("soon");
+    // One that began long ago and goes on isn't over.
+    expect(placeOf(timed("2101-10-01T10:00", "2101-11-01T10:01"), NOW)).toBe("soon");
+  });
+
   it("reads an all-day event as its dates", () => {
     const day = (start: string, end: string): Dated => ({
       allDay: true,
