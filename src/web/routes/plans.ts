@@ -599,10 +599,10 @@ function leading(options: readonly Plan[]): string | null {
 }
 
 /** An option's column head: its time for one event, else its name and how many events. */
-function optionLabel(p: Plan): string {
+function optionLabel(v: View, p: Plan): string {
   const [e, ...more] = p.events;
   return e !== undefined && more.length === 0
-    ? whenText(e)
+    ? whenText(e, v.today)
     : `${p.name} · ${p.events.length} events`;
 }
 
@@ -627,7 +627,9 @@ function answersGrid(v: View, shows: Stands): Html | "" {
   // rc50: an option you haven't answered carries the attention mark on its card.
   const label = (p: Plan) => {
     const [e, ...more] = p.events;
-    return e !== undefined && more.length === 0 ? when(v, e) : optionLabel(p);
+    return e !== undefined && more.length === 0
+      ? whenTime(zoned(v, e), v.several, v.today)
+      : optionLabel(v, p);
   };
   const head = (p: Plan) =>
     html`<a href="${planPath(v.access.thread.id, p.id)}">${chip(p)} <span${
@@ -710,6 +712,7 @@ function answersPart(v: View, options: readonly Plan[], shows: Stands, grid: Htm
     tzid: t.tzid,
     consensus: decidesByConsensus(v.access),
     noMail: v.noMail,
+    today: v.today,
   };
   const out = (...on: AnswerView[]) => (on.includes(view) ? "" : html` hidden`);
   const form = (back: AnswerView, body: Html) =>
@@ -759,7 +762,7 @@ function chooseButton(v: View, options: readonly Plan[], lead: string | null): H
   if (p === undefined || decidesByConsensus(v.access) || t.organizerId !== v.access.personId)
     return "";
   if (v.held.some((h) => h.kind === "choose" && h.takenAt === null)) return "";
-  return html`<form method="post" action="${planPath(t.id, p.id)}/accept"><input type="hidden" name="csrf" value="${v.csrf}" /><button${primary(v, "choose")} type="submit">Choose ${p.letter ?? ""} · ${optionLabel(p)}</button></form>
+  return html`<form method="post" action="${planPath(t.id, p.id)}/accept"><input type="hidden" name="csrf" value="${v.csrf}" /><button${primary(v, "choose")} type="submit">Choose ${p.letter ?? ""} · ${optionLabel(v, p)}</button></form>
 <p class="small muted">${v.noMail ? "Everyone asked sees the result here." : "Choosing emails everyone asked the result."} You'll have a minute to undo it.</p>`;
 }
 
@@ -842,7 +845,7 @@ const MAILS_LINKS: ReadonlySet<HeldAction["kind"]> = new Set(["vote_links", "rem
 function planRow(v: View, p: Plan): Html {
   const ans = baseOf(v, p);
   return html`<div class="msg ${p.status}${p.authorId === v.access.personId ? " mine" : ""}"><a href="${planPath(v.access.thread.id, p.id)}"><span class="t1">${chip(p)}<span>${p.name}</span></span>
-<span class="t2">${v.nameOf(p.authorId)} · ${instant(v, p.sentAt)}${ans === null ? "" : ` · ${likeBase(p, ans) ? "like" : "answers"} ${ans.letter}`} · ${spanText(p.events)}</span>${
+<span class="t2">${v.nameOf(p.authorId)} · ${instant(v, p.sentAt)}${ans === null ? "" : ` · ${likeBase(p, ans) ? "like" : "answers"} ${ans.letter}`} · ${spanText(p.events, v.today)}</span>${
     p.status === "on_table" ? html`<span class="t2">${tally(v, p)}</span>` : ""
   }</a><span></span></div>`;
 }
@@ -940,7 +943,7 @@ function pasteMessage(v: View, url: string): Html {
   const one = oneTime(v.plans.filter((p) => p.status === "on_table"));
   return one === null
     ? html`${v.access.thread.name}: which of these work for you? ${url}`
-    : html`${v.access.thread.name}, ${whenText(one)}: does this work for you? ${url}`;
+    : html`${v.access.thread.name}, ${whenText(one, v.today)}: does this work for you? ${url}`;
 }
 
 /**
@@ -1098,7 +1101,7 @@ function heldWhat(v: View, h: HeldAction): string {
     case "choose": {
       const id = chooseArgs.safeParse(h.args).data?.planId;
       const p = v.plans.find((x) => x.id === id);
-      return p === undefined ? "Choosing" : `Choosing ${p.letter ?? ""} · ${optionLabel(p)}`;
+      return p === undefined ? "Choosing" : `Choosing ${p.letter ?? ""} · ${optionLabel(v, p)}`;
     }
     case "google_notice": // rc54: never a thread's; named for completeness
       return "Emailing you about a change in Google";
@@ -1173,9 +1176,7 @@ function threadPage(
     onTable.length === 0 &&
     v.plans.some((p) => p.status !== "draft") &&
     !decidesByConsensus(v.access);
-  // An option of several events shows no times here, only on its own page.
-  const single = onTable.filter((p) => p.events.length === 1);
-  const times = [...v.decided, ...timesOf(single, t.tzid), ...drawn(v, model, blocks)];
+  const times = [...v.decided, ...timesOf(onTable, t.tzid), ...drawn(v, model, blocks)];
   const shown = showing(v, times);
   const groups: [string, Plan[]][] = [
     [
