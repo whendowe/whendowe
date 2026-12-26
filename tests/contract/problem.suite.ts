@@ -11,6 +11,7 @@ import {
   type Facts,
   findReport,
 } from "../../src/people/problem.js";
+import { type Added, changeAdded, findAdded } from "../../src/people/problem-added.js";
 import { recentReports, reportById } from "../../src/people/problem-list.js";
 import { hashToken } from "../../src/people/tokens.js";
 import { eraseAccount } from "../../src/privacy/erasure.js";
@@ -205,6 +206,72 @@ export function runProblemContract(makePort: () => Promise<StoragePort>): void {
         since: T0,
         failure: { kind: "HTTP 403", at: "2027-01-04T12:00:00.000Z" },
       });
+    });
+  });
+
+  describe("what was added to it (rc77 B4)", () => {
+    const added: Added = {
+      page: "Dinner with Mara",
+      about: "Event: Dinner",
+      where: "2027-01-04 10:00 /",
+    };
+    const withMore = async (port: StoragePort, name: string) => {
+      const personId = await person(port, name);
+      const token = await createReport(port, {
+        personId,
+        words: "It broke.",
+        facts: FACTS,
+        added,
+        now: T0,
+      });
+      if (token === null) throw new Error("expected a report");
+      return { personId, token };
+    };
+    it("is kept with it, and its reporter alone adds to it and takes out of it", async () => {
+      const port = await makePort();
+      const { personId, token } = await withMore(port, "adds");
+      const other = await person(port, "adds-not");
+      const now = async () => findAdded(port, { token }, T0);
+      expect(await now()).toEqual(added);
+      expect(await changeAdded(port, token, other, { page: null }, T0)).toBe(false);
+      expect(await now()).toEqual(added);
+      expect(await changeAdded(port, token, personId, { page: null }, T0)).toBe(true);
+      expect(await now()).toEqual({ about: added.about, where: added.where });
+      expect(await changeAdded(port, token, personId, { page: "Again", where: null }, T0)).toBe(
+        true,
+      );
+      expect(await now()).toEqual({ about: added.about, page: "Again" });
+      // One sent with nothing added takes it too.
+      const plain = await sent(port, personId);
+      expect(await findAdded(port, { token: plain }, T0)).toEqual({});
+      await changeAdded(port, plain, personId, { about: "Event: Later" }, T0);
+      expect(await findAdded(port, { token: plain }, T0)).toEqual({
+        about: "Event: Later",
+      });
+    });
+
+    it("is never kept for someone without an account, who couldn't take it out", async () => {
+      const port = await makePort();
+      const input = {
+        personId: null,
+        words: "x",
+        facts: FACTS,
+        added,
+        now: "2027-01-06T10:00:00Z",
+      };
+      const token = await createReport(port, input);
+      expect(await findAdded(port, { token: token ?? "" }, input.now)).toEqual({});
+    });
+
+    it("is in its reporter's export, and gone once the report is past its days", async () => {
+      const port = await makePort();
+      const { personId, token } = await withMore(port, "exported");
+      const exported = await exportPerson(port, personId, T0);
+      expect(exported.problems_you_reported).toMatchObject([
+        { you_added: { "What it is about": "Event: Dinner" } },
+      ]);
+      expect(JSON.stringify(exported)).not.toContain(token);
+      expect(await findAdded(port, { token }, "2027-02-03T10:00:00.000Z")).toEqual({});
     });
   });
 }

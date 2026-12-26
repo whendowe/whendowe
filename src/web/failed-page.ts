@@ -4,7 +4,7 @@ import { HTTPException } from "hono/http-exception";
 import type { TokenCipher } from "../crypto/tokens.js";
 import { daysAfter, sealFacts } from "../people/problem.js";
 import { type Html, html, PROBLEM_PATH, renderPage, type Viewer } from "./layout.js";
-import { pagePattern } from "./page-pattern.js";
+import { aboutPath, pagePattern } from "./page-pattern.js";
 import { type AppEnv, viewerOf } from "./session.js";
 
 // A page that failed (DESIGN §10 *Report a problem*, rc77 B1): a page that says so with a short
@@ -89,6 +89,7 @@ async function reportForm(
   line: FailedLine,
   viewer: Viewer | null,
   report: FailedPageOptions["report"],
+  path: string,
 ): Promise<Html | string> {
   if (report === undefined || (report.cipher === undefined && viewer === null)) return "";
   const facts = { page: line.page, at: line.at, code: line.code, version: line.version };
@@ -99,7 +100,9 @@ async function reportForm(
           facts: { ...facts, browser: "not known", calendar: null },
           until: daysAfter(line.at, 1),
         })}" />`;
-  return html`<form method="post" action="${PROBLEM_PATH}">${field}<button type="submit">Report this problem</button></form>`;
+  // What the report may be about (B4), for the reporter to add or not; nothing is kept of it.
+  const about = viewer === null ? null : aboutPath(path);
+  return html`<form method="post" action="${PROBLEM_PATH}">${field}${about === null ? "" : html`<input type="hidden" name="about" value="${about}" />`}<button type="submit">Report this problem</button></form>`;
 }
 
 /** Hono's onError: every error no route answered itself. */
@@ -137,7 +140,7 @@ ${
     : html`<p>What you sent may not have been saved. Look before you send it again.</p>
 <p><a href="/">Go to the start page</a></p>`
 }
-${await reportForm(line, viewer, options.report).catch(() => "")}
+${await reportForm(line, viewer, options.report, c.req.path).catch(() => "")}
 <p class="muted">If it keeps happening, tell whoever runs this WhenDoWe. This code helps them find it: <span style="white-space:nowrap"><strong>${code}</strong></span></p>`,
         viewer,
       ),

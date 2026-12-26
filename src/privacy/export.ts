@@ -11,6 +11,7 @@ import { visibilitySchema } from "../people/invite.js";
 import { listKnownPeople } from "../people/known.js";
 import { accountPictureDataUrl, groupPictureForExport } from "../people/picture.js";
 import { factLines, listReports } from "../people/problem.js";
+import { exportAdded } from "../people/problem-added.js";
 import { listAskDrafts } from "../plans/ask.js";
 
 // "Download your data" (DESIGN §10 rc21, GDPR Art. 15 and 20): one JSON document of the
@@ -426,6 +427,7 @@ export async function exportPerson(storage: StoragePort, personId: string, now: 
       you_wrote: r.words,
       sent_with_it: Object.fromEntries(factLines(r.facts)),
       ...(r.facts.tab === undefined ? {} : { from_your_browser: r.facts.tab }),
+      ...exportAdded(r.added),
       sent_at: r.createdAt,
       kept_until: r.expiresAt,
     })),

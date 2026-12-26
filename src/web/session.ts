@@ -22,7 +22,7 @@ import {
   switchForm,
   type Viewer,
 } from "./layout.js";
-import { pagePattern } from "./page-pattern.js";
+import { aboutPath, pagePattern } from "./page-pattern.js";
 
 // Session middleware: the cookie → this browser's signed-in accounts, on every
 // request (§13 rc18). The first is the active one, the person every route acts as.
@@ -237,8 +237,8 @@ ${switchForm(viewer, other)}`,
     }
   }
   return c.html(
-    page(
-      c,
+    // Not offered for a report either (rc77 B4): the page is the same for everything not there.
+    renderPage(
       "Not found",
       html`<h1>Not found</h1>
 <p>You're signed in as <strong>${viewer.email}</strong>.${
@@ -247,6 +247,7 @@ ${switchForm(viewer, other)}`,
           : ""
       }</p>
 <p><a href="/groups">Your groups</a></p>`,
+      { ...viewer, about: null },
     ),
     404,
   );
@@ -277,6 +278,7 @@ export function viewerOf(c: Context<AppEnv>): Viewer | null {
     // The path only: a query string may carry a token (§13), and never goes in a form.
     here: c.req.path,
     pattern: pagePattern(c),
+    about: aboutPath(c.req.path),
   };
 }
 
