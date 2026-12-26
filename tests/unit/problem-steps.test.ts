@@ -9,7 +9,14 @@ import { exportPerson } from "../../src/privacy/export.js";
 import { problemTabAssets } from "../../src/web/problem-tab.js";
 import { OPERATOR_PATH } from "../../src/web/routes/operator.js";
 import { STEPS_KEY, stepsAssets } from "../../src/web/steps.js";
-import { addAccount, type Browser, browser, home, post } from "../property/one-browser.js";
+import {
+  addAccount,
+  type Browser,
+  browser,
+  home,
+  post,
+  tokensIn,
+} from "../property/one-browser.js";
 
 // The last steps, and the operators' list of reports (DESIGN §10 rc77 B3). The two scripts are
 // taken from the assets and run as the pages run them, against a stand-in for the page; the real
@@ -257,6 +264,47 @@ describe("every page", () => {
     expect(stepOf(await (await b.request("/offline")).text())).toEqual(["/offline", "200", "?"]);
     // A page alone: not the worker, whose text has the same mark in it.
     expect(await (await b.request("/sw.js")).text()).not.toContain("data-wd-step");
+  });
+
+  it("says it is the same sign-in with a mark of its own, and holds nothing of the cookie", async () => {
+    const { b } = await instance();
+    const markOf = async () => stepOf(await (await b.request("/groups")).text())?.[2] ?? "";
+    const anns = await markOf();
+    expect(await markOf()).toBe(anns);
+    await addAccount(b, "bob@example.org");
+    const bobs = await markOf();
+    // Signed in again as the same account: another sign-in, so another mark.
+    await addAccount(b, "bob@example.org");
+    const again = await markOf();
+    expect(new Set([anns, bobs, again]).size).toBe(3);
+    const sessions = await b.storage.query(stmt("SELECT id, token_hash FROM session"));
+    expect(sessions).toHaveLength(3);
+    for (const mark of [anns, bobs, again]) expect(JSON.stringify(sessions)).not.toContain(mark);
+
+    const { csrf } = await home(b);
+    const made = async (path: string, fields: Record<string, string>) =>
+      (await b.request(path, post({ csrf, ...fields }))).headers.get("location") ?? "";
+    const group = await made("/groups", { name: "Table" });
+    const event = await made(`${group}/events`, {
+      title: "Session 12",
+      start: "2027-01-09T18:00",
+      end: "2027-01-09T20:00",
+      tzid: "Europe/Prague",
+    });
+    const link = await report(b, "It broke.");
+    const tokens = tokensIn(b.cookie);
+    expect(tokens).toHaveLength(2);
+    // Eight characters in a row are never there by chance.
+    const runs = tokens.flatMap((t) => Array.from({ length: 36 }, (_, i) => t.slice(i, i + 8)));
+    const paths = ["/", "/groups", "/account", "/events/new", "/problem"];
+    for (const path of [...paths, group, event, `${event}/settings`, link, "/events/ev-1", "/no"]) {
+      const text = await (await b.request(path, { headers: { accept: "text/html" } })).text();
+      expect(stepOf(text)?.[2], path).toBe(again);
+      expect(
+        runs.filter((run) => text.includes(run)),
+        path,
+      ).toEqual([]);
+    }
   });
 
   it("that fails is a step answered 500", async () => {
