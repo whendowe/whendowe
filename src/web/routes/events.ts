@@ -190,6 +190,7 @@ import {
   requireSignedIn,
   verifyFormCsrf,
 } from "../session.js";
+import { backTo } from "../views.js";
 import { clockLine, type ListClock, timeIn, whenTime } from "../whose-clock.js";
 import { saveAppearance } from "./account.js";
 import { eventSettingsPage, eventSettingsPath, type SettingsSection } from "./event-settings.js";
@@ -1743,7 +1744,7 @@ async function eventPage(
   return page(
     c,
     titleFor(event, participation),
-    html`<p>${event.groupId === null ? html`<a href="/">← Your events</a>` : html`<a href="/groups/${event.groupId}">← Back to the group</a>`}</p>
+    html`<p>${event.groupId === null ? html`<a href="${backTo("/", c.req.header("referer"))}">← Your events</a>` : html`<a href="${backTo(`/groups/${event.groupId}`, c.req.header("referer"))}">← Back to the group</a>`}</p>
 <h1>${titleFor(event, participation)}${statusBadge(access)}</h1>
 ${verifiedLine(event)}
 ${notice === null ? "" : html`<p class="error">${notice}</p>`}
