@@ -16,6 +16,13 @@ import {
 } from "../../people/capability.js";
 import { findPersonByEmail, normalizeEmail } from "../../people/person.js";
 import { removeEveryPicture } from "../../people/picture.js";
+import { minuteOf } from "../../people/problem.js";
+import {
+  type ListedReport,
+  MAX_LISTED,
+  recentReports,
+  reportById,
+} from "../../people/problem-list.js";
 import { isKeptOperator, listKeptOperators } from "../../people/setup.js";
 import { type Html, html } from "../layout.js";
 import {
@@ -27,10 +34,12 @@ import {
   verifyFormCsrf,
 } from "../session.js";
 import type { AuthDeps } from "./auth.js";
+import { reportContent } from "./problem.js";
 
 // The operator page (DESIGN §10 rc43): who holds which capability, granted and revoked by
 // address. Only the instance's operators see it; for everyone else, and on an instance with
-// none, it doesn't exist (404). It shows addresses and capabilities, never anything else.
+// none, it doesn't exist (404). It shows addresses and capabilities, and (rc77) the problems
+// people reported, without who sent them; never anything else.
 // rc68 R6: it also removes anyone's pictures by address, to answer a report of an offensive
 // one (DESIGN §10 *An account's picture*), without showing them. rc71: it names the directory's
 // curators, beside the operators, who curate anyway (DESIGN §10 *Around here*).
@@ -45,6 +54,22 @@ const LABEL: Record<Capability, string> = {
 /** The log's lines name a capability, or (rc71) curating the directory. */
 const LOGGED: Record<LoggedGrant, string> = { ...LABEL, curate: "Curate the directory" };
 
+/** rc77 B3: the problems people reported. Never who sent one; the form says that it doesn't. */
+function reportsSection(reports: readonly ListedReport[]): Html {
+  return html`<section id="problems">
+<h2>Problem reports</h2>
+<p class="muted">What people reported from this instance's pages${reports.length === MAX_LISTED ? `, the latest ${MAX_LISTED}` : ""}. A report doesn't say who sent it. It is deleted after 30 days, or sooner by the person who sent it.</p>
+${
+  reports.length === 0
+    ? html`<p class="muted">None.</p>`
+    : html`<ul>${reports.map(
+        (r) =>
+          html`<li><a href="${OPERATOR_PATH}/problems/${r.id}">${minuteOf(r.at)}</a> · ${r.page ?? "page not known"} · ${r.code === null ? "from the menu" : html`a page that failed, <strong style="white-space:nowrap">${r.code}</strong>`}</li>`,
+      )}</ul>`
+}
+</section>`;
+}
+
 function operatorPage(
   c: Context<AppEnv>,
   me: SignedIn,
@@ -55,13 +80,14 @@ function operatorPage(
   curators: Awaited<ReturnType<typeof listCurators>>,
   notice: Html | string,
   google: boolean,
+  reports: readonly ListedReport[],
 ): string {
   const csrf = html`<input type="hidden" name="csrf" value="${me.csrfToken}" />`;
   return page(
     c,
     "Operator",
     html`<h1>Operator page</h1>
-<p class="muted">Only this instance's operators see this page. It shows who may use which capability, and nothing else. ${
+<p class="muted">Only this instance's operators see this page. It shows who may use which capability and the problems people reported, and nothing else. ${
       config.default === "all"
         ? "This instance gives every account every capability, so grants here change nothing until it is set to give them only to granted accounts."
         : "This instance gives capabilities only to the accounts granted here."
@@ -108,6 +134,7 @@ ${
   <p><label>Email address<br /><input name="email" type="email" required /></label></p>
   <p><button type="submit">Remove their pictures</button></p>
 </form>
+${reportsSection(reports)}
 <h2>Log</h2>
 ${
   changes.length === 0
@@ -157,6 +184,7 @@ export function registerOperatorRoutes(
         await listCurators(deps.storage),
         notice,
         options.google,
+        await recentReports(deps.storage, deps.now()),
       ),
       status,
     );
@@ -166,6 +194,25 @@ export function registerOperatorRoutes(
     if (me instanceof Response) return me;
     c.header("Cache-Control", "no-store");
     return render(c, me, "");
+  });
+
+  app.get(`${OPERATOR_PATH}/problems/:id`, async (c) => {
+    const me = await operator(c);
+    if (me instanceof Response) return me;
+    c.header("Cache-Control", "private, no-store");
+    c.header("Referrer-Policy", "no-referrer");
+    const report = await reportById(deps.storage, c.req.param("id"), deps.now());
+    if (report === null) return c.notFound();
+    return c.html(
+      page(
+        c,
+        "A problem report",
+        html`<h1>A problem report</h1>
+${reportContent(report)}
+<p class="muted">Sent ${minuteOf(report.createdAt)}. It’s deleted on ${minuteOf(report.expiresAt)}.</p>
+<p><a href="${OPERATOR_PATH}">Operator page</a></p>`,
+      ),
+    );
   });
 
   app.post(`${OPERATOR_PATH}/grant`, async (c) => {
