@@ -20,7 +20,10 @@ import {
   sealFacts,
   wordsSchema,
 } from "../../people/problem.js";
+import { tabOf } from "../../people/problem-tab.js";
 import { type Html, html, PROBLEM_PATH, SHARE_BUTTONS, shareBox } from "../layout.js";
+import { NO_PAGE } from "../page-pattern.js";
+import { tabForm, tabSection } from "../problem-tab.js";
 import {
   type AppEnv,
   page,
@@ -73,6 +76,7 @@ ${v.problem === null ? "" : html`<p class="error" role="alert">${v.problem}</p>`
   <p><label>What happened, and what did you expect?<br /><textarea name="words" rows="6" required maxlength="${MAX_WORDS}" style="width:100%">${v.words}</textarea></label></p>
   <h2>What is sent with it</h2>
   ${factList(v.facts)}
+  ${tabForm()}
   <p><strong>Not sent:</strong> events’ names, people’s names, addresses, or what you typed elsewhere. A page is named by its kind, never which one. The words you write here are sent as you write them.</p>
   <p>You get a private link to the report. You, anyone you give the link to, and whoever runs this WhenDoWe can read it. It’s sent nowhere else, and it’s deleted after ${REPORT_DAYS} days.${
     me === null
@@ -83,14 +87,20 @@ ${v.problem === null ? "" : html`<p class="error" role="alert">${v.problem}</p>`
 </form>`;
 }
 
+/** What a report holds, for its link's page and for the instance's operators (rc77 B3). */
+export function reportContent(r: Report): Html {
+  return html`<h2>What happened</h2>
+<blockquote style="white-space:pre-wrap;overflow-wrap:anywhere;margin:0">${r.words}</blockquote>
+<h2>What was sent with it</h2>
+${factList(r.facts)}
+${tabSection(r.facts.tab)}`;
+}
+
 function reportPage(url: string, r: Report, deleting: Html | string): Html {
   return html`<h1>A problem report</h1>
 <p>Whoever has this link can read the report, and nothing else.</p>
 ${shareBox("Link to this report", url)}
-<h2>What happened</h2>
-<blockquote style="white-space:pre-wrap;overflow-wrap:anywhere;margin:0">${r.words}</blockquote>
-<h2>What was sent with it</h2>
-${factList(r.facts)}
+${reportContent(r)}
 <p class="muted">Sent ${minuteOf(r.createdAt)}. It’s deleted on ${minuteOf(r.expiresAt)}. <a href="${url}.txt">As plain text</a></p>
 ${deleting}
 ${SHARE_BUTTONS}`;
@@ -102,6 +112,10 @@ export function registerProblemRoutes(
   options: ProblemOptions,
 ): void {
   const cipher = deps.feedCipher;
+
+  /** A pattern the routes have, never an address. */
+  const isPage = (pattern: string) =>
+    !pattern.includes("*") && app.routes.some((r) => r.path === pattern);
 
   /** The facts of this request alone: what a form carries nothing for. */
   const factsNow = async (c: Context<AppEnv>, code: string | null): Promise<Facts> => {
@@ -143,7 +157,7 @@ export function registerProblemRoutes(
     const now = deps.now();
     // Only a pattern the routes have, so no address made up elsewhere gets into a report.
     const from = c.req.query("from");
-    const known = app.routes.find((r) => r.path === from && !r.path.includes("*"))?.path ?? null;
+    const known = from !== undefined && isPage(from) ? from : null;
     const facts = await factsNow(c, null);
     // With no key, nothing but a code can be carried to the POST, so nothing else is shown.
     const shown = cipher === undefined ? facts : { ...facts, page: known, at: now };
@@ -196,7 +210,12 @@ ${kept}<p><a href="${SIGN_IN_PATH}">Sign in</a></p>`,
       const problem = words.error.issues[0]?.message ?? "Please check the form.";
       return drawForm(c, sealed, { words: typed, problem });
     }
-    const report = { words: words.data, facts: sealed.facts };
+    // rc77 B3: what the form's script showed of this tab, which nothing had until now.
+    const tab = tabOf(form.tab, (page) => page === NO_PAGE || isPage(page));
+    const report = {
+      words: words.data,
+      facts: { ...sealed.facts, ...(tab === undefined ? {} : { tab }) },
+    };
     const personId = me?.personId ?? null;
     const token = await createReport(deps.storage, { ...report, personId, now });
     if (token !== null) return c.redirect(`${PROBLEM_PATH}/${token}`, 303);
