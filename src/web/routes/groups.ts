@@ -220,6 +220,9 @@ const EVENTS_STYLE = html`<style>
   /* rc78: what is next, said large: its day as home's days are, its name as a heading would be. */
   .next p { margin: 4px 0 0; }
   .next .what { margin-top: 10px; font-family: var(--display); font-size: 1.5rem; font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
+  /* The past, on a line of its own to tap, clear of the button under it. */
+  [data-views=groupView] details { margin: 0 0 12px; }
+  [data-views=groupView] details > summary { padding: 10px 0; line-height: 24px; cursor: pointer; }
 </style>`;
 
 /** rc72 C3: what a link to a group's page asks of its events: the view, and the calendar's days. */
