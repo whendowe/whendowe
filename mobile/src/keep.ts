@@ -63,6 +63,12 @@ export const readKey = () => SecureStore.getItemAsync(KEY);
 export const writeKey = (key: string) => SecureStore.setItemAsync(KEY, key);
 export const forgetKey = () => SecureStore.deleteItemAsync(KEY);
 
+/** A connecting the instance's page was opened for (connect.ts). */
+const CONNECTING = "connecting";
+export const readConnecting = () => SecureStore.getItemAsync(CONNECTING);
+export const writeConnecting = (text: string) => SecureStore.setItemAsync(CONNECTING, text);
+export const forgetConnecting = () => SecureStore.deleteItemAsync(CONNECTING);
+
 /** A sign-in the browser was opened for (sign-in.ts). */
 const PENDING = "signing-in";
 export const readPending = () => SecureStore.getItemAsync(PENDING);

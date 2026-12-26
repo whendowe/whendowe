@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { z } from "zod";
-import { base64url } from "./connect";
+import { base64url, KEEP_MS, parseWaiting, waitingSchema } from "./connect";
 import {
   APP_SIGN_IN_LINKS,
   type AppBuild,
@@ -48,29 +48,12 @@ export function asksForGoogleCalendar(link: string): boolean {
   }
 }
 
-/** Long enough to find the mail and come back; the link in it doesn't last longer either. */
-const KEEP_MS = 60 * 60 * 1000;
-
-/**
- * A sign-in the browser was opened for. Android may stop the app meanwhile, so unlike connecting's
- * secret this one is written down, in Android's protected storage, until it is used or too old.
- */
-const pendingSchema = z.object({
-  origin: z.string(),
-  verifier: z.string(),
-  next: z.string(),
-  until: z.number(),
-});
+/** A sign-in the browser was opened for, and the page to open after it. */
+const pendingSchema = waitingSchema.extend({ next: z.string() });
 export type Pending = z.infer<typeof pendingSchema>;
 
 export function parsePending(text: string | null, origin: string, now: number): Pending | null {
-  if (text === null) return null;
-  try {
-    const kept = pendingSchema.parse(JSON.parse(text));
-    return kept.origin === origin && now < kept.until ? kept : null;
-  } catch {
-    return null;
-  }
+  return parseWaiting(pendingSchema, text, origin, now);
 }
 
 export async function startSigningIn(input: {

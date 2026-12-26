@@ -6,7 +6,7 @@ import { VERSION } from "../build";
 import { type Fate, whenOf } from "../calendar/entries";
 import type { Outcome } from "../calendar/syncer";
 import type { Added, PhoneCalendar } from "../calendar/use-calendar";
-import type { Connection } from "../kept";
+import { type CalendarNow, toMend } from "../kept";
 import { useColors } from "../theme";
 import { Button, Heading, Line, Row, Screen, Title } from "./ui";
 
@@ -16,19 +16,20 @@ export type ConnectingState = "no" | "now" | "failed";
 export function SettingsScreen({
   origin,
   calendar,
-  connection,
+  now,
+  connected,
   syncedAt,
   connecting,
-  onConnect,
   onAddress,
   onClose,
 }: {
   readonly origin: string;
   readonly calendar: PhoneCalendar;
-  readonly connection: Connection | null;
+  readonly now: CalendarNow;
+  /** An account is, whether or not there is a calendar. */
+  readonly connected: boolean;
   readonly syncedAt: string | null;
   readonly connecting: ConnectingState;
-  readonly onConnect: () => void;
   readonly onAddress: () => void;
   readonly onClose: () => void;
 }) {
@@ -41,16 +42,6 @@ export function SettingsScreen({
     return () => back.remove();
   }, [onClose]);
 
-  const connected = connection !== null && !connection.ended;
-  const account = calendar.state.kind !== "off" && (
-    <ConnectionPart
-      calendar={calendar}
-      connection={connection}
-      syncedAt={syncedAt}
-      connecting={connecting}
-      onConnect={onConnect}
-    />
-  );
   return (
     <View style={[StyleSheet.absoluteFill, { backgroundColor: c.paper }]}>
       <Screen>
@@ -62,10 +53,17 @@ export function SettingsScreen({
         <Button label="Change" onPress={onAddress} />
 
         <Heading>Calendar on this phone</Heading>
-        {/* First while there is none: until then nothing in the calendar is saved. */}
-        {!connected && account}
-        <CalendarPart calendar={calendar} connected={connected} />
-        {connected && account}
+        {now === "off" ? (
+          <OffPart calendar={calendar} connected={connected} connecting={connecting} />
+        ) : (
+          <TherePart
+            calendar={calendar}
+            now={now}
+            connected={connected}
+            syncedAt={syncedAt}
+            connecting={connecting}
+          />
+        )}
 
         <Heading>About</Heading>
         <Line tone="muted">{`Version ${VERSION}`}</Line>
@@ -74,141 +72,150 @@ export function SettingsScreen({
   );
 }
 
-function CalendarPart({
+function OffPart({
   calendar,
   connected,
+  connecting,
 }: {
   readonly calendar: PhoneCalendar;
   readonly connected: boolean;
+  readonly connecting: ConnectingState;
 }) {
-  const { state, busy } = calendar;
-  if (state.kind === "off")
-    return (
-      <>
-        <Line>
-          Adds a calendar named WhenDoWe to this phone. Your events show in it, and what other apps
-          add to it is saved to What's on. Android will ask to let the app use your calendars: it
-          only ever reads and changes its own.
-        </Line>
-        {state.why === "gone" && (
-          <Line tone="bad">The WhenDoWe calendar is no longer on this phone.</Line>
-        )}
-        {state.why === "failed" && (
-          <Line tone="bad">The calendar couldn't be made. Try again.</Line>
-        )}
-        {state.why === "refused" ? (
-          <>
-            <Line tone="bad">
-              Android didn't let the app use calendars. The rest of it works without.
-            </Line>
-            <Button label="Open Android's settings" onPress={calendar.openPermissions} />
-          </>
-        ) : null}
-        <Button primary label="Turn on the calendar" disabled={busy} onPress={calendar.turnOn} />
-      </>
-    );
+  const why = calendar.state.kind === "off" ? calendar.state.why : null;
   return (
     <>
-      <Line>On. Choose the WhenDoWe calendar when another app adds an event.</Line>
-      {state.kind === "locked" && (
+      <Line>
+        Off. Turning it on adds a calendar named WhenDoWe to this phone and connects it to your
+        account. Your events show in it, and what other apps add to it is saved to What's on.
+        Android will ask to let the app use your calendars: it only ever reads and changes its own.
+      </Line>
+      {why === "gone" && <Line tone="bad">The WhenDoWe calendar is no longer on this phone.</Line>}
+      {why === "refused" && (
         <>
           <Line tone="bad">
-            Android no longer lets the app use calendars, so it can't read its own.
+            Android didn't let the app use calendars. The rest of it works without.
           </Line>
           <Button label="Open Android's settings" onPress={calendar.openPermissions} />
         </>
       )}
-      {state.kind === "hidden" && (
-        <Line tone="bad">
-          The WhenDoWe calendar is hidden in your calendar app, so it can't be read or synced. Show
-          it there again.
+      {why === "failed" && <Line tone="bad">The calendar couldn't be made. Try again.</Line>}
+      {connecting === "failed" && <NotConnected />}
+      <Button
+        primary
+        label={connecting === "now" ? "Connecting…" : "Turn on the calendar"}
+        disabled={calendar.busy || connecting === "now"}
+        onPress={calendar.turnOn}
+      />
+      {connected && (
+        <Line tone="muted">
+          Your account page still lists this phone. Disconnect it there if you won't turn the
+          calendar on again.
         </Line>
       )}
-      {state.kind === "failed" && <Line tone="bad">The calendar couldn't be read. Try again.</Line>}
-      {state.kind === "on" && <AddedList added={state.added} connected={connected} />}
-      <Button label="Turn off the calendar" disabled={busy} onPress={calendar.turnOff} />
     </>
   );
 }
+
+const NotConnected = () => <Line tone="bad">That didn't connect. Try again.</Line>;
 
 const SAYS: Partial<Record<Outcome, string>> = {
   partly: "Not everything could be synced. The rest is tried again next time.",
   failed: "It couldn't sync just now. Nothing is lost: it tries again when you open the app.",
 };
 
-function ConnectionPart({
+/** The calendar is on this phone: whether it works, first of all, and then what is in it. */
+function TherePart({
   calendar,
-  connection,
+  now,
+  connected,
   syncedAt,
   connecting,
-  onConnect,
 }: {
   readonly calendar: PhoneCalendar;
-  readonly connection: Connection | null;
+  readonly now: Exclude<CalendarNow, "off">;
+  readonly connected: boolean;
   readonly syncedAt: string | null;
   readonly connecting: ConnectingState;
-  readonly onConnect: () => void;
 }) {
   const { state, busy, outcome } = calendar;
-  const failed = connecting === "failed" && <Line tone="bad">That didn't connect. Try again.</Line>;
-  if (connection === null || connection.ended)
-    return (
-      <>
-        {connection === null ? (
-          <Line>
-            One more step: connect the calendar to your account. Until then your events don't show
-            in it, and what you add to it stays on this phone.
-          </Line>
-        ) : (
-          <Line tone="bad">
-            WhenDoWe no longer knows this phone, so the calendar isn't synced. Nothing in it was
-            removed.
-          </Line>
-        )}
-        {failed}
-        <Button
-          primary
-          label={
-            connecting === "now" ? "Connecting…" : connection === null ? "Connect" : "Connect again"
-          }
-          disabled={connecting === "now"}
-          onPress={onConnect}
-        />
-      </>
-    );
+  const mend = toMend(now);
   const n = state.kind === "on" ? state.waiting : 0;
   const said = outcome === null ? undefined : SAYS[outcome];
   return (
     <>
-      <Heading>Your account</Heading>
-      <Line>Connected. Disconnect it on your account page.</Line>
-      {n > 0 && (
+      {now === "on" && (
+        <Line>
+          On, and connected to your account. Choose the WhenDoWe calendar when another app adds an
+          event.
+        </Line>
+      )}
+      {mend !== null && (
         <>
-          <Line>
-            {n === 1
-              ? "One event was added before this account was connected. Save it to this account's What's on?"
-              : `${n} events were added before this account was connected. Save them to this account's What's on?`}
-          </Line>
+          <Line tone="bad">{mend.why}</Line>
+          {now === "ended" && <Line>Nothing in it was removed.</Line>}
+          {connecting === "failed" && now !== "locked" && <NotConnected />}
           <Button
             primary
-            label="Save to What's on"
-            disabled={busy}
-            onPress={() => calendar.answerWaiting("yes")}
-          />
-          <Button
-            label="Keep on this phone"
-            disabled={busy}
-            onPress={() => calendar.answerWaiting("no")}
+            label={connecting === "now" ? "Connecting…" : mend.press}
+            disabled={connecting === "now"}
+            onPress={now === "locked" ? calendar.openPermissions : calendar.turnOn}
           />
         </>
       )}
-      {said !== undefined && <Line tone="bad">{said}</Line>}
-      <Line tone="muted">
-        {syncedAt === null
-          ? "Not synced yet."
-          : `Last synced ${new Date(syncedAt).toLocaleString()}.`}
-      </Line>
-      <Button label={busy ? "Syncing…" : "Sync now"} disabled={busy} onPress={calendar.refresh} />
+      {(now === "hidden" || now === "failed") && (
+        <>
+          <Line tone="bad">
+            {now === "hidden"
+              ? "The WhenDoWe calendar is hidden in your calendar app, so it can't be read or synced. Show it there again."
+              : "The calendar couldn't be read just now."}
+          </Line>
+          <Button primary label="Try again" disabled={busy} onPress={calendar.refresh} />
+        </>
+      )}
+      {state.kind === "on" && <AddedList added={state.added} connected={connected} />}
+      {now === "on" && (
+        <>
+          {n > 0 && (
+            <>
+              <Line>
+                {n === 1
+                  ? "One event was added before this account was connected. Save it to this account's What's on?"
+                  : `${n} events were added before this account was connected. Save them to this account's What's on?`}
+              </Line>
+              <Button
+                primary
+                label="Save to What's on"
+                disabled={busy}
+                onPress={() => calendar.answerWaiting("yes")}
+              />
+              <Button
+                label="Keep on this phone"
+                disabled={busy}
+                onPress={() => calendar.answerWaiting("no")}
+              />
+            </>
+          )}
+          {said !== undefined && <Line tone="bad">{said}</Line>}
+          <Line tone="muted">
+            {syncedAt === null
+              ? "Not synced yet."
+              : `Last synced ${new Date(syncedAt).toLocaleString()}.`}
+          </Line>
+          <Button
+            label={busy ? "Syncing…" : "Sync now"}
+            disabled={busy}
+            onPress={calendar.refresh}
+          />
+        </>
+      )}
+      {/* Without Android's permission it can't be removed either. */}
+      {now !== "locked" && (
+        <Button
+          label={now === "on" ? "Turn off the calendar" : "Remove the calendar"}
+          disabled={busy}
+          onPress={calendar.turnOff}
+        />
+      )}
     </>
   );
 }
