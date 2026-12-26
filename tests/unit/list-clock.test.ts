@@ -14,7 +14,7 @@ import { addAccount, type Browser, browser, home, post } from "../property/one-b
 
 const NOW = "2026-11-21T12:00:00.000Z"; // a Saturday
 const NEW_YORK =
-  '<time datetime="2026-11-24T10:00-05:00" data-until="2026-11-24T11:00-05:00" data-apart>10:00–11:00</time> (New York time)';
+  '<time datetime="2026-11-24T10:00-05:00" data-until="2026-11-24T11:00-05:00" data-apart>10:00–11:00 (New York time)</time>';
 const MIXED = "Times are in Prague, unless one says otherwise.";
 
 async function world(rrule: string | null = null) {
@@ -76,7 +76,7 @@ it("so do the lines of a series in a later month, and of what is past", async ()
   const page = await text(b, "/");
   // Its clocks change on 14 March, Prague's on the 28th: each time has the offset it has then.
   expect(page).toContain(
-    '<time datetime="2027-03-24T10:00-04:00" data-until="2027-03-24T11:00-04:00" data-apart>Wed 24 Mar · 10:00–11:00</time> (New York time)',
+    '<time datetime="2027-03-24T10:00-04:00" data-until="2027-03-24T11:00-04:00" data-apart>Wed 24 Mar · 10:00–11:00 (New York time)</time>',
   );
   expect(page).toContain("(Tokyo time)");
 });
@@ -116,7 +116,7 @@ it("a group's page has it too, in its list and its calendar", async () => {
   const page = await text(b, group);
   expect(page.split(MIXED)).toHaveLength(2);
   expect(
-    page.split("data-apart>Tue 24 Nov, 10:00–11:00</time> (New York time)</span>"),
+    page.split("data-apart>Tue 24 Nov, 10:00–11:00 (New York time)</time></span>"),
   ).toHaveLength(3);
   expect(page).toContain('<span class="nm">10:00 (New York) Board</span>');
 });

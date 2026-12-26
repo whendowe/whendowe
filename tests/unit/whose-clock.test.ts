@@ -157,7 +157,7 @@ describe("the page's line", () => {
 // --- A list of events, on one clock (its pages: list-clock.test.ts) --------------------------
 
 const NEW_YORK =
-  '<time datetime="2026-11-24T10:00-05:00" data-until="2026-11-24T11:00-05:00" data-apart>10:00–11:00</time> (New York time)';
+  '<time datetime="2026-11-24T10:00-05:00" data-until="2026-11-24T11:00-05:00" data-apart>10:00–11:00 (New York time)</time>';
 const timed = (start: string, end: string, tzid: string | null) => ({
   allDay: false,
   startLocal: start,
