@@ -640,10 +640,10 @@ function eventForm(
   /** Who it's for: after the what and when, before the button (a new event only). */
   people: Html | string = "",
   /** The event being edited, whose own time the picker doesn't count as busy (rc41). */
-  editing: string | null = null,
+  editing: Pick<CanonicalEvent, "id" | "rrule"> | null = null,
 ): Html {
   return html`${error === null ? "" : html`<p class="error">${error}</p>`}
-<form method="post" action="${action}" data-picker="event" data-busy="${BUSY_PATH}"${editing === null ? "" : html` data-busy-except="${editing}"`}>
+<form method="post" action="${action}" data-picker="event" data-busy="${BUSY_PATH}"${editing === null ? "" : html` data-busy-except="${editing.id}"`}>
   <input type="hidden" name="csrf" value="${csrf}" />
   ${extra}
   ${canSee(vis, "title") ? html`<p><label>Title<br /><input name="title" required maxlength="200" value="${v.title}" style="width:100%" /></label></p>` : ""}
@@ -658,7 +658,7 @@ function eventForm(
   ${repeatInputs(v)}
   ${canSee(vis, "description") ? html`<p><label>Notes <span class="muted">(only people who see full details see these)</span><br /><textarea name="description" rows="4" style="width:100%">${v.description}</textarea></label></p>` : ""}
   ${people}
-  <p><button type="submit">${submit}</button></p>
+  <p><button type="submit">${submit}</button>${editing === null || editing.rrule === null ? "" : html` <span class="muted">Changes every date.</span>`}</p>
 </form>
 ${ZONE_GUESS}
 ${pickerAssets()}`;
@@ -939,11 +939,13 @@ function button(
   csrf: string,
   label: string,
   fields: Record<string, string> = {},
+  /** Beside the button, on its line. */
+  note: Html | string = "",
 ): Html {
   return html`<form method="post" action="${EVENTS_PATH}/${eventId}/${path}" style="display:inline-block;margin:0 .5em .5em 0">
   <input type="hidden" name="csrf" value="${csrf}" />
   ${Object.entries(fields).map(([k, v]) => html`<input type="hidden" name="${k}" value="${v}" />`)}
-  <button type="submit">${label}</button>
+  <button type="submit">${label}</button>${note}
 </form>`;
 }
 
@@ -982,7 +984,9 @@ ${button(event.id, "acknowledge", csrf, again ? "I've seen the change" : "Seen i
     organizer.push(button(event.id, "withdraw", csrf, "Withdraw it"));
   }
   if (participation.editTier === "edit" && event.status === "scheduled") {
-    organizer.push(button(event.id, "cancel", csrf, "Cancel the event"));
+    const every =
+      event.rrule === null ? "" : html` <span class="muted">Cancels every date.</span>`;
+    organizer.push(button(event.id, "cancel", csrf, "Cancel the event", {}, every));
   }
   if (participation.editTier === "edit" && event.status === "cancelled") {
     organizer.push(button(event.id, "restore", csrf, "Restore the event"));
@@ -1974,7 +1978,7 @@ ${eventForm(`/groups/${membership.group.id}/events`, csrf, form.values, "", erro
         canSee(vis, "title") ? `Edit ${event.title}` : "Edit",
         html`<p><a href="${EVENTS_PATH}/${event.id}">← ${titleFor(event, access.participation)}</a></p>
 ${editHeading(proposing)}
-${eventForm(`${EVENTS_PATH}/${event.id}`, me.csrfToken, valuesFrom(event), html`<input type="hidden" name="revision" value="${event.revision}" />`, null, proposing ? "Propose this change" : "Save", vis, "", event.id)}`,
+${eventForm(`${EVENTS_PATH}/${event.id}`, me.csrfToken, valuesFrom(event), html`<input type="hidden" name="revision" value="${event.revision}" />`, null, proposing ? "Propose this change" : "Save", vis, "", event)}`,
       ),
     );
   });
@@ -1997,7 +2001,7 @@ ${eventForm(`${EVENTS_PATH}/${event.id}`, me.csrfToken, valuesFrom(event), html`
         c,
         canSee(vis, "title") ? `Edit ${access.event.title}` : "Edit",
         html`${editHeading(proposing)}
-${eventForm(`${EVENTS_PATH}/${access.event.id}`, me.csrfToken, v, html`<input type="hidden" name="revision" value="${revision}" />`, error, proposing ? "Propose this change" : "Save", vis, "", access.event.id)}`,
+${eventForm(`${EVENTS_PATH}/${access.event.id}`, me.csrfToken, v, html`<input type="hidden" name="revision" value="${revision}" />`, error, proposing ? "Propose this change" : "Save", vis, "", access.event)}`,
       );
 
     let result: Awaited<ReturnType<typeof editEvent>> | Awaited<ReturnType<typeof proposeChange>>;
