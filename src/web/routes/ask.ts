@@ -35,7 +35,7 @@ import {
 } from "../../plans/weeks.js";
 import { askCountAssets } from "../ask-count.js";
 import { askDragAssets } from "../ask-drag.js";
-import { type Html, html, ZONE_GUESS } from "../layout.js";
+import { enterButton, type Html, html, ZONE_GUESS } from "../layout.js";
 import {
   applyPick,
   type Chip,
@@ -955,7 +955,7 @@ ${input.problem === null ? "" : html`<p class="error">${input.problem}</p>`}
 <input type="hidden" name="d" value="${input.from}" />
 ${input.seeing === null ? "" : html`<input type="hidden" name="s" value="${String(input.seeing)}" />`}
 ${input.editing === null ? "" : html`<input type="hidden" name="x" value="${String(input.editing.i)}" /><input type="hidden" name="e" value="${input.editing.sid ?? ""}" />`}
-<button type="submit" name="act" value="save" hidden></button>
+${enterButton()}
 <button type="submit" name="act" value="save" hidden data-drag-act></button>
 <div class="ask-top wd-roomy">
 <p><label>What<br /><input name="title" maxlength="200" value="${b.title}" class="wide" /></label></p>

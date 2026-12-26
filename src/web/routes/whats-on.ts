@@ -590,7 +590,7 @@ export function registerWhatsOnRoutes(app: Hono<AppEnv>, deps: WhatsOnDeps): voi
       return again(picked.chips, picked.filter, null, 200);
     }
     const body: AskBody = { ...inviteBody(e), ...fromChips(typed) };
-    const act = form.act;
+    const act = form.enter === undefined ? form.act : "ask";
     if (act === "ask" || act === "share") {
       const refused =
         act === "ask" && typed.length === 0
