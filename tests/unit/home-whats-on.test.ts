@@ -8,7 +8,7 @@ import { clashText } from "../../src/web/routes/events.js";
 import { FOLLOWING_PATH } from "../../src/web/routes/following.js";
 import { MINE, showOf } from "../../src/web/routes/home.js";
 import { sheetPath, WHATS_ON_PATH, WHATS_ON_VIEW } from "../../src/web/routes/whats-on.js";
-import { addAccount, type Browser, browser, home, post } from "../property/one-browser.js";
+import { addAccount, type Browser, browser, home, post, written } from "../property/one-browser.js";
 
 /** rc72: home's list view alone; its calendar lists the same rows again, by day. */
 const listView = (text: string) =>
@@ -81,7 +81,7 @@ function event(b: Browser, creatorId: string, title: string, start: string, end:
   });
 }
 
-const squash = (s: string) => s.replace(/\s+/g, " ");
+const squash = (s: string) => written(s).replace(/\s+/g, " ");
 
 it("draws what's on in the days, muted, with its calendar; Mine leaves it out", async () => {
   const { b, cal } = await following();

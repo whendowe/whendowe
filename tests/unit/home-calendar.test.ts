@@ -6,7 +6,7 @@ import type { PublicGet } from "../../src/following/fetch.js";
 import { findOrCreatePerson } from "../../src/people/person.js";
 import { createPollThread } from "../../src/plans/plan.js";
 import { FOLLOWING_PATH } from "../../src/web/routes/following.js";
-import { addAccount, type Browser, browser, home, post } from "../property/one-browser.js";
+import { addAccount, type Browser, browser, home, post, written } from "../property/one-browser.js";
 
 // A calendar beside the list (DESIGN §10 rc72, C1): Your events as a month of weeks — your
 // events, the options on the table, and under All what's on in its 14 days — each day a link
@@ -103,7 +103,7 @@ async function ann(): Promise<{ b: Browser; ann: string }> {
   return { b, ann: id };
 }
 
-const page = async (b: Browser, path: string) => (await b.request(path)).text();
+const page = async (b: Browser, path: string) => written(await (await b.request(path)).text());
 
 it("lists by default; the icons beside the heading link to each view, and nothing is written", async () => {
   const { b } = await ann();

@@ -7,7 +7,7 @@ import { createPollThread } from "../../src/plans/plan.js";
 import { datedTime } from "../../src/web/routes/home.js";
 import { SAVE_PATH } from "../../src/web/routes/save.js";
 import { WHATS_ON_PATH } from "../../src/web/routes/whats-on.js";
-import { addAccount, type Browser, browser, home, post } from "../property/one-browser.js";
+import { addAccount, type Browser, browser, home, post, written } from "../property/one-browser.js";
 
 // Your events by month for a year (DESIGN §10 rc76, Y1): after the 14 days, each month with
 // anything in it, a series once in each; what you saved from a page too, on the calendar as well;
@@ -70,7 +70,7 @@ it("lists what is yours under its month, with its date; what is after the year s
   await make(b, id, "Last evening", "2027-11-30");
   await make(b, id, "Next winter", "2027-12-01");
   const before = b.writes;
-  const { text } = await home(b);
+  const text = written((await home(b)).text);
   expect(b.writes).toBe(before);
   const by = months(text);
   expect([...by.keys()]).toEqual(["January 2027", "July 2027", "November 2027"]);
@@ -86,7 +86,7 @@ it("lists what is yours under its month, with its date; what is after the year s
 it("a series is one line in each month, with its first date there and how many", async () => {
   const { b, id } = await ann();
   await make(b, id, "Choir", "2026-12-29", "FREQ=WEEKLY;UNTIL=20270223T190000");
-  const by = months((await home(b)).text);
+  const by = months(written((await home(b)).text));
   // The 29th and the 5th are in the days: January's others start on the 12th.
   expect([...by.keys()]).toEqual(["January 2027", "February 2027"]);
   expect(by.get("January 2027")).toContain(
@@ -109,7 +109,7 @@ it("a series' only date in a month is said as any date; one after the year is li
     ["Rent", "2027-03-10", 1],
   ]);
   expect(ahead.after.map((a) => a.event.title)).toEqual(["Reunion"]);
-  const february = months((await home(b)).text).get("February 2027") ?? "";
+  const february = months(written((await home(b)).text)).get("February 2027") ?? "";
   expect(february).toContain('<span class="when">Wed 10 Feb · ');
   expect(february).not.toContain("dates in");
 });
@@ -143,7 +143,7 @@ it("what you saved is under its month and on the calendar's day, saying what it 
   await make(b, id, "Dinner", "2027-06-12");
   const fest = await save(b, csrf, "Summer fest", "2027-06-12");
   const far = await save(b, csrf, "Far away", "2028-02-01");
-  const { text } = await home(b);
+  const text = written((await home(b)).text);
   const june = months(text).get("June 2027") ?? "";
   expect(june).toContain('<li class="on fc-saved clash"');
   expect(june).toContain(
@@ -192,7 +192,7 @@ it("a question's options are under their months, answered or not", async () => {
     });
   await ask(id, bob, "Hike");
   await ask(bob, id, "Cabin");
-  const by = months((await home(b)).text);
+  const by = months(written((await home(b)).text));
   expect([...by.keys()]).toEqual(["April 2027", "May 2027"]);
   expect(by.get("April 2027")).toMatch(
     /Sat 3 Apr – Sun 4 Apr<\/span>.*Hike<\/a> <span class="muted">· you: yes/,
@@ -261,7 +261,7 @@ it("what is folded after the year, or past, says its year when it isn't this one
   await make(b, id, "Next winter", "2027-12-01");
   await make(b, id, "Last winter", "2025-12-03");
   await make(b, id, "This autumn", "2026-10-07");
-  const { text } = await home(b);
+  const text = written((await home(b)).text);
   expect(text).toContain("Wed 1 Dec 2027, 19:00–21:00");
   expect(text).toContain("Wed 3 Dec 2025, 19:00–21:00");
   expect(text).toContain("Wed 7 Oct, 19:00–21:00");

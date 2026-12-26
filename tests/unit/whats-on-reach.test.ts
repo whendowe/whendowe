@@ -8,7 +8,7 @@ import { findOrCreatePerson } from "../../src/people/person.js";
 import { FOLLOWING_PATH } from "../../src/web/routes/following.js";
 import { reachText } from "../../src/web/routes/home.js";
 import { sheetPath, WHATS_ON_VIEW } from "../../src/web/routes/whats-on.js";
-import { addAccount, browser, home, post } from "../property/one-browser.js";
+import { addAccount, browser, home, post, written } from "../property/one-browser.js";
 
 // What's on reaches to the end of next month (DESIGN §10 rc72), in place of rc58's two weeks:
 // the busy times it is checked against cover the same days, and what clashes is named that far.
@@ -95,7 +95,7 @@ async function following() {
   return { b, cal: String(row?.id) };
 }
 
-const squash = (s: string) => s.replace(/\s+/g, " ");
+const squash = (s: string) => written(s).replace(/\s+/g, " ");
 
 it("What's on lists to the end of next month and says so; what clashes is named that far", async () => {
   const { b } = await following();
