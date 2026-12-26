@@ -55,6 +55,66 @@ working. Where running a command in the container is awkward, set `SETUP_LINK_FI
 link is written to that file too. To build the image from source, use
 `deploy/node/compose.dev.yml`.
 
+### Restoring a backup
+
+A backup holds people and events that were deleted after it was made, and a restore brings them
+back. WhenDoWe keeps a list of what was deleted in the last 35 days, but in the same database, so
+the restore takes that back too. So take the list out first and give it back before the instance
+starts. The list has ids, times and hashes in it, no names, addresses or events.
+
+These commands are in images made after 0.1.0. Stop the instance first, for a backup too, so
+that nothing is written to the database file meanwhile.
+
+```sh
+# A backup.
+docker compose stop
+docker compose run --rm -T whendowe cat /data/whendowe.db > backup.db
+docker compose start
+
+# Restoring it.
+docker compose stop
+docker compose run --rm -T whendowe erased-list > erased.json
+docker compose run --rm -T whendowe sh -c \
+  'rm -f /data/whendowe.db-* && cat > /data/whendowe.db' < backup.db
+docker compose run --rm -T whendowe erase-again < erased.json
+docker compose start
+```
+
+Look at `erased.json` before you go on: it must not be empty. If `erase-again` stops with an
+error, leave the instance stopped, and run it again with the same list once the cause is gone.
+Don't use a list that is older than the backup: the backup already knows all that is in it.
+
+**On Cloudflare** the restore is D1's [Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/),
+which overwrites the database in place. From a checkout of the version the instance runs, with
+Wrangler signed in:
+
+1. Take the instance off its address and stop its cron, so that nobody sees or changes anything
+   until the end.
+2. `npx tsx scripts/erased-d1.ts erased-list <database id> erased.json`
+3. `npx wrangler d1 time-travel restore <database name> --timestamp=<when>`. Keep the bookmark it
+   prints: it undoes the restore.
+4. Apply the migrations, if the restore went back past one.
+5. `npx tsx scripts/erased-d1.ts erase-again <database id> erased.json`
+6. Put the address and the cron back.
+
+Try it once on an instance that doesn't matter: delete an account there, restore to before that,
+and check that the account is gone. With `--local` in place of the id, both commands use
+`npm run dev:cf`'s database.
+
+**If the database is lost altogether**, there is no list to take out. Run `erased-list` more often
+than you make backups, say every hour, and keep the newest one somewhere else than the database;
+then restore the backup and give `erase-again` that list. Without one, `erase-again` can't help:
+
+- Accounts that asked to be deleted before the backup are still deleted, on their day.
+- Accounts that asked after it, or chose *delete it now*, are back, and so are events deleted
+  after it. Nothing in WhenDoWe knows which. Tell the people on the instance the date of the
+  backup, and that whoever deleted something after it has to do so again.
+
+Don't restore a backup older than 35 days, since the list goes back no further, and delete
+backups when they get that old: until then they hold what people deleted.
+
+### The phone app's test builds
+
 A test build of the phone app can only be connected to an instance started with
 `APP_TEST_BUILDS=on`. Leave it off on an instance other people use.
 

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { rename, rm, writeFile } from "node:fs/promises";
+import { text } from "node:stream/consumers";
 import { pathToFileURL } from "node:url";
 import { createClient } from "@libsql/client";
 import { type Config, capabilityConfigOf, loadConfig } from "../../src/config.js";
@@ -7,6 +8,7 @@ import type { StoragePort } from "../../src/db/port.js";
 import { sqliteStoragePort } from "../../src/db/sqlite.js";
 import { normalizeEmail } from "../../src/people/person.js";
 import { makeSetupLink, shellSignInLink } from "../../src/people/setup.js";
+import { eraseAgain, erasedList, parseErasedList } from "../../src/privacy/restore.js";
 import { CONFIRM_PATH } from "../../src/web/routes/auth.js";
 import { SETUP_PATH } from "../../src/web/routes/setup.js";
 
@@ -18,6 +20,10 @@ import { SETUP_PATH } from "../../src/web/routes/setup.js";
 // They write one row each (a setup or a login token) through the storage port, beside the
 // server's process: SQLite serialises the two writers, and neither row is a connection's state,
 // which only the server writes (§6).
+//
+// `erased-list` and `erase-again` go around restoring a backup (README *Restoring a backup*,
+// src/privacy/restore.ts), with the server stopped: the first prints the list, the second
+// reads it back from its input.
 
 export interface CliDeps {
   readonly storage: StoragePort;
@@ -28,11 +34,15 @@ export interface CliDeps {
   readonly now: () => string;
   /** The terminal: what the person who ran the command reads. */
   readonly out: (text: string) => void;
+  /** What was piped in: erase-again's list. */
+  readonly input?: () => Promise<string>;
 }
 
 const USAGE = `Usage:
   setup-link              a link that makes you this instance's owner, while it has none
   sign-in-link <address>  a sign-in link for an account that exists here
+  erased-list             what was deleted here lately, to keep while a backup is restored
+  erase-again             delete it again after the restore: erase-again < the list
 `;
 
 /**
@@ -96,6 +106,22 @@ export async function runCli(args: readonly string[], deps: CliDeps): Promise<nu
     );
     return 0;
   }
+  if (command === "erased-list" && rest.length === 0) {
+    deps.out(`${JSON.stringify(await erasedList(deps.storage, deps.now()))}\n`);
+    return 0;
+  }
+  if (command === "erase-again" && rest.length === 0 && deps.input !== undefined) {
+    const list = parseErasedList(await deps.input());
+    if (list === null) {
+      deps.out("That isn't a whole list from erased-list. Nothing was changed.\n");
+      return 1;
+    }
+    const done = await eraseAgain(deps.storage, list, deps.now());
+    deps.out(
+      `Deleted again: ${done.erased}. Accounts waiting to be deleted: ${done.waiting}.\nThe instance can start now.\n`,
+    );
+    return 0;
+  }
   deps.out(USAGE);
   return 2;
 }
@@ -107,7 +133,8 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
     storage: sqliteStoragePort(client),
     config,
     now: () => new Date().toISOString(),
-    out: (text) => process.stdout.write(text),
+    out: (line) => process.stdout.write(line),
+    input: () => text(process.stdin),
   });
   client.close();
   process.exitCode = code;
