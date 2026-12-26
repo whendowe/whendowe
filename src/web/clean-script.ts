@@ -15,7 +15,7 @@ export const CLEANING = html`
   var UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   var SIGNED_IN_AS = new RegExp("://[^" + BLANK + "/]*@", "g");
   var WORD = new RegExp("[^" + BLANK + "]+", "g");
-  var FIELD = new RegExp("[?&#;][A-Za-z0-9_.%-]+=[^" + BLANK + "]*", "g");
+  var FIELD = new RegExp("[?#&;][A-Za-z0-9_.%-]+=[^" + BLANK + "]*", "g");
   var SPACES = new RegExp("[" + BLANK + "]+", "g");
   var SHOWN = ["show", "view", "m", "day", "weeks", "on", "clashes", "known", "around", "took"];
 
