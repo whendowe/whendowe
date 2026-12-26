@@ -34,6 +34,12 @@ it("rejects an invalid PORT loudly", () => {
   expect(() => loadConfig({ PORT: "70000" })).toThrow();
 });
 
+it("starts without a version, whatever is written there instead of one", () => {
+  expect(loadConfig({ APP_VERSION: "main-0a1b2c3" }).APP_VERSION).toBe("main-0a1b2c3");
+  for (const wrong of ["", "a version", "v".repeat(65)])
+    expect(loadConfig({ APP_VERSION: wrong }).APP_VERSION).toBeUndefined();
+});
+
 it("rejects an invalid LOG_LEVEL loudly", () => {
   expect(() => loadConfig({ LOG_LEVEL: "verbose" })).toThrow();
 });
