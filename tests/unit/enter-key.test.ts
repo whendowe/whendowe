@@ -78,7 +78,7 @@ it("Enter in a new event's title creates it, for a group too, and with someone a
   const lea = await findOrCreatePerson(b.storage, "lea@example.org", { now: NOW });
   expect(
     await b.storage.query({
-      sql: "SELECT count(*) AS n FROM event_participant WHERE person_id = ?",
+      sql: "SELECT count(*) AS n FROM event_participation WHERE person_id = ?",
       params: [lea.id],
     }),
   ).toEqual([{ n: 1 }]);
