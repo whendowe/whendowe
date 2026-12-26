@@ -7,6 +7,7 @@ import {
   eventsResponseSchema,
   KEY_PATH,
   keyResponseSchema,
+  refusalSchema,
   type SavedResult,
   savedResponseSchema,
 } from "../contract";
@@ -42,8 +43,13 @@ async function call(
   }
 }
 
-function taken(answer: Response): Response {
-  if (answer.status === 401) throw new Ended("the instance no longer knows this phone");
+async function taken(answer: Response): Promise<Response> {
+  // In the instance's own words: a 401 of something in between says nothing of the key.
+  if (answer.status === 401) {
+    const said = refusalSchema.safeParse(await answer.json().catch(() => null));
+    if (said.success && said.data.error === "key")
+      throw new Ended("the instance no longer knows this phone");
+  }
   if (!answer.ok) throw new Error(`the instance answered ${answer.status}`);
   return answer;
 }
@@ -56,21 +62,21 @@ export async function askKey(
   get: typeof fetch = fetch,
 ): Promise<{ readonly key: string; readonly account: string }> {
   const answer = await call(get, origin + KEY_PATH, { method: "POST", body: { code, verifier } });
-  return keyResponseSchema.parse(await taken(answer).json());
+  return keyResponseSchema.parse(await (await taken(answer)).json());
 }
 
 export function instanceOf(origin: string, key: string, get: typeof fetch = fetch) {
   return {
     events: async (): Promise<EventsResponse> => {
       const answer = await call(get, origin + APP_EVENTS_PATH, { method: "GET", key });
-      return eventsResponseSchema.parse(await taken(answer).json());
+      return eventsResponseSchema.parse(await (await taken(answer)).json());
     },
     save: async (
       entries: readonly { readonly entryId: string; readonly event: AddedEvent }[],
     ): Promise<readonly SavedResult[]> => {
       const body = { entries };
       const answer = await call(get, origin + APP_SAVED_PATH, { method: "POST", key, body });
-      return savedResponseSchema.parse(await taken(answer).json()).results;
+      return savedResponseSchema.parse(await (await taken(answer)).json()).results;
     },
   };
 }
