@@ -23,7 +23,8 @@ import { html, renderPage } from "./layout.js";
 export const FORM_BODY_LIMIT = 768 * 1024;
 
 interface Limit {
-  readonly maxSize: number;
+  /** The most it takes, or how to tell for this request: who is signed in, not what it says. */
+  readonly maxSize: number | ((c: Context) => number);
   /** What it answers past the limit: a 413, in the route's own words. */
   readonly onError: (c: Context) => Response | Promise<Response>;
 }
@@ -49,10 +50,11 @@ async function readUpTo(body: ReadableStream<Uint8Array>, maxSize: number) {
   return all;
 }
 
-function counted({ maxSize, onError }: Limit): MiddlewareHandler {
+function counted({ maxSize: most, onError }: Limit): MiddlewareHandler {
   return async (c, next) => {
     const { body } = c.req.raw;
     if (!body) return next();
+    const maxSize = typeof most === "number" ? most : most(c);
     if (Number(c.req.header("Content-Length") ?? 0) > maxSize) return onError(c);
     const read = await readUpTo(body, maxSize);
     if (read === null) return onError(c);
