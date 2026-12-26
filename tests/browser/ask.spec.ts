@@ -37,6 +37,23 @@ test("a question being written: lettered options, or between, and inside, and wh
   expect(errors).toEqual([]);
 });
 
+test("‹ and › stay on one line, either side of the longest months, on a narrow phone", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  const errors = await open(page, "ask");
+  await page.evaluate(
+    "document.querySelector('.days .nav strong').textContent = 'December 2026 – January 2027'",
+  );
+  const box = z.object({ x: z.number(), y: z.number(), width: z.number() });
+  const at = async (name: string) =>
+    box.parse(await page.getByRole("button", { name }).boundingBox());
+  const [earlier, later] = [await at("Earlier weeks"), await at("Later weeks")];
+  expect(later.y).toBe(earlier.y);
+  expect(later.x + later.width).toBeLessThanOrEqual(360);
+  expect(errors).toEqual([]);
+});
+
 test("the button counts the addresses as they are typed (rc73)", async ({ page }) => {
   const errors = await open(page, "ask");
   const typed = page.getByRole("textbox", { name: /Add by email/ });
