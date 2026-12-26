@@ -131,11 +131,11 @@ it("draws the list's rows on each of their days, what clashes left out of both",
   expect(calendar).toContain(
     '<b>28</b><span class="marks"><i class="dot fc-f1"></i><span class="nm">11:00 Talk</span><i class="dot fc-f1"></i><span class="nm">12:00 Lunch</span><i class="dot fc-f1"></i><span class="nm">13:00 Panel</span><span class="more">+1</span></span>',
   );
-  // Its second day says no time: it began the day before. Each row has its day's name for the script.
-  expect(calendar).toContain('aria-label="Wednesday 25 November: Night walk"');
+  // Its second day says when it ends: it began the day before. Each row has its day's name for the script.
+  expect(calendar).toContain('aria-label="Wednesday 25 November: until 02:00 Night walk"');
   expect(calendar.match(/ data-on="[^"]*"/g)?.slice(0, 3)).toEqual([
     ' data-on="22:00 Night walk"',
-    ' data-on="Night walk"',
+    ' data-on="until 02:00 Night walk"',
     ' data-on="11:00 Talk"',
   ]);
   // Today has nothing you're free for: the calendar says what a tap does.
