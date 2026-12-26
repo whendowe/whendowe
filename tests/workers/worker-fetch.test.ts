@@ -5,11 +5,13 @@ import worker from "../../deploy/cloudflare/worker.js";
 import { FORM_BODY_LIMIT } from "../../src/web/body-limit.js";
 import { SIGN_IN_PATH } from "../../src/web/routes/auth.js";
 
-// The Worker's own door, in workerd, with the template's settings: what a request may send
+// The Worker's own door, in workerd, set up as for development: what a request may send
 // (src/web/body-limit.ts), as tests/unit/body-limit-node.test.ts for Node.
 
 const HERE = "http://localhost:8787";
-const ask = (request: Request) => worker.fetch(request, env, createExecutionContext());
+// With mail, the sign-in page shows again what was typed, so a form can be seen to arrive.
+const settings = { ...env, MAIL_PROVIDER: "console" };
+const ask = (request: Request) => worker.fetch(request, settings, createExecutionContext());
 
 /** A form sent in pieces, so with no Content-Length unless one is made up. */
 function pieces(parts: readonly string[], headers: Record<string, string> = {}) {
@@ -46,7 +48,7 @@ it("hands a form within the limit on whole", async () => {
 });
 
 it("refuses to answer at a real name while its links still start with localhost", async () => {
-  // The template sets no PUBLIC_BASE_URL (src/config.ts refuseLocalLinks).
+  // No PUBLIC_BASE_URL is set here (src/config.ts refuseLocalLinks).
   await expect(ask(new Request("https://dates.example.org/healthz"))).rejects.toThrow(
     /PUBLIC_BASE_URL/,
   );
