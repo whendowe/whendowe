@@ -4,6 +4,7 @@ import type { ProjectionRow } from "../../src/db/schema.js";
 import {
   type DesiredCopy,
   decidePush,
+  GIVE_UP_MS,
   nextRetryAt,
   RETRY_CAP_MS,
   RETRY_FIRST_MS,
@@ -41,6 +42,8 @@ function row(overrides: Partial<ProjectionRow> = {}): ProjectionRow {
     lastError: null,
     retryAt: null,
     unsubscribedAt: null,
+    failingSince: null,
+    failingHash: null,
     createdAt: NOW,
     updatedAt: NOW,
     ...overrides,
@@ -121,6 +124,21 @@ describe("decidePush", () => {
       kind: "noop",
     });
     expect(decidePush(WANT, row({ state: "error", retryAt: NOW }), NOW).kind).toBe("push");
+  });
+
+  it("leaves a copy alone once it was refused for a week, until what it should be changes (rc79)", () => {
+    const from = (ms: number) => new Date(Date.parse(NOW) - ms).toISOString();
+    const refused = { state: "error", retryAt: NOW, failingHash: "h1", updatedAt: NOW };
+    const week = row({ ...refused, failingSince: from(GIVE_UP_MS) });
+    expect(decidePush(WANT, week, NOW)).toEqual({ kind: "noop" });
+    expect(
+      decidePush(WANT, row({ ...refused, failingSince: from(GIVE_UP_MS - 1) }), NOW).kind,
+    ).toBe("push");
+    expect(decidePush({ ...WANT, hash: "h2" }, week, NOW).kind).toBe("push");
+    expect(decidePush(null, week, NOW).kind).toBe("delete_mirror");
+    const kept = row({ ...refused, failingSince: from(GIVE_UP_MS), failingHash: "" });
+    expect(decidePush(null, kept, NOW)).toEqual({ kind: "noop" });
+    expect(decidePush(WANT, kept, NOW).kind).toBe("push");
   });
 
   it("ignores a retry time on a row that isn't in error", () => {
