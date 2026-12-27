@@ -619,18 +619,28 @@ export async function googleCopiesOf(
   personId: string,
 ): Promise<{
   readonly status: string;
+  /** rc79: ended for want of any answer in a week, not refused. */
+  readonly unreached: boolean;
   readonly madeByUs: boolean;
   readonly copies: number;
 } | null> {
   const [row] = await storage.query({
-    sql: `SELECT id, status, made_by_us FROM calendar_connection
+    sql: `SELECT id, status, made_by_us, failing_since FROM calendar_connection
           WHERE owner_id = ? AND provider = 'google'`,
     params: [personId],
   });
   if (row === undefined) return null;
-  const conn = z.object({ id: z.string(), status: z.string(), made_by_us: z.number() }).parse(row);
+  const conn = z
+    .object({
+      id: z.string(),
+      status: z.string(),
+      made_by_us: z.number(),
+      failing_since: z.string().nullable(),
+    })
+    .parse(row);
   return {
     status: conn.status,
+    unreached: conn.failing_since !== null,
     madeByUs: conn.made_by_us === 1,
     copies: await copiesOn(storage, conn.id),
   };

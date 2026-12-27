@@ -49,6 +49,8 @@ export interface SignedIn {
    * reconnect, or without `calendar_sync` (rc43) shows the button disabled. Null otherwise.
    */
   readonly reconnect: "offer" | "unavailable" | null;
+  /** rc79: it wasn't refused, but nothing worked with it for a week; the banner says which. */
+  readonly unreached?: boolean;
 }
 
 export interface AppEnv {
@@ -93,7 +95,7 @@ async function setAccounts(
   const active = accounts[0];
   // Read only when Google is lost, which is rare: every other page costs nothing more.
   const reconnect =
-    active === undefined || !active.googleLost
+    active === undefined || active.googleLost === null
       ? null
       : (await hasCapability(
             deps.storage,
@@ -115,6 +117,7 @@ async function setAccounts(
           csrfToken: await csrfTokenFor(active.token),
           deletesAt: active.deletesAt,
           reconnect,
+          unreached: active.googleLost === "unreached",
         },
   );
 }
@@ -275,6 +278,7 @@ export function viewerOf(c: Context<AppEnv>): Viewer | null {
     canAddAccount: canAdd(c.get("accounts"), null),
     deletesAt: active.deletesAt,
     reconnect: active.reconnect,
+    unreached: active.unreached === true,
     // The path only: a query string may carry a token (§13), and never goes in a form.
     here: c.req.path,
     pattern: pagePattern(c),

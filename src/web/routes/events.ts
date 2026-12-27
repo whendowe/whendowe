@@ -133,6 +133,7 @@ import {
   stoppedInPair,
   stoppedLine,
 } from "../../privacy/suppression.js";
+import { leftAlone } from "../../reconcile/left-alone.js";
 import {
   formatRRule,
   parseRRule,
@@ -1679,6 +1680,13 @@ export const BRINGING_WORDS: Record<Bringing, string> = {
   off: "Only its organizers add people",
 };
 
+/** An event Google refused for a week (rc79), to the person whose calendar it is. */
+const LEFT_ALONE = {
+  missing: html`This isn't in your Google calendar: Google refused it for a week. It's tried again when the event changes.`,
+  old: html`Your Google calendar shows this as it was before: Google refused the change for a week. It's tried again when the event changes.`,
+  still: html`This is still in your Google calendar: Google refused to remove it for a week. You can delete it there yourself.`,
+} as const;
+
 /**
  * An event's page, for what people come to it for (rc73): what and when, what it asks of you,
  * whether you're coming, who is, and its notes. Its settings are a page of their own.
@@ -1812,6 +1820,8 @@ async function eventPage(
       : participation.editTier === "propose" && event.status === "scheduled"
         ? "Propose a change"
         : null;
+  // rc79: Google refused it for a week, so it is left as it is there until it changes.
+  const alone = await leftAlone(deps.storage, event.id, participation.personId);
   // rc75: on a wide screen the event beside its people, then its notes beside its history; one
   // after another below that, and with nobody to show. The parts are plain blocks, in rc73's order.
   const [two, part, end] =
@@ -1832,6 +1842,7 @@ ${
     ? ""
     : html`<p class="attn">${cancelledFrom} cancelled this. It's still yours: cancel or delete it if you're not going.</p>`
 }
+${alone === null ? "" : html`<p class="attn">${LEFT_ALONE[alone]}</p>`}
 ${two}<p>${whenTime(event)}</p>${clockLine([event])}
 ${seriesSection(event, deps.now())}
 ${see("location") && event.location !== null ? html`<p>📍 ${event.location}</p>` : ""}

@@ -48,6 +48,39 @@ export interface DesiredCopy {
   readonly hash: string;
 }
 
+/** How long anything is tried again before it is left alone (§12, rc79 Q3). */
+export const GIVE_UP_MS = 7 * 24 * 60 * 60_000;
+
+/** Failures further apart than this are not one long failure: nothing was tried in between. */
+export const FAILURE_GAP_MS = 24 * 60 * 60_000;
+
+/** What a copy should be, for telling whether that changed: its push hash, or "" for gone. */
+export const wantedHash = (desired: Pick<DesiredCopy, "hash"> | null): string =>
+  desired?.hash ?? "";
+
+/** Since when something has been failing, now that it failed again. */
+export function failingFrom(
+  now: string,
+  before: { readonly since: string | null; readonly last: string | null },
+): string {
+  const { since, last } = before;
+  if (since === null || last === null) return now;
+  return Date.parse(now) - Date.parse(last) < FAILURE_GAP_MS ? since : now;
+}
+
+/**
+ * Whether a copy was tried for a week and refused each time (rc79 Q3): its last try, a week or
+ * more after the first. The last try rather than the time now, so an instance that was off, or a
+ * calendar that wasn't ticked, doesn't use the week up.
+ */
+export function gaveUp(p: Pick<ProjectionRow, "state" | "failingSince" | "updatedAt">): boolean {
+  return (
+    p.state === "error" &&
+    p.failingSince !== null &&
+    Date.parse(p.updatedAt) - Date.parse(p.failingSince) >= GIVE_UP_MS
+  );
+}
+
 /**
  * PUSH's decision for one event on one connection (§11): converge the copy to what the feed
  * says it should be. `desired` null means the event shouldn't be in this calendar (cancelled,
@@ -55,7 +88,7 @@ export interface DesiredCopy {
  *
  * Steady state is `noop` with no write (§6): a synced copy whose hash matches. A copy found
  * deleted in the provider is never put back and never touched again (rc40). An errored copy
- * waits for its `retry_at` (§12). A copy WhenDoWe removed is made again if the event returns.
+ * waits for its `retry_at` (§12), and after a week is left alone until it changes. A copy WhenDoWe removed is made again if the event returns.
  */
 export function decidePush(
   desired: DesiredCopy | null,
@@ -66,6 +99,7 @@ export function decidePush(
     return desired === null ? { kind: "noop" } : { kind: "create_mirror", fields: desired.fields };
   }
   if (projection.unsubscribedAt !== null) return { kind: "noop" };
+  if (gaveUp(projection) && projection.failingHash === wantedHash(desired)) return { kind: "noop" };
   if (projection.state === "error" && projection.retryAt !== null && projection.retryAt > now) {
     return { kind: "noop" };
   }
