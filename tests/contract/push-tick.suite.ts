@@ -25,6 +25,7 @@ import type {
 } from "../../src/providers/base.js";
 import { FakeCalendarProvider } from "../../src/providers/fake.js";
 import { RETRY_FIRST_MS } from "../../src/reconcile/decide.js";
+import { leftAlone } from "../../src/reconcile/left-alone.js";
 import { fieldsHash } from "../../src/reconcile/project.js";
 import {
   connectionsToTick,
@@ -95,6 +96,8 @@ class Recording implements CalendarProvider {
   fail: Error | null = null;
   /** A failure of the write itself, after any lookup. */
   failUpsert: Error | null = null;
+  /** Google refusing one event, by its title, while others go through (rc79). */
+  refuseTitle: string | null = null;
   tokens: string[] = [];
   /** The token source of the tick now running. */
   token: () => Promise<string> = () => Promise.reject(new Error("no tick"));
@@ -110,6 +113,7 @@ class Recording implements CalendarProvider {
   async upsert(id: string | null, f: EventFields, m: ProviderMetadata): Promise<UpsertResult> {
     await this.call();
     if (this.failUpsert !== null) throw this.failUpsert;
+    if (this.refuseTitle === f.title) throw new HttpError(400, "calendar event insert", "invalid");
     return this.fake.upsert(id, f, m);
   }
   async delete(id: string): Promise<void> {
@@ -518,13 +522,17 @@ export function runPushTickContract(makePort: () => Promise<StoragePort>): void 
       expect(await t.tick()).toEqual({ outcome: "skipped", decisions: [] });
     });
 
-    it("a refresh that fails otherwise defers the tick, writing nothing", async () => {
+    it("a refresh that fails otherwise defers the tick, writing once since when, not each minute", async () => {
       const t = await setUp(makePort, "down", { expiry: at(0) });
       await t.event();
       t.refuse(new HttpError(503, "token refresh", "unavailable"));
       const writes = t.port.writes;
       expect(await t.tick()).toEqual({ outcome: "deferred", decisions: [] });
-      expect(t.port.writes).toBe(writes);
+      expect(t.port.writes).toBe(writes + 1); // rc79: a week of this is the end of it
+      t.setClock(at(60_000));
+      expect(await t.tick()).toEqual({ outcome: "deferred", decisions: [] });
+      expect(t.port.writes).toBe(writes + 1);
+      expect(await t.rows()).toEqual([]);
     });
 
     it("a 401 from the calendar marks the connection auth_error", async () => {
@@ -1261,7 +1269,8 @@ export function runPushTickContract(makePort: () => Promise<StoragePort>): void 
       down.refuse(new HttpError(503, "token refresh", "unavailable"));
       const writes = down.port.writes;
       expect(await down.read()).toEqual({ outcome: "deferred", decisions: [] });
-      expect(down.port.writes).toBe(writes);
+      expect(down.port.writes).toBe(writes + 1); // since when it fails (rc79), and nothing else
+      expect(await down.rows()).toEqual([]);
     });
 
     it("Google refusing the calendar during a read marks the connection; any other failure is the tick's", async () => {
@@ -1477,6 +1486,198 @@ export function runPushTickContract(makePort: () => Promise<StoragePort>): void 
     });
   });
 
+  describe("trying again has an end (rc79 Q3)", () => {
+    const HOUR = 60 * 60_000;
+    const WEEK = 7 * 24 * HOUR;
+    type SetUp = Awaited<ReturnType<typeof setUp>>;
+    const conn = async (t: SetUp) =>
+      (
+        await t.inner.query(
+          stmt(
+            "SELECT status, failing_since, failed_at FROM calendar_connection WHERE id = ?",
+            t.connectionId,
+          ),
+        )
+      )[0];
+    /** Tick each hour from one time until another, reading every sixth, as the schedule does. */
+    const hourly = async (t: SetUp, from: number, to: number) => {
+      const outcomes = new Set<string>();
+      for (let ms = from; ms < to; ms += HOUR) {
+        t.setClock(at(ms));
+        const reading = (ms / HOUR) % 6 === 0;
+        outcomes.add(
+          await (reading ? t.read() : t.tick()).then(
+            (r) => r.outcome,
+            () => "threw",
+          ),
+        );
+      }
+      return [...outcomes].sort();
+    };
+    const leave = (t: SetUp) =>
+      t.inner.batch([
+        stmt("UPDATE calendar_connection SET status = 'disconnected' WHERE id = ?", t.connectionId),
+      ]);
+
+    it("a calendar nothing worked with for a week is stopped, and not a minute sooner", async () => {
+      const t = await setUp(makePort, "week-token", { expiry: at(0) });
+      await t.event();
+      t.refuse(new HttpError(503, "token refresh", "unavailable"));
+      expect(await hourly(t, 0, WEEK)).toEqual(["deferred"]);
+      t.setClock(at(WEEK - 1));
+      expect((await t.tick()).outcome).toBe("deferred");
+      expect((await conn(t))?.status).toBe("active");
+      t.setClock(at(WEEK));
+      expect((await t.tick()).outcome).toBe("stopped");
+      expect(await conn(t)).toEqual({
+        status: "auth_error",
+        failing_since: T0,
+        failed_at: at(WEEK),
+      });
+      const calls = t.refreshes.length;
+      expect(await t.read()).toEqual({ outcome: "skipped", decisions: [] });
+      expect(t.refreshes.length).toBe(calls);
+    });
+
+    it("whatever fails: Google's answers, or a key that can't be read", async () => {
+      const down = await setUp(makePort, "week-500");
+      await down.event();
+      down.google().fail = new HttpError(500, "calendar", "backend");
+      expect(await hourly(down, 0, WEEK + 6 * HOUR + 1)).toEqual([
+        "done",
+        "skipped",
+        "stopped",
+        "threw",
+      ]);
+      expect((await conn(down))?.status).toBe("auth_error");
+
+      const unreadable = await setUp(makePort, "week-key");
+      await unreadable.inner.batch([
+        stmt(
+          "UPDATE calendar_connection SET access_token_enc = 'x', refresh_token_enc = 'x' WHERE id = ?",
+          unreadable.connectionId,
+        ),
+      ]);
+      await unreadable.event();
+      await hourly(unreadable, 0, WEEK + HOUR);
+      expect((await conn(unreadable))?.status).toBe("auth_error");
+    });
+
+    it("anything that works starts the week again; then a quiet tick writes nothing", async () => {
+      const t = await setUp(makePort, "week-again");
+      await t.event();
+      t.google().fail = new HttpError(500, "calendar", "backend");
+      await hourly(t, 0, WEEK - HOUR);
+      t.google().fail = null;
+      await hourly(t, WEEK - HOUR, WEEK + 6 * HOUR);
+      expect(await conn(t)).toEqual({ status: "active", failing_since: null, failed_at: null });
+      expect(await t.rows()).toEqual([expect.objectContaining({ state: "synced" })]);
+      const writes = t.port.writes;
+      await t.tick();
+      expect(t.port.writes).toBe(writes);
+    });
+
+    it("the time an instance was off doesn't count", async () => {
+      const t = await setUp(makePort, "week-off", { expiry: at(0) });
+      await t.event();
+      t.refuse(new HttpError(503, "token refresh", "unavailable"));
+      await t.tick();
+      t.setClock(at(2 * WEEK));
+      expect((await t.tick()).outcome).toBe("deferred");
+      expect(await conn(t)).toEqual({
+        status: "active",
+        failing_since: at(2 * WEEK),
+        failed_at: at(2 * WEEK),
+      });
+    });
+
+    it("one event refused for a week while others go through is left alone until it changes", async () => {
+      const t = await setUp(makePort, "week-event");
+      const odd = await t.event({ ...DINNER, title: "Odd" });
+      t.google().refuseTitle = "Odd";
+      await hourly(t, 0, WEEK);
+      expect(await leftAlone(t.inner, odd, t.ann)).toBeNull();
+      await hourly(t, WEEK, WEEK + 3 * HOUR);
+      expect(await leftAlone(t.inner, odd, t.ann)).toBe("missing");
+      const { calls } = t.google();
+      const writes = t.port.writes;
+      expect(await t.tick()).toEqual({ outcome: "done", decisions: [] });
+      expect([t.google().calls, t.port.writes]).toEqual([calls, writes]);
+      expect((await conn(t))?.status).toBe("active");
+      const lunch = await t.event({ ...DINNER, title: "Lunch" });
+      expect((await t.tick()).decisions).toEqual([{ eventId: lunch, reason: "pushed" }]);
+
+      // Changed, it has a week of its own.
+      const edit = async (title: string) =>
+        editEvent(t.inner, await t.access(odd), {
+          fields: { ...DINNER, title },
+          actorId: t.ann,
+          now: at(WEEK + 3 * HOUR),
+        });
+      t.google().refuseTitle = "Odder";
+      await edit("Odder");
+      expect((await t.tick()).decisions).toEqual([{ eventId: odd, reason: "retry_scheduled" }]);
+      expect(await leftAlone(t.inner, odd, t.ann)).toBeNull();
+      t.google().refuseTitle = null;
+      t.setClock(at(WEEK + 6 * HOUR));
+      expect((await t.tick()).decisions).toEqual([{ eventId: odd, reason: "pushed" }]);
+      expect(await leftAlone(t.inner, odd, t.ann)).toBeNull();
+    });
+
+    it("a change refused for a week leaves the old copy, and says it is old", async () => {
+      const t = await setUp(makePort, "week-old");
+      const dinner = await t.event();
+      await t.tick();
+      await editEvent(t.inner, await t.access(dinner), {
+        fields: { ...DINNER, title: "Odd" },
+        actorId: t.ann,
+        now: T0,
+      });
+      t.google().refuseTitle = "Odd";
+      await hourly(t, 0, WEEK + 3 * HOUR);
+      expect(await leftAlone(t.inner, dinner, t.ann)).toBe("old");
+      expect((await t.google().fake.findByMetadata(dinner))?.fields.title).toBe("Dinner");
+    });
+
+    it("a calendar down for days and back doesn't use up its events' week", async () => {
+      const t = await setUp(makePort, "week-forgiven");
+      await t.event({ ...DINNER, title: "Odd" });
+      t.google().fail = new HttpError(500, "calendar", "backend");
+      await hourly(t, 0, WEEK - 6 * HOUR);
+      t.google().fail = null;
+      t.google().refuseTitle = "Odd";
+      await hourly(t, WEEK - 6 * HOUR, WEEK + 24 * HOUR);
+      const calls = t.google().calls;
+      await hourly(t, WEEK + 24 * HOUR, WEEK + 26 * HOUR);
+      expect(t.google().calls).toBeGreaterThan(calls); // still tried
+    });
+
+    it("disconnecting ends after a week too, with what couldn't be removed left there", async () => {
+      const t = await setUp(makePort, "week-leave");
+      const dinner = await t.event();
+      await t.tick();
+      await leave(t);
+      t.google().fail = new HttpError(500, "calendar event delete", "backend");
+      expect(await hourly(t, 0, WEEK)).toEqual(["done"]);
+      expect((await conn(t))?.status).toBe("disconnected");
+      expect(await hourly(t, WEEK, WEEK + 2 * HOUR)).toEqual(["disconnected", "skipped"]);
+      expect(await conn(t)).toBeUndefined();
+      expect(t.revoked).toEqual(["refresh-1"]);
+      expect(await t.google().fake.findByMetadata(dinner)).not.toBeNull();
+    });
+
+    it("disconnecting with a key that can't be read ends as well", async () => {
+      const t = await setUp(makePort, "week-leave-key");
+      await t.inner.batch([
+        stmt("UPDATE calendar_connection SET refresh_token_enc = 'x' WHERE id = ?", t.connectionId),
+      ]);
+      await leave(t);
+      expect(await hourly(t, 0, WEEK)).toEqual(["threw"]);
+      expect(await hourly(t, WEEK, WEEK + HOUR)).toEqual(["disconnected"]);
+      expect(await conn(t)).toBeUndefined();
+    });
+  });
+
   describe("push channels (rc53, T3a)", () => {
     const HOOK = "https://whendowe.example/hooks/google";
     const DAY = 24 * 60 * 60 * 1000;
@@ -1552,12 +1753,12 @@ export function runPushTickContract(makePort: () => Promise<StoragePort>): void 
       expect((await t.tick()).channel).toBe("made");
     });
 
-    it("no token to be had while making one: the tick waits, writing nothing", async () => {
+    it("no token to be had while making one: the tick waits, writing only since when", async () => {
       const t = await setUp(makePort, "watch-down", { hookUrl: HOOK, expiry: at(0) });
       t.refuse(new HttpError(503, "token refresh", "unavailable"));
       const writes = t.port.writes;
       expect(await t.tick()).toEqual({ outcome: "deferred", decisions: [] });
-      expect(t.port.writes).toBe(writes);
+      expect(t.port.writes).toBe(writes + 1); // rc79
     });
 
     it("refused because the grant is gone: the connection is marked, as for any call", async () => {

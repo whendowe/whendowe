@@ -45,6 +45,8 @@ function row(overrides: Partial<ProjectionRow> = {}): ProjectionRow {
     lastError: null,
     retryAt: null,
     unsubscribedAt: null,
+    failingSince: null,
+    failingHash: null,
     createdAt: NOW,
     updatedAt: NOW,
     ...overrides,
