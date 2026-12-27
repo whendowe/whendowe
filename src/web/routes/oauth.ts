@@ -56,7 +56,13 @@ import { findOrCreatePerson, findPersonByEmail, normalizeEmail } from "../../peo
 // What disconnecting does with the copies (rc40); `calendar` only for one WhenDoWe made.
 import { copiesSchema } from "../../privacy/erasure.js";
 import { copiesOn, forgetConnection } from "../../reconcile/tick.js";
-import { ACCOUNT_PATH, GOOGLE_CONNECT_PATH, type Html, html } from "../layout.js";
+import {
+  ACCOUNT_PATH,
+  GOOGLE_CONNECT_PATH,
+  googleLostBecause,
+  type Html,
+  html,
+} from "../layout.js";
 import {
   type AppEnv,
   page,
@@ -150,10 +156,16 @@ const callbackQuerySchema = z.object({
 export async function googleConnectionOf(
   storage: StoragePort,
   personId: string,
-): Promise<{ accountEmail: string; calendarId: string; status: string } | null> {
+): Promise<{
+  accountEmail: string;
+  calendarId: string;
+  status: string;
+  /** rc79: ended for want of any answer in a week, not refused. */
+  unreached: boolean;
+} | null> {
   const [row] = await storage.query(
     stmt(
-      "SELECT account_email, calendar_id, status FROM calendar_connection WHERE owner_id = ? AND provider = 'google'",
+      "SELECT account_email, calendar_id, status, failing_since FROM calendar_connection WHERE owner_id = ? AND provider = 'google'",
       personId,
     ),
   );
@@ -163,6 +175,7 @@ export async function googleConnectionOf(
         accountEmail: String(row.account_email),
         calendarId: String(row.calendar_id),
         status: String(row.status),
+        unreached: row.status === "auth_error" && row.failing_since !== null,
       };
 }
 
@@ -209,7 +222,9 @@ export async function googleSection(
         ? html`<p class="muted">Disconnecting Google Calendar: removing your WhenDoWe events from it.</p>`
         : connection.status === "auth_error"
           ? // The Reconnect button is the banner every page shows (rc40), this one included.
-            html`<p>Google stopped accepting WhenDoWe's access to <strong>${connection.accountEmail}</strong>. ${disconnect}</p>`
+            connection.unreached
+            ? html`<p>WhenDoWe couldn't reach the Google calendar of <strong>${connection.accountEmail}</strong> for a week and stopped trying. ${disconnect}</p>`
+            : html`<p>Google stopped accepting WhenDoWe's access to <strong>${connection.accountEmail}</strong>. ${disconnect}</p>`
           : allowed
             ? html`<p class="muted">Google Calendar connected: ${connection.accountEmail}. <a href="${BUSY_PATH}">Choose whose busy times count</a> · ${disconnect}</p>`
             : html`<p class="muted">Google Calendar connected: ${connection.accountEmail}. The events already there stay, and are no longer updated. ${UNAVAILABLE.calendar_sync} ${disconnect}</p>`;
@@ -800,7 +815,7 @@ ${EMAIL_LINK}`,
   async function connectionToLeave(personId: string) {
     const [row] = await deps.storage.query(
       stmt(
-        `SELECT id, status, made_by_us, refresh_token_enc
+        `SELECT id, status, made_by_us, refresh_token_enc, failing_since
            FROM calendar_connection WHERE owner_id = ? AND provider = 'google'`,
         personId,
       ),
@@ -812,15 +827,31 @@ ${EMAIL_LINK}`,
         status: z.string(),
         made_by_us: z.number(),
         refresh_token_enc: z.string(),
+        failing_since: z.string().nullable(),
       })
       .parse(row);
     return {
       id: conn.id,
       status: conn.status,
+      unreached: conn.failing_since !== null,
       madeByUs: conn.made_by_us === 1,
       refreshTokenEnc: conn.refresh_token_enc,
       copies: await copiesOn(deps.storage, conn.id),
     };
+  }
+
+  /**
+   * Give a grant back before its connection is forgotten. One that can't be, since its key can't
+   * be read, is left at Google: it is no reason never to be able to disconnect (rc79).
+   */
+  async function giveBack(refreshTokenEnc: string): Promise<void> {
+    let token: string;
+    try {
+      token = await deps.cipher.decrypt(refreshTokenEnc);
+    } catch {
+      return;
+    }
+    await revokeGoogleGrant(token, deps.fetchImpl);
   }
 
   const events = (n: number) => (n === 1 ? "1 WhenDoWe event" : `${n} WhenDoWe events`);
@@ -841,7 +872,7 @@ ${EMAIL_LINK}`,
     // Google no longer answers for this grant: nothing can be removed from here.
     const question =
       conn.status === "auth_error"
-        ? html`<p>Google stopped accepting WhenDoWe's access, so ${conn.copies === 0 ? "nothing can be removed from here" : html`the ${events(conn.copies)} in your Google calendar can't be removed from here; remove them in Google Calendar yourself`}.</p>
+        ? html`<p>${googleLostBecause(conn.unreached)}, so ${conn.copies === 0 ? "nothing can be removed from here" : html`the ${events(conn.copies)} in your Google calendar can't be removed from here; remove them in Google Calendar yourself`}.</p>
   <p>${choice("keep", "Disconnect")}</p>`
         : conn.copies === 0
           ? html`<p>None of your WhenDoWe events are in your Google calendar.</p>
@@ -883,7 +914,7 @@ ${EMAIL_LINK}`,
     const chosen = copies.data;
     switch (chosen) {
       case "keep":
-        await revokeGoogleGrant(await deps.cipher.decrypt(conn.refreshTokenEnc), deps.fetchImpl);
+        await giveBack(conn.refreshTokenEnc);
         await deps.storage.batch(forgetConnection(conn.id));
         return c.html(
           result(
@@ -915,7 +946,7 @@ ${EMAIL_LINK}`,
           // Neither Google's answer nor the reason is shown or logged: either could carry a token.
           return c.html(result(c, "Disconnect", UNREACHABLE), 502);
         }
-        await revokeGoogleGrant(await deps.cipher.decrypt(conn.refreshTokenEnc), deps.fetchImpl);
+        await giveBack(conn.refreshTokenEnc);
         await deps.storage.batch(forgetConnection(conn.id));
         return c.html(
           result(
@@ -970,6 +1001,8 @@ ${EMAIL_LINK}`,
            token_expiry = excluded.token_expiry,
            status = 'active',
            reconnect_mailed_at = NULL,
+           failing_since = NULL,
+           failed_at = NULL,
            updated_at = excluded.updated_at`,
         newId(),
         personId,
@@ -981,6 +1014,14 @@ ${EMAIL_LINK}`,
         madeByUs ? 1 : 0,
         timestamp,
         timestamp,
+      ),
+      // rc79: whatever was given up on is tried again, for a week of its own.
+      stmt(
+        `UPDATE projection SET failing_since = NULL WHERE failing_since IS NOT NULL
+            AND calendar_connection_id IN (SELECT id FROM calendar_connection
+                  WHERE owner_id = ? AND provider = 'google' AND calendar_id = ?)`,
+        personId,
+        calendarId,
       ),
       ...(first?.busy ?? []).map((id) =>
         stmt(

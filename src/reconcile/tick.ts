@@ -28,7 +28,16 @@ import type {
 import { ProviderEventGoneError, SyncTokenExpiredError } from "../providers/base.js";
 import { type Action, actionReason, assertNever, type LogReason } from "./actions.js";
 import { fromCopy, type InboundFields, mergeInbound } from "./conflict.js";
-import { type DesiredCopy, decidePull, decidePush, nextRetryAt } from "./decide.js";
+import {
+  type DesiredCopy,
+  decidePull,
+  decidePush,
+  FAILURE_GAP_MS,
+  failingFrom,
+  GIVE_UP_MS,
+  nextRetryAt,
+  wantedHash,
+} from "./decide.js";
 import { parseRing, pushWrite } from "./echo.js";
 import { fieldsHash, projectEntry } from "./project.js";
 import { channelDue, renewChannel, stopChannel } from "./watch.js";
@@ -74,8 +83,10 @@ export interface TickResult {
    * `deferred`: a token couldn't be had for another reason; the next tick tries again.
    * `disconnected`: a connection being disconnected has no copies left, or Google refused its
    * grant; the grant is given back and the connection deleted (rc40).
+   * `stopped`: nothing has worked with the calendar for a week; it isn't tried again until its
+   * person reconnects it (rc79).
    */
-  readonly outcome: "done" | "skipped" | "auth_error" | "deferred" | "disconnected";
+  readonly outcome: "done" | "skipped" | "auth_error" | "deferred" | "disconnected" | "stopped";
   readonly decisions: readonly { readonly eventId: string; readonly reason: LogReason }[];
   /** rc53: a push channel made or replaced this tick, or Google refusing one. */
   readonly channel?: "made" | "failed";
@@ -196,7 +207,10 @@ const connectionSchema = z.object({
   watch_channel: z.string().nullable(),
   watch_resource_id: z.string().nullable(),
   watch_expires_at: z.string().nullable(),
+  failing_since: z.string().nullable(),
+  failed_at: z.string().nullable(),
 });
+type Connection = z.infer<typeof connectionSchema>;
 
 const projectionSchema = z
   .object({
@@ -213,6 +227,8 @@ const projectionSchema = z
     last_error: z.string().nullable(),
     retry_at: z.string().nullable(),
     unsubscribed_at: z.string().nullable(),
+    failing_since: z.string().nullable(),
+    failing_hash: z.string().nullable(),
     created_at: z.string(),
     updated_at: z.string(),
   })
@@ -231,6 +247,8 @@ const projectionSchema = z
       lastError: r.last_error,
       retryAt: r.retry_at,
       unsubscribedAt: r.unsubscribed_at,
+      failingSince: r.failing_since,
+      failingHash: r.failing_hash,
       createdAt: r.created_at,
       updatedAt: r.updated_at,
     }),
@@ -267,7 +285,8 @@ export async function runTick(
   const [row] = await storage.query(
     stmt(
       `SELECT owner_id, status, calendar_id, access_token_enc, refresh_token_enc, token_expiry,
-              sync_token, watch_channel, watch_resource_id, watch_expires_at
+              sync_token, watch_channel, watch_resource_id, watch_expires_at,
+              failing_since, failed_at
          FROM calendar_connection WHERE id = ? AND status IN ('active', 'disconnected')`,
       connectionId,
     ),
@@ -285,6 +304,123 @@ export async function runTick(
     return { outcome: "skipped", decisions: [] };
   }
   const now = ports.now();
+  const health: Health = { worked: false, failed: false };
+  let result: TickResult;
+  try {
+    result = await converge(
+      ports,
+      connectionId,
+      { conn, now, pull: options.pull === true },
+      health,
+    );
+  } catch (error) {
+    health.failed = true;
+    const ended = await keepHealth(ports, connectionId, { conn, now }, health);
+    if (ended === null) throw error;
+    return { outcome: ended, decisions: [] };
+  }
+  // Refused, or gone: its row already says so, or isn't there.
+  if (result.outcome === "auth_error" || result.outcome === "disconnected") return result;
+  const ended = await keepHealth(ports, connectionId, { conn, now }, health);
+  return ended === null ? result : { ...result, outcome: ended };
+}
+
+/** What came of a tick's calls to Google: with none made, neither. */
+interface Health {
+  worked: boolean;
+  failed: boolean;
+}
+
+/** While a calendar fails, its row is written this often at most, however often it is ticked. */
+const FAILED_NOTED_MS = 60 * 60_000;
+
+/**
+ * Trying again has an end (rc79 Q3). Keeps since when nothing has worked with a calendar, and
+ * after a week stops it, as a refused grant does — or, when it is being disconnected, lets it go
+ * with the copies that couldn't be removed. Null while it goes on. One that works, or that had
+ * nothing to do, writes nothing (§6).
+ */
+async function keepHealth(
+  ports: TickPorts,
+  connectionId: string,
+  at: { readonly conn: Connection; readonly now: string },
+  health: Health,
+): Promise<"stopped" | "disconnected" | null> {
+  const { storage } = ports;
+  const { conn, now } = at;
+  if (health.worked) {
+    if (conn.failing_since === null) return null;
+    const cleared = stmt(
+      "UPDATE calendar_connection SET failing_since = NULL, failed_at = NULL WHERE id = ?",
+      connectionId,
+    );
+    // Longer than a day, so reading it failed too: what its copies went through meanwhile was
+    // the calendar's failure, not theirs, and their week starts now.
+    const long = Date.parse(now) - Date.parse(conn.failing_since) >= FAILURE_GAP_MS;
+    await storage.batch([
+      cleared,
+      ...(long
+        ? [
+            stmt(
+              `UPDATE projection SET failing_since = ?
+                WHERE calendar_connection_id = ? AND failing_since IS NOT NULL`,
+              now,
+              connectionId,
+            ),
+          ]
+        : []),
+    ]);
+    return null;
+  }
+  if (!health.failed) return null;
+  const since = failingFrom(now, { since: conn.failing_since, last: conn.failed_at });
+  if (Date.parse(now) - Date.parse(since) >= GIVE_UP_MS) {
+    if (conn.status === "disconnected") {
+      // Its key may be what can't be read. Whatever can't be given back is left at Google.
+      try {
+        await ports.revoke(await ports.cipher.decrypt(conn.refresh_token_enc));
+      } catch {}
+      await storage.batch(forgetConnection(connectionId));
+      return "disconnected";
+    }
+    await storage.batch([
+      stmt(
+        `UPDATE calendar_connection SET status = 'auth_error', failed_at = ?, updated_at = ?
+           WHERE id = ? AND status = 'active'`,
+        now,
+        now,
+        connectionId,
+      ),
+    ]);
+    return "stopped";
+  }
+  const last = conn.failed_at;
+  if (
+    since !== conn.failing_since ||
+    last === null ||
+    Date.parse(now) - Date.parse(last) >= FAILED_NOTED_MS
+  )
+    await storage.batch([
+      stmt(
+        "UPDATE calendar_connection SET failing_since = ?, failed_at = ? WHERE id = ?",
+        since,
+        now,
+        connectionId,
+      ),
+    ]);
+  return null;
+}
+
+/** The tick itself: read if asked, then push. `health` is told what came of its calls. */
+async function converge(
+  ports: TickPorts,
+  connectionId: string,
+  at: { readonly conn: Connection; readonly now: string; readonly pull: boolean },
+  health: Health,
+): Promise<TickResult> {
+  const { storage } = ports;
+  const { conn, now } = at;
+  const leaving = conn.status === "disconnected";
 
   // The token, fetched on the first call out and refreshed (and kept) only if it must be.
   let token: Promise<string> | null = null;
@@ -309,16 +445,19 @@ export async function runTick(
       ]);
       return fresh.accessToken;
     })().catch((error: unknown) => {
-      throw refusesGrant(error) ? new AuthLost() : new NoToken();
+      if (refusesGrant(error)) throw new AuthLost();
+      health.failed = true;
+      throw new NoToken();
     });
     return token;
   };
   const provider = ports.providerFor(conn.calendar_id, getAccessToken);
 
   const decisions: { eventId: string; reason: LogReason }[] = [];
-  if (options.pull === true && !leaving) {
+  if (at.pull && !leaving) {
     try {
       decisions.push(...(await pull(ports, provider, { connectionId, conn, now })));
+      health.worked = true;
     } catch (error) {
       if (error instanceof AuthLost || (error instanceof HttpError && error.status === 401)) {
         await storage.batch([authError(connectionId, now)]);
@@ -358,12 +497,18 @@ export async function runTick(
   for (const eventId of ids) {
     const want = wanted.get(eventId) ?? null;
     const previous = existing.get(eventId) ?? null;
-    const action = decidePush(want, previous, now);
+    // Being disconnected, a copy is tried until the calendar's own week is over (keepHealth).
+    const action = decidePush(
+      want,
+      leaving && previous !== null ? { ...previous, failingSince: null } : previous,
+      now,
+    );
     if (action.kind === "noop") continue; // steady state: no write, no call (§6)
     const record = (change: Change): SqlStatement =>
       upsertProjection(ports, { connectionId, eventId, previous, now, change });
     try {
       const reason = await apply(ports, provider, action, { eventId, want, previous, now }, record);
+      health.worked = true;
       decisions.push({ eventId, reason });
     } catch (error) {
       if (error instanceof AuthLost || (error instanceof HttpError && error.status === 401)) {
@@ -376,11 +521,19 @@ export async function runTick(
         return { outcome: "auth_error", decisions };
       }
       if (error instanceof NoToken) return { outcome: "deferred", decisions };
+      health.failed = true;
+      const hash = wantedHash(want);
+      const same = previous?.state === "error" && previous.failingHash === hash;
       await storage.batch([
         record({
           state: "error",
           lastError: errorText(error),
           retryAt: nextRetryAt(now, previous),
+          failingSince: failingFrom(now, {
+            since: same ? previous.failingSince : null,
+            last: same ? previous.updatedAt : null,
+          }),
+          failingHash: hash,
         }),
       ]);
       decisions.push({ eventId, reason: "retry_scheduled" });
@@ -409,6 +562,7 @@ export async function runTick(
         newId: ports.newId,
         isTheCallers: (error) => lostGrant(error) || error instanceof NoToken,
       });
+      if (channel === "made") health.worked = true;
       return { outcome: "done", decisions, channel };
     } catch (error) {
       if (lostGrant(error)) {
@@ -430,7 +584,8 @@ function lostGrant(error: unknown): boolean {
 /** Google refused the grant (§12): the connection waits for its person to reconnect. */
 function authError(connectionId: string, now: string): SqlStatement {
   return stmt(
-    `UPDATE calendar_connection SET status = 'auth_error', updated_at = ?
+    `UPDATE calendar_connection
+        SET status = 'auth_error', failing_since = NULL, failed_at = NULL, updated_at = ?
        WHERE id = ? AND status = 'active'`,
     now,
     connectionId,
@@ -924,6 +1079,8 @@ type Change = Partial<{
   readonly lastError: string | null;
   readonly retryAt: string | null;
   readonly unsubscribedAt: string | null;
+  readonly failingSince: string | null;
+  readonly failingHash: string | null;
 }>;
 
 /**
@@ -955,16 +1112,21 @@ function upsertProjection(
     lastError: null,
     retryAt: null,
     unsubscribedAt: null,
+    failingSince: null,
+    failingHash: null,
     createdAt: input.now,
     updatedAt: input.now,
   };
-  const r: ProjectionRow = { ...base, ...input.change, updatedAt: input.now };
+  const changed: ProjectionRow = { ...base, ...input.change, updatedAt: input.now };
+  // Only a failure keeps since when (rc79).
+  const r: ProjectionRow =
+    changed.state === "error" ? changed : { ...changed, failingSince: null, failingHash: null };
   return stmt(
     `INSERT INTO projection
        (id, canonical_event_id, calendar_connection_id, visibility_profile, provider_event_id,
         provider_etag, last_pushed_hash, recent_write_nonces, base_revision, state, last_error,
-        retry_at, unsubscribed_at, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        retry_at, unsubscribed_at, failing_since, failing_hash, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(canonical_event_id, calendar_connection_id) DO UPDATE SET
        visibility_profile = excluded.visibility_profile,
        provider_event_id = excluded.provider_event_id,
@@ -976,6 +1138,8 @@ function upsertProjection(
        last_error = excluded.last_error,
        retry_at = excluded.retry_at,
        unsubscribed_at = excluded.unsubscribed_at,
+       failing_since = excluded.failing_since,
+       failing_hash = excluded.failing_hash,
        updated_at = excluded.updated_at`,
     r.id,
     r.canonicalEventId,
@@ -990,6 +1154,8 @@ function upsertProjection(
     r.lastError,
     r.retryAt,
     r.unsubscribedAt,
+    r.failingSince,
+    r.failingHash,
     r.createdAt,
     r.updatedAt,
   );
@@ -998,10 +1164,16 @@ function upsertProjection(
 /** At most this many reconnect emails a minute; the rest go the next minutes. */
 export const RECONNECT_MAIL_MAX = 20;
 
-const lostSchema = z.object({ id: z.string(), account_email: z.string(), email: z.string() });
+const lostSchema = z.object({
+  id: z.string(),
+  account_email: z.string(),
+  email: z.string(),
+  failing_since: z.string().nullable(),
+});
 
 /**
- * "One email says so" (§10 rc40): each connection Google stopped answering for is mailed once,
+ * "One email says so" (§10 rc40): each connection Google stopped answering for, or that nothing
+ * worked with for a week (rc79), is mailed once,
  * to its owner's own address — mail they caused, like a sign-in link, so it takes nothing from
  * anyone's share (rc37) and no opt-out stops it. Recorded on success only, so a failed send — the
  * cap reached, the provider down — is tried again the next minute, and doesn't stop the others.
@@ -1014,7 +1186,7 @@ export async function reconnectMailPass(
 ): Promise<{ readonly sent: number; readonly failed: number }> {
   const rows = await storage.query(
     stmt(
-      `SELECT c.id, c.account_email, p.email FROM calendar_connection c
+      `SELECT c.id, c.account_email, c.failing_since, p.email FROM calendar_connection c
          JOIN person p ON p.id = c.owner_id
         WHERE c.status = 'auth_error' AND c.reconnect_mailed_at IS NULL
         ORDER BY c.id LIMIT ?`,
@@ -1029,7 +1201,11 @@ export async function reconnectMailPass(
       await mail.send({
         to: lost.email,
         subject: "Reconnect Google Calendar",
-        text: `Google stopped accepting WhenDoWe's access to ${lost.account_email}, so your WhenDoWe events aren't reaching that calendar any more.
+        text: `${
+          lost.failing_since === null
+            ? `Google stopped accepting WhenDoWe's access to ${lost.account_email}, so your WhenDoWe events aren't reaching that calendar any more.`
+            : `WhenDoWe couldn't reach the Google calendar of ${lost.account_email} for a week, so it stopped trying. Your WhenDoWe events aren't reaching that calendar any more.`
+        }
 
 Reconnect it: ${input.publicBaseUrl}/
 

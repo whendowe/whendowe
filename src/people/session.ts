@@ -101,7 +101,7 @@ const accountRowSchema = z.object({
   display_name: z.string().nullable(),
   token_hash: z.string(),
   erase_after: z.string().nullable(),
-  google_lost: z.number(),
+  google_lost: z.enum(["refused", "unreached"]).nullable(),
   picture_id: z.string().nullable(),
 });
 
@@ -123,9 +123,10 @@ export async function resolveAccounts(
   const rows = await storage.query({
     sql: `SELECT session.id, session.person_id, person.email, person.display_name, session.token_hash,
                  account_deletion.erase_after, picture.id AS picture_id,
-                 EXISTS (SELECT 1 FROM calendar_connection c
-                          WHERE c.owner_id = session.person_id AND c.provider = 'google'
-                            AND c.status = 'auth_error') AS google_lost
+                 (SELECT CASE WHEN c.failing_since IS NULL THEN 'refused' ELSE 'unreached' END
+                    FROM calendar_connection c
+                   WHERE c.owner_id = session.person_id AND c.provider = 'google'
+                     AND c.status = 'auth_error' LIMIT 1) AS google_lost
           FROM session JOIN person ON person.id = session.person_id
           LEFT JOIN account_deletion ON account_deletion.person_id = session.person_id
           LEFT JOIN picture ON picture.person_id = session.person_id AND picture.group_id IS NULL
@@ -149,7 +150,7 @@ export async function resolveAccounts(
         email: row.email,
         name: row.display_name,
         deletesAt: row.erase_after,
-        googleLost: row.google_lost === 1,
+        googleLost: row.google_lost,
         pictureId: row.picture_id,
       });
     }
