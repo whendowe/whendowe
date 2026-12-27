@@ -14,6 +14,8 @@ export default defineConfig({
         wrangler: { configPath: "./deploy/cloudflare/wrangler.jsonc" },
         miniflare: {
           bindings: { TEST_MIGRATIONS: migrations },
+          // rc79: an instance chooses to have one, so the template has none.
+          r2Buckets: ["ERASED_LISTS"],
         },
       };
     }),
