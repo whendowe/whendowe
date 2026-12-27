@@ -127,7 +127,7 @@ To restore, take the newest copy from before the loss, not the newest of all: an
 on with an empty database has written empty lists since. Copies are named by their hour in UTC, such
 as `erased-2026-12-27T21Z.json`. Leave out the step that runs `erased-list`, and give `erase-again` the copy.
 On Cloudflare, `npx wrangler r2 object get <bucket>/erased-2026-12-27T21Z.json --remote --file erased.json`
-fetches one. What was deleted between the copy and the loss, an hour at most, comes back.
+fetches one. What was deleted between the copy and the loss, about an hour at most, comes back.
 
 Without a copy, `erase-again` can't help:
 
