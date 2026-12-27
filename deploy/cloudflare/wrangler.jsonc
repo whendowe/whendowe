@@ -17,6 +17,9 @@
       "migrations_dir": "../../migrations"
     }
   ],
+  // Not declared here yet: ERASED_LISTS, the private R2 bucket for the hourly copies of the
+  // deletion list (DESIGN §10 rc79). A binding in this template reaches every instance, and
+  // deploying with a bucket that doesn't exist fails. Without it the Worker runs and says so.
   "durable_objects": {
     "bindings": [
       {

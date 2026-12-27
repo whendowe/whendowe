@@ -5,6 +5,7 @@ import type { PublicGet } from "./following/fetch.js";
 import { followingPass, followLog } from "./following/follow.js";
 import { type HeldRunners, runDueHeld } from "./held.js";
 import { type CalendarGrants, eraseDue } from "./privacy/erasure.js";
+import { copyList, type ListCopies } from "./privacy/list-copy.js";
 import { retentionPass } from "./privacy/purge.js";
 import { isRetentionMinute } from "./privacy/retention.js";
 
@@ -24,6 +25,8 @@ export interface MinuteWork {
   /** Tick the connections that are due (MVP-4 G2): Durable Objects on Workers, a loop on Node. */
   readonly pushTicks: (at: string) => Promise<void>;
   readonly publicGet: PublicGet;
+  /** Where the deletion list is copied each hour (rc79 Q2); undefined: nowhere is set. */
+  readonly listCopies?: ListCopies | undefined;
   /** Where the lines go; the console unless a test listens. */
   readonly out?: { log(line: string): void; error(line: string): void };
 }
@@ -54,6 +57,12 @@ export async function minutePass(work: MinuteWork, at: string): Promise<readonly
     const erased = await eraseDue(storage, { now: at, calendars: work.calendars, failed });
     if (erased > 0) say({ reason: "accounts_erased", count: erased });
   });
+  // rc79: the deletion list outside the database, a new file each hour.
+  const { listCopies } = work;
+  if (listCopies !== undefined)
+    await piece("list_copy_failed", async () => {
+      await copyList(storage, listCopies, at);
+    });
   if (isRetentionMinute(at))
     await piece("retention_failed", async (failed) => {
       const r = await retentionPass(storage, at, failed);

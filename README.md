@@ -104,9 +104,32 @@ Try it once on an instance that doesn't matter: delete an account there, restore
 and check that the account is gone. With `--local` in place of the id, both commands use
 `npm run dev:cf`'s database.
 
-**If the database is lost altogether**, there is no list to take out. Run `erased-list` more often
-than you make backups, say every hour, and keep the newest one somewhere else than the database;
-then restore the backup and give `erase-again` that list. Without one, `erase-again` can't help:
+**If the database is lost altogether**, there is no list to take out, only a copy the instance made
+earlier. Give it a place to keep them, somewhere else than the database. It then writes one an hour,
+between 20 and 30 minutes past, and never writes over an earlier one. Copies older than a week are
+deleted.
+
+- **On Node**, set `ERASED_LIST_DIR` to a folder on another disk. In the compose file:
+
+  ```yaml
+      environment:
+        ERASED_LIST_DIR: /lists
+      volumes:
+        - /mnt/other-disk/whendowe-lists:/lists   # the user with id 1000 must be able to write to it
+  ```
+
+- **On Cloudflare**, bind a private R2 bucket of its own as `ERASED_LISTS`.
+
+With neither, the instance says `no_list_copies` in its log when it starts. If a copy can't be written,
+the log says `list_copy_failed`, and it tries again in the next minutes and the next hour.
+
+To restore, take the newest copy from before the loss, not the newest of all: an instance that ran
+on with an empty database has written empty lists since. Copies are named by their hour in UTC, such
+as `erased-2026-12-27T21Z.json`. Leave out the step that runs `erased-list`, and give `erase-again` the copy.
+On Cloudflare, `npx wrangler r2 object get <bucket>/erased-2026-12-27T21Z.json --remote --file erased.json`
+fetches one. What was deleted between the copy and the loss, an hour at most, comes back.
+
+Without a copy, `erase-again` can't help:
 
 - Accounts that asked to be deleted before the backup are still deleted, on their day.
 - Accounts that asked after it, or chose *delete it now*, are back, and so are events deleted
