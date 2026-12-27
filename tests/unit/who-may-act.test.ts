@@ -115,6 +115,8 @@ const PUBLIC = [
 ];
 /** These check the token only after the app's own request, in app-connect and app-continue's tests. */
 const FROM_THE_APP = ["/app/connect", "/app/continue"];
+/** With no words it only draws the form, for a failed page's button (rc77); sending is refused below. */
+const DRAWS_ITS_FORM = ["/problem"];
 
 it("no form acts without its own account's token: another account's is refused, on every route", async () => {
   const { h, app, eve, at, routes } = await setUp();
@@ -125,7 +127,11 @@ it("no form acts without its own account's token: another account's is refused, 
     const refused = res.status === 403 && (await res.text()).includes("<h1>Request rejected</h1>");
     if (!refused) open.push(path);
   }
-  expect(open.sort()).toEqual([...PUBLIC, ...FROM_THE_APP].sort());
+  expect(open.sort()).toEqual([...PUBLIC, ...FROM_THE_APP, ...DRAWS_ITS_FORM].sort());
+  const report = form({ csrf: eve.csrf, words: "It broke" }, h.ann.cookie);
+  const sent = await app.request("/problem", report);
+  expect(sent.status).toBe(403);
+  expect(await sent.text()).toContain("<h1>Request rejected</h1>");
   expect(await everywhere(h.storage)).toBe(before);
 });
 
