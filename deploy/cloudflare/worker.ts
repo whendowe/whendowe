@@ -18,6 +18,7 @@ import { consoleMailPort } from "../../src/mail/console.js";
 import { disabledMailPort, type MailPort } from "../../src/mail/port.js";
 import { minutePass } from "../../src/minute.js";
 import type { CalendarGrants } from "../../src/privacy/erasure.js";
+import { NO_LIST_COPIES } from "../../src/privacy/list-copy.js";
 import { tickFailureLog, ticksDue } from "../../src/reconcile/tick.js";
 import { calendarGrants, createApp, heldRunners, reconnectMailer } from "../../src/web/app.js";
 import type { AuthDeps } from "../../src/web/routes/auth.js";
@@ -25,6 +26,7 @@ import { buildOAuthDeps, tokenCipherFor } from "../../src/web/routes/oauth-deps.
 import type { AppEnv } from "../../src/web/session.js";
 
 import { TICK_URL } from "./connection-do.js";
+import { bucketCopies } from "./list-copies.js";
 import { workerPublicGet } from "./public-address.js";
 
 export { ConnectionDO } from "./connection-do.js";
@@ -38,6 +40,9 @@ declare const BUILD_VERSION: string | undefined;
 export interface Env {
   DB: D1Database;
   CONNECTION_DO: DurableObjectNamespace;
+  // rc79: the deletion list's hourly copies, in a private bucket of their own. Optional: without
+  // it none are written, and the log says so.
+  ERASED_LISTS?: R2Bucket;
   // Secrets via `wrangler secret`, never wrangler.jsonc (§13). Absent on an
   // instance that has not connected a calendar yet, which is a valid state.
   GOOGLE_CLIENT_ID?: string;
@@ -146,6 +151,7 @@ async function build(env: Env): Promise<Built> {
     GOOGLE_PUSH_CHANNELS: env.GOOGLE_PUSH_CHANNELS,
   });
   refuseUnsafe(config);
+  if (env.ERASED_LISTS === undefined) console.log(JSON.stringify(NO_LIST_COPIES));
   const storage = d1StoragePort(env.DB);
   const oauth = anyGoogleOAuthConfigured(config)
     ? await buildOAuthDeps(config, storage)
@@ -239,6 +245,7 @@ export default {
         runners,
         mailReconnects,
         publicGet,
+        listCopies: env.ERASED_LISTS === undefined ? undefined : bucketCopies(env.ERASED_LISTS),
         // The push tick (MVP-4 G2): fan out to one ConnectionDO per active calendar_connection,
         // its single writer (§11). Cron is the only scheduler of regular ticks — never per-tick
         // DO alarms (§16). Choosing whom to tick reads only; a quiet tick writes nothing (§6).

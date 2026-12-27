@@ -120,6 +120,11 @@ export const configSchema = z.object({
   // (mode 600), for setups where running setup-link in the container is awkward.
   SETUP_LINK_FILE: z.string().min(1).optional(),
 
+  // rc79, Node only: a folder on another disk than the database, where the deletion list is
+  // copied each hour (deploy/node/list-copies.ts). Unset, there is no copy, and the log says so.
+  // A Worker has a bucket for them instead.
+  ERASED_LIST_DIR: z.string().min(1).optional(),
+
   // rc53: Google's push notifications for connected calendars. Off by default: an instance
   // turns them on once Google accepts its PUBLIC_BASE_URL as a push address. Off, changes
   // made in Google are read every 6 hours.

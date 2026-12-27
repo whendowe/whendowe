@@ -17,6 +17,7 @@ import { consoleMailPort } from "../../src/mail/console.js";
 import { disabledMailPort, type MailPort } from "../../src/mail/port.js";
 import { minutePass } from "../../src/minute.js";
 import { hasOperator, makeSetupLink } from "../../src/people/setup.js";
+import { NO_LIST_COPIES } from "../../src/privacy/list-copy.js";
 import { runTick, tickFailureLog, tickLog, ticksDue } from "../../src/reconcile/tick.js";
 import { calendarGrants, createApp, heldRunners, reconnectMailer } from "../../src/web/app.js";
 import type { AuthDeps } from "../../src/web/routes/auth.js";
@@ -25,6 +26,7 @@ import { buildOAuthDeps, pushTickPorts, tokenCipherFor } from "../../src/web/rou
 import { SETUP_COMMAND, SETUP_PATH } from "../../src/web/routes/setup.js";
 import { link, removeSetupLinkFile, writeSetupLinkFile } from "./cli.js";
 import { keyFromFile } from "./key-file.js";
+import { besideDatabase, folderCopies } from "./list-copies.js";
 import { nodePublicGet } from "./public-address.js";
 
 // Node entry (DESIGN.md §8): the same Hono app object as the Cloudflare worker,
@@ -184,7 +186,18 @@ const work = {
   mailReconnects: reconnectMailer(auth),
   pushTicks,
   publicGet,
+  listCopies:
+    config.ERASED_LIST_DIR === undefined ? undefined : folderCopies(config.ERASED_LIST_DIR),
 };
+if (config.ERASED_LIST_DIR === undefined) console.log(JSON.stringify(NO_LIST_COPIES));
+else if (besideDatabase(config.ERASED_LIST_DIR, config.DATABASE_URL))
+  console.log(
+    JSON.stringify({
+      reason: "list_copies_beside_database",
+      message:
+        "ERASED_LIST_DIR is in the database's own folder. Unless another disk is mounted there, losing one loses both.",
+    }),
+  );
 
 async function everyMinute(): Promise<void> {
   await minutePass(work, now());
