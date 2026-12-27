@@ -91,6 +91,7 @@ export interface Viewer extends Avatar {
   readonly deletesAt: string | null;
   /** Google stopped accepting the active account's calendar connection (rc40); see SignedIn. */
   readonly reconnect: "offer" | "unavailable" | null;
+  readonly unreached?: boolean;
 }
 
 // Paths the header posts to (src/web/routes/auth.ts registers them).
@@ -154,21 +155,32 @@ export function deletionNotice(v: Pick<Viewer, "csrfToken">, deletesAt: string):
 </form>`;
 }
 
-const GOOGLE_LOST = html`<strong>Google stopped accepting WhenDoWe's access, so your events aren't reaching your Google calendar.</strong>`;
+/** Why a calendar connection ended: refused by Google (rc40), or a week of nothing working (rc79). */
+export const googleLostBecause = (unreached: boolean): Html =>
+  unreached
+    ? html`WhenDoWe couldn't reach your Google calendar for a week and stopped trying`
+    : html`Google stopped accepting WhenDoWe's access`;
 
 /**
- * "Reconnect Google Calendar" on every page while Google refuses this account's grant (rc40):
+ * "Reconnect Google Calendar" on every page once this account's connection ended (rc40, rc79):
  * the button starts the connect flow, which reconnects to the same calendar. Without
  * `calendar_sync` (rc43) it shows disabled, with its one line.
  */
-export function reconnectNotice(v: Pick<Viewer, "csrfToken">, may: "offer" | "unavailable"): Html {
+export function reconnectNotice(
+  v: Pick<Viewer, "csrfToken" | "unreached">,
+  may: "offer" | "unavailable",
+): Html {
+  const lost =
+    v.unreached === true
+      ? html`<strong>WhenDoWe couldn't reach your Google calendar for a week and stopped trying, so your events aren't getting there.</strong>`
+      : html`<strong>${googleLostBecause(false)}, so your events aren't reaching your Google calendar.</strong>`;
   return may === "offer"
     ? html`<form class="wd-deleting error" method="post" action="${GOOGLE_CONNECT_PATH}">
   <input type="hidden" name="csrf" value="${v.csrfToken}" />
-  ${GOOGLE_LOST}
+  ${lost}
   <button type="submit">Reconnect Google Calendar</button>
 </form>`
-    : html`<p class="wd-deleting error">${GOOGLE_LOST}
+    : html`<p class="wd-deleting error">${lost}
   <button type="button" disabled>Reconnect Google Calendar</button> <span class="muted">${UNAVAILABLE.calendar_sync}</span></p>`;
 }
 

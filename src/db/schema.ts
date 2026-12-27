@@ -47,6 +47,10 @@ export const calendarConnection = sqliteTable(
     // rc40: when the one "Reconnect Google Calendar" email went for this auth_error; cleared
     // on reconnecting, so the next loss mails again.
     reconnectMailedAt: text("reconnect_mailed_at"),
+    // rc79 Q3: since when nothing has worked with this calendar, and when that was last seen;
+    // both null while it works. After a week it is stopped: auth_error, with failing_since kept.
+    failingSince: text("failing_since"),
+    failedAt: text("failed_at"),
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
   },
@@ -160,6 +164,10 @@ export const projection = sqliteTable(
     // rc40: when the copy was found deleted in the provider. From then on it is not put back
     // for this connection (the §10 deletion model's unsubscribe); null for a copy we removed.
     unsubscribedAt: text("unsubscribed_at"),
+    // rc79 Q3: since when this copy, as it should be now (its hash; "" to be removed), has
+    // failed. After a week it is left alone until that changes (decide.ts). Null when it hasn't.
+    failingSince: text("failing_since"),
+    failingHash: text("failing_hash"),
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
   },

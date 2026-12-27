@@ -23,8 +23,11 @@ export interface Account {
   readonly name: string | null;
   /** When this account will be deleted, if its deletion was asked for (§10 rc22). */
   readonly deletesAt: string | null;
-  /** Google stopped accepting this account's calendar connection (rc40): every page says so. */
-  readonly googleLost: boolean;
+  /**
+   * This account's calendar connection ended, and every page says so: Google stopped accepting
+   * it (rc40), or nothing worked with it for a week (rc79). Null while there is nothing to say.
+   */
+  readonly googleLost: "refused" | "unreached" | null;
   /** The account's own picture's id (rc68), or null when it has none. */
   readonly pictureId: string | null;
 }

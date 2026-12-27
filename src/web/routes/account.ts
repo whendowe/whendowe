@@ -51,6 +51,7 @@ import {
   avatar,
   avatarColour,
   deletionDay,
+  googleLostBecause,
   type Html,
   html,
   KEEP_ACCOUNT_PATH,
@@ -129,7 +130,7 @@ async function copiesQuestion(storage: StoragePort, personId: string) {
   if (conn.status !== "active") {
     return conn.copies === 0
       ? ""
-      : html`<p class="error">Google stopped accepting WhenDoWe's access, so the ${events(conn.copies)} in your Google calendar can't be removed from here: remove them in Google Calendar yourself.</p>`;
+      : html`<p class="error">${googleLostBecause(conn.unreached)}, so the ${events(conn.copies)} in your Google calendar can't be removed from here: remove them in Google Calendar yourself.</p>`;
   }
   const option = (value: string, label: string, checked: boolean) =>
     html`<label><input type="radio" name="copies" value="${value}"${checked ? " checked" : ""} /> ${label}</label><br />`;

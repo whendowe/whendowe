@@ -37,7 +37,7 @@ export const factsSchema = z.strictObject({
   /** Null: no Google Calendar connected. */
   calendar: z
     .strictObject({
-      status: z.enum(["active", "auth_error", "disconnected"]),
+      status: z.enum(["active", "auth_error", "unreached", "disconnected"]),
       since: instant,
       failure: z.strictObject({ kind: z.string().max(60), at: instant }).nullable(),
     })
@@ -100,6 +100,7 @@ function failureKind(lastError: string): string {
 }
 
 const calendarRow = z.object({
+  failing_since: z.string().nullable(),
   status: z.enum(["active", "auth_error", "disconnected"]),
   updated_at: z.string(),
   last_error: z.string().nullable(),
@@ -113,7 +114,7 @@ export async function calendarFacts(
 ): Promise<Facts["calendar"]> {
   const [row] = await storage.query(
     stmt(
-      `SELECT c.status, c.updated_at, p.last_error, p.updated_at AS failed_at
+      `SELECT c.status, c.updated_at, c.failing_since, p.last_error, p.updated_at AS failed_at
        FROM calendar_connection c
        LEFT JOIN projection p ON p.calendar_connection_id = c.id AND p.last_error IS NOT NULL
        WHERE c.owner_id = ? AND c.provider = 'google'
@@ -124,7 +125,8 @@ export async function calendarFacts(
   if (row === undefined) return null;
   const r = calendarRow.parse(row);
   return {
-    status: r.status,
+    // rc79: stopped after a week in which nothing worked, not refused.
+    status: r.status === "auth_error" && r.failing_since !== null ? "unreached" : r.status,
     since: r.updated_at,
     failure:
       r.last_error === null || r.failed_at === null
@@ -175,6 +177,7 @@ export const minuteOf = (iso: string): string => `${iso.slice(0, 10)} ${iso.slic
 const CALENDAR = {
   active: "connected, access last renewed",
   auth_error: "Google refused access,",
+  unreached: "couldn't be reached for a week, stopped",
   disconnected: "being disconnected since",
 } as const;
 
