@@ -34,7 +34,7 @@ export interface FollowedEventRow {
   readonly url: string | null;
   readonly startLocal: string;
   readonly endLocal: string;
-  /** IANA zone; null = floating. A UTC time in the feed is kept in the feed's own zone. */
+  /** IANA zone; null = floating. A UTC time in the feed is kept in the feed's own zone (see place). */
   readonly tzid: string | null;
   readonly allDay: boolean;
   readonly status: "confirmed" | "cancelled";
@@ -283,6 +283,44 @@ function rezoneText(
   return found;
 }
 
+/** An event's times as they are kept: wall clock in `zone` (null = floating). */
+interface Placed {
+  readonly start: string;
+  readonly end: string;
+  readonly zone: string | null;
+}
+
+/** The zone that always has the offset `zone` has at `at`; UTC for one not of whole hours. */
+function fixedZone(at: Temporal.PlainDateTime, from: string, zone: string): string {
+  const hours = at.toZonedDateTime(from).withTimeZone(zone).offsetNanoseconds / 3_600_000_000_000;
+  if (hours === 0 || !Number.isInteger(hours)) return "UTC";
+  return `Etc/GMT${hours > 0 ? "-" : "+"}${Math.abs(hours)}`; // the names have the sign reversed
+}
+
+/**
+ * An event's times moved from the zone they are written in to the one they are kept in. The
+ * night the clocks go back an hour comes twice, and its wall clock is read as the first of the
+ * two: a start in the second would be an hour early, and an end there could be before its
+ * start. Such an event is kept at the offset it starts with, where no hour comes twice.
+ */
+function place(
+  start: string,
+  end: string,
+  from: string | null,
+  to: string | null,
+  seen: Map<string, string>,
+): Placed {
+  const placed = {
+    start: rezoneText(start, from, to, seen),
+    end: rezoneText(end, from, to, seen),
+    zone: to,
+  };
+  if (from === null || to === null || from === to) return placed;
+  const startsThen = rezoneText(placed.start, to, from, seen) === start;
+  if (startsThen && (placed.end > placed.start || start === end)) return placed;
+  return place(start, end, from, fixedZone(Temporal.PlainDateTime.from(start), from, to), seen);
+}
+
 function instantOf(local: Temporal.PlainDateTime, zone: string): Temporal.Instant {
   return local.toZonedDateTime(zone, { disambiguation: "compatible" }).toInstant();
 }
@@ -349,8 +387,8 @@ interface Read {
   readonly ruleStart: Temporal.PlainDateTime;
   readonly ruleEnd: Temporal.PlainDateTime;
   readonly allDay: boolean;
-  readonly start: Temporal.PlainDateTime;
-  readonly end: Temporal.PlainDateTime;
+  /** Its own times as they are kept; a series' dates are placed one by one. */
+  readonly placed: Placed;
   readonly fields: Omit<FollowedEventRow, "uid" | "startLocal" | "endLocal" | "tzid" | "allDay">;
 }
 
@@ -406,8 +444,7 @@ function readEvent(props: Props, feedZone: string): Read {
     ruleStart,
     ruleEnd,
     allDay,
-    start: rezone(ruleStart, ruleZone, zone),
-    end: rezone(ruleEnd, ruleZone, zone),
+    placed: place(ruleStart.toString(), ruleEnd.toString(), ruleZone, zone, new Map()),
     fields: {
       title: capped(one(props, "SUMMARY")?.value, MAX_TITLE) ?? "",
       location: capped(one(props, "LOCATION")?.value, MAX_LOCATION),
@@ -428,33 +465,22 @@ interface Window {
   readonly rezoned: Map<string, string>;
 }
 
-function inWindow(
-  start: Temporal.PlainDateTime,
-  end: Temporal.PlainDateTime,
-  zone: string,
-  w: Window,
-): boolean {
-  const s = instantOf(start, zone);
-  const e = instantOf(end, zone);
+function inWindow(p: Placed, feedZone: string, w: Window): boolean {
+  const zone = p.zone ?? feedZone;
+  const s = instantOf(Temporal.PlainDateTime.from(p.start), zone);
+  const e = instantOf(Temporal.PlainDateTime.from(p.end), zone);
   if (Temporal.Instant.compare(s, w.before) >= 0) return false;
   // Not over yet; an event with no length is kept until the moment it starts.
   return Temporal.Instant.compare(e, w.from) > 0 || Temporal.Instant.compare(s, w.from) >= 0;
 }
 
-function row(
-  e: Read,
-  uid: string,
-  start: Temporal.PlainDateTime | string,
-  end: Temporal.PlainDateTime | string,
-  status: FollowedEventRow["status"],
-): FollowedEventRow {
+function row(e: Read, uid: string, placed: Placed): FollowedEventRow {
   return {
     uid,
     ...e.fields,
-    status,
-    startLocal: start.toString(),
-    endLocal: end.toString(),
-    tzid: e.zone,
+    startLocal: placed.start,
+    endLocal: placed.end,
+    tzid: placed.zone,
     allDay: e.allDay,
   };
 }
@@ -493,9 +519,7 @@ function occurrences(
       row(
         master,
         `${master.uid}/${o.startLocal}`,
-        rezoneText(o.startLocal, master.ruleZone, master.zone, w.rezoned),
-        rezoneText(o.endLocal, master.ruleZone, master.zone, w.rezoned),
-        master.fields.status,
+        place(o.startLocal, o.endLocal, master.ruleZone, master.zone, w.rezoned),
       ),
     );
 }
@@ -616,14 +640,14 @@ export function readFeed(text: string, now: string): ReadFeed {
     // nothing, as Thunderbird's reader has it. With no series in the feed at all, it stands alone.
     if (master !== undefined && !hasDate(master, original)) continue;
     overriddenBy.set(o.uid, (overriddenBy.get(o.uid) ?? new Set()).add(key));
-    if (inWindow(o.start, o.end, o.zone ?? feedZone, w)) {
-      kept.push(row(o, `${o.uid}/${key}`, o.start, o.end, o.fields.status));
+    if (inWindow(o.placed, feedZone, w)) {
+      kept.push(row(o, `${o.uid}/${key}`, o.placed));
     }
   }
   for (const master of masters.values()) {
     if (master.rrule === null) {
-      if (inWindow(master.start, master.end, master.zone ?? feedZone, w)) {
-        kept.push(row(master, master.uid, master.start, master.end, master.fields.status));
+      if (inWindow(master.placed, feedZone, w)) {
+        kept.push(row(master, master.uid, master.placed));
       }
     } else {
       const overridden = overriddenBy.get(master.uid) ?? new Set();

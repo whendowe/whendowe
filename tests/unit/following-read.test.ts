@@ -271,6 +271,74 @@ describe("readFeed — series as RFC 5545 has them", () => {
   });
 });
 
+describe("readFeed — the hour that comes twice, the night the clocks go back", () => {
+  // Prague, 31 October 2027: 02:00–03:00 is first UTC+2 (00:00Z), then UTC+1 (01:00Z).
+  const kept = (start: string, end: string, ...rest: string[]) =>
+    read(feed(["UID:a", `DTSTART:${start}`, `DTEND:${end}`, "SUMMARY:Night", ...rest])).events.map(
+      (e) => [e.startLocal, e.endLocal, e.tzid],
+    );
+
+  it("one in the second of the two hours is kept there, not an hour early", () => {
+    expect(kept("20271031T010000Z", "20271031T020000Z")).toEqual([
+      ["2027-10-31T02:00:00", "2027-10-31T03:00:00", "Etc/GMT-1"],
+    ]);
+    // No length: still its own moment.
+    expect(kept("20271031T013000Z", "20271031T013000Z")).toEqual([
+      ["2027-10-31T02:30:00", "2027-10-31T02:30:00", "Etc/GMT-1"],
+    ]);
+  });
+
+  it("one from the first into the second keeps its length, and never ends before it starts", () => {
+    expect(kept("20271031T004500Z", "20271031T011500Z")).toEqual([
+      ["2027-10-31T02:45:00", "2027-10-31T03:15:00", "Etc/GMT-2"],
+    ]);
+    expect(kept("20271031T003000Z", "20271031T013000Z")).toEqual([
+      ["2027-10-31T02:30:00", "2027-10-31T03:30:00", "Etc/GMT-2"],
+    ]);
+  });
+
+  it("the rest of the night stays in the calendar's own zone", () => {
+    expect(kept("20271031T000000Z", "20271031T003000Z")).toEqual([
+      ["2027-10-31T02:00:00", "2027-10-31T02:30:00", "Europe/Prague"],
+    ]);
+    expect(kept("20271030T200000Z", "20271031T010000Z")).toEqual([
+      ["2027-10-30T22:00:00", "2027-10-31T02:00:00", "Europe/Prague"],
+    ]);
+    expect(kept("20271031T020000Z", "20271031T030000Z")).toEqual([
+      ["2027-10-31T03:00:00", "2027-10-31T04:00:00", "Europe/Prague"],
+    ]);
+  });
+
+  it("a series moves only that date (found by the nightly run, 2026-12-27)", () => {
+    const dates = kept("20270207T010000Z", "20270207T010000Z", "RRULE:FREQ=WEEKLY");
+    expect(dates.filter(([, , zone]) => zone !== "Europe/Prague")).toEqual([
+      ["2027-10-31T02:00:00", "2027-10-31T02:00:00", "Etc/GMT-1"],
+    ]);
+    expect(dates).toContainEqual(["2027-10-24T03:00:00", "2027-10-24T03:00:00", "Europe/Prague"]);
+    expect(dates).toContainEqual(["2027-11-07T02:00:00", "2027-11-07T02:00:00", "Europe/Prague"]);
+  });
+
+  it("west of Greenwich, at Greenwich, and where the offset isn't whole hours", () => {
+    const at = (zone: string, start: string, end: string) =>
+      read(
+        feed(["UID:a", `DTSTART:${start}`, `DTEND:${end}`, "SUMMARY:Night"]).replace(
+          "X-WR-TIMEZONE:Europe/Prague",
+          `X-WR-TIMEZONE:${zone}`,
+        ),
+      ).events.map((e) => [e.startLocal, e.tzid]);
+    expect(at("America/New_York", "20271107T063000Z", "20271107T073000Z")).toEqual([
+      ["2027-11-07T01:30:00", "Etc/GMT+5"],
+    ]);
+    expect(at("Europe/London", "20271031T013000Z", "20271031T023000Z")).toEqual([
+      ["2027-10-31T01:30:00", "UTC"],
+    ]);
+    // 7 November 2027, 01:30 twice in St John's: UTC−2:30, then UTC−3:30.
+    expect(at("America/St_Johns", "20271107T050000Z", "20271107T060000Z")).toEqual([
+      ["2027-11-07T05:00:00", "UTC"],
+    ]);
+  });
+});
+
 describe("feedRule — a feed's rule in the recurrence subset, where it means the same", () => {
   it("drops WKST when it can't move a date, and turns a UTC UNTIL into wall clock", () => {
     expect(feedRule("FREQ=WEEKLY;WKST=MO;UNTIL=20261222T180000Z;BYDAY=TU", "Europe/Prague")).toBe(
