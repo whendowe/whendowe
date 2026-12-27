@@ -12,7 +12,7 @@ npm run test:browser        # browser tier (DESIGN §9 rc16–17): page scripts,
 npm run soak                # long-budget property/simulation run (nightly; not part of the gate)
 npm run soak:browser        # the picker state machine at soak budget (nightly)
 npm run mutate:changed      # mutation-test the src/ files this branch changes (StrykerJS; optional, to follow up a nightly report)
-npm run mutate              # the whole of src/, incrementally (nightly; a report, not a gate)
+npm run mutate              # the whole of src/ on one machine, incrementally, hours the first time; the nightly run does it in three parts (scripts/mutation-night.ts)
 npm run dev:cf              # wrangler dev
 npm run dev:node            # node deployment target locally
 npm run migrate:new <name>  # generate a plain-SQL migration via drizzle-kit
@@ -24,7 +24,7 @@ npm run migrate:new <name>  # generate a plain-SQL migration via drizzle-kit
 - The browser tier is green (CI's `browser` job). A change meant to alter how a page looks updates the reference screenshots with `npm run test:browser:update` in the same PR, so review sees the before and after; never update them to silence an unexplained diff.
 - **Never weaken the verifier to make work pass.** Do not loosen a property test, raise a budget/timeout, add `any`/`as`/`@ts-expect-error`, or edit CI to get green. If a test is genuinely wrong, say so explicitly in the PR and change it in a clearly-labeled commit — those paths are CODEOWNERS-protected and will be human-reviewed.
 - When a `soak` run finds a failure, commit the shrunken counterexample as a pinned regression test in the same PR as the fix.
-- Mutation testing is a report, not a gate, and it runs nightly (`soak`), not per PR, so a PR waits only for the gate and the browser tier. When the nightly report shows a surviving mutant, fix the test it shows is missing in a later PR. A survivor may also be an equivalent mutant; say so instead of writing a test for it. Stryker sees SQL only as string literals, so its report says nothing about changed SQL; breaking a clause by hand to check that a test fails is optional.
+- Mutation testing is a report, not a gate, and it runs nightly (the `Soak` workflow, which keeps its results from one night to the next and ends in one summary, the `mutation-report` job), not per PR, so a PR waits only for the gate and the browser tier. When the nightly report shows a surviving mutant, fix the test it shows is missing in a later PR. A survivor may also be an equivalent mutant; say so instead of writing a test for it. Stryker sees SQL only as string literals, so its report says nothing about changed SQL; breaking a clause by hand to check that a test fails is optional.
 
 ## Workflow
 

@@ -138,7 +138,7 @@ whendowe/
     ci.yml                     # npm run check (both-driver contract matrix)
     deploy.yml                 # PUBLISHES artifacts (§18): ghcr image + Worker bundle on main; release on tag v*.
                                # Never deploys — promotion lives in whendowe/deployments.
-    soak.yml                   # nightly: npm run soak, the picker's state machine at that budget, and the mutation report (§9)
+    soak.yml                   # nightly: npm run soak, the picker's state machine at that budget, and the mutation tests in three parts with one report (§9)
     mobile.yml                 # (rc74) the phone app: types and tests, the test build, and a run on an emulated phone; only when mobile/ or the contract changes
   .devcontainer/               # identical env for owner, contributors, cloud agents (Hegel needs Linux)
   DESIGN.md                    # this document
@@ -156,6 +156,9 @@ whendowe/
     watch-pr-checks.sh         # stream PR check results until they settle (gh + jq)
     browser.sh                 # the browser tier in the pinned image (§9 rc16)
     mutate-changed.sh          # StrykerJS over the src/ files a branch changes
+    mutation-night.ts          # the nightly mutation tests: one part of src/, from its last results, saved at the time limit
+    mutation-report.ts, mutation-plan.mjs # which files are in which part, and the one summary: how far it got, and what no test noticed
+    erased-d1.ts               # erased-list and erase-again for a D1 database, run from a checkout (README *Restoring a backup*)
     font-module.mjs, icons.mjs # (rc64, rc66) write the font and icon modules under src/web/ from their source files
   src/
     config.ts                  # zod-parsed env
@@ -190,6 +193,10 @@ whendowe/
       picture-file.ts          # (rc68) pure: an uploaded file's bytes -> a JPEG, PNG or WebP with its metadata removed, or why not; never decodes the image
       picture.ts               # (rc68) pictures: the account's and a group's, upload and remove, the per-account bound, which one shows where, by random id
       problem.ts               # (rc77) a problem report: the facts it may hold, in words and as text, sealed into the form; kept 30 days, with the day's limits
+      problem-tab.ts           # (rc77) what only the browser tab knows: its window, last steps and script errors, by kind
+      problem-added.ts         # (rc77) what the reporter ticked to add, pictures too: kept, taken out again, exported
+      problem-list.ts          # (rc77) the reports as operators see them, never who sent one
+      scrub.ts                 # (rc77) pure: takes out of a text whatever lets someone in
     events/                    # MVP-2 (§15): events, who takes part, polls and responses
       event.ts                 # canonical events: create/edit with optimistic revision + change_log; lifecycle
       participation.ts         # who takes part, per event: added by email or copied from a group (rc15)
@@ -264,6 +271,10 @@ whendowe/
       views.ts                 # (rc65, rc72) the toggle of icons between a page's views, and the calendar beside a list of days; (rc76) the year of small months
       failed-page.ts           # (rc77) a page that failed: its short code, the one log line with it, and the form that reports it; the page for an address with nothing there
       page-pattern.ts          # (rc77) the address as the routes write it, "/event/:id": what a log line and a report say in place of the address
+      steps.ts                 # (rc77) the last steps, kept in the tab by every page's script; clean-script.ts is its part that does what people/scrub.ts does
+      problem-tab.ts           # (rc77) the last steps on the report's form and page
+      problem-more.ts          # (rc77) Add more: the ticks, reading them, and what was added on the report's page; more-script.ts is its script
+      problem-about.ts         # (rc77) the event, question or group a report is about, as its reporter may see it
       coming.ts                # (rc73) once a question is decided, whether you're coming, on a vote link or a shared link: three buttons, and who's coming
       after-answer.ts          # (rc73) what a guest is told after answering, and the step that asks a name for an answer already tapped
       whose-clock.ts           # (rc73) the one line saying whose time zone a page is in, and its script: the reader's own time beside each, worked out in the page
@@ -306,7 +317,7 @@ whendowe/
         feeds.ts               # GET /feed/<token>.ics (ETag, 304); POST make / replace a feed link (rc34); (rc36) GET /c/<token> and /c/<token>.ics, a group calendar link's page and feed; (rc41) GET /busy, the picker's busy times
         fonts.ts               # (rc64) GET /fonts/<name>-<hash>.woff2: the self-hosted font, immutable
         app-shell.ts           # (rc66) GET /app.webmanifest, /sw.js, the icons and the offline page
-        problem.ts             # (rc77) Report a problem: the form, sending it, the report by its private link, as a page or as text, and deleting it
+        problem.ts             # (rc77) Report a problem: the form, sending it, the report by its private link, as a page or as text; adding to it, taking out of it and deleting it
         picture.ts             # (rc68) GET /picture/<id>: a stored picture, immutable, never logged; the upload and remove POSTs live on the account and group pages
     changelog.ts               # append + diff
     held.ts                    # (rc46) a minute to take it back: hold an action, Undo it, the pass that runs what is due; (rc54) also the reconcile tick's emails, held due at once
@@ -496,7 +507,7 @@ When Hegel finds a failing interleaving it shrinks it to a minimal action sequen
 
 **Gate vs soak.** The stateful suite lives in `tests/property/` and runs in `npm run check` with a modest budget (small step/example counts) so the gate stays fast on every change. A separate `npm run soak` target runs the *same* state machine with a large step count and high example count — nightly or pre-release. Bug-finding power scales with the number of interleavings explored; the gate must not pay that cost on every commit. Any failure found in soak gets its shrunken sequence pinned as an explicit regression test that then runs in the fast gate.
 
-**Mutation testing** (StrykerJS) runs in the same nightly workflow, as a report and never a gate: it breaks the code on purpose and lists what no test noticed. It keeps its progress between nights (rc78), so a run that is cut short is carried on by the next, and it says how far it got: a part of `src/` is never read as the whole.
+**Mutation testing** (StrykerJS) runs in the same nightly workflow, as a report and never a gate: it breaks the code on purpose and lists what no test noticed. It runs in three parts side by side, each with a third of `src/`'s files, and one summary covers them. Each part keeps its progress between nights (rc78) and tests only what changed since, so a run that is cut short is carried on by the next, and it says how far it got: a part of `src/` is never read as the whole.
 
 ---
 
@@ -2736,10 +2747,13 @@ others is an ordinary Ask. Owner decisions, 2026-11-21.
 - **How often.** Each followed link is fetched every 6 hours, in a turn worked out from its id
   as the Google backstop is (rc53), and only while someone follows it; with the `ETag` and
   `Last-Modified` it last gave, so an unchanged calendar costs a request and writes nothing
-  (§6). *(rc57)* Google's public calendars send neither, and a 600 kB body each time, so what a
+  (§6). One turn a week leaves those two out and reads the calendar whole: "unchanged" is about
+  the file, and a calendar nobody edits would otherwise never show the months that have come into
+  reach since it was read. The same events again still write nothing. *(rc57)* Google's public
+  calendars send neither, and a 600 kB body each time, so what a
   fetch brings is compared with what is kept and only a difference is written; `fetched_at` is
   when that last happened. Following a link fetches it at once. Events more than 60 days ahead
-  or already past are not kept.
+  *(rc76: 366)* or already past are not kept.
 - **Retention.** A followed calendar's events are a cache: kept while it is followed, deleted
   when nobody follows it any more, and never in an export as yours. An event you went to is
   yours, under your retention (rc23).
@@ -4606,8 +4620,12 @@ screenshot". Under what is sent is **Add more, if it helps**, a tick for each, a
 - **The event** (or question, or group) **it is about,** when the page was one: what is stored of it, its
   history, and what the calendar sync last did with it.
 - **Where I was, exactly:** the steps with their real addresses in place of patterns.
-- **Pictures:** up to three, treated as pictures are in rc68 (type checked, metadata removed).
+- **Pictures:** up to three, treated as pictures are in rc68 (type checked, metadata removed). With
+  scripts a large one is made smaller first, whole, and shown as it will be sent. One account's
+  reports together keep at most `PICTURES_PER_ACCOUNT`; past that the rest of the report is kept and
+  the page says the pictures weren't.
 
+- It is offered only to someone signed in: without an account nobody could take it out again.
 - Each tick opens to show what it adds, before sending. **Add everything** ticks all but the pictures.
 - It adds only what the reporter can see themselves, at their own tier (§9): a report shows its reader
   nothing that the reporter couldn't have told them. Other people's email addresses are left out unless
@@ -4616,7 +4634,11 @@ screenshot". Under what is sent is **Add more, if it helps**, a tick for each, a
   and form keys, cookies and calendar credentials are not read at all.
 - What was added can be taken out again, or more of it added, from the report's own page by the
   reporter, signed in as themselves; the link alone can't change anything.
+- If the event changed after the form showed it, nothing is sent and the form shows it again.
 - When names are in it, the page beside the link says so: "This has names of events and people in it."
+- Names stay as long as the report does. Someone named in another person's report who deletes their
+  account is still named in it until it goes, at most 30 days after it was sent (owner, 2026-12-27).
+  The privacy page has to say so.
 - Without scripts, the page's words and the steps aren't offered; the event and the pictures are.
 
 **The link.** After sending, the page shows the report as it was stored and **a private link** to copy,
@@ -4629,8 +4651,8 @@ screenshot". Under what is sent is **Add more, if it helps**, a tick for each, a
   account. One sent without an account stays its 30 days, since the link alone can't change anything.
 
 **Who sees it.** The reporter, whoever they give the link to, and the instance's operators (rc43,
-rc60), who have a list of reports on the operator page. The form says that before it is sent. Nothing
-is sent to WhenDoWe's makers, to GitHub or to any other service.
+rc60), who have a list of reports on the operator page, which doesn't say who sent
+them. The form says that before it is sent. Nothing is sent to WhenDoWe's makers, to GitHub or to any other service.
 
 **Limits.** 10 reports a day from one account; 20 a day altogether from people without one, who can
 report only from a page that failed. Past that it says so and shows the text to copy.
