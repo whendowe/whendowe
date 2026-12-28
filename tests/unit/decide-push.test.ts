@@ -2,9 +2,10 @@
 import { describe, expect, it } from "vitest";
 import type { ProjectionRow } from "../../src/db/schema.js";
 import {
+  CALENDAR_DOWN_MS,
   type DesiredCopy,
   decidePush,
-  GIVE_UP_MS,
+  GIVE_UP_EVENT_MS,
   nextRetryAt,
   RETRY_CAP_MS,
   RETRY_FIRST_MS,
@@ -126,17 +127,20 @@ describe("decidePush", () => {
     expect(decidePush(WANT, row({ state: "error", retryAt: NOW }), NOW).kind).toBe("push");
   });
 
-  it("leaves a copy alone once it was refused for a week, until what it should be changes (rc79)", () => {
+  it("leaves a copy alone once it was refused for a day, until what it should be changes (rc79)", () => {
     const from = (ms: number) => new Date(Date.parse(NOW) - ms).toISOString();
     const refused = { state: "error", retryAt: NOW, failingHash: "h1", updatedAt: NOW };
-    const week = row({ ...refused, failingSince: from(GIVE_UP_MS) });
-    expect(decidePush(WANT, week, NOW)).toEqual({ kind: "noop" });
+    const day = row({ ...refused, failingSince: from(GIVE_UP_EVENT_MS) });
+    expect(decidePush(WANT, day, NOW)).toEqual({ kind: "noop" });
     expect(
-      decidePush(WANT, row({ ...refused, failingSince: from(GIVE_UP_MS - 1) }), NOW).kind,
+      decidePush(WANT, row({ ...refused, failingSince: from(GIVE_UP_EVENT_MS - 1) }), NOW).kind,
     ).toBe("push");
-    expect(decidePush({ ...WANT, hash: "h2" }, week, NOW).kind).toBe("push");
-    expect(decidePush(null, week, NOW).kind).toBe("delete_mirror");
-    const kept = row({ ...refused, failingSince: from(GIVE_UP_MS), failingHash: "" });
+    expect(decidePush({ ...WANT, hash: "h2" }, day, NOW).kind).toBe("push");
+    expect(decidePush(null, day, NOW).kind).toBe("delete_mirror");
+    // Not while the calendar itself was down at the last try: that isn't the event's doing.
+    expect(decidePush(WANT, day, NOW, from(CALENDAR_DOWN_MS)).kind).toBe("push");
+    expect(decidePush(WANT, day, NOW, from(CALENDAR_DOWN_MS - 1))).toEqual({ kind: "noop" });
+    const kept = row({ ...refused, failingSince: from(GIVE_UP_EVENT_MS), failingHash: "" });
     expect(decidePush(null, kept, NOW)).toEqual({ kind: "noop" });
     expect(decidePush(WANT, kept, NOW).kind).toBe("push");
   });
