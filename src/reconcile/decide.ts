@@ -48,11 +48,26 @@ export interface DesiredCopy {
   readonly hash: string;
 }
 
-/** How long anything is tried again before it is left alone (§12, rc79 Q3). */
-export const GIVE_UP_MS = 7 * 24 * 60 * 60_000;
+const HOUR_MS = 60 * 60_000;
 
-/** Failures further apart than this are not one long failure: nothing was tried in between. */
-export const FAILURE_GAP_MS = 24 * 60 * 60_000;
+/** How long one refused event is tried again before it is left alone (§12, rc79 Q3). */
+export const GIVE_UP_EVENT_MS = 24 * HOUR_MS;
+
+/** How long a calendar nothing works with is tried: stopping it asks its person to reconnect. */
+export const GIVE_UP_CALENDAR_MS = 3 * 24 * HOUR_MS;
+
+/**
+ * Failures further apart than this are not one long failure: nothing was tried in between. An
+ * event is tried each hour at the least, a calendar with nothing to send every six.
+ */
+export const EVENT_GAP_MS = 6 * HOUR_MS;
+export const CALENDAR_GAP_MS = 24 * HOUR_MS;
+
+/**
+ * A calendar failing this long has failed its own reading too (every six hours), so it is the
+ * calendar that fails and not one event.
+ */
+export const CALENDAR_DOWN_MS = 12 * HOUR_MS;
 
 /** What a copy should be, for telling whether that changed: its push hash, or "" for gone. */
 export const wantedHash = (desired: Pick<DesiredCopy, "hash"> | null): string =>
@@ -62,23 +77,27 @@ export const wantedHash = (desired: Pick<DesiredCopy, "hash"> | null): string =>
 export function failingFrom(
   now: string,
   before: { readonly since: string | null; readonly last: string | null },
+  gapMs: number,
 ): string {
   const { since, last } = before;
   if (since === null || last === null) return now;
-  return Date.parse(now) - Date.parse(last) < FAILURE_GAP_MS ? since : now;
+  return Date.parse(now) - Date.parse(last) < gapMs ? since : now;
 }
 
 /**
- * Whether a copy was tried for a week and refused each time (rc79 Q3): its last try, a week or
+ * Whether a copy was tried for a day and refused each time (rc79 Q3): its last try, a day or
  * more after the first. The last try rather than the time now, so an instance that was off, or a
- * calendar that wasn't ticked, doesn't use the week up.
+ * calendar that wasn't ticked, doesn't use the day up. Nor does a calendar that was itself down
+ * at that try, failing since `calendarSince`: that has its own, longer limit.
  */
-export function gaveUp(p: Pick<ProjectionRow, "state" | "failingSince" | "updatedAt">): boolean {
-  return (
-    p.state === "error" &&
-    p.failingSince !== null &&
-    Date.parse(p.updatedAt) - Date.parse(p.failingSince) >= GIVE_UP_MS
-  );
+export function gaveUp(
+  p: Pick<ProjectionRow, "state" | "failingSince" | "updatedAt">,
+  calendarSince: string | null,
+): boolean {
+  if (p.state !== "error" || p.failingSince === null) return false;
+  const last = Date.parse(p.updatedAt);
+  if (calendarSince !== null && last - Date.parse(calendarSince) >= CALENDAR_DOWN_MS) return false;
+  return last - Date.parse(p.failingSince) >= GIVE_UP_EVENT_MS;
 }
 
 /**
@@ -88,18 +107,22 @@ export function gaveUp(p: Pick<ProjectionRow, "state" | "failingSince" | "update
  *
  * Steady state is `noop` with no write (§6): a synced copy whose hash matches. A copy found
  * deleted in the provider is never put back and never touched again (rc40). An errored copy
- * waits for its `retry_at` (§12), and after a week is left alone until it changes. A copy WhenDoWe removed is made again if the event returns.
+ * waits for its `retry_at` (§12), and after a day is left alone until it changes. A copy WhenDoWe
+ * removed is made again if the event returns. `calendarSince`: since when nothing has worked with
+ * the calendar, null while it works.
  */
 export function decidePush(
   desired: DesiredCopy | null,
   projection: ProjectionRow | null,
   now: string,
+  calendarSince: string | null = null,
 ): Action {
   if (projection === null) {
     return desired === null ? { kind: "noop" } : { kind: "create_mirror", fields: desired.fields };
   }
   if (projection.unsubscribedAt !== null) return { kind: "noop" };
-  if (gaveUp(projection) && projection.failingHash === wantedHash(desired)) return { kind: "noop" };
+  if (gaveUp(projection, calendarSince) && projection.failingHash === wantedHash(desired))
+    return { kind: "noop" };
   if (projection.state === "error" && projection.retryAt !== null && projection.retryAt > now) {
     return { kind: "noop" };
   }
@@ -119,15 +142,26 @@ export const RETRY_FIRST_MS = 60_000;
 export const RETRY_CAP_MS = 60 * 60_000;
 
 /**
- * When to try a failed copy again: a minute after the first failure, then twice the last wait,
- * at most an hour. The last wait is read back from the row (`retry_at` less `updated_at`, both
- * set at the failure), so the backoff needs no attempt counter.
+ * When to try again after a failure: a minute after the first, then twice the last wait, at most
+ * an hour. The last wait is read back from the row (when it was to be tried again, less when it
+ * failed, both set at the failure), so the backoff needs no attempt counter.
  */
-export function nextRetryAt(now: string, previous: ProjectionRow | null): string {
-  const last =
-    previous?.state === "error" && previous.retryAt !== null
-      ? Date.parse(previous.retryAt) - Date.parse(previous.updatedAt)
+export function backoff(
+  now: string,
+  last: { readonly failedAt: string | null; readonly retryAt: string | null },
+): string {
+  const waited =
+    last.failedAt !== null && last.retryAt !== null
+      ? Date.parse(last.retryAt) - Date.parse(last.failedAt)
       : 0;
-  const wait = last > 0 ? Math.min(last * 2, RETRY_CAP_MS) : RETRY_FIRST_MS;
+  const wait = waited > 0 ? Math.min(waited * 2, RETRY_CAP_MS) : RETRY_FIRST_MS;
   return new Date(Date.parse(now) + wait).toISOString();
+}
+
+/** When to try a failed copy again. */
+export function nextRetryAt(now: string, previous: ProjectionRow | null): string {
+  return backoff(now, {
+    failedAt: previous?.updatedAt ?? null,
+    retryAt: previous?.state === "error" ? previous.retryAt : null,
+  });
 }

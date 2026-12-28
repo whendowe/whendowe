@@ -25,7 +25,7 @@ export interface Account {
   readonly deletesAt: string | null;
   /**
    * This account's calendar connection ended, and every page says so: Google stopped accepting
-   * it (rc40), or nothing worked with it for a week (rc79). Null while there is nothing to say.
+   * it (rc40), or nothing worked with it for three days (rc79). Null while there is nothing to say.
    */
   readonly googleLost: "refused" | "unreached" | null;
   /** The account's own picture's id (rc68), or null when it has none. */

@@ -1680,11 +1680,11 @@ export const BRINGING_WORDS: Record<Bringing, string> = {
   off: "Only its organizers add people",
 };
 
-/** An event Google refused for a week (rc79), to the person whose calendar it is. */
+/** An event Google refused for a day (rc79), to the person whose calendar it is. */
 const LEFT_ALONE = {
-  missing: html`This isn't in your Google calendar: Google refused it for a week. It's tried again when the event changes.`,
-  old: html`Your Google calendar shows this as it was before: Google refused the change for a week. It's tried again when the event changes.`,
-  still: html`This is still in your Google calendar: Google refused to remove it for a week. You can delete it there yourself.`,
+  missing: html`This isn't in your Google calendar: Google refused it for a day. It's tried again when the event changes.`,
+  old: html`Your Google calendar shows this as it was before: Google refused the change for a day. It's tried again when the event changes.`,
+  still: html`This is still in your Google calendar: Google refused to remove it for a day. You can delete it there yourself.`,
 } as const;
 
 /**
@@ -1820,7 +1820,7 @@ async function eventPage(
       : participation.editTier === "propose" && event.status === "scheduled"
         ? "Propose a change"
         : null;
-  // rc79: Google refused it for a week, so it is left as it is there until it changes.
+  // rc79: Google refused it for a day, so it is left as it is there until it changes.
   const alone = await leftAlone(deps.storage, event.id, participation.personId);
   // rc75: on a wide screen the event beside its people, then its notes beside its history; one
   // after another below that, and with nobody to show. The parts are plain blocks, in rc73's order.

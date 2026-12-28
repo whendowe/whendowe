@@ -125,7 +125,7 @@ export async function calendarFacts(
   if (row === undefined) return null;
   const r = calendarRow.parse(row);
   return {
-    // rc79: stopped after a week in which nothing worked, not refused.
+    // rc79: stopped after three days in which nothing worked, not refused.
     status: r.status === "auth_error" && r.failing_since !== null ? "unreached" : r.status,
     since: r.updated_at,
     failure:
@@ -177,7 +177,7 @@ export const minuteOf = (iso: string): string => `${iso.slice(0, 10)} ${iso.slic
 const CALENDAR = {
   active: "connected, access last renewed",
   auth_error: "Google refused access,",
-  unreached: "couldn't be reached for a week, stopped",
+  unreached: "couldn't be reached for three days, stopped",
   disconnected: "being disconnected since",
 } as const;
 

@@ -48,9 +48,11 @@ export const calendarConnection = sqliteTable(
     // on reconnecting, so the next loss mails again.
     reconnectMailedAt: text("reconnect_mailed_at"),
     // rc79 Q3: since when nothing has worked with this calendar, and when that was last seen;
-    // both null while it works. After a week it is stopped: auth_error, with failing_since kept.
+    // both null while it works. After three days it is stopped: auth_error, failing_since kept.
+    // retry_at: when to try again, set while no key to it can be had (§12's backoff).
     failingSince: text("failing_since"),
     failedAt: text("failed_at"),
+    retryAt: text("retry_at"),
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
   },
@@ -165,7 +167,7 @@ export const projection = sqliteTable(
     // for this connection (the §10 deletion model's unsubscribe); null for a copy we removed.
     unsubscribedAt: text("unsubscribed_at"),
     // rc79 Q3: since when this copy, as it should be now (its hash; "" to be removed), has
-    // failed. After a week it is left alone until that changes (decide.ts). Null when it hasn't.
+    // failed. After a day it is left alone until that changes (decide.ts). Null when it hasn't.
     failingSince: text("failing_since"),
     failingHash: text("failing_hash"),
     createdAt: text("created_at").notNull(),
