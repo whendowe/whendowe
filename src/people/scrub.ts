@@ -42,8 +42,8 @@ function longRun(run: string): string {
   return [...pieces.slice(0, Math.max(0, bad)), REMOVED].join("/");
 }
 
-/** Text without anything that lets someone in. Doing it twice changes nothing more. */
-export function scrub(text: string): string {
+/** One pass over the text. What it takes out can leave something for another to find. */
+function scrubOnce(text: string): string {
   return (
     text
       // Who an address signs in as: https://name:password@…
@@ -55,6 +55,20 @@ export function scrub(text: string): string {
       .replace(/whendowe-[A-Za-z0-9]{4}-[A-Za-z0-9]{4}/gi, REMOVED)
       .replace(/[A-Za-z0-9_-]{20,}/g, secretRun)
   );
+}
+
+/**
+ * Text without anything that lets someone in. Doing it twice changes nothing more: it goes on until
+ * a pass changes nothing, so what the tab showed is what the server keeps. It ends, as each change
+ * takes something out for good.
+ */
+export function scrub(text: string): string {
+  let out = scrubOnce(text);
+  for (let last = text; out !== last; ) {
+    last = out;
+    out = scrubOnce(last);
+  }
+  return out;
 }
 
 /** What an address may say after its "?": which view of a page, never a link's or a search's. */
