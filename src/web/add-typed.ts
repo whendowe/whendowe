@@ -164,9 +164,9 @@ export const ADD_STYLE = html`<style>
   .start label { display: block; margin-bottom: 4px; }
   .start .pair { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   .start input { flex: 1 1 15rem; min-width: 0; font: inherit; padding: .5rem; box-sizing: border-box; }
-  .start button { flex: none; }
-  /* Its line keeps its height, so nothing under it moves while something is typed. */
-  .start .said { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; min-height: 44px; margin: 0; color: var(--muted);
+  .start .two { display: flex; flex: none; gap: 8px; }
+  /* A line of it is there before anything is typed, so that what is under it moves little. */
+  .start .said { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; min-height: 24px; margin: 8px 0 0; color: var(--muted);
     overflow-wrap: anywhere; }
   .start .said button { border: 0; padding: 0; background: none; box-shadow: none; color: var(--fg); font-weight: 400;
     text-decoration: underline; }
@@ -185,5 +185,5 @@ export function startForm(input: {
   const { csrf, ask, mine, day, m } = input;
   return html`<div class="start" data-add><form method="post" action="${ask}"><input type="hidden" name="csrf" value="${csrf}" /><input type="hidden" name="day" value="${day ?? ""}" /><input type="hidden" name="m" value="${m ?? ""}" /><input type="hidden" name="read" value="" /><input type="hidden" name="tzid" value="" />${
     mine ? html`<input type="hidden" name="show" value="mine" />` : ""
-  }<label for="start-title">What are you planning? <span class="muted">(optional)</span></label><span class="pair"><input id="start-title" name="title" maxlength="200" autocomplete="off" /><button class="primary" type="submit" formaction="${ADD_PATH}">Add</button><button class="primary" type="submit">Ask when</button></span><p class="said"><span role="status" data-said></span><button type="submit" formaction="${ADD_PATH}" name="more" value="1" data-more hidden>People, repeating and more</button></p></form></div>`;
+  }<label for="start-title">What are you planning? <span class="muted">(optional)</span></label><span class="pair"><input id="start-title" name="title" maxlength="200" autocomplete="off" /><span class="two"><button class="primary" type="submit" formaction="${ADD_PATH}">Add</button><button class="primary" type="submit">Ask when</button></span></span><p class="said"><span aria-live="polite" data-said></span><button type="submit" formaction="${ADD_PATH}" name="more" value="1" data-more hidden>People, repeating and more</button></p></form></div>`;
 }
