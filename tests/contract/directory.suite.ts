@@ -271,8 +271,10 @@ export function runDirectoryContract(makePort: () => Promise<StoragePort>): void
         { personId: ann, email: "ann-curators@example.org" },
       ]);
       // Someone with no account yet is lined up, as a grant is.
+      // A minute later: two changes at the same instant have no order in the log.
+      const later = "2026-12-20T12:01:00.000Z";
       expect(
-        await nameCurator(port, { email: "new-curators@example.org", actorId: kim, now: T0 }),
+        await nameCurator(port, { email: "new-curators@example.org", actorId: kim, now: later }),
       ).toBe("named");
       expect(await removeCurator(port, { personId: ann, actorId: kim, now: T1 })).toBe("removed");
       expect(await removeCurator(port, { personId: ann, actorId: kim, now: T1 })).toBe("absent");
