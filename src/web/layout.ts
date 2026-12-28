@@ -155,10 +155,10 @@ export function deletionNotice(v: Pick<Viewer, "csrfToken">, deletesAt: string):
 </form>`;
 }
 
-/** Why a calendar connection ended: refused by Google (rc40), or a week of nothing working (rc79). */
+/** Why a calendar connection ended: refused by Google (rc40), or three days of nothing working (rc79). */
 export const googleLostBecause = (unreached: boolean): Html =>
   unreached
-    ? html`WhenDoWe couldn't reach your Google calendar for a week and stopped trying`
+    ? html`WhenDoWe couldn't reach your Google calendar for three days and stopped trying`
     : html`Google stopped accepting WhenDoWe's access`;
 
 /**
@@ -172,7 +172,7 @@ export function reconnectNotice(
 ): Html {
   const lost =
     v.unreached === true
-      ? html`<strong>WhenDoWe couldn't reach your Google calendar for a week and stopped trying, so your events aren't getting there.</strong>`
+      ? html`<strong>WhenDoWe couldn't reach your Google calendar for three days and stopped trying, so your events aren't getting there.</strong>`
       : html`<strong>${googleLostBecause(false)}, so your events aren't reaching your Google calendar.</strong>`;
   return may === "offer"
     ? html`<form class="wd-deleting error" method="post" action="${GOOGLE_CONNECT_PATH}">

@@ -619,7 +619,7 @@ export async function googleCopiesOf(
   personId: string,
 ): Promise<{
   readonly status: string;
-  /** rc79: ended for want of any answer in a week, not refused. */
+  /** rc79: ended for want of any answer in three days, not refused. */
   readonly unreached: boolean;
   readonly madeByUs: boolean;
   readonly copies: number;

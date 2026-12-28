@@ -160,7 +160,7 @@ export async function googleConnectionOf(
   accountEmail: string;
   calendarId: string;
   status: string;
-  /** rc79: ended for want of any answer in a week, not refused. */
+  /** rc79: ended for want of any answer in three days, not refused. */
   unreached: boolean;
 } | null> {
   const [row] = await storage.query(
@@ -223,7 +223,7 @@ export async function googleSection(
         : connection.status === "auth_error"
           ? // The Reconnect button is the banner every page shows (rc40), this one included.
             connection.unreached
-            ? html`<p>WhenDoWe couldn't reach the Google calendar of <strong>${connection.accountEmail}</strong> for a week and stopped trying. ${disconnect}</p>`
+            ? html`<p>WhenDoWe couldn't reach the Google calendar of <strong>${connection.accountEmail}</strong> for three days and stopped trying. ${disconnect}</p>`
             : html`<p>Google stopped accepting WhenDoWe's access to <strong>${connection.accountEmail}</strong>. ${disconnect}</p>`
           : allowed
             ? html`<p class="muted">Google Calendar connected: ${connection.accountEmail}. <a href="${BUSY_PATH}">Choose whose busy times count</a> · ${disconnect}</p>`
@@ -1003,6 +1003,7 @@ ${EMAIL_LINK}`,
            reconnect_mailed_at = NULL,
            failing_since = NULL,
            failed_at = NULL,
+           retry_at = NULL,
            updated_at = excluded.updated_at`,
         newId(),
         personId,
@@ -1015,7 +1016,7 @@ ${EMAIL_LINK}`,
         timestamp,
         timestamp,
       ),
-      // rc79: whatever was given up on is tried again, for a week of its own.
+      // rc79: whatever was given up on is tried again, for a day of its own.
       stmt(
         `UPDATE projection SET failing_since = NULL WHERE failing_since IS NOT NULL
             AND calendar_connection_id IN (SELECT id FROM calendar_connection

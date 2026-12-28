@@ -49,7 +49,7 @@ export interface SignedIn {
    * reconnect, or without `calendar_sync` (rc43) shows the button disabled. Null otherwise.
    */
   readonly reconnect: "offer" | "unavailable" | null;
-  /** rc79: it wasn't refused, but nothing worked with it for a week; the banner says which. */
+  /** rc79: it wasn't refused, but nothing worked with it for three days; the banner says which. */
   readonly unreached?: boolean;
 }
 

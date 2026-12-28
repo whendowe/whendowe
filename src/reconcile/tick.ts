@@ -29,12 +29,15 @@ import { ProviderEventGoneError, SyncTokenExpiredError } from "../providers/base
 import { type Action, actionReason, assertNever, type LogReason } from "./actions.js";
 import { fromCopy, type InboundFields, mergeInbound } from "./conflict.js";
 import {
+  backoff,
+  CALENDAR_DOWN_MS,
+  CALENDAR_GAP_MS,
   type DesiredCopy,
   decidePull,
   decidePush,
-  FAILURE_GAP_MS,
+  EVENT_GAP_MS,
   failingFrom,
-  GIVE_UP_MS,
+  GIVE_UP_CALENDAR_MS,
   nextRetryAt,
   wantedHash,
 } from "./decide.js";
@@ -83,7 +86,7 @@ export interface TickResult {
    * `deferred`: a token couldn't be had for another reason; the next tick tries again.
    * `disconnected`: a connection being disconnected has no copies left, or Google refused its
    * grant; the grant is given back and the connection deleted (rc40).
-   * `stopped`: nothing has worked with the calendar for a week; it isn't tried again until its
+   * `stopped`: nothing has worked with the calendar for three days; it isn't tried again until its
    * person reconnects it (rc79).
    */
   readonly outcome: "done" | "skipped" | "auth_error" | "deferred" | "disconnected" | "stopped";
@@ -209,6 +212,7 @@ const connectionSchema = z.object({
   watch_expires_at: z.string().nullable(),
   failing_since: z.string().nullable(),
   failed_at: z.string().nullable(),
+  retry_at: z.string().nullable(),
 });
 type Connection = z.infer<typeof connectionSchema>;
 
@@ -256,7 +260,7 @@ const projectionSchema = z
 
 /** Google refused the grant: revoked, or expired (§12). */
 class AuthLost extends Error {}
-/** No token for another reason — Google down, the network — so nothing is recorded. */
+/** No token for another reason — Google down, the network: no copy is at fault, the calendar is. */
 class NoToken extends Error {}
 
 /** 400 and 401 from the token endpoint mean the grant is gone (invalid_grant). */
@@ -286,7 +290,7 @@ export async function runTick(
     stmt(
       `SELECT owner_id, status, calendar_id, access_token_enc, refresh_token_enc, token_expiry,
               sync_token, watch_channel, watch_resource_id, watch_expires_at,
-              failing_since, failed_at
+              failing_since, failed_at, retry_at
          FROM calendar_connection WHERE id = ? AND status IN ('active', 'disconnected')`,
       connectionId,
     ),
@@ -304,7 +308,12 @@ export async function runTick(
     return { outcome: "skipped", decisions: [] };
   }
   const now = ports.now();
-  const health: Health = { worked: false, failed: false };
+  // Its key couldn't be had the last time: nothing is tried until the wait is over (§12), but for
+  // a read, which has its own turn or was asked for by Google.
+  if (options.pull !== true && conn.retry_at !== null && conn.retry_at > now) {
+    return { outcome: "skipped", decisions: [] };
+  }
+  const health: Health = { worked: false, failed: false, held: false };
   let result: TickResult;
   try {
     result = await converge(
@@ -315,6 +324,7 @@ export async function runTick(
     );
   } catch (error) {
     health.failed = true;
+    if (leaving) health.held = true;
     const ended = await keepHealth(ports, connectionId, { conn, now }, health);
     if (ended === null) throw error;
     return { outcome: ended, decisions: [] };
@@ -329,14 +339,16 @@ export async function runTick(
 interface Health {
   worked: boolean;
   failed: boolean;
+  /** Nothing at all could be done: no key to be had, or a grant that can't be given back. */
+  held: boolean;
 }
 
-/** While a calendar fails, its row is written this often at most, however often it is ticked. */
+/** While a calendar's events fail, its row is written this often at most; each try writes theirs. */
 const FAILED_NOTED_MS = 60 * 60_000;
 
 /**
  * Trying again has an end (rc79 Q3). Keeps since when nothing has worked with a calendar, and
- * after a week stops it, as a refused grant does — or, when it is being disconnected, lets it go
+ * after three days stops it, as a refused grant does — or, when it is being disconnected, lets it go
  * with the copies that couldn't be removed. Null while it goes on. One that works, or that had
  * nothing to do, writes nothing (§6).
  */
@@ -351,15 +363,15 @@ async function keepHealth(
   if (health.worked) {
     if (conn.failing_since === null) return null;
     const cleared = stmt(
-      "UPDATE calendar_connection SET failing_since = NULL, failed_at = NULL WHERE id = ?",
+      "UPDATE calendar_connection SET failing_since = NULL, failed_at = NULL, retry_at = NULL WHERE id = ?",
       connectionId,
     );
-    // Longer than a day, so reading it failed too: what its copies went through meanwhile was
-    // the calendar's failure, not theirs, and their week starts now.
-    const long = Date.parse(now) - Date.parse(conn.failing_since) >= FAILURE_GAP_MS;
+    // Down, so what its copies went through meanwhile was the calendar's failure, not theirs,
+    // and their day starts now.
+    const down = Date.parse(now) - Date.parse(conn.failing_since) >= CALENDAR_DOWN_MS;
     await storage.batch([
       cleared,
-      ...(long
+      ...(down
         ? [
             stmt(
               `UPDATE projection SET failing_since = ?
@@ -373,8 +385,12 @@ async function keepHealth(
     return null;
   }
   if (!health.failed) return null;
-  const since = failingFrom(now, { since: conn.failing_since, last: conn.failed_at });
-  if (Date.parse(now) - Date.parse(since) >= GIVE_UP_MS) {
+  const since = failingFrom(
+    now,
+    { since: conn.failing_since, last: conn.failed_at },
+    CALENDAR_GAP_MS,
+  );
+  if (Date.parse(now) - Date.parse(since) >= GIVE_UP_CALENDAR_MS) {
     if (conn.status === "disconnected") {
       // Its key may be what can't be read. Whatever can't be given back is left at Google.
       try {
@@ -385,7 +401,7 @@ async function keepHealth(
     }
     await storage.batch([
       stmt(
-        `UPDATE calendar_connection SET status = 'auth_error', failed_at = ?, updated_at = ?
+        `UPDATE calendar_connection SET status = 'auth_error', failed_at = ?, retry_at = NULL, updated_at = ?
            WHERE id = ? AND status = 'active'`,
         now,
         now,
@@ -395,16 +411,21 @@ async function keepHealth(
     return "stopped";
   }
   const last = conn.failed_at;
+  const retryAt = health.held
+    ? backoff(now, { failedAt: conn.failed_at, retryAt: conn.retry_at })
+    : null;
   if (
+    retryAt !== conn.retry_at ||
     since !== conn.failing_since ||
     last === null ||
     Date.parse(now) - Date.parse(last) >= FAILED_NOTED_MS
   )
     await storage.batch([
       stmt(
-        "UPDATE calendar_connection SET failing_since = ?, failed_at = ? WHERE id = ?",
+        "UPDATE calendar_connection SET failing_since = ?, failed_at = ?, retry_at = ? WHERE id = ?",
         since,
         now,
+        retryAt,
         connectionId,
       ),
     ]);
@@ -447,6 +468,7 @@ async function converge(
     })().catch((error: unknown) => {
       if (refusesGrant(error)) throw new AuthLost();
       health.failed = true;
+      health.held = true;
       throw new NoToken();
     });
     return token;
@@ -497,11 +519,12 @@ async function converge(
   for (const eventId of ids) {
     const want = wanted.get(eventId) ?? null;
     const previous = existing.get(eventId) ?? null;
-    // Being disconnected, a copy is tried until the calendar's own week is over (keepHealth).
+    // Being disconnected, a copy is tried until the calendar's own three days are over (keepHealth).
     const action = decidePush(
       want,
       leaving && previous !== null ? { ...previous, failingSince: null } : previous,
       now,
+      conn.failing_since,
     );
     if (action.kind === "noop") continue; // steady state: no write, no call (§6)
     const record = (change: Change): SqlStatement =>
@@ -529,10 +552,14 @@ async function converge(
           state: "error",
           lastError: errorText(error),
           retryAt: nextRetryAt(now, previous),
-          failingSince: failingFrom(now, {
-            since: same ? previous.failingSince : null,
-            last: same ? previous.updatedAt : null,
-          }),
+          failingSince: failingFrom(
+            now,
+            {
+              since: same ? previous.failingSince : null,
+              last: same ? previous.updatedAt : null,
+            },
+            EVENT_GAP_MS,
+          ),
           failingHash: hash,
         }),
       ]);
@@ -585,7 +612,8 @@ function lostGrant(error: unknown): boolean {
 function authError(connectionId: string, now: string): SqlStatement {
   return stmt(
     `UPDATE calendar_connection
-        SET status = 'auth_error', failing_since = NULL, failed_at = NULL, updated_at = ?
+        SET status = 'auth_error', failing_since = NULL, failed_at = NULL, retry_at = NULL,
+            updated_at = ?
        WHERE id = ? AND status = 'active'`,
     now,
     connectionId,
@@ -1173,7 +1201,7 @@ const lostSchema = z.object({
 
 /**
  * "One email says so" (§10 rc40): each connection Google stopped answering for, or that nothing
- * worked with for a week (rc79), is mailed once,
+ * worked with for three days (rc79), is mailed once,
  * to its owner's own address — mail they caused, like a sign-in link, so it takes nothing from
  * anyone's share (rc37) and no opt-out stops it. Recorded on success only, so a failed send — the
  * cap reached, the provider down — is tried again the next minute, and doesn't stop the others.
@@ -1204,7 +1232,7 @@ export async function reconnectMailPass(
         text: `${
           lost.failing_since === null
             ? `Google stopped accepting WhenDoWe's access to ${lost.account_email}, so your WhenDoWe events aren't reaching that calendar any more.`
-            : `WhenDoWe couldn't reach the Google calendar of ${lost.account_email} for a week, so it stopped trying. Your WhenDoWe events aren't reaching that calendar any more.`
+            : `WhenDoWe couldn't reach the Google calendar of ${lost.account_email} for three days, so it stopped trying. Your WhenDoWe events aren't reaching that calendar any more.`
         }
 
 Reconnect it: ${input.publicBaseUrl}/
