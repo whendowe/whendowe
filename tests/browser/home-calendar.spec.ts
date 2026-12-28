@@ -41,8 +41,8 @@ test("switches to the calendar in place, keeps it on this device, and lists a ta
     "aria-current",
     "true",
   );
-  // Today has nothing on it: the calendar says what a tap does.
-  await expect(calendar.getByText("Tap a day to see what's on it.")).toBeVisible();
+  // Today has nothing on it, and says so.
+  await expect(calendar.getByText("Nothing on this day.").filter({ visible: true })).toHaveCount(1);
 
   const night = calendar.getByRole("link", { name: "Thursday 29 October" });
   await night.click();
@@ -51,7 +51,7 @@ test("switches to the calendar in place, keeps it on this device, and lists a ta
   await expect(rows).toBeVisible();
   await expect(rows.getByRole("link", { name: "Game night" })).toBeVisible();
   await expect(rows.getByRole("button", { name: "Going" })).toBeVisible();
-  await expect(calendar.getByText("Tap a day to see what's on it.")).toBeHidden();
+  await expect(calendar.getByText("Nothing on this day.").filter({ visible: true })).toHaveCount(0);
   // Every day a target of at least 44 px.
   const day = z.object({ height: z.number() }).parse(await night.boundingBox());
   expect(day.height).toBeGreaterThanOrEqual(44);

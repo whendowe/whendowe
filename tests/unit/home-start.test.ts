@@ -2,6 +2,7 @@
 import { expect, it } from "vitest";
 import { capabilityConfigOf, loadConfig } from "../../src/config.js";
 import type { PublicGet } from "../../src/following/fetch.js";
+import { ADD_PATH } from "../../src/web/add-typed.js";
 import { ACCOUNT_PATH, WHATS_ON_VIEW } from "../../src/web/layout.js";
 import { ASK_PATH } from "../../src/web/routes/ask.js";
 import { SIGN_IN_PATH } from "../../src/web/routes/auth.js";
@@ -94,16 +95,23 @@ it("only an operator is told Google credentials are not configured, on the opera
   expect(await h.page(OPERATOR_PATH)).not.toContain(NOT_CONFIGURED);
 });
 
-it("an empty list offers its starts, Ask when being the page's one primary button", async () => {
+it("an empty list offers its starts, Add and Ask when being its main buttons", async () => {
   const b = await browser({ now: () => NOW });
   await addAccount(b, "ann@example.org");
   const { text, csrf } = await home(b);
   expect(text).toContain("Nothing planned yet.");
-  expect(text.split('class="primary"')).toHaveLength(2);
+  expect(text.split('class="primary"')).toHaveLength(3);
   expect(text).toContain(
-    `<form method="post" action="${ASK_PATH}"><input type="hidden" name="csrf" value="${csrf}" /><label for="start-title">What are you planning? <span class="muted">(optional)</span></label><span class="pair"><input id="start-title" name="title" maxlength="200" /><button class="primary" type="submit">Ask when</button></span></form>`,
+    `<form method="post" action="${ASK_PATH}"><input type="hidden" name="csrf" value="${csrf}" />`,
   );
-  expect(text).toContain(`<li><strong>Ask when</strong>, above:`);
+  // Add, then Ask when, side by side (rc79).
+  expect(text).toContain(
+    `<label for="start-title">What are you planning? <span class="muted">(optional)</span></label><span class="pair"><input id="start-title" name="title" maxlength="200" autocomplete="off" /><button class="primary" type="submit" formaction="${ADD_PATH}">Add</button><button class="primary" type="submit">Ask when</button></span>`,
+  );
+  expect(text).toContain(
+    "<li><strong>Add</strong>, above: put something in your own calendar.</li>",
+  );
+  expect(text).toContain("<li><strong>Ask when</strong>, beside it:");
   expect(text).toContain(`<li><a href="${FOLLOWING_PATH}">Follow a calendar</a>:`);
   expect(text).toContain(`<li><a href="${WHATS_ON_VIEW}#add">Add to WhenDoWe</a>:`);
 });

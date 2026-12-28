@@ -63,7 +63,7 @@ it("after midnight where your events are, the list, the month and the year are o
   expect(calendar).toMatch(
     /data-pick="2027-01-01" aria-current="true" aria-label="Today · Friday 1 January: Holiday, 19:00 Dinner"/,
   );
-  expect(calendar).toContain('<span class="d out"><b>30</b></span>');
+  expect(calendar).toMatch(/<a class="d out" [^>]*data-pick="2026-12-30" [^>]*><b>30<\/b>/);
 
   const year = await page(b, "/?view=year");
   const months = [...year.matchAll(/<li><a href="[^"]*"><strong>([^<]*)</g)].map((m) => m[1]);

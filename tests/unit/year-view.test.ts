@@ -153,7 +153,7 @@ const full = (text: string) =>
 
 /** The days one month's calendar on a page has something on, those beside the month left out. */
 const inCalendar = (text: string, month: string) =>
-  [...text.matchAll(/data-pick="([0-9-]+)"/g)]
+  [...text.matchAll(/data-pick="([0-9-]+)"[^>]*><b>\d+<\/b><span class="marks">/g)]
     .map((m) => m[1] ?? "")
     .filter((d) => d.startsWith(month))
     .map((d) => Number(d.slice(8)));
