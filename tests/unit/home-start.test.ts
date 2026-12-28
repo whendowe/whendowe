@@ -106,7 +106,7 @@ it("an empty list offers its starts, Add and Ask when being its main buttons", a
   );
   // Add, then Ask when, side by side (rc79).
   expect(text).toContain(
-    `<label for="start-title">What are you planning? <span class="muted">(optional)</span></label><span class="pair"><input id="start-title" name="title" maxlength="200" autocomplete="off" /><button class="primary" type="submit" formaction="${ADD_PATH}">Add</button><button class="primary" type="submit">Ask when</button></span>`,
+    `<label for="start-title">What are you planning? <span class="muted">(optional)</span></label><span class="pair"><input id="start-title" name="title" maxlength="200" autocomplete="off" /><span class="two"><button class="primary" type="submit" formaction="${ADD_PATH}">Add</button><button class="primary" type="submit">Ask when</button></span></span>`,
   );
   expect(text).toContain(
     "<li><strong>Add</strong>, above: put something in your own calendar.</li>",
