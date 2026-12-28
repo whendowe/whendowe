@@ -309,6 +309,8 @@ export function dayCalled(date: string, marks: readonly Mark[]): string {
  * With `reach`, the first and last day the page can show, ‹ › go no further than those.
  * With `byMonth`, ‹ › go to a whole month, from weeks too: those before and after what is shown.
  * With `roomy`, a wide screen has names on the days and the day picked beside the month (rc75).
+ * With `empty`, what a day is called and headed with nothing on it, such a day can be picked too
+ * (rc79): what is typed above goes on it.
  */
 export function monthCalendar(input: {
   readonly m: string;
@@ -319,6 +321,7 @@ export function monthCalendar(input: {
   readonly reach?: { readonly first: string; readonly last: string };
   readonly byMonth?: boolean;
   readonly roomy?: boolean;
+  readonly empty?: (day: string) => { readonly label: string; readonly heading: Html };
 }): Html {
   const shown = shownOf(input.m);
   const { reach } = input;
@@ -335,21 +338,38 @@ export function monthCalendar(input: {
         key < input.today || (shown.month !== null && d.month !== shown.month.month) ? " out" : "";
       const cls = `d${out}${key === input.today ? " today" : ""}`;
       const on = input.days.get(key);
+      const link = html`href="${input.href(input.m, key)}#cal-day" data-pick="${key}" aria-current="${String(key === input.picked)}"`;
+      const hidden = key === input.picked ? "" : html` hidden`;
+      if (on === undefined && input.empty !== undefined) {
+        const { label, heading } = input.empty(key);
+        cells.push(
+          html`<a class="${cls}" ${link} aria-label="${label}"><b>${String(d.day)}</b></a>`,
+        );
+        listed.push(
+          html`<section data-rows="${key}"${hidden}><h2 class="day">${heading}</h2><p class="muted">Nothing on this day. Type above to add something.</p></section>`,
+        );
+        continue;
+      }
       if (on === undefined) {
         cells.push(html`<span class="${cls}"><b>${String(d.day)}</b></span>`);
         continue;
       }
       const more = on.marks.length - MAX_MARKS;
       cells.push(
-        html`<a class="${cls}" href="${input.href(input.m, key)}#cal-day" data-pick="${key}" aria-current="${String(key === input.picked)}" aria-label="${on.label}"><b>${String(d.day)}</b><span class="marks">${on.marks.slice(0, MAX_MARKS).map(mark)}${more > 0 ? html`<span class="more">+${String(more)}</span>` : ""}</span></a>`,
+        html`<a class="${cls}" ${link} aria-label="${on.label}"><b>${String(d.day)}</b><span class="marks">${on.marks.slice(0, MAX_MARKS).map(mark)}${more > 0 ? html`<span class="more">+${String(more)}</span>` : ""}</span></a>`,
       );
       listed.push(
-        html`<section data-rows="${key}"${key === input.picked ? "" : html` hidden`}><h2 class="day">${on.heading}</h2><ul class="one">${on.rows}</ul></section>`,
+        html`<section data-rows="${key}"${hidden}><h2 class="day">${on.heading}</h2><ul class="one">${on.rows}</ul></section>`,
       );
     }
     weeks.push(html`<div class="wkrow">${cells}</div>`);
   }
-  const picked = input.picked !== null && input.days.has(input.picked);
+  const picked =
+    input.picked !== null &&
+    (input.days.has(input.picked) ||
+      (input.empty !== undefined &&
+        input.picked >= shown.start.toString() &&
+        input.picked <= shown.end.toString()));
   const weekly = shown.month === null && input.byMonth !== true;
   const later = weekly ? "Later weeks" : "Later month";
   const earlier = weekly ? "Earlier weeks" : "Earlier month";
@@ -361,7 +381,7 @@ export function monthCalendar(input: {
   const drawn = html`<div class="cal"><p class="calnav">${before ? html`<a href="${input.href(prev, null)}" aria-label="${earlier}">‹</a>` : html`<span></span>`}<strong>${shown.title}</strong>${after ? html`<a href="${input.href(next, null)}" aria-label="${later}">›</a>` : html`<span></span>`}</p>
 <div class="wkrow head">${["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"].map((x) => html`<span>${x}</span>`)}</div>
 ${weeks}</div>
-<div id="cal-day"><p class="muted" data-rows=""${picked ? html` hidden` : ""}>Tap a day to see what's on it.</p>${listed}</div>`;
+<div id="cal-day"><p class="muted" data-rows=""${picked ? html` hidden` : ""}>Tap a day to see what's on it${input.empty === undefined ? "" : ", or to add something"}.</p>${listed}</div>`;
   return input.roomy === true ? html`<div class="calbox">${drawn}</div>` : drawn;
 }
 
@@ -378,6 +398,7 @@ export const CALENDAR_STYLE = html`<style>
     border-bottom: 1px solid var(--line); color: inherit; text-decoration: none; }
   .cal .d b { font-weight: 400; font-size: 14px; line-height: 18px; font-variant-numeric: tabular-nums; }
   .cal a.d b { font-weight: 700; }
+  .cal a.d:not(:has(.marks)) b { font-weight: 400; }
   .cal .d.out { border-bottom-style: dashed; color: var(--muted); }
   .cal .d.today b { outline: 2px solid var(--fg); outline-offset: 1px; border-radius: 4px; padding: 0 3px; }
   .cal a.d[aria-current=true] { background: color-mix(in srgb, var(--accent) 16%, transparent); border-radius: 6px; }

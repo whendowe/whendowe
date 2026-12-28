@@ -49,6 +49,7 @@ import { type AskDraft, listAskDrafts } from "../../plans/ask.js";
 import { listPlans, type Plan, timesWord } from "../../plans/plan.js";
 import { decidesByConsensus, findThreadForMember, listThreadsFor } from "../../plans/thread.js";
 import { dayLabel } from "../../plans/weeks.js";
+import { ADD_STYLE, addTypedAssets, startForm } from "../add-typed.js";
 import { ADD_ANCHOR, addToWhenDoWe } from "../bookmarklet.js";
 import { BUSY_PATH, DIRECTORY_PATH, EVENTS_PATH, type Html, html } from "../layout.js";
 import type { AppEnv, SignedIn } from "../session.js";
@@ -149,11 +150,6 @@ export const STYLE = html`<style>
   /* rc76: a month after What's on's days: one line, all of it the link that opens the month. */
   h2.day.later { margin-top: 8px; padding-bottom: 0; }
   h2.day.later a { display: flex; flex: 1; align-items: center; min-height: 44px; color: var(--fg); }
-  /* rc72 P2: Ask when with what it's for — the name optional, beside the button. */
-  .start label { display: block; margin-bottom: 4px; }
-  .start .pair { display: flex; gap: 8px; align-items: center; }
-  .start input { flex: 1; min-width: 0; font: inherit; padding: .5rem; box-sizing: border-box; }
-  .start button { flex: none; }
   .one, .needs ul { list-style: none; padding: 0; margin: 0; }
   .one > li, .needs li { padding: 10px 0; border-bottom: 1px solid var(--line); line-height: 24px; }
   .one > li.opt { border-bottom-style: dashed; }
@@ -414,18 +410,20 @@ const whens = (rows: readonly Row[]) => rows.map((r) => r.when);
 
 const items = (lines: readonly Html[]) => html`<ul>${lines.map((l) => html`<li>${l}</li>`)}</ul>`;
 
-/** The top of home: its heading, Ask when, and the filters (rc62). */
+/** The top of home: its heading, Add and Ask when, and the filters (rc62, rc79). */
 function head(
   me: SignedIn,
   show: Show,
   views: Html | null = null,
   month: string | null = null,
+  /** rc79: the calendar's weeks and the day picked in it, when it is the view asked for. */
+  at: { readonly m: string; readonly day: string | null } | null = null,
 ): Html {
   const filter = (which: Show, href: string, name: Html) =>
     show === which ? html`<strong>${name}</strong>` : html`<a href="${href}">${name}</a>`;
   const h1 = html`<h1>${show === "on" ? html`What's on${month === null ? "" : ` in ${month}`}` : "Your events"}</h1>`;
   return html`${views === null ? h1 : html`<div class="titled">${h1}${views}</div>`}
-<div class="start"><form method="post" action="${ASK_PATH}"><input type="hidden" name="csrf" value="${me.csrfToken}" /><label for="start-title">What are you planning? <span class="muted">(optional)</span></label><span class="pair"><input id="start-title" name="title" maxlength="200" /><button class="primary" type="submit">Ask when</button></span></form></div>
+${ADD_STYLE}${startForm({ csrf: me.csrfToken, ask: ASK_PATH, mine: show === "mine", day: at?.day ?? null, m: at?.m ?? null })}
 <p class="filters">${filter("all", "/", html`All`)} · ${filter("mine", MINE, html`Mine`)} · ${filter("on", WHATS_ON_VIEW, html`What's on`)}</p>`;
 }
 
@@ -676,8 +674,8 @@ async function whatsOnList(deps: HomeDeps, me: SignedIn, view: HomeView): Promis
   if (month === null && base.length === 0 && laterBase.length === 0 && ahead.length === 0) {
     // rc76: nothing in the days nor in any month after them.
     return found.length === 0 && later.length === 0
-      ? html`${STYLE}${head(me, "on")}${intro}${noscript}${around}<p class="muted">Nothing on from now ${yearEnd} from the calendars you follow${view.around ? " or around here" : ""}.</p>${add}`
-      : html`${STYLE}${head(me, "on")}${intro}${people}${around}<p class="muted">Nobody whose answer you may read is going to anything from now ${yearEnd}.</p>${add}`;
+      ? html`${STYLE}${head(me, "on")}${intro}${noscript}${around}<p class="muted">Nothing on from now ${yearEnd} from the calendars you follow${view.around ? " or around here" : ""}.</p>${add}${addTypedAssets()}`
+      : html`${STYLE}${head(me, "on")}${intro}${people}${around}<p class="muted">Nobody whose answer you may read is going to anything from now ${yearEnd}.</p>${add}${addTypedAssets()}`;
   }
   const range = busyRange(
     Temporal.Instant.compare(span.since, now) < 0 ? now : span.since,
@@ -732,7 +730,7 @@ async function whatsOnList(deps: HomeDeps, me: SignedIn, view: HomeView): Promis
           google,
         })
       : null;
-  return html`${FOLLOW_STYLE}${STYLE}${VIEWS_STYLE}${CALENDAR_STYLE}${year === null ? "" : YEAR_STYLE}<div data-views="whatsOnView"${view.view ? html` data-chosen` : ""}>${head(me, "on", views, monthTitle)}
+  return html`${FOLLOW_STYLE}${STYLE}${VIEWS_STYLE}${CALENDAR_STYLE}${year === null ? "" : YEAR_STYLE}<div data-views="whatsOnView"${view.view ? html` data-chosen` : ""}>${head(me, "on", views, monthTitle, seen === "calendar" ? { m: span.m, day: picked } : null)}
 <div data-whats-on="${BUSY_PATH}" data-from="${range.from}" data-to="${range.to}" data-clashes="${showClashes ? "1" : "0"}">${intro}
 ${noscript}
 ${month === null ? "" : html`<p><a href="${settings}${inCalendar}">What's on from now</a></p>`}
@@ -757,7 +755,7 @@ ${around}
     at,
   })}</div>${year === null ? "" : html`<div${inView("year", seen)}>${year}</div>`}</div>${
     lines === "" ? "" : html`<div${inView("list", seen)}>${lines}</div>`
-  }</div>${add}${viewAssets()}${whatsOnBusyAssets()}`;
+  }</div>${add}${viewAssets()}${addTypedAssets()}${whatsOnBusyAssets()}`;
 }
 
 /**
@@ -949,6 +947,12 @@ export function calendarDays<R extends { readonly when: Dated }>(
   return days;
 }
 
+/** The weeks or month Your events' calendar shows, and the day picked in it: today, unasked. */
+function homeDays(view: Pick<HomeView, "m" | "day">, today: string) {
+  const { m, day } = askedOf(view);
+  return { m: m ?? day ?? today, day: day ?? (m === null ? today : null) };
+}
+
 /**
  * Your events as a calendar (DESIGN §10 rc72): what the list holds, by month — your events
  * (past ones too, muted), the options on the table, and under All what's on, which reaches
@@ -965,9 +969,7 @@ function calendarOf(input: {
 }): Html {
   const { view, now, zone } = input;
   const today = todayIn(now, zone);
-  const { m: asked, day } = askedOf(view);
-  const m = asked ?? day ?? today;
-  const picked = day ?? (asked === null ? today : null);
+  const { m, day: picked } = homeDays(view, today);
   const { start, end } = shownOf(m);
   const first = start.toString();
   const last = end.toString();
@@ -999,6 +1001,7 @@ function calendarOf(input: {
     picked,
     href: (to, on) => `${base}view=calendar&m=${to}${on === null ? "" : `&day=${on}`}`,
     roomy: true,
+    empty: (d) => ({ label: dayHeading(d, zone, now), heading: dayTitle(d, zone, now) }),
   });
 }
 
@@ -1256,9 +1259,10 @@ export async function homeList(deps: HomeDeps, me: SignedIn, view: HomeView): Pr
   });
   const list = html`${
     nothing
-      ? // rc62: an empty list offers the starts, Ask when being the page's one primary button.
+      ? // rc62, rc79: an empty list offers the starts, Add and Ask when being its main buttons.
         html`<p class="muted">Nothing planned yet. Events you create, or are added to, show up here.</p>
-<ul class="starts"><li><strong>Ask when</strong>, above: offer some dates and send one link, and everyone says which work.</li>
+<ul class="starts"><li><strong>Add</strong>, above: put something in your own calendar.</li>
+<li><strong>Ask when</strong>, beside it: offer some dates and send one link, and everyone says which work.</li>
 <li><a href="${FOLLOWING_PATH}">Follow a calendar</a>: a dance school's classes or a venue's programme, beside your own.</li>
 <li><a href="${WHATS_ON_VIEW}#${ADD_ANCHOR}">Add to WhenDoWe</a>: a button for your browser that saves the event on the page you're reading.</li></ul>`
       : days.length === 0
@@ -1282,7 +1286,7 @@ ${split.past.length === 0 ? "" : html`<details><summary>Past (${split.past.lengt
       ? views
       : html`<div data-whats-on="${BUSY_PATH}" data-from="${range.from}" data-to="${range.to}" data-clashes="1">${views}</div>`;
 
-  return html`${on.length === 0 && saved.length === 0 ? "" : FOLLOW_STYLE}${STYLE}${VIEWS_STYLE}${CALENDAR_STYLE}${YEAR_STYLE}<div data-views="homeView"${view.view === null || view.view === undefined ? "" : html` data-chosen`}>${head(me, show, toggle)}
+  return html`${on.length === 0 && saved.length === 0 ? "" : FOLLOW_STYLE}${STYLE}${VIEWS_STYLE}${CALENDAR_STYLE}${YEAR_STYLE}<div data-views="homeView"${view.view === null || view.view === undefined ? "" : html` data-chosen`}>${head(me, show, toggle, null, shown === "calendar" ? homeDays(view, today) : null)}
 ${
   needs.length === 0 && others.length === 0
     ? ""
@@ -1293,7 +1297,7 @@ ${
           : html`<details><summary>${others.length} ${others.length === 1 ? "question" : "questions"} waiting for others</summary>${items(others)}</details>`
       }</section>`
 }
-${body}</div>${viewAssets()}${on.length === 0 ? "" : whatsOnBusyAssets()}`;
+${body}</div>${viewAssets()}${addTypedAssets()}${on.length === 0 ? "" : whatsOnBusyAssets()}`;
 }
 
 export function registerHomeRoutes(app: Hono<AppEnv>): void {

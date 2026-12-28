@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import { bytesToBase64 } from "../../src/crypto/base64.js";
+import { addTypedAssets } from "../../src/web/add-typed.js";
 import { createApp } from "../../src/web/app.js";
 import { askCountAssets } from "../../src/web/ask-count.js";
 import { askDragAssets } from "../../src/web/ask-drag.js";
@@ -40,6 +41,7 @@ const SHIPPED = [
   stepsAssets().value,
   problemTabAssets().value,
   addMoreAssets().value,
+  addTypedAssets().value,
 ];
 
 function bodyOf(assets: string): string {

@@ -10,6 +10,7 @@ import {
   eventsBetween,
   type InstantOf,
   instants,
+  todayIn,
 } from "../../events/day-list.js";
 import {
   answerRequest,
@@ -93,6 +94,7 @@ import {
 } from "../../events/response.js";
 import { decideSuggestion, listSuggestions, suggestGuest } from "../../events/suggestion.js";
 import { isOpen, listTells, mayTell, takeBack, tellOn, toldBy } from "../../events/tell.js";
+import { readingOf, readTyped, type Typed } from "../../events/typed.js";
 import type { Busy } from "../../feeds/busy.js";
 import { calendarNameFor, cancelledBy } from "../../following/going.js";
 import { SAVED, saveEvent } from "../../following/saved.js";
@@ -140,6 +142,7 @@ import {
   type RRuleSubset,
   upcomingOccurrences,
 } from "../../recurrence.js";
+import { ADD_PATH } from "../add-typed.js";
 import {
   changeWords,
   stamp,
@@ -193,7 +196,7 @@ import {
   requireSignedIn,
   verifyFormCsrf,
 } from "../session.js";
-import { backTo, type Mark } from "../views.js";
+import { backTo, DAY, type Mark, shownOf, shows } from "../views.js";
 import { clockLine, type ListClock, timeIn, whenTime } from "../whose-clock.js";
 import { saveAppearance } from "./account.js";
 import { eventSettingsPage, eventSettingsPath, type SettingsSection } from "./event-settings.js";
@@ -926,6 +929,29 @@ const EMPTY: FormValues = {
   repeat: "",
   until: "",
 };
+
+/**
+ * What was typed beside Add (rc79), as the form's values: on the day picked, all day with no
+ * time in it. With no day picked, a time is on today, for the form to have something to change.
+ */
+function typedValues(typed: Typed, day: string | null, today: string, tzid: string): FormValues {
+  const { title, times } = typed;
+  const values = { ...EMPTY, title, tzid };
+  if (times === null)
+    return day === null
+      ? values
+      : { ...values, allDay: true, start: `${day}T00:00`, end: `${day}T00:00` };
+  const midnight = Temporal.PlainDate.from(day ?? today).toPlainDateTime();
+  const at = (minutes: number) => midnight.add({ minutes }).toString().slice(0, 16);
+  return { ...values, start: at(times.from), end: at(times.to) };
+}
+
+/** Your events' calendar on `day`, in the weeks or month it was picked in, `m`. */
+function calendarOn(day: string, m: string, mine: boolean): string {
+  const shown = shows(m) ? shownOf(m) : null;
+  const here = shown !== null && day >= shown.start.toString() && day <= shown.end.toString();
+  return `/?${mine ? "show=mine&" : ""}view=calendar&m=${here ? m : day}&day=${day}#cal-day`;
+}
 
 // --- Attendance & notes (slice 2D) -------------------------------------------------
 
@@ -1908,6 +1934,7 @@ export function registerEventRoutes(app: Hono<AppEnv>, deps: EventRouteDeps): vo
     membership: GroupMembership | null,
     form: NewEventForm,
     error: string | null,
+    note: Html | string = "",
   ) =>
     page(
       c,
@@ -1915,7 +1942,7 @@ export function registerEventRoutes(app: Hono<AppEnv>, deps: EventRouteDeps): vo
       membership === null
         ? html`<p>${form.goes === "whats-on" ? html`<a href="${WHATS_ON_VIEW}">← What's on</a>` : html`<a href="/">← Your events</a>`}</p>
 <h1>New event</h1>
-${eventForm(EVENTS_PATH, csrf, form.values, goesFieldset(form), error, "Create event", "FULL", html`<div class="mine-only">${await pickerFor(deps, meId, null, form.people, { terms: true, asking: true }, leadAlone(deps.noMail === true))}${verifiedField(form.verified, false, "event", await verifyRefusal(deps, meId))}${peopleShownFolded(form.peopleShown)}</div>`)}`
+${note}${eventForm(EVENTS_PATH, csrf, form.values, goesFieldset(form), error, "Create event", "FULL", html`<div class="mine-only">${await pickerFor(deps, meId, null, form.people, { terms: true, asking: true }, leadAlone(deps.noMail === true))}${verifiedField(form.verified, false, "event", await verifyRefusal(deps, meId))}${peopleShownFolded(form.peopleShown)}</div>`)}`
         : html`<p><a href="/groups/${membership.group.id}">← ${membership.group.name}</a></p>
 <h1>New event for ${membership.group.name}</h1>
 ${eventForm(`/groups/${membership.group.id}/events`, csrf, form.values, "", error, "Create event", "FULL", html`${await requestsFieldset(deps, membership, meId, form.asks)}${await pickerFor(deps, meId, membership, form.people, { terms: true, asking: true }, leadFor(membership))}${verifiedField(form.verified, await groupDefaultVerified(deps.storage, membership.group.id), "event", await verifyRefusal(deps, meId))}${peopleShownFolded(form.peopleShown)}`)}`,
@@ -2030,6 +2057,46 @@ ${eventForm(`/groups/${membership.group.id}/events`, csrf, form.values, "", erro
   });
 
   app.post(EVENTS_PATH, (c) => createEventFrom(c, null));
+
+  // rc79 E1: Add, beside Ask when. It saves what the page's script showed (`read`), when that is
+  // what is understood here too; anything else opens the form, filled in, and saves nothing.
+  app.post(ADD_PATH, async (c) => {
+    const me = requireSignedIn(c);
+    if (me instanceof Response) return me;
+    const form = await c.req.parseBody();
+    if (!(await verifyFormCsrf(me, form))) return rejectedPage(c, form);
+    const picked = str(form, "day");
+    const day = DAY.test(picked) && shows(picked) ? picked : null;
+    const typed = readTyped(str(form, "title").trim().slice(0, 200));
+    const tzid = str(form, "tzid");
+    const values = typedValues(typed, day, todayIn(deps.now(), tzid), tzid);
+    const shown =
+      day !== null &&
+      typed.sure &&
+      form.more === undefined &&
+      str(form, "read") === readingOf(typed, day);
+    let error: string | null = null;
+    if (shown) {
+      try {
+        await createEvent(deps.storage, {
+          creatorId: me.personId,
+          group: null,
+          fields: toFields(values),
+          now: deps.now(),
+        });
+        return c.redirect(calendarOn(day, str(form, "m"), form.show === "mine"), 303);
+      } catch (e) {
+        if (!(e instanceof ZodError)) throw e;
+        error = errorMessage(e);
+      }
+    }
+    const note =
+      day === null && typed.times !== null
+        ? html`<p>No day was picked, so this is on today: choose the day.</p>`
+        : "";
+    const filled = { ...NOTHING, values };
+    return c.html(await newEventPage(c, me.csrfToken, me.personId, null, filled, error, note));
+  });
 
   app.get("/groups/:groupId/events/new", async (c) => {
     const me = requireSignedIn(c);
