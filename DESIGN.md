@@ -221,6 +221,8 @@ whendowe/
       purge.ts                 # the purge pipeline: chunked hard deletes + the erasure ledger (the only DELETE path)
       erasure.ts               # deleting an account: own rows removed, attribution moved to per-container tombstones
       export.ts                # a person's data as one JSON document (Art. 15/20)
+      list-copy.ts             # (rc79) the deletion list, copied each hour outside the database: a new file each time, a week of them kept
+      restore.ts               # (rc78) the deletion list taken out before a restore and given back after: what was deleted since goes again, and (rc79) opt-outs stand
       suppression.ts           # opt-out for addresses that never signed up: hashed, checked before any add or send; the mail-port wrapper that drops and footers (rc24)
     feeds/                     # MVP-3 (§10 rc34): calendar feeds, read-only, by secret link
       ics.ts                   # pure: events at a tier -> RFC 5545 text; TEXT escaping, folding, VTIMEZONE
@@ -257,6 +259,7 @@ whendowe/
       project.ts               # project(event, profile) -> fields
       conflict.ts              # conflict resolution policy
       tick.ts                  # one chunked reconcile tick — orchestration over the ports
+      left-alone.ts            # (rc79) an event Google refused for a day: what its page says is in the calendar instead
       watch.ts                 # (rc53) push channels: make, renew within a day of expiry, stop; and which connection a notification is for
     web/
       app.ts                   # Hono app (shared by both deployments)
@@ -331,9 +334,11 @@ whendowe/
       wrangler.jsonc           # bindings: D1, DO, cron
       worker.ts                # entry: Hono fetch + scheduled handler
       connection-do.ts         # Durable Object per connection: serialization + retry alarms ONLY
+      list-copies.ts           # (rc79) the copies of the deletion list, in a private R2 bucket when one is bound
       public-address.ts        # (rc57) a followed link's host is public: asked of DNS over HTTPS, as a Worker has no resolver
     node/
       server.ts                # @hono/node-server + in-process scheduler
+      list-copies.ts           # (rc79) the copies of the deletion list, in the folder the operator names
       public-address.ts        # (rc57) a followed link's host is public: checked in the lookup the connection itself uses, so a second answer can't differ
       migrate.ts               # applies migrations/ as wrangler does, tracked in the same table
       cli.ts                   # (rc60) setup-link and sign-in-link: print a link to the terminal that ran them, never to the log
@@ -529,7 +534,12 @@ CREATE TABLE calendar_connection (
     watch_channel      text,                          -- nullable; for later webhook support
     status             text NOT NULL DEFAULT 'active',-- 'active' | 'auth_error' | 'disconnected'
                                                       -- auth_error: revoked/expired grant (§12);
+                                                      -- (rc79) or nothing worked for three days:
+                                                      -- then failing_since stays set;
                                                       -- worker skips its projections until reconnected
+    failing_since      text,                          -- (rc79) since when nothing has worked, null while it
+    failed_at          text,                          -- does; when that was last seen; and, without a key,
+    retry_at           text,                          -- when to try next (§12)
     created_at         text NOT NULL,
     updated_at         text NOT NULL,
     UNIQUE (owner_id, provider, calendar_id)          -- one connection per target calendar;
@@ -603,6 +613,8 @@ CREATE TABLE projection (
     retry_at               text,                 -- next retry for 'error' rows (capped backoff, §12)
     unsubscribed_at        text,                 -- (rc45) the copy was deleted in the provider: for this
                                                  -- person, never put back; null = we may (re)create it
+    failing_since          text,                 -- (rc79) since when this copy has failed, null when it hasn't;
+    failing_hash           text,                 -- what it should be then ('' = gone): a change starts it again
     created_at             text NOT NULL,
     updated_at             text NOT NULL,
     UNIQUE (canonical_event_id, calendar_connection_id)
@@ -4845,7 +4857,8 @@ restore. If the database is lost altogether there is nothing to take it from.
 - **Once an hour** the instance writes the list as a new file, named by its time, **somewhere else than
   the database**: on Node in a folder the operator names, on Cloudflare in a private R2 bucket.
 - **It never writes over an earlier one**: a database that came back empty would replace the only
-  good list. Files older than a week are deleted. Restoring takes the newest from before the loss.
+  good list. Files older than a week are deleted, once a new one is written. Restoring takes the
+  newest from before the loss. One that can't be written is tried again the next minute, and logged.
 - An instance with nowhere set doesn't write it, and says so in its log when it starts. The README
   says what is then lost.
 - This is a write each hour with nothing changed, outside the database, so §16's rule stands.
@@ -4861,14 +4874,25 @@ tried again for ever, the last ones an hour apart, and could hold up deleting th
 - **Deleting an account waits for Google a day at most**, whatever is wrong: rc40's rule for the copies
   now covers an unreadable key and anything else. After it the account goes, and what couldn't be
   removed or revoked is left at Google, as the page said it might be.
-- **A calendar nothing has worked with for a week is stopped**, as a refused grant is: it isn't tried
-  again, every page of its owner's shows **Reconnect Google Calendar**, and one email says so.
-- **One event Google keeps refusing for a week**, while others go through, is left alone until it
-  changes, and its page says it isn't in your Google calendar.
+- **One event Google keeps refusing for a day**, while others go through, is left alone until it
+  changes. Its page tells the person whose calendar it is what is there instead: it isn't in your
+  Google calendar, or is there as it was before, or is still there though it should be gone.
+- **A calendar nothing has worked with for three days is stopped**, as a refused grant is: it isn't
+  tried again, every page of its owner's shows **Reconnect Google Calendar**, and one email says so.
+  Both say it couldn't be reached, not that Google refused. Longer than for an event, since it asks
+  its person to do something: a weekend without a connection shouldn't.
+- **Disconnecting with *Remove them* ends then too**, leaving at Google what couldn't be removed; and
+  a key that can't be read no longer stops anyone from disconnecting.
+- **Only time spent trying counts.** Neither limit runs while the instance is off, and an event's
+  doesn't while the calendar itself is down. Anything that works starts the calendar's again; a
+  change to an event, or reconnecting, starts the event's.
+- **How often:** a minute after the first failure, then twice as long each time, an hour at the most.
+  A calendar without a key that can be used waits the same way, instead of being tried every minute.
+- *Owner decision, 2026-12-28:* a day and three days. Both were a week, which was far too long.
 - *Amends §12*, where a failed copy was retried from `retry_at` without end.
 
 **Slices, one PR each:** Q1 opt-outs in the list, and an account's day · Q2 the hourly copy, with a step for
-each kind of instance · Q3 a week, then stop.
+each kind of instance · Q3 a day or three, then stop. *All three built, 2026-12-28.*
 
 ## 11. Core reconcile loop
 
@@ -4993,7 +5017,7 @@ In every case the inbound change is a change_log fact (actor = the connection's 
 - **Push, with a slow backstop (rc53).** Each connection's calendar has a push channel (`events.watch`), and a notification starts the same incremental `list_changes` a poll would; §10 *Google Calendar, both ways* has the endpoint, its checks, coalescing and renewal. Each connection is also read every 6 hours, since delivery isn't promised. *Before rc53:* poll-first, no webhooks — superseded because on Cloudflare inbound HTTP is the cheap native primitive while polling spends cron, subrequests (50 per invocation on the free plan) and D1 reads. Prerequisites kept from then: channel renewal (channels expire, about weekly), the instance's own HTTPS domain for the endpoint — `whendowe.org`, never `workers.dev` — which Google has required to be verified in Search Console (checked at deployment), and validation of the channel id and token on every notification plus coalescing per connection: forged pokes can't corrupt data (identity + echo layers hold), but each would otherwise trigger a quota-burning `list_changes`, so unauthenticated pokes are a DoS vector.
 - **Incremental sync:** use `events.list` sync tokens. On `410 GONE` (token expired), do a full resync — which is **not** just "replay everything": deletions that occurred while the cursor was dead never appear as `is_deleted` changes. Full resync = list all events, classify each as usual, **and** diff the other direction: any live projection on this connection whose `provider_event_id` is absent from the listing has been deleted provider-side → route it through the same inbound-deletion handling in §11. (Note: Google's `privateExtendedProperty` filter needs an exact key=value, so "list managed events" can't be wildcarded — list all, partition by presence of `canonical_uid` in the returned metadata.)
 - **Provider metadata:** stamp canonical UID and write-nonce into `extendedProperties.private` (`canonical_uid`, `write_nonce`). Note: `events.list` supports filtering by `privateExtendedProperty` — this is what makes the duplicate-create recovery in §11 possible.
-- **Rate limits & retries:** on 429/`rateLimitExceeded`/5xx, exponential backoff with jitter inside the tick; after N attempts set `state='error'` + `last_error` + `retry_at` (capped backoff). Error projections are retried from `retry_at` (rc79: for a week at most, §10 *Restoring, and a calendar that can't be reached*), never dropped — convergence includes recovering from transient provider failure. Hard 4xx (invalid field, revoked token) should not retry blindly; a revoked/expired grant sets `connection.status='auth_error'` (the worker then skips that connection's projections) and surfaces in the UI for reconnect.
+- **Rate limits & retries:** on 429/`rateLimitExceeded`/5xx, exponential backoff with jitter inside the tick; after N attempts set `state='error'` + `last_error` + `retry_at` (capped backoff). Error projections are retried from `retry_at` (rc79: for a day at most, and a calendar for three, §10 *Restoring, and a calendar that can't be reached*), never dropped — convergence includes recovering from transient provider failure. Hard 4xx (invalid field, revoked token) should not retry blindly; a revoked/expired grant sets `connection.status='auth_error'` (the worker then skips that connection's projections) and surfaces in the UI for reconnect.
 
 ---
 
@@ -5111,7 +5135,7 @@ The new milestones are labelled **MVP-1…MVP-5**, deliberately *not* reusing M2
 - **Report a problem (rc77)** (owner, 2026-12-25: "share specific link to a problem where you could see session and logs directly"). §10 *Report a problem*. Slices, one PR at a time: B1 the failed page and its code · B2 the report and its link · B3 the steps and the operators' list · B4 Add more. *Accept: the owner reports a problem from the phone and pastes a link that says which page, version and steps, and holds an event's or person's name only if they ticked it.*
 - **Every date, and one way in (rc78)** (owner decisions, 2026-12-26). §10 *Every date, and one way in*. Slices, one PR at a time: G1 every date of an option · W1 a new event from What's on · N1 a group's next one first · A1 one state for the app's calendar. *Accept: a guest reads every evening of a course on the link they were sent; the owner types an event into What's on alone; a group's page opens on its next event; and the app's calendar is working once turned on, or says on every screen that it isn't.*
 - **A calendar of your own (rc79)** (owner decisions, 2026-12-26: "I would actually like to use this as a calendaring app"). §10 *A calendar of your own*. Slices, one PR at a time: E1 one field, two buttons, any day · E2 deleting in one step · E3 the reminder, and yours or a maybe · H1 hours · H2 dragging · K1 your own past · S1 skipping a date · N1 Google's names. Beside the way to production, not before it. *Accept: the owner adds a dentist on a tapped day, a trip and a rehearsal by dragging, is reminded by the phone, skips one week of a class, and finds last year's dentist still there.*
-- **Restoring, and a calendar that can't be reached (rc79)** (owner decisions, 2026-12-26). §10, the section of that name. Before production. Slices: Q1 opt-outs in the list, and an account's day · Q2 the hourly copy outside the database · Q3 a week, then stop. *Accept: a lost database is restored from a backup and the newest copy, with everyone deleted still gone and every opt-out standing; an account whose Google key can't be read is gone a day after its day.*
+- **Restoring, and a calendar that can't be reached (rc79)** (owner decisions, 2026-12-26). §10, the section of that name. Before production. Slices: Q1 opt-outs in the list, and an account's day · Q2 the hourly copy outside the database · Q3 a day or three, then stop. *Accept: a lost database is restored from a backup and the newest copy, with everyone deleted still gone and every opt-out standing; an account whose Google key can't be read is gone a day after its day.*
 - **→ Public MVP: the first ~100.**
 - **Later:** Microsoft Graph and CalDAV two-way; Google OAuth verification (required before user 101 — start it before it is needed); hardening of whole-series recurrence end to end.
 
