@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { expect, it } from "vitest";
-import { bytesToBase64Url } from "../../src/crypto/base64.js";
+import { bytesToBase64, bytesToBase64Url } from "../../src/crypto/base64.js";
 import { createTokenCipher } from "../../src/crypto/tokens.js";
 import { addedSteps, addedText, MAX_ADDED } from "../../src/people/problem-added.js";
 import { cleanAddress, scrub } from "../../src/people/scrub.js";
@@ -66,6 +66,21 @@ it("takes a token out whole, wherever its hyphens are", () => {
       expect(scrub(said)).toBe(left);
       expect(keepScrub(said)).toBe(left);
     }
+});
+
+it("cleaning what was cleaned changes nothing more, where taking out one thing uncovers another", () => {
+  // Found by the nightly run of 2026-12-28 (scrub.property.test.ts): the "/" in the key hid that it
+  // stood where an address says who signs in, until it was gone.
+  const key = bytesToBase64(Uint8Array.from({ length: 33 }, (_, i) => [0x0b, 0xf0][i - 9] ?? 0));
+  expect(key).toContain("/");
+  for (const [said, left] of [
+    [`://${key}@`, "://"],
+    [`https://ann:${key}@cal.example/a.ics`, "https://cal.example/a.ics"],
+  ] as const) {
+    expect(scrub(said)).toBe(left);
+    expect(scrub(left)).toBe(left);
+    expect(keepScrub(said)).toBe(left);
+  }
 });
 
 it("leaves what people write, and ids, which open nothing", () => {

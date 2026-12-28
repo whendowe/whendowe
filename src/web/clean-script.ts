@@ -35,7 +35,7 @@ export const CLEANING = html`
     var bad = pieces.findIndex(function (p) { return !UUID.test(p) && !/^[a-z]{0,12}$/.test(p); });
     return pieces.slice(0, Math.max(0, bad)).concat(REMOVED).join("/");
   }
-  function scrub(text) {
+  function scrubOnce(text) {
     return text
       .replace(SIGNED_IN_AS, "://")
       .replace(WORD, query)
@@ -43,6 +43,15 @@ export const CLEANING = html`
       .replace(/[A-Za-z0-9+/_-]{40,}={0,2}/g, long)
       .replace(/whendowe-[A-Za-z0-9]{4}-[A-Za-z0-9]{4}/gi, REMOVED)
       .replace(/[A-Za-z0-9_-]{20,}/g, run);
+  }
+  function scrub(text) {
+    var last = text;
+    var out = scrubOnce(text);
+    while (out !== last) {
+      last = out;
+      out = scrubOnce(last);
+    }
+    return out;
   }
   function address(a) {
     var whole = a.split("#")[0];
