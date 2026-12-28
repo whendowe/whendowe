@@ -130,7 +130,10 @@ it("draws five weeks from this week, marks on each day, today's rows under it", 
     '<p class="calnav"><a href="/?view=calendar&amp;m=2026-10-19" aria-label="Earlier weeks">‹</a><strong>November – December 2026</strong><a href="/?view=calendar&amp;m=2026-12-14" aria-label="Later weeks">›</a></p>',
   );
   // The days gone are muted; Wednesday's class is on them too.
-  expect(text).toContain('<span class="d out"><b>16</b></span>');
+  // Nothing was on Monday; it can be picked all the same (rc79).
+  expect(text).toContain(
+    '<a class="d out" href="/?view=calendar&amp;m=2026-11-21&amp;day=2026-11-16#cal-day" data-pick="2026-11-16" aria-current="false" aria-label="Monday 16 November"><b>16</b></a>',
+  );
   expect(text).toMatch(
     /<a class="d out" href="[^"]*day=2026-11-18#cal-day" data-pick="2026-11-18" [^>]*><b>18<\/b><span class="marks"><i class="dot"><\/i><span class="nm">18:00 Pottery<\/span><\/span><\/a>/,
   );
@@ -141,7 +144,9 @@ it("draws five weeks from this week, marks on each day, today's rows under it", 
   expect(text).toMatch(
     /<section data-rows="2026-11-21"><h2 class="day">Today · Saturday <span class="n">21<\/span> November<\/h2><ul class="one"><li><span class="when">19:00–21:00<\/span><a href="\/events\/[0-9a-f-]{36}">Dinner<\/a>.*?<li class="on fc-f1 clash" [^>]*><span class="when">19:00–23:00<\/span><a [^>]*>Social<\/a>/s,
   );
-  expect(text).toContain(`<p class="muted" data-rows="" hidden>Tap a day to see what's on it.</p>`);
+  expect(text).toContain(
+    `<p class="muted" data-rows="" hidden>Tap a day to see what's on it, or to add something.</p>`,
+  );
   // An option, by its letter; its rows are there for the script, hidden until picked.
   expect(text).toMatch(
     /data-pick="2026-11-24" aria-current="false" [^>]*><b>24<\/b><span class="marks"><i class="lt">A<\/i><span class="nm">19:00 Board games<\/span><\/span>/,
@@ -149,8 +154,9 @@ it("draws five weeks from this week, marks on each day, today's rows under it", 
   expect(text).toContain('<section data-rows="2026-11-24" hidden>');
   // The class, every Wednesday to the last week shown.
   for (const d of ["11-18", "11-25", "12-02", "12-09", "12-16"])
-    expect(text).toContain(`data-pick="2026-${d}"`);
-  expect(text).not.toContain('data-pick="2026-12-15"'); // what's on past its 14 days
+    expect(text).toMatch(new RegExp(`data-pick="2026-${d}"[^>]*: 18:00 Pottery`));
+  // What's on past its 14 days isn't on its day.
+  expect(text).toMatch(/data-pick="2026-12-15"[^>]* aria-label="Tuesday 15 December"><b>/);
 });
 
 it("shows another month, a day picked in it, and what's on only in its 14 days", async () => {
@@ -160,12 +166,16 @@ it("shows another month, a day picked in it, and what's on only in its 14 days",
     '<a href="/?view=calendar&amp;m=2026-11" aria-label="Earlier month">‹</a><strong>December 2026</strong><a href="/?view=calendar&amp;m=2027-01" aria-label="Later month">›</a>',
   );
   // 1 December is a Tuesday: the Monday before is November's, dimmed.
-  expect(december).toContain('<span class="d out"><b>30</b></span><span class="d"><b>1</b></span>');
+  expect(december).toMatch(
+    /<a class="d out" [^>]*data-pick="2026-11-30" [^>]*><b>30<\/b><\/a><a class="d" [^>]*data-pick="2026-12-01" [^>]*><b>1<\/b><\/a>/,
+  );
   expect(december).toMatch(
     /data-pick="2026-12-30" aria-current="false" [^>]*><b>30<\/b><span class="marks"><i class="dot"><\/i><span class="nm">18:00 Pottery<\/span><i class="lt">B<\/i>/,
   );
   expect(december).not.toContain(">Party</a>");
-  expect(december).toContain(`<p class="muted" data-rows="">Tap a day to see what's on it.</p>`);
+  expect(december).toContain(
+    `<p class="muted" data-rows="">Tap a day to see what's on it, or to add something.</p>`,
+  );
 
   const picked = await page(b, "/?view=calendar&m=2026-12&day=2026-12-30");
   expect(picked).toContain('data-pick="2026-12-30" aria-current="true"');
