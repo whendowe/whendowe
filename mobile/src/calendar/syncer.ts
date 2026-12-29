@@ -3,7 +3,7 @@ import { randomUUID } from "expo-crypto";
 import { APP_ID, APP_NAME } from "../build";
 import { forgetKey, getKept, keep, readKey, readMemory, writeMemory } from "../keep";
 import { instanceOf } from "../sync/api";
-import { Ended, sync } from "../sync/run";
+import { Ended, type SyncPorts, sync } from "../sync/run";
 import { changeEntry, look, makeEntry, permission, removeEntry } from "./phone";
 
 // The sync with this phone and this instance: when the app is opened, on the button, and in the
@@ -40,35 +40,49 @@ class Unreadable extends Error {
 
 /** Sync once. Only ever inside `alone`. */
 export async function syncOnce(): Promise<Outcome> {
-  const { instance, calendar, connection } = getKept();
+  const { instance, calendar, connection, reminder, addAs } = getKept();
   if (instance === null || calendar === null || connection === null || connection.ended)
     return "nothing";
   try {
     if ((await permission()) !== "granted") return "locked";
     const key = await readKey();
     if (key === null) throw new Ended("this phone has no key");
-    const done = await sync({
+    const api = instanceOf(instance, key);
+    /** Something sent is an event of theirs now, which the list has from the next look on. */
+    let became = false;
+    const ports: SyncPorts = {
       home: instance,
       account: connection.account,
       now: Date.now,
       phoneZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       makeId: randomUUID,
-      instance: instanceOf(instance, key),
+      reminder,
+      instance: {
+        events: api.events,
+        save: async (entries) => {
+          const results = await api.save(entries, addAs);
+          became ||= results.some((r) => r.result === "gone");
+          return results;
+        },
+      },
       calendar: {
         entries: async (remembered) => {
           const seen = await look(calendar, MAKER, new Date(), remembered);
           if (seen.kind !== "there") throw new Unreadable(seen.kind);
           return seen.entries;
         },
-        make: (details) => makeEntry(calendar, MAKER, details),
-        change: (entry, details) => changeEntry(calendar, entry, details),
+        make: (details, remind, like) => makeEntry(calendar, MAKER, details, remind, like),
+        change: (entry, details, remind) => changeEntry(calendar, entry, details, remind),
         remove: (entry) => removeEntry(calendar, entry),
       },
       memory: {
         read: async () => readMemory(calendar),
         write: async (memory) => writeMemory(calendar, memory),
       },
-    });
+    };
+    const first = await sync(ports);
+    // Once more, so that its own entry takes the place of what was added, with its reminder.
+    const done = became ? await sync(ports) : first;
     keep({ syncedAt: new Date().toISOString() });
     return done.failed === 0 ? "synced" : "partly";
   } catch (error) {

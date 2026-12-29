@@ -10,7 +10,8 @@ import type { Phone } from "./device.js";
 
 // GET /api/app/events' answer (DESIGN §10 rc74): your own calendar feed's entries (rc34), at the
 // same tier and with the same line or Busy (rc69), as the phone's calendar needs them; and which
-// of the entries their phones added still stand. Only reads.
+// of the entries their phones added still stand; and what they answered about coming (rc79 E3), as
+// the phone reminds of what they are going to. Only reads.
 
 const instantOf = (local: string, zone: string) =>
   Temporal.PlainDateTime.from(local).toZonedDateTime(zone).toInstant();
@@ -68,14 +69,35 @@ async function standing(storage: StoragePort, phone: Phone) {
   return rows.map((r) => ({ entryId: z.string().parse(r.entry_id) }));
 }
 
+const comingSchema = z.object({
+  id: z.string(),
+  coming: z.enum(["going", "maybe", "not_going"]),
+});
+
+/** What this person answered about coming, by event: only their own answer, and only if they did. */
+async function comingTo(storage: StoragePort, phone: Phone) {
+  const rows = await storage.query(
+    stmt(
+      `SELECT canonical_event_id AS id, attendance AS coming FROM event_participation
+       WHERE person_id = ? AND attendance IS NOT NULL`,
+      phone.personId,
+    ),
+  );
+  return new Map(rows.map((r) => comingSchema.parse(r)).map((r) => [r.id, r.coming]));
+}
+
 export async function phoneEvents(
   storage: StoragePort,
   phone: Phone,
   input: { readonly now: string; readonly eventUrl: (id: string) => string },
 ): Promise<EventsResponse> {
   const scope = { personId: phone.personId, groupId: null, ownCalendar: true };
+  const answers = await comingTo(storage, phone);
   return {
-    events: appEvents(await feedEntries(storage, scope, input)),
+    events: appEvents(await feedEntries(storage, scope, input)).map((e) => {
+      const coming = answers.get(e.id);
+      return coming === undefined ? e : { ...e, coming };
+    }),
     saved: await standing(storage, phone),
   };
 }

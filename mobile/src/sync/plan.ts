@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import {
   type AddedEvent,
-  type AppEvent,
   type EventsResponse,
   entryIdSchema,
   MAX_ENTRIES,
@@ -22,6 +21,7 @@ import {
 } from "./convert";
 import { DAY_MS, datesOf } from "./dates";
 import { type Added, type Memory, newMemory } from "./memory";
+import { minutesBefore, type Remind, type Reminder, remindOf } from "./remind";
 
 // The sync's one decision (DESIGN §10 *An app for the phone*, rc74): from the instance's list, the
 // calendar's entries and what the app remembers, what to write. Pure, and it never fails: the
@@ -33,9 +33,22 @@ export const AHEAD_MS = 366 * DAY_MS;
 
 export type Write =
   /** Make the entry for an event's date. */
-  | { readonly kind: "make"; readonly key: string; readonly details: Details }
-  /** Put one right: the event changed, or somebody changed the entry. */
-  | { readonly kind: "change"; readonly entry: string; readonly details: Details }
+  | {
+      readonly kind: "make";
+      readonly key: string;
+      readonly details: Details;
+      readonly remind: Remind;
+      /** The entry someone added that this one takes the place of: its reminders are kept. */
+      readonly like: string | null;
+    }
+  /** Put one right: the event changed, or somebody changed the entry, or its reminder is another. */
+  | {
+      readonly kind: "change";
+      readonly key: string;
+      readonly entry: string;
+      readonly details: Details;
+      readonly remind: Remind;
+    }
   | {
       readonly kind: "send";
       readonly entries: readonly { readonly entryId: string; readonly event: AddedEvent }[];
@@ -67,6 +80,8 @@ export interface PlanInput {
   readonly phoneZone: string;
   /** A new id for an entry someone added: a random UUID, never used before. */
   readonly makeId: () => string;
+  /** The reminder set for all of your events. */
+  readonly reminder: Reminder;
 }
 
 interface Wanted {
@@ -74,19 +89,27 @@ interface Wanted {
   readonly link: string;
   /** Whether it is worth making: not one that was over before the window. */
   readonly make: boolean;
+  readonly title: string;
+  readonly remind: Remind;
 }
 
 /** Every entry the instance's events should have, by key. */
-function wantedOf(home: string, events: readonly AppEvent[], now: number): Map<string, Wanted> {
+function wantedOf(input: PlanInput, rings: Readonly<Record<string, number>>): Map<string, Wanted> {
+  const { home, now, reminder } = input;
+  const { events } = input.list;
   const wanted = new Map<string, Wanted>();
   const from = now - BACK_MS;
   for (const event of events)
-    for (const on of datesOf(event, from, now + AHEAD_MS))
-      wanted.set(keyOf(event.id, on.date), {
+    for (const on of datesOf(event, from, now + AHEAD_MS)) {
+      const key = keyOf(event.id, on.date);
+      wanted.set(key, {
         details: detailsOf(home, event, on),
         link: linkOf(home, event, on.date),
         make: on.end > from,
+        title: event.title.trim(),
+        remind: remindOf(minutesBefore(reminder, event), rings[key] ?? null, on, now),
       });
+    }
   return wanted;
 }
 
@@ -97,7 +120,7 @@ export function plan(input: PlanInput): Plan {
   const changes: Write[] = [];
   const removes: Write[] = [];
 
-  const wanted = wantedOf(home, list.events, now);
+  const wanted = wantedOf(input, was.rings);
   const listed = new Map(list.events.map((e) => [e.id, e]));
   // A day over, since a date in its own zone may be the next one already.
   const oldest = new Date(now - BACK_MS + DAY_MS).toISOString().slice(0, 10);
@@ -137,7 +160,13 @@ export function plan(input: PlanInput): Plan {
   const hidden: string[] = [];
   const wasLeaving = new Set(was.leaving);
   const wasHidden = new Set(was.account === account ? was.hidden : []);
-  for (const [key, { details, link, make }] of wanted) {
+  /** What someone added and the instance has had, by the title and start of the event it became. */
+  const became = new Map(
+    added
+      .filter((e) => (was.added[e.id]?.saved ?? null) !== null)
+      .map((e) => [JSON.stringify([e.title.trim(), e.start]), e.id]),
+  );
+  for (const [key, { details, link, make, title, remind }] of wanted) {
     const entry = ours.get(key);
     if (entry !== undefined) {
       shown[key] = entry.id;
@@ -145,15 +174,16 @@ export function plan(input: PlanInput): Plan {
         // Somebody made it repeat. Made anew by the next sync, as one date again.
         leaving.push(key);
         removes.push({ kind: "remove", entry: entry.id, key });
-      } else if (!sameDetails(entry, details)) {
-        changes.push({ kind: "change", entry: entry.id, details });
+      } else if (!sameDetails(entry, details) || remind !== "leave") {
+        changes.push({ kind: "change", key, entry: entry.id, details, remind });
       }
     } else if (wasHidden.has(key) || (key in was.shown && !wasLeaving.has(key))) {
       // It was there, the app didn't take it away, and it's gone: somebody deleted it here.
       hidden.push(key);
     } else if (make) {
       making[key] = link;
-      makes.push({ kind: "make", key, details });
+      const like = became.get(JSON.stringify([title, details.start])) ?? null;
+      makes.push({ kind: "make", key, details, remind, like });
     }
   }
   for (const [key, entry] of ours) {
@@ -165,8 +195,9 @@ export function plan(input: PlanInput): Plan {
   }
 
   const sorted = sortAdded(input, was, added);
+  const rings = Object.fromEntries(Object.entries(was.rings).filter(([key]) => key in shown));
   return {
-    memory: { account, shown, leaving, making, hidden, added: sorted.memory },
+    memory: { account, shown, leaving, making, hidden, added: sorted.memory, rings },
     // New entries before old ones go, so that going to a saved event never leaves a gap.
     writes: [...makes, ...changes, ...sorted.sends, ...removes, ...sorted.removes],
   };

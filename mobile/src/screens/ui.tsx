@@ -101,7 +101,54 @@ export function Button({
   );
 }
 
+/** One of a few, one under the other: what is chosen is filled in, and said to a screen reader. */
+export function Choice<T extends string>({
+  label,
+  options,
+  chosen,
+  onChoose,
+}: {
+  readonly label: string;
+  readonly options: readonly (readonly [T, string])[];
+  readonly chosen: T;
+  readonly onChoose: (value: T) => void;
+}) {
+  const c = useColors();
+  return (
+    <View accessibilityRole="radiogroup" accessibilityLabel={label}>
+      {options.map(([value, says]) => (
+        <Pressable
+          key={value}
+          accessibilityRole="radio"
+          accessibilityState={{ checked: value === chosen }}
+          onPress={() => onChoose(value)}
+          style={({ pressed }) => [
+            styles.option,
+            { backgroundColor: pressed ? c.line : undefined },
+          ]}
+        >
+          <View style={[styles.ring, { borderColor: c.edge }]}>
+            {value === chosen && <View style={[styles.dot, { backgroundColor: c.accent }]} />}
+          </View>
+          <Text style={[styles.line, styles.says, { color: c.fg }]}>{says}</Text>
+        </Pressable>
+      ))}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  option: { minHeight: 44, flexDirection: "row", alignItems: "center", gap: 12 },
+  ring: {
+    width: 22,
+    height: 22,
+    borderWidth: 1.5,
+    borderRadius: 11,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  dot: { width: 12, height: 12, borderRadius: 6 },
+  says: { flexShrink: 1 },
   title: { fontFamily: DISPLAY, fontSize: 32, lineHeight: 37, letterSpacing: -0.96 },
   heading: {
     fontFamily: DISPLAY,

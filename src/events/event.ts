@@ -430,6 +430,51 @@ export async function createEvent(
 }
 
 /**
+ * Events of one person's own, as createEvent makes them with nobody else and no group: the
+ * statements, three however many there are, for a batch that writes more than the events
+ * (app-api/saved.ts, rc79 E3).
+ */
+export function ownEventStatements(
+  personId: string,
+  events: readonly { readonly id: string; readonly fields: EventFields }[],
+  now: string,
+): SqlStatement[] {
+  if (events.length === 0) return [];
+  const all = JSON.stringify(
+    events.map(({ id, fields }) => {
+      const flat = flatten(fields);
+      return { ...flat, id, log: JSON.stringify(diff({}, { ...flat, status: "scheduled" })) };
+    }),
+  );
+  return [
+    {
+      sql: `INSERT INTO canonical_event
+              (id, revision, origin, owner_id, title, description, location, all_day, start_local,
+               end_local, tzid, rrule, status, created_at, updated_at, retain_days, people_shown)
+            SELECT json_extract(value, '$.id'), 1, 'user_edit', ?, json_extract(value, '$.title'),
+                   json_extract(value, '$.description'), json_extract(value, '$.location'),
+                   json_extract(value, '$.allDay'), json_extract(value, '$.startLocal'),
+                   json_extract(value, '$.endLocal'), json_extract(value, '$.tzid'),
+                   json_extract(value, '$.rrule'), 'scheduled', ?, ?, 365, 'everyone'
+            FROM json_each(?)`,
+      params: [personId, now, now, all],
+    },
+    {
+      sql: `INSERT INTO event_participation
+              (canonical_event_id, person_id, edit_tier, visibility, response_kind, created_at)
+            SELECT json_extract(value, '$.id'), ?, 'edit', 'FULL', 'none', ? FROM json_each(?)`,
+      params: [personId, now, all],
+    },
+    {
+      sql: `INSERT INTO change_log (canonical_event_id, revision, actor, source, diff, created_at)
+            SELECT json_extract(value, '$.id'), 1, ?, 'ui', json_extract(value, '$.log'), ?
+            FROM json_each(?)`,
+      params: [personId, now, all],
+    },
+  ];
+}
+
+/**
  * Make an event verified (DESIGN §10 rc42): from now on an answer counts only from a link
  * mailed to the person or signed in. Any editor may; it is logged as a revision every tier
  * sees, like a status. Copied links (and links from before rc42 recorded how they were

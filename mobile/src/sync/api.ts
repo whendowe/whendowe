@@ -13,6 +13,9 @@ import {
 } from "../contract";
 import { Ended } from "./run";
 
+/** What is added on the phone becomes: a maybe in What's on, or an event of yours (rc79 E3). */
+export type AddAs = "maybe" | "yours";
+
 // The calls contract.ts describes. No cookie goes with them, a redirect is an error, so the key
 // is never sent on to another address, and nothing of what is sent or answered is logged.
 
@@ -73,8 +76,9 @@ export function instanceOf(origin: string, key: string, get: typeof fetch = fetc
     },
     save: async (
       entries: readonly { readonly entryId: string; readonly event: AddedEvent }[],
+      as: AddAs,
     ): Promise<readonly SavedResult[]> => {
-      const body = { entries };
+      const body = { entries: entries.map((e) => ({ ...e, as })) };
       const answer = await call(get, origin + APP_SAVED_PATH, { method: "POST", key, body });
       return savedResponseSchema.parse(await (await taken(answer)).json()).results;
     },
