@@ -169,6 +169,7 @@ export const STYLE = html`<style>
   /* rc72 P1: a row's buttons together on a line of their own, in the same place on every row. */
   .one .acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
   .one form.go, .undo form { display: inline; }
+  .undo { margin: 0 0 1rem; }
   .one form.go button, .undo button { padding: 0 .75rem; font-size: .9rem; }
   .one .went { margin: .25rem 0 0; scroll-margin-top: 4rem; }
   /* What needs you: the one attention colour, as a sticker (rc50, rc64). */
