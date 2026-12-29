@@ -468,7 +468,7 @@ export function runWhatsOnContract(makePort: () => Promise<StoragePort>): void {
       });
       // Deleted, it was never gone to, and Going makes a new one.
       const cancelled = await yours(port, s.ann, went.eventId);
-      expect((await deleteEvent(port, cancelled, T0)).kind).toBe("deleted");
+      expect((await deleteEvent(port, cancelled, T0)).kind).toBe("undoable");
       expect(on(await whatsOn(port, s.ann, T0), "social")).toMatchObject({ going: null });
       expect((await go(port, { personId: s.ann, event: social, now: T0 })).kind).toBe("made");
     });
