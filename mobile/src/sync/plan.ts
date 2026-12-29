@@ -1,10 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import {
-  type AddedEvent,
-  type EventsResponse,
-  entryIdSchema,
-  MAX_ENTRIES,
-} from "../contract";
+import { type AddedEvent, type EventsResponse, entryIdSchema, MAX_ENTRIES } from "../contract";
 import {
   addedOf,
   type Details,
