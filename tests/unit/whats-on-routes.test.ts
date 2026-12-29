@@ -551,7 +551,7 @@ it("your event's page: the calendar's changes in its history, and its cancelling
   );
   await refreshCalendar(b.storage, cancelled, calendarId, NOW);
   expect(await text(b, `/events/${id}`)).toContain(
-    "<p class=\"attn\">Swing &lt;school&gt; cancelled this. It's still yours: cancel or delete it if you're not going.</p>",
+    "<p class=\"attn\">Swing &lt;school&gt; cancelled this. It's still yours: delete it if you're not going.</p>",
   );
   // Cancelled by her too: nothing more to say.
   await b.storage.query({

@@ -38,6 +38,7 @@ function event(overrides: Partial<CanonicalEventRow> = {}): CanonicalEventRow {
     peopleShown: "everyone",
     bringing: "anyone",
     busyLine: null,
+    deletedAt: null,
     ...overrides,
   };
 }
