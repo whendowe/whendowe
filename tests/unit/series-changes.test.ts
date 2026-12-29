@@ -33,7 +33,7 @@ it("Save, Propose and Cancel say they change every date, of an event that repeat
       now: NOW,
     });
   const text = async (path: string) => (await b.request(`${EVENTS_PATH}/${path}`)).text();
-  const weekly = (await make("FREQ=WEEKLY")).id;
+  const weekly = (await make("FREQ=WEEKLY", ann.id, [{ personId: zed.id }])).id;
   const once = (await make(null)).id;
   const proposed = (await make("FREQ=WEEKLY", zed.id, [{ personId: ann.id }])).id;
 
