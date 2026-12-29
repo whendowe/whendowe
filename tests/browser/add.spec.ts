@@ -63,6 +63,24 @@ test("a day tapped, a name and a time typed, and Add puts it there", async ({ pa
   await expect(rows).toContainText("14:30–15:30");
 });
 
+test("deleted in one press from its page, and Undo brings it back (E2)", async ({ page }) => {
+  await page.clock.setFixedTime(new Date(NOW));
+  await page.goto(`${a.origin}/?view=calendar&m=2026-10-24&day=2026-10-29`);
+  await field(page).fill("dentist 14:30 1h");
+  await add(page).click();
+  await page.getByRole("link", { name: "dentist" }).last().click();
+  await page.getByRole("button", { name: "Delete the event" }).click();
+  await expect(page).toHaveURL(/\/\?deleted=[^&]+$/);
+  await expect(page.getByText("Deleted dentist")).toBeVisible();
+  await expect(page.getByRole("link", { name: "dentist" })).toHaveCount(0);
+  await page.mouse.move(0, 0);
+  await expect(page).toHaveScreenshot("deleted.png", { fullPage: true });
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.getByRole("heading", { name: "dentist" })).toBeVisible();
+  await page.goto(`${a.origin}/`);
+  await expect(page.getByRole("link", { name: "dentist" })).toBeVisible();
+});
+
 test("People, repeating and more opens the form with it, and saves nothing", async ({ page }) => {
   await page.goto(`${a.origin}/?view=calendar&m=2026-10-24&day=2026-10-29`);
   const more = page.getByRole("button", { name: "People, repeating and more" });

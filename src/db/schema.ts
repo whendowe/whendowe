@@ -108,9 +108,13 @@ export const canonicalEvent = sqliteTable(
     bringing: text("bringing").notNull().default("anyone"),
     // The event's line, shown instead of "Busy" where an audience chose it. Null: "Busy".
     busyLine: text("busy_line"),
+    // rc79 E2: deleted, and hidden everywhere from then on; purged once Undo is over
+    // (privacy/deleting.ts). Null: not deleted.
+    deletedAt: text("deleted_at"),
   },
   (t) => [
     index("canonical_event_group_idx").on(t.groupId),
+    index("canonical_event_deleted_idx").on(t.deletedAt).where(sql`${t.deletedAt} IS NOT NULL`),
     // rc59: one event per person per followed event, so two taps of Going make one.
     uniqueIndex("canonical_event_followed_uq")
       .on(t.ownerId, t.followedFrom)

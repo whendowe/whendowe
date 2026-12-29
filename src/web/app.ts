@@ -197,6 +197,7 @@ export function createApp(options: AppOptions = {}): Hono<AppEnv> {
       around: c.req.query("around") === "1",
       google: oauth !== undefined,
       went: c.req.query("went") ?? null,
+      deleted: c.req.query("deleted") ?? null,
       // rc72: the calendar beside the list (rc76: or the year), what it shows, and the day picked.
       view: homeViewOf(c.req.query("view")),
       m: c.req.query("m") ?? null,

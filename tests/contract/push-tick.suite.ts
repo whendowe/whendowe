@@ -4,6 +4,7 @@ import { createTokenCipher, type TokenCipher } from "../../src/crypto/tokens.js"
 import { type SqlStatement, type StoragePort, stmt } from "../../src/db/port.js";
 import {
   createEvent,
+  deleteEvent,
   type EventAccess,
   type EventFieldsInput,
   editEvent,
@@ -11,12 +12,13 @@ import {
   findEventForParticipant,
   setCancelled,
 } from "../../src/events/event.js";
-import { setInCalendar } from "../../src/events/participation.js";
+import { addParticipant, setInCalendar } from "../../src/events/participation.js";
 import { PROPOSAL_CEILING } from "../../src/events/proposal.js";
 import { HttpError } from "../../src/oauth/http.js";
 import { type CapabilityConfig, EVERYTHING, grantCapability } from "../../src/people/capability.js";
 import { findOrCreatePerson } from "../../src/people/person.js";
 import { hashToken } from "../../src/people/tokens.js";
+import { COPIES_WAIT_MS, purgeDeleted, UNDO_MS, undoDelete } from "../../src/privacy/deleting.js";
 import type {
   CalendarProvider,
   EventFields,
@@ -310,6 +312,55 @@ export function runPushTickContract(makePort: () => Promise<StoragePort>): void 
       await setCancelled(t.inner, await t.access(dinner), { cancelled: false, now: at(4000) });
       expect((await t.tick()).decisions).toEqual([{ eventId: dinner, reason: "pushed" }]);
       expect(await t.google().fake.findByMetadata(dinner)).not.toBeNull();
+    });
+
+    it("deleting in one step (rc79 E2) takes its copy out; Undo puts it back; then both are purged", async () => {
+      const t = await setUp(makePort, "delete");
+      const dinner = await t.event();
+      await t.tick();
+      const there = async () =>
+        (await t.inner.query(stmt("SELECT 1 FROM canonical_event WHERE id = ?", dinner))).length;
+      expect((await deleteEvent(t.inner, await t.access(dinner), at(0))).kind).toBe("undoable");
+      t.setClock(at(1000));
+      expect((await t.tick()).decisions).toEqual([{ eventId: dinner, reason: "removed" }]);
+      expect(await undoDelete(t.inner, dinner, t.ann, at(2000))).toBe(true);
+      t.setClock(at(3000));
+      expect((await t.tick()).decisions).toEqual([{ eventId: dinner, reason: "pushed" }]);
+      expect(await t.google().fake.findByMetadata(dinner)).not.toBeNull();
+
+      // Again, with Google not answering: it waits for the copy to go, a day at most.
+      expect((await deleteEvent(t.inner, await t.access(dinner), at(4000))).kind).toBe("undoable");
+      await purgeDeleted(t.inner, at(4000 + UNDO_MS));
+      expect(await there()).toBe(1);
+      await purgeDeleted(t.inner, at(4000 + COPIES_WAIT_MS - 1));
+      expect(await there()).toBe(1);
+      await purgeDeleted(t.inner, at(4000 + COPIES_WAIT_MS));
+      expect(await there()).toBe(0);
+      expect(await t.rows()).toEqual([]);
+    });
+
+    it("one of several people, over but still in a Google calendar, is hidden, then purged (rc79 E2)", async () => {
+      const t = await setUp(makePort, "delete-shared");
+      const dinner = await t.event();
+      await addParticipant(t.inner, await t.access(dinner), {
+        email: "tick-delete-bea@example.org",
+        editTier: "view",
+        visibility: "FULL",
+        now: T0,
+      });
+      await t.tick();
+      const access = await t.access(dinner);
+      await setCancelled(t.inner, access, { cancelled: true, now: at(1000) });
+      const gone = await deleteEvent(t.inner, await t.access(dinner), at(1000));
+      expect(gone.kind).toBe("mirrored");
+      expect(await findEventForParticipant(t.inner, dinner, t.ann)).toBeNull();
+      expect(await undoDelete(t.inner, dinner, t.ann, at(1000))).toBe(false);
+      t.setClock(at(2000));
+      expect((await t.tick()).decisions).toEqual([{ eventId: dinner, reason: "removed" }]);
+      await purgeDeleted(t.inner, at(1000 + UNDO_MS));
+      expect(
+        await t.inner.query(stmt("SELECT 1 FROM canonical_event WHERE id = ?", dinner)),
+      ).toEqual([]);
     });
 
     it("a copy whose repeat ended without UTC is written once more, then a tick writes nothing", async () => {

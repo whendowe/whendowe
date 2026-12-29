@@ -20,6 +20,7 @@ import {
   canDelete,
   createEvent,
   deleteEvent,
+  deletesAlone,
   type EventAccess,
   type EventFieldsInput,
   editEvent,
@@ -127,6 +128,7 @@ import { appearanceIn, findPersonById, normalizeEmail, type Shown } from "../../
 import { createPollThread } from "../../plans/plan.js";
 import { findThreadForMember, ThreadInputError } from "../../plans/thread.js";
 import { dayLabel, shortDay, spanText, whenText } from "../../plans/weeks.js";
+import { undoDelete } from "../../privacy/deleting.js";
 import { retainDaysSchema } from "../../privacy/retention.js";
 import {
   mailTrailOf,
@@ -1061,6 +1063,12 @@ function button(
 </form>`;
 }
 
+/** rc79 E2: deleting in one step, for an event nobody else is on. Home then offers Undo. */
+export function deleteButton(event: CanonicalEvent, csrf: string): Html {
+  const every = event.rrule === null ? "" : html` <span class="muted">Deletes every date.</span>`;
+  return button(event.id, "delete", csrf, "Delete the event", {}, every);
+}
+
 /**
  * What this person is asked to do, who stands where (names only for tiers that see
  * participants — their own line always); and, apart, as the page puts them by Edit (rc73),
@@ -1072,6 +1080,8 @@ async function requestsSection(
   csrf: string,
   /** rc69: whom this viewer may see named. */
   named: (personId: string) => boolean,
+  /** rc79 E2: nobody else is on it, so there is nobody to cancel it for: it is deleted. */
+  only: boolean,
 ): Promise<{ readonly asked: Html; readonly organizer: readonly Html[] }> {
   const { event, participation } = access;
   const me = participation.personId;
@@ -1095,13 +1105,14 @@ ${button(event.id, "acknowledge", csrf, again ? "I've seen the change" : "Seen i
   if (event.status === "proposed" && event.ownerId === me) {
     organizer.push(button(event.id, "withdraw", csrf, "Withdraw it"));
   }
-  if (participation.editTier === "edit" && event.status === "scheduled") {
+  if (participation.editTier === "edit" && event.status === "scheduled" && !only) {
     const every = event.rrule === null ? "" : html` <span class="muted">Cancels every date.</span>`;
     organizer.push(button(event.id, "cancel", csrf, "Cancel the event", {}, every));
   }
   if (participation.editTier === "edit" && event.status === "cancelled") {
     organizer.push(button(event.id, "restore", csrf, "Restore the event"));
   }
+  if (only) organizer.push(deleteButton(event, csrf));
   const list =
     requests.length === 0
       ? ""
@@ -1836,7 +1847,8 @@ async function eventPage(
     deps.now(),
     await mayLongHistory(deps, participation.personId),
   );
-  const { asked, organizer } = await requestsSection(deps, access, csrf, named);
+  const only = await deletesAlone(deps.storage, access);
+  const { asked, organizer } = await requestsSection(deps, access, csrf, named, only);
   const answers = await responsesSection(deps, access, csrf, stopped, named);
   const add = await addSection(deps, access, everyoneOn, adding, csrf);
   const change =
@@ -1866,7 +1878,7 @@ ${add !== null || adding.said === null ? "" : html`<p class="error">${adding.sai
 ${
   cancelledFrom === null
     ? ""
-    : html`<p class="attn">${cancelledFrom} cancelled this. It's still yours: cancel or delete it if you're not going.</p>`
+    : html`<p class="attn">${cancelledFrom} cancelled this. It's still yours: ${only ? "delete" : "cancel or delete"} it if you're not going.</p>`
 }
 ${alone === null ? "" : html`<p class="attn">${LEFT_ALONE[alone]}</p>`}
 ${two}<p>${whenTime(event)}</p>${clockLine([event])}
@@ -1891,7 +1903,7 @@ ${organizer}
 </div>${part}
 <h2>History</h2>
 <ul>${recent.shown.map((h) => html`<li>${h.entry}</li>`)}</ul>${recent.note}
-<p class="muted"><a href="${EVENTS_PATH}/${event.id}/leave">Leave this event</a></p>${end}`,
+${only ? "" : html`<p class="muted"><a href="${EVENTS_PATH}/${event.id}/leave">Leave this event</a></p>`}${end}`,
   );
 }
 
@@ -2438,7 +2450,8 @@ ${pollForm(`/groups/${membership.group.id}/polls`, csrf, values, error, html`${a
     if (me instanceof Response) return me;
     const access = await visible(c, me.personId);
     if (access === null) return c.html(notFound(c), 404);
-    const allowed = canDelete(access, deps.now());
+    const only = await deletesAlone(deps.storage, access);
+    const allowed = only ? "deleted" : canDelete(access, deps.now());
     if (allowed === "forbidden")
       return c.html(page(c, "Not allowed", html`<h1>Only its editors can delete it</h1>`), 403);
     if (allowed === "verified")
@@ -2455,8 +2468,10 @@ ${pollForm(`/groups/${membership.group.id}/polls`, csrf, values, error, html`${a
     return c.html(
       confirmPage(
         c,
-        `Delete “${titleOf(access)}” for everyone?`,
-        html`<p>It goes from everyone's events, with its answers, notes and history. This can't be undone.</p>`,
+        only ? `Delete “${titleOf(access)}”?` : `Delete “${titleOf(access)}” for everyone?`,
+        only
+          ? html`<p>Nobody else is on it. You can undo this for ten minutes.</p>`
+          : html`<p>It goes from everyone's events, with its answers, notes and history. This can't be undone.</p>`,
         `${EVENTS_PATH}/${access.event.id}/delete`,
         "Delete it",
         me.csrfToken,
@@ -2475,6 +2490,8 @@ ${pollForm(`/groups/${membership.group.id}/polls`, csrf, values, error, html`${a
     switch (result.kind) {
       case "deleted":
         return c.redirect("/", 303);
+      case "undoable":
+        return c.redirect(`/?deleted=${encodeURIComponent(access.event.id)}`, 303);
       case "forbidden":
         return c.html(page(c, "Not allowed", html`<h1>Only its editors can delete it</h1>`), 403);
       case "upcoming":
@@ -2491,6 +2508,26 @@ ${pollForm(`/groups/${membership.group.id}/polls`, csrf, values, error, html`${a
         return unreachable;
       }
     }
+  });
+
+  // rc79 E2: Undo, offered on home right after. Whose it is, and whether it is in time, is checked
+  // in the statement; anything else is told apart from nothing.
+  app.post(`${EVENTS_PATH}/:id/delete/undo`, async (c) => {
+    const me = requireSignedIn(c);
+    if (me instanceof Response) return me;
+    const form = await c.req.parseBody();
+    if (!(await verifyFormCsrf(me, form))) return rejectedPage(c, form);
+    const id = c.req.param("id");
+    return (await undoDelete(deps.storage, id, me.personId, deps.now()))
+      ? c.redirect(`${EVENTS_PATH}/${id}`, 303)
+      : c.html(
+          page(
+            c,
+            "Not found",
+            html`<h1>There's nothing to undo</h1><p>Either it's back already, or it was deleted more than ten minutes ago and is gone.</p><p><a href="/">Your events</a></p>`,
+          ),
+          404,
+        );
   });
 
   // "You appear here as…" (§10 rc21): participation is the access check.

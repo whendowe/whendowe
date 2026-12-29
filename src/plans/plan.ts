@@ -432,6 +432,7 @@ export async function agreedEvents(
           FROM plan_event pe
           JOIN plan p ON p.id = pe.plan_id AND p.status = 'accepted'
           JOIN canonical_event e ON e.id = pe.canonical_event_id AND e.status = 'scheduled'
+            AND e.deleted_at IS NULL
           WHERE p.thread_id = ?`,
     params: [access.thread.id],
   });

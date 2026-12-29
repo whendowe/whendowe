@@ -41,7 +41,7 @@ export async function goingAll(
   const rows = await storage.query(
     stmt(
       `SELECT id, followed_from, status FROM canonical_event
-       WHERE owner_id = ? AND followed_from IS NOT NULL`,
+       WHERE owner_id = ? AND followed_from IS NOT NULL AND deleted_at IS NULL`,
       personId,
     ),
   );
@@ -62,7 +62,7 @@ export async function goingTo(
   const [row] = await storage.query(
     stmt(
       `SELECT id, followed_from, status FROM canonical_event
-       WHERE owner_id = ? AND followed_from = ?`,
+       WHERE owner_id = ? AND followed_from = ? AND deleted_at IS NULL`,
       personId,
       followedKey(e),
     ),
@@ -124,6 +124,15 @@ export async function go(
     saved ? { ...event, description: withLink(event.description, event.url) } : event,
   );
   if (fields === null) return { kind: "moment" };
+  // rc79 E2: one deleted, still waiting to be purged, lets go of it, or the index would refuse.
+  await storage.batch([
+    stmt(
+      `UPDATE canonical_event SET followed_from = NULL
+       WHERE owner_id = ? AND followed_from = ? AND deleted_at IS NOT NULL`,
+      input.personId,
+      followedKey(input.event),
+    ),
+  ]);
   try {
     const made = await createEvent(storage, {
       creatorId: input.personId,
