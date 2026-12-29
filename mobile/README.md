@@ -45,6 +45,8 @@ phone's own calendars when the app that made them goes, and the next install doe
 - `src/sync/` works out what to write (`plan.ts`) and writes it (`run.ts`), through ports, with no
   React Native. A repeating event is one entry for each of its dates (`dates.ts`), for a month back
   and a year ahead. `src/calendar/syncer.ts` gives it this phone and this instance, one at a time.
+- `src/sync/remind.ts` says when an entry rings: the reminder set once, never for a maybe. The app
+  remembers what it wrote, so one that somebody changed on an entry stays until the choice changes.
 - `src/connect.ts` and `src/use-connecting.ts` connect the calendar to an account: the instance's
   page answers with the app's own link, which the web view hands over instead of opening. The
   calendar is made then, not before (`src/calendar/turn-on.ts`), so it works or there is none.

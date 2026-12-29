@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { ZodError, z } from "zod";
 import { type SqlStatement, type StoragePort, stmt } from "../db/port.js";
-import { type CheckedSaved, checkSaved } from "../following/saved.js";
+import { type EventFields, ownEventStatements } from "../events/event.js";
+import { type CheckedSaved, checkSaved, withLink } from "../following/saved.js";
 import { uuidv7 } from "../ids.js";
 import { addDays } from "../plans/weeks.js";
 import { addedEventSchema, type SavedResult, type savedRequestSchema } from "./contract.js";
@@ -13,6 +14,9 @@ import type { Phone } from "./device.js";
 // and one gone to or removed since is never brought back. It is kept for the person, by the random
 // id the phone made: a phone connected again finds its entries, and nobody else's are ever read or
 // written. That row outlives the saved event and holds nothing about it but the day it was over.
+//
+// rc79 E3: one sent as `yours` is an event of theirs at once, and its row as if it had been saved
+// and gone to: so the same one sent again makes no second, and the phone takes it as it takes that.
 //
 // A request is read, planned and written whole: two reads and one batch of a few statements,
 // however many entries it has, as a Worker may only ask the database so often in one request.
@@ -27,6 +31,13 @@ export const MAX_ADDED = 2000;
 const TRIES = 4;
 
 type Entry = z.infer<typeof savedRequestSchema>["entries"][number];
+
+/** An entry as it was sent, checked. */
+interface Sent {
+  readonly entryId: string;
+  readonly checked: CheckedSaved | Refused;
+  readonly yours: boolean;
+}
 
 /** A saved event, by its columns. */
 const savedRow = z.object({
@@ -70,6 +81,14 @@ interface Before {
 
 const COUNT_ADDED = "(SELECT count(*) FROM app_entry c WHERE c.person_id = ?)";
 
+/** Its fields as an event of their own, with its link kept, unless the notes have it already. */
+function yoursOf({ fields, url }: CheckedSaved): EventFields {
+  const { description } = fields;
+  // The address as it is kept may have gained a slash at its end.
+  const has = url !== null && (description ?? "").includes(url.replace(/\/$/, ""));
+  return has ? fields : { ...fields, description: withLink(description, url) };
+}
+
 /** The first day the purge pass counts an event as over (purge.ts SAVED_OVER), and takes it. */
 const keepUntil = (r: SavedRow) => {
   const day = r.end_local.slice(0, 10);
@@ -79,7 +98,7 @@ const keepUntil = (r: SavedRow) => {
 async function readBefore(
   storage: StoragePort,
   phone: Phone,
-  sent: readonly { readonly entryId: string; readonly checked: CheckedSaved | Refused }[],
+  sent: readonly Sent[],
 ): Promise<Before> {
   const ids = JSON.stringify(sent.map((s) => s.entryId));
   const urls = JSON.stringify(
@@ -148,12 +167,7 @@ interface Plan {
   readonly statements: SqlStatement[];
 }
 
-function planOf(
-  phone: Phone,
-  sent: readonly { readonly entryId: string; readonly checked: CheckedSaved | Refused }[],
-  before: Before,
-  now: string,
-): Plan {
+function planOf(phone: Phone, sent: readonly Sent[], before: Before, now: string): Plan {
   const were = new Map(before.rows.map((r) => [r.id, r]));
   const rows = new Map(were);
   const pages = new Map<string, string>();
@@ -162,7 +176,9 @@ function planOf(
     if (page !== null) pages.set(page, r.id);
   }
   const links = new Map(before.links);
-  const added: string[] = [];
+  /** New entries, each with until when it is kept: "" for one that is linked to a saved event below. */
+  const added: (readonly [string, string])[] = [];
+  const events: { readonly id: string; readonly fields: EventFields }[] = [];
   const left = new Set<string>();
 
   const place = (row: SavedRow) => {
@@ -174,7 +190,7 @@ function planOf(
     if (to !== null) pages.set(to, row.id);
   };
 
-  const results = sent.map(({ entryId, checked }): SavedResult => {
+  const results = sent.map(({ entryId, checked, yours }): SavedResult => {
     const link = links.get(entryId);
     // What became of it comes first: one that is gone stays gone, whatever is sent for it now.
     if (link === null) return { entryId, result: "gone" };
@@ -182,7 +198,13 @@ function planOf(
     if (link === undefined) {
       if (before.added + added.length >= MAX_ADDED)
         return { entryId, result: "refused", why: "full" };
-      added.push(entryId);
+      if (yours) {
+        added.push([entryId, keepUntil(rowOf("", checked))]);
+        events.push({ id: uuidv7(), fields: yoursOf(checked) });
+        links.set(entryId, null);
+        return { entryId, result: "gone" };
+      }
+      added.push([entryId, ""]);
     }
     const page = pageOf(rowOf("", checked));
     // One they have from the same page at the same start is the one it becomes, as saving a page
@@ -207,14 +229,15 @@ function planOf(
   );
   return {
     results,
-    statements: writes(phone, { added, made, changed, relinked, left: [...left] }, now),
+    statements: writes(phone, { added, events, made, changed, relinked, left: [...left] }, now),
   };
 }
 
 function writes(
   phone: Phone,
   w: {
-    readonly added: readonly string[];
+    readonly added: readonly (readonly [string, string])[];
+    readonly events: readonly { readonly id: string; readonly fields: EventFields }[];
     readonly made: readonly SavedRow[];
     readonly changed: readonly SavedRow[];
     /** Each entry, the saved event it is, and until when it is kept. */
@@ -230,7 +253,9 @@ function writes(
     out.push(
       stmt(
         `INSERT INTO app_entry (person_id, entry_id, keep_until)
-         SELECT ?, CASE WHEN ${COUNT_ADDED} + ? <= ? THEN value END, '' FROM json_each(?)`,
+         SELECT ?, CASE WHEN ${COUNT_ADDED} + ? <= ? THEN json_extract(value, '$[0]') END,
+                json_extract(value, '$[1]')
+         FROM json_each(?)`,
         phone.personId,
         phone.personId,
         w.added.length,
@@ -238,6 +263,7 @@ function writes(
         JSON.stringify(w.added),
       ),
     );
+  out.push(...ownEventStatements(phone.personId, w.events, now));
   if (w.changed.length > 0) {
     const changed = JSON.stringify(w.changed);
     // Without their links first, so that events changing places never meet in the unique index.
@@ -314,7 +340,11 @@ export async function saveFromPhone(
   entries: readonly Entry[],
   now: string,
 ): Promise<SavedResult[]> {
-  const sent = entries.map((e) => ({ entryId: e.entryId, checked: checkSent(e.event, now) }));
+  const sent = entries.map((e) => ({
+    entryId: e.entryId,
+    checked: checkSent(e.event, now),
+    yours: e.as === "yours",
+  }));
   for (let attempt = 1; ; attempt += 1) {
     const plan = planOf(phone, sent, await readBefore(storage, phone, sent), now);
     if (plan.statements.length === 0) return plan.results;

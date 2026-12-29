@@ -123,6 +123,12 @@ function Screens() {
               now={now}
               connected={isConnected(kept)}
               syncedAt={kept.syncedAt}
+              reminder={kept.reminder}
+              addAs={kept.addAs}
+              onChoose={(choice) => {
+                keep(choice);
+                calendar.refresh();
+              }}
               connecting={connecting.state}
               onAddress={() => setOver("address")}
               onClose={() => setOver(null)}

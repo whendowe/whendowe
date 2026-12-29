@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { z } from "zod";
 import { type AddedEvent, addedEventSchema, type SavedResult } from "../contract";
+import type { Remind } from "./remind";
 
 // What the app remembers between syncs about one calendar on the phone, and how each thing done
 // changes it. Pure; every function gives a new memory. It is written to the phone after each
@@ -38,11 +39,13 @@ export const memorySchema = z.object({
   hidden: z.array(z.string()),
   /** Entries others added, by Android's id for them. */
   added: z.record(z.string(), added),
+  /** The reminder the app last wrote on an entry, by key, in minutes before; not there for none. */
+  rings: z.record(z.string(), z.number()).default({}),
 });
 export type Memory = z.infer<typeof memorySchema>;
 
 export function newMemory(account: string): Memory {
-  return { account, shown: {}, leaving: [], making: {}, hidden: [], added: {} };
+  return { account, shown: {}, leaving: [], making: {}, hidden: [], added: {}, rings: {} };
 }
 
 function without<T>(from: Readonly<Record<string, T>>, key: string): Record<string, T> {
@@ -51,14 +54,27 @@ function without<T>(from: Readonly<Record<string, T>>, key: string): Record<stri
 }
 
 /** An event's entry was made. */
-export function afterMade(m: Memory, key: string, entry: string): Memory {
-  return { ...m, shown: { ...m.shown, [key]: entry }, making: without(m.making, key) };
+export function afterMade(m: Memory, key: string, entry: string, remind: Remind): Memory {
+  const made = { ...m, shown: { ...m.shown, [key]: entry }, making: without(m.making, key) };
+  return afterReminded(made, key, remind);
+}
+
+/** An entry's reminder was written, or taken away, or left as it was. */
+export function afterReminded(m: Memory, key: string, remind: Remind): Memory {
+  if (remind === "leave") return m;
+  const rings = without(m.rings, key);
+  return { ...m, rings: remind === null ? rings : { ...rings, [key]: remind } };
 }
 
 /** An entry was removed: an event's, by its key, or one that was added. */
 export function afterRemoved(m: Memory, entry: string, key: string | null): Memory {
   if (key === null) return { ...m, added: without(m.added, entry) };
-  return { ...m, shown: without(m.shown, key), leaving: m.leaving.filter((k) => k !== key) };
+  return {
+    ...m,
+    shown: without(m.shown, key),
+    leaving: m.leaving.filter((k) => k !== key),
+    rings: without(m.rings, key),
+  };
 }
 
 /** The instance answered about what was sent. One it doesn't mention is as if never sent. */
@@ -107,7 +123,7 @@ export function sameMemory(a: Memory, b: Memory): boolean {
   const said = (m: Memory) =>
     JSON.stringify([
       m.account,
-      ...[m.shown, m.making, m.added].map((r) => Object.entries(r).sort(byName)),
+      ...[m.shown, m.making, m.added, m.rings].map((r) => Object.entries(r).sort(byName)),
       ...[m.leaving, m.hidden].map((keys) => [...keys].sort()),
     ]);
   return said(a) === said(b);

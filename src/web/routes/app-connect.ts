@@ -132,9 +132,9 @@ function connectForm(me: SignedIn, asked: Asked): Html {
   <p>Its WhenDoWe calendar will be able to:</p>
   <ul>
     <li>show the events of <strong>${me.email}</strong>, as your own calendar feed has them</li>
-    <li>save what you add to it to your What's on, where only you see it</li>
+    <li>save what you add to it, to your What's on or as an event of yours, as you choose in the app. Only you see it</li>
   </ul>
-  <p class="muted">Nothing else: it can't change your events, answer for you or open your account. Disconnect it on your account page whenever you like. Unused for ${PHONE_DAYS} days, it is disconnected by itself.</p>
+  <p class="muted">Nothing else: it can't change the events you have, answer for you or open your account. Disconnect it on your account page whenever you like. Unused for ${PHONE_DAYS} days, it is disconnected by itself.</p>
   <p><button class="primary" type="submit">Connect</button> <a href="/">Not now</a></p>
 </form>`;
 }
@@ -143,7 +143,7 @@ function connectForm(me: SignedIn, asked: Asked): Html {
 export function phonesSection(csrf: string, phones: readonly ConnectedPhone[]): Html | string {
   if (phones.length === 0) return "";
   return html`<h2 id="phones">Connected phones</h2>
-<p class="muted">Each shows your events in its own calendar, and saves what you add there to What's on.</p>
+<p class="muted">Each shows your events in its own calendar, and saves what you add there.</p>
 <ul>${phones.map(
     (p) =>
       html`<li><strong>${p.name}</strong> · since ${p.createdAt.slice(0, 10)}, last used ${p.usedOn} <form method="post" action="${DISCONNECT_PHONE_PATH}" style="display:inline">
@@ -151,7 +151,7 @@ export function phonesSection(csrf: string, phones: readonly ConnectedPhone[]): 
   <input type="hidden" name="phone" value="${p.id}" />
   <button type="submit">Disconnect<span class="wd-sr"> ${p.name}</span></button></form></li>`,
   )}</ul>
-<p class="muted">Disconnecting stops a phone at once. What you saved from it stays in What's on. Of each entry it added we keep only a number and a date, until a few days after the event, so that connecting again adds nothing twice.</p>`;
+<p class="muted">Disconnecting stops a phone at once. What you saved from it stays. Of each entry it added we keep only a number and a date, until a few days after the event, so that connecting again adds nothing twice.</p>`;
 }
 
 export function registerAppConnectRoutes(app: Hono<AppEnv>, deps: AppConnectDeps): void {

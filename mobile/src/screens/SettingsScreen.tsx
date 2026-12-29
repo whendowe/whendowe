@@ -6,12 +6,24 @@ import { VERSION } from "../build";
 import { type Fate, whenOf } from "../calendar/entries";
 import type { Outcome } from "../calendar/syncer";
 import type { Added, PhoneCalendar } from "../calendar/use-calendar";
-import { type CalendarNow, toMend } from "../kept";
+import { type CalendarNow, type Kept, toMend } from "../kept";
+import type { Reminder } from "../sync/remind";
 import { useColors } from "../theme";
-import { Button, Heading, Line, Row, Screen, Title } from "./ui";
+import { Button, Choice, Heading, Line, Row, Screen, Title } from "./ui";
 
 /** Exchanging the page's code for a key; `failed` until it is tried again. */
 export type ConnectingState = "no" | "now" | "failed";
+
+const REMINDERS: readonly (readonly [Reminder, string])[] = [
+  ["never", "Never"],
+  ["ten", "10 minutes before"],
+  ["hour", "1 hour before"],
+  ["day", "1 day before"],
+];
+const ADD_AS: readonly (readonly [Kept["addAs"], string])[] = [
+  ["maybe", "A maybe, saved to What's on"],
+  ["yours", "Yours, in Your events"],
+];
 
 export function SettingsScreen({
   origin,
@@ -19,7 +31,10 @@ export function SettingsScreen({
   now,
   connected,
   syncedAt,
+  reminder,
+  addAs,
   connecting,
+  onChoose,
   onAddress,
   onClose,
 }: {
@@ -29,7 +44,10 @@ export function SettingsScreen({
   /** An account is, whether or not there is a calendar. */
   readonly connected: boolean;
   readonly syncedAt: string | null;
+  readonly reminder: Reminder;
+  readonly addAs: Kept["addAs"];
   readonly connecting: ConnectingState;
+  readonly onChoose: (choice: Partial<Pick<Kept, "reminder" | "addAs">>) => void;
   readonly onAddress: () => void;
   readonly onClose: () => void;
 }) {
@@ -65,6 +83,34 @@ export function SettingsScreen({
           />
         )}
 
+        {now === "on" && (
+          <>
+            <Heading>Remind me before my events</Heading>
+            <Choice
+              label="Remind me before my events"
+              options={REMINDERS}
+              chosen={reminder}
+              onChoose={(value) => onChoose({ reminder: value })}
+            />
+            <Line tone="muted">
+              Your phone's calendar app rings, also without a connection. All-day events ring at six
+              the evening before. What you answered maybe or can't make it to doesn't ring.
+            </Line>
+
+            <Heading>What is added to the calendar</Heading>
+            <Choice
+              label="What is added to the calendar"
+              options={ADD_AS}
+              chosen={addAs}
+              onChoose={(value) => onChoose({ addAs: value })}
+            />
+            <Line tone="muted">
+              For what is added from now on. Once it is in Your events, change or delete it there:
+              the phone's calendar only shows it.
+            </Line>
+          </>
+        )}
+
         <Heading>About</Heading>
         <Line tone="muted">{`Version ${VERSION}`}</Line>
       </Screen>
@@ -86,8 +132,8 @@ function OffPart({
     <>
       <Line>
         Off. Turning it on adds a calendar named WhenDoWe to this phone and connects it to your
-        account. Your events show in it, and what other apps add to it is saved to What's on.
-        Android will ask to let the app use your calendars: it only ever reads and changes its own.
+        account. Your events show in it, and what other apps add to it is saved. Android will ask to
+        let the app use your calendars: it only ever reads and changes its own.
       </Line>
       {why === "gone" && <Line tone="bad">The WhenDoWe calendar is no longer on this phone.</Line>}
       {why === "refused" && (
@@ -179,12 +225,12 @@ function TherePart({
             <>
               <Line>
                 {n === 1
-                  ? "One event was added before this account was connected. Save it to this account's What's on?"
-                  : `${n} events were added before this account was connected. Save them to this account's What's on?`}
+                  ? "One event was added before this account was connected. Save it to this account?"
+                  : `${n} events were added before this account was connected. Save them to this account?`}
               </Line>
               <Button
                 primary
-                label="Save to What's on"
+                label="Save to this account"
                 disabled={busy}
                 onPress={() => calendar.answerWaiting("yes")}
               />
@@ -222,7 +268,7 @@ function TherePart({
 
 const FATES: Record<Fate, string> = {
   saved: "Saved to What's on",
-  waiting: "Not saved to What's on yet",
+  waiting: "Not saved yet",
   asking: "Not saved: see below",
   kept: "Only on this phone",
   untitled: "Not saved: it has no title",
@@ -251,7 +297,7 @@ function AddedList({ added, connected }: { readonly added: Added; readonly conne
           )}
           <Text style={[styles.detail, { color: c.muted }]}>
             {fate === "waiting" && !connected
-              ? "Not saved to What's on: connect the calendar first"
+              ? "Not saved: connect the calendar first"
               : FATES[fate]}
           </Text>
         </Row>

@@ -156,6 +156,8 @@ export const appEventSchema = z.object({
     )
     .nullable(),
   removed: z.array(z.union([day, wallClock])),
+  /** What you answered about coming, where you did (rc79 E3). An older instance never says. */
+  coming: z.enum(["going", "maybe", "not_going"]).optional(),
 });
 export type AppEvent = z.infer<typeof appEventSchema>;
 
@@ -209,10 +211,21 @@ export type AddedEvent = z.infer<typeof addedEventSchema>;
 /**
  * POST /api/app/saved. `event` is addedEventSchema, checked for each entry by itself, so one
  * that is no good never holds up the others; the app checks it with that before sending.
+ *
+ * `as` (rc79 E3) is what an entry becomes when it is sent for the first time: `maybe`, saved in
+ * What's on, also when it is left out; or `yours`, an event of your own at once. That is answered
+ * `gone`, as one gone to is: the event is in the list from then on, in the entry's place. What an
+ * entry became isn't changed by sending it as the other. An older instance saves a maybe.
  */
 export const savedRequestSchema = z.object({
   entries: z
-    .array(z.object({ entryId: entryIdSchema, event: z.unknown() }))
+    .array(
+      z.object({
+        entryId: entryIdSchema,
+        event: z.unknown(),
+        as: z.enum(["maybe", "yours"]).optional(),
+      }),
+    )
     .min(1)
     .max(MAX_ENTRIES),
 });
@@ -220,8 +233,8 @@ export const savedRequestSchema = z.object({
 /**
  * One result for each entry, in the order sent.
  *   saved    it stands in What's on, as sent: made now, or made before and brought up to date
- *   gone     it was saved before and has since been gone to, removed or is over: it stays so,
- *            and nothing was changed
+ *   gone     it is an event of yours, made now or before; or it was saved before and has since
+ *            been gone to, removed or is over: it stays so, and nothing was changed
  *   refused  nothing was changed. `over`: it has ended. `invalid`: it isn't an event as above.
  *            `full`: this account's phones have added as many as they may, between them
  */

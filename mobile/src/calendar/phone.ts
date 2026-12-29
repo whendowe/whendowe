@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import {
+  AlarmMethod,
   CalendarAccessLevel,
   createCalendar,
   EntityTypes,
@@ -9,6 +10,7 @@ import {
   requestCalendarPermissions,
 } from "expo-calendar";
 import type { Details, PhoneEntry } from "../sync/convert";
+import type { Remind } from "../sync/remind";
 import { entriesOf, entryOf } from "./entries";
 
 // The WhenDoWe calendar on the phone (DESIGN §10 rc74), and the only file that touches the
@@ -157,19 +159,47 @@ const fields = (d: Details) => ({
   timeZone: d.allDay ? "UTC" : (d.zone ?? "UTC"),
 });
 
-/** Android's id for the entry made. */
-export async function makeEntry(id: string, maker: Maker, details: Details): Promise<string> {
+/** The reminder as Android keeps it, which its calendar app rings by; empty for none. */
+const alarms = (minutes: number | null) =>
+  minutes === null ? [] : [{ relativeOffset: -minutes, method: AlarmMethod.ALERT }];
+
+/** The reminders of an entry, as somebody set them. */
+async function alarmsOf(id: string, entry: string | null) {
+  const event = entry === null ? null : await eventIn(id, entry);
+  return (event?.alarms ?? []).flatMap((a) =>
+    a.relativeOffset === undefined ? [] : alarms(-a.relativeOffset),
+  );
+}
+
+/** Android's id for the entry made. With no reminder to write, it keeps those `like` has. */
+export async function makeEntry(
+  id: string,
+  maker: Maker,
+  details: Details,
+  remind: Remind,
+  like: string | null,
+): Promise<string> {
   const calendar = await own(id, maker);
   if (calendar === null) throw new Error("the calendar is gone");
   const made = fields(details);
-  const event = await calendar.createEvent({ ...made, endTimeZone: made.timeZone });
+  const rings = typeof remind === "number" ? alarms(remind) : await alarmsOf(id, like);
+  const event = await calendar.createEvent({ ...made, endTimeZone: made.timeZone, alarms: rings });
   return event.id;
 }
 
-export async function changeEntry(id: string, entry: string, details: Details): Promise<void> {
+/** Its reminders are only touched when there is something to write: undefined leaves them be. */
+export async function changeEntry(
+  id: string,
+  entry: string,
+  details: Details,
+  remind: Remind,
+): Promise<void> {
   const event = await eventIn(id, entry);
   if (event === null) throw new Error("the entry is gone");
-  await event.update(fields(details));
+  await event.update({
+    ...fields(details),
+    ...(remind === "leave" ? {} : { alarms: alarms(remind) }),
+  });
 }
 
 export async function removeEntry(id: string, entry: string): Promise<void> {

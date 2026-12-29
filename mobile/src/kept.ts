@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { z } from "zod";
+import { reminderSchema } from "./sync/remind";
 
 // What the app keeps between runs. No React Native here: keep.ts reads and writes the files. The
 // key itself is not among it: that is in Android's protected storage.
@@ -22,6 +23,10 @@ export const keptSchema = z.object({
   connection: connection.nullable().default(null),
   /** When it was last synced, as an ISO instant. */
   syncedAt: z.string().nullable().default(null),
+  /** The reminder before all of your events (rc79 E3). */
+  reminder: reminderSchema.default("never"),
+  /** What is added in the phone's calendar becomes, from when it is chosen on. */
+  addAs: z.enum(["maybe", "yours"]).default("maybe"),
 });
 export type Kept = z.infer<typeof keptSchema>;
 
@@ -30,6 +35,8 @@ export const NOTHING_KEPT: Kept = {
   calendar: null,
   connection: null,
   syncedAt: null,
+  reminder: "never",
+  addAs: "maybe",
 };
 
 /** An account's key is here, and the instance knows it as far as this phone does. */
