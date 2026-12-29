@@ -336,6 +336,100 @@ export function runAppSavedContract(makePort: () => Promise<StoragePort>): void 
       expect((await savedBy(port, bob)).map((r) => r.title)).toEqual(["Bob's"]);
     });
 
+    it("one sent as yours is an event of yours at once, once, and no saved event (rc79 E3)", async () => {
+      const port = await makePort();
+      const ann = await person(port, "yours-ann");
+      const phone = await phoneFor(port, ann);
+      const yours = (entryId: string, event: object) => ({ entryId, event, as: "yours" as const });
+      const page = "https://dentist.example/me";
+      const dentist = { ...GIG, title: "Dentist", description: null, url: page };
+      const day = { allDay: true, startLocal: "2027-02-01", endLocal: "2027-02-03", tzid: null };
+      const all = [
+        yours("e1", dentist),
+        yours("e2", { ...GIG, ...day, title: "Trip", description: `See ${page}`, url: page }),
+        { entryId: "e3", event: { ...GIG, title: "Perhaps" } },
+        yours("e1", dentist),
+        yours("e4", { ...GIG, startLocal: "2027-01-03T19:00", endLocal: "2027-01-03T20:00" }),
+      ];
+      const answer = await saveFromPhone(port, phone, all, T0);
+      expect(answer.map((r) => r.result)).toEqual(["gone", "gone", "saved", "gone", "refused"]);
+      const { events, saved } = await list(port, phone);
+      expect(saved).toEqual([{ entryId: "e3" }]);
+      expect(events.map((e) => [e.title, e.description, e.startLocal, e.endLocal])).toEqual([
+        ["Dentist", page, "2027-01-16T19:00:00", "2027-01-16T22:00:00"],
+        ["Trip", `See ${page}`, "2027-02-01", "2027-02-03"],
+      ]);
+      // As one added on the website: hers to change, alone on it, with its history begun.
+      const made = await createEvent(port, {
+        creatorId: ann,
+        group: null,
+        fields: { ...GIG, title: "Dentist", description: page },
+        now: T0,
+      });
+      const row = (id: string) =>
+        port.query(
+          stmt(
+            `SELECT e.revision, e.origin, e.owner_id, e.group_id, e.title, e.description,
+                    e.location, e.all_day, e.start_local, e.end_local, e.tzid, e.rrule, e.status,
+                    e.created_at, e.updated_at, e.retain_days, e.people_shown, e.verified_at,
+                    p.person_id, p.edit_tier, p.visibility, p.response_kind, p.response_state,
+                    l.revision AS logged, l.actor, l.source, l.diff
+             FROM canonical_event e
+               JOIN event_participation p ON p.canonical_event_id = e.id
+               JOIN change_log l ON l.canonical_event_id = e.id
+             WHERE e.id = ?`,
+            id,
+          ),
+        );
+      expect(await row(events[0]?.id ?? "")).toEqual(await row(made.id));
+
+      // Sent again, however, it makes no second and changes nothing; a maybe stays one.
+      const again = [
+        yours("e1", { ...dentist, title: "Changed" }),
+        { entryId: "e2", event: GIG },
+        yours("e3", { ...GIG, title: "Perhaps" }),
+      ];
+      const second = await saveFromPhone(port, phone, again, T0);
+      expect(second.map((r) => r.result)).toEqual(["gone", "gone", "saved"]);
+      const after = await list(port, phone);
+      expect(after.events.map((e) => e.title)).toEqual(["Dentist", "Dentist", "Trip"]);
+      expect(after.saved).toEqual([{ entryId: "e3" }]);
+    });
+
+    it("two sendings of one of yours at once make one event", async () => {
+      const port = await makePort();
+      const ann = await person(port, "yours-race-ann");
+      const phone = await phoneFor(port, ann);
+      const one = [{ entryId: "e1", event: GIG, as: "yours" as const }];
+      const results = await Promise.all([1, 2, 3].map(() => saveFromPhone(port, phone, one, T0)));
+      expect(results.flat().map((r) => r.result)).toEqual(["gone", "gone", "gone"]);
+      expect((await list(port, phone)).events).toHaveLength(1);
+      // The entry is remembered while its event's day could still come, as any other.
+      await retentionPass(port, "2027-01-16T23:59:00.000Z");
+      expect((await saveFromPhone(port, phone, one, T0)).map((r) => r.result)).toEqual(["gone"]);
+      expect((await list(port, phone)).events).toHaveLength(1);
+    });
+
+    it("the list says what you answered about coming, and nobody else's answer (rc79 E3)", async () => {
+      const port = await makePort();
+      const ann = await person(port, "coming-ann");
+      const bob = await person(port, "coming-bob");
+      const { id } = await createEvent(port, {
+        creatorId: ann,
+        group: null,
+        fields: GIG,
+        now: T0,
+        people: [{ personId: bob, editTier: "view", visibility: "BUSY" }],
+      });
+      await port.batch([
+        stmt("UPDATE event_participation SET attendance = 'maybe' WHERE person_id = ?", bob),
+      ]);
+      const [bobs] = (await list(port, await phoneFor(port, bob))).events;
+      expect(bobs).toMatchObject({ id, title: "Busy", coming: "maybe" });
+      const [anns] = (await list(port, await phoneFor(port, ann))).events;
+      expect(anns).not.toHaveProperty("coming");
+    });
+
     it("a full request asks the database a few times, whatever is in it", async () => {
       const port = await makePort();
       const ann = await person(port, "calls-ann");
@@ -366,6 +460,16 @@ export function runAppSavedContract(makePort: () => Promise<StoragePort>): void 
       expect(await costs(full((i) => ({ title: `t${i}` })))).toEqual([3, 5]);
       expect(await costs(full((i) => ({ title: `t${i}` })))).toEqual([2, 2]);
       expect(await costs(full((i) => ({ title: `u${i}` })))).toEqual([3, 4]);
+      // As events of theirs: no more for fifty than for one.
+      calls = 0;
+      statements = 0;
+      const own = full((i) => ({ title: `own${i}` })).map((e) => ({
+        entryId: `own-${e.entryId}`,
+        event: e.event,
+        as: "yours" as const,
+      }));
+      await saveFromPhone(counted, phone, own, T0);
+      expect([calls, statements]).toEqual([3, 6]);
       const titles = (await savedBy(port, ann)).map((r) => r.title).sort();
       expect(titles).toEqual(
         full((i) => ({ title: `u${i}` }))

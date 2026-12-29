@@ -53,6 +53,7 @@ vi.mock("expo-calendar", () => {
     },
   });
   return {
+    AlarmMethod: { ALERT: "alert" },
     CalendarAccessLevel: { OWNER: "owner" },
     EntityTypes: { EVENT: "event" },
     getCalendarPermissions: async () => ({ granted: true, canAskAgain: true }),
@@ -169,7 +170,7 @@ describe("the phone's calendar", () => {
 
   test("an entry is made, found again by its id outside the listed years, changed and removed", async () => {
     const id = await makeCalendar(ME);
-    const entry = await makeEntry(id, ME, details);
+    const entry = await makeEntry(id, ME, details, null, null);
     const at = { startDate: new Date(details.start), endDate: new Date(details.end) };
     expect(phone.byId.get(entry)).toMatchObject({
       title: "Dinner",
@@ -178,10 +179,33 @@ describe("the phone's calendar", () => {
     });
     const seen = await look(id, ME, NOW, [entry, "404"]);
     expect(seen).toEqual({ kind: "there", entries: [{ ...details, id: entry, repeats: false }] });
-    await changeEntry(id, entry, { ...details, allDay: true, zone: null, title: "Lunch" });
+    await changeEntry(id, entry, { ...details, allDay: true, zone: null, title: "Lunch" }, "leave");
     expect(phone.byId.get(entry)).toMatchObject({ title: "Lunch", allDay: true, timeZone: "UTC" });
     await removeEntry(id, entry);
     expect(phone.byId.size).toBe(0);
+  });
+
+  test("a reminder is written on an entry, left as it is, taken away, or taken over (rc79 E3)", async () => {
+    const id = await makeCalendar(ME);
+    const rings = (entry: string) => Reflect.get(phone.byId.get(entry) ?? {}, "alarms");
+    const hour = [{ relativeOffset: -60, method: "alert" }];
+    const entry = await makeEntry(id, ME, details, 60, null);
+    expect(rings(entry)).toEqual(hour);
+    await changeEntry(id, entry, { ...details, title: "Lunch" }, "leave");
+    expect(phone.byId.get(entry)).toMatchObject({ title: "Lunch", alarms: hour });
+    await changeEntry(id, entry, details, null);
+    expect(rings(entry)).toEqual([]);
+
+    // What somebody set on what they added goes on to the event's own entry, unless one is set for all.
+    const added = { id: "50", calendarId: id, title: "Dentist", startDate: NOW, endDate: NOW };
+    phone.byId.set("50", { ...added, alarms: [{ relativeOffset: -120, method: "default" }] });
+    expect(rings(await makeEntry(id, ME, details, "leave", "50"))).toEqual([
+      { relativeOffset: -120, method: "alert" },
+    ]);
+    expect(rings(await makeEntry(id, ME, details, 60, "50"))).toEqual(hour);
+    // Never those of an event in another calendar.
+    phone.byId.set("50", { ...added, calendarId: "1", alarms: hour });
+    expect(rings(await makeEntry(id, ME, details, "leave", "50"))).toEqual([]);
   });
 
   test("an event in another calendar is not read, changed or removed by its id", async () => {
@@ -194,7 +218,7 @@ describe("the phone's calendar", () => {
       endDate: NOW,
     });
     expect(await look(id, ME, NOW, ["5"])).toEqual({ kind: "there", entries: [] });
-    await expect(changeEntry(id, "5", details)).rejects.toThrow("gone");
+    await expect(changeEntry(id, "5", details, 60)).rejects.toThrow("gone");
     await removeEntry(id, "5");
     expect(phone.touched).toEqual([]);
   });
@@ -240,6 +264,7 @@ describe("the phone's calendar", () => {
         .map((s) => s.trim())
         .filter((s) => s !== ""),
     ).toEqual([
+      "AlarmMethod",
       "CalendarAccessLevel",
       "createCalendar",
       "EntityTypes",

@@ -5,6 +5,7 @@ import { addedOf, detailsOf, linkOf, type PhoneEntry } from "../../src/sync/conv
 import { datesOf } from "../../src/sync/dates";
 import { type Added, afterAsked, type Memory, newMemory } from "../../src/sync/memory";
 import { type PlanInput, plan } from "../../src/sync/plan";
+import { minutesBefore } from "../../src/sync/remind";
 import { Ended, sync } from "../../src/sync/run";
 
 const HOME = "https://whendowe.example";
@@ -130,6 +131,7 @@ describe("the plan", () => {
     now: NOW,
     phoneZone: "UTC",
     makeId: () => uuid(2),
+    reminder: "never",
   };
   const sent = addedOf(entry, "UTC");
   if (sent === null) throw new Error("the entry can be sent");
@@ -223,6 +225,48 @@ describe("the plan", () => {
     expect(writes).toEqual([]);
   });
 
+  test("the reminder is written once, and again only when it should be another (rc79 E3)", () => {
+    const list = { events: [event], saved: [] };
+    const hour = { ...base, list, reminder: "hour" as const };
+    expect(plan(hour).writes).toMatchObject([{ kind: "make", key: "e1", remind: 60 }]);
+    const there = { ...hour, entries: [entryFor(event, "1")] };
+    const before = remembering({ shown: { e1: "1" } });
+    expect(plan({ ...there, memory: before }).writes).toMatchObject([
+      { kind: "change", key: "e1", entry: "1", remind: 60 },
+    ]);
+    const wrote = { ...before, rings: { e1: 60 } };
+    expect(plan({ ...there, memory: wrote }).writes).toEqual([]);
+    const never = plan({ ...there, memory: wrote, reminder: "never" });
+    expect(never.writes).toMatchObject([{ kind: "change", remind: null }]);
+    // An event that changed keeps the reminder it has, whoever set it.
+    const moved = { ...list, events: [{ ...event, title: "Supper" }] };
+    expect(plan({ ...there, list: moved, memory: wrote }).writes).toMatchObject([
+      { kind: "change", remind: "leave" },
+    ]);
+    // Begun, it is left alone.
+    expect(plan({ ...there, now: START, memory: before }).writes).toEqual([]);
+    const gone = plan({ ...there, entries: [], memory: wrote });
+    expect(gone.memory).toMatchObject({ hidden: ["e1"], rings: {} });
+  });
+
+  test("a maybe never rings, nor what you aren't going to; all day, the evening before", () => {
+    const of = (over: Partial<AppEvent>) => minutesBefore("ten", { ...event, ...over });
+    expect([of({}), of({ coming: "going" }), of({ allDay: true })]).toEqual([10, 10, 360]);
+    expect([of({ coming: "maybe" }), of({ coming: "not_going" })]).toEqual([null, null]);
+    expect(of({ status: "cancelled" })).toBeNull();
+    expect([minutesBefore("day", event), minutesBefore("never", event)]).toEqual([1440, null]);
+  });
+
+  test("an event's entry takes over from the one that was added, and says which", () => {
+    const became = { ...event, title: "Concert" };
+    const list = { events: [became], saved: [] };
+    const memory = remembering({ added: { "7": saved } });
+    expect(plan({ ...base, memory, list, entries: [entry] }).writes).toMatchObject([
+      { kind: "make", like: "7", remind: "leave" },
+      { kind: "remove", entry: "7" },
+    ]);
+  });
+
   test("more than fifty are sent fifty at a time", () => {
     let n = 0;
     const entries = Array.from({ length: 120 }, (_, i) => ({ ...entry, id: String(i) }));
@@ -249,6 +293,7 @@ describe("a sync", () => {
           now: () => NOW,
           phoneZone: "UTC",
           makeId: () => uuid(1),
+          reminder: "never",
           instance: {
             events: async () => {
               if (w.ended) throw new Ended();
