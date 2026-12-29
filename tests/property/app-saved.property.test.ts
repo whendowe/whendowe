@@ -20,6 +20,8 @@ import { loadMigrationSql } from "../conftest.js";
 //   - an entry is at most one saved event, and the list says exactly which entries stand;
 //   - one that was gone to or removed never stands again;
 //   - no saved event is left that no entry, no Undo and no page put there;
+//   - one sent as yours (rc79 E3) is one event, made once, and never a saved one; one that stood
+//     already stays the maybe it is;
 //   - what an entry stands as is what was last sent for it, or for another entry of that page.
 
 // Every case is a fresh database, so the budgets are smaller than the pure properties'.
@@ -53,6 +55,7 @@ test("an entry is at most one saved event, and one gone to or removed never come
       const log: string[] = [];
       const gone = new Set<string>();
       const stands = new Set<string>();
+      let own = 0; // events made at once of what was sent as yours
       const undone: { calendarId: string; uid: string }[] = [];
       let others = 0; // saved events a page or an Undo put there, at most
       const fail: (what: string) => never = (what) => {
@@ -89,6 +92,8 @@ test("an entry is at most one saved event, and one gone to or removed never come
           "send",
           "send",
           "twice",
+          "yours",
+          "yours twice",
           "remove",
           "go",
           "undo",
@@ -112,6 +117,18 @@ test("an entry is at most one saved event, and one gone to or removed never come
             );
             if (now?.title !== event.title) fail("it isn't as it was sent");
           }
+        } else if (kind === "yours" || kind === "yours twice") {
+          const send = () => saveFromPhone(port, phone, [{ entryId, event, as: "yours" }], T0);
+          const both = kind === "yours" ? [send()] : [send(), send()];
+          const want = stands.has(entryId) ? "saved" : "gone";
+          for (const r of (await Promise.all(both)).flat())
+            if (r.result !== want) fail(`answered ${r.result}, not ${want}`);
+          if (want === "gone" && !gone.has(entryId)) own += 1;
+          if (want === "gone") gone.add(entryId);
+          const made = await port.query(
+            stmt("SELECT id FROM canonical_event WHERE followed_from IS NULL"),
+          );
+          if (made.length !== own) fail(`${made.length} events of theirs, not ${own}`);
         } else if (kind === "page") {
           await saveEvent(port, { personId, event, now: T0 });
           others += 1;

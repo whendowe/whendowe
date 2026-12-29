@@ -61,6 +61,8 @@ test("what is kept survives a round trip, and a file that is no good is nothing 
     calendar: "3",
     connection: { account: "https://a.example abc", id: "c1", ended: false },
     syncedAt: "2026-12-24T12:00:00.000Z",
+    reminder: "hour",
+    addAs: "yours",
   };
   expect(parseKept(JSON.stringify(kept))).toEqual(kept);
   for (const text of [null, "", "{", "[]", '{"instance":3}'])
@@ -74,6 +76,9 @@ test("what the first builds kept, before there was anything to connect, is still
     calendar: "3",
     connection: null,
     syncedAt: null,
+    // No reminder, and a maybe, until it is chosen otherwise.
+    reminder: "never",
+    addAs: "maybe",
   });
 });
 

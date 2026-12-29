@@ -289,6 +289,18 @@ const eventsIn = (calendar) =>
   phone(
     `content query --uri content://com.android.calendar/events --projection _id:title:eventLocation:dtstart:dtend:deleted --where calendar_id=${calendar}`,
   ).trim();
+/** Every reminder Android keeps: the event's id, minutes before, and how (1 is a notification). */
+const reminders = () =>
+  phone(
+    "content query --uri content://com.android.calendar/reminders --projection event_id:minutes:method",
+  )
+    .split("\n")
+    .filter((line) => line.startsWith("Row:"))
+    .map((line) => ({
+      event_id: /event_id=(\d+)/.exec(line)?.[1],
+      minutes: /minutes=(-?\d+)/.exec(line)?.[1],
+      method: /method=(\d+)/.exec(line)?.[1],
+    }));
 /**
  * Add an event as another app does. `content` splits each value at its colons, takes a backslash
  * for an escape, and says what it refuses on stdout with exit code 0: silence is the only yes.
@@ -558,6 +570,37 @@ try {
     await tap("App settings");
     await see("Theatre from another app", { scroll: true });
     screenshot("settings-synced");
+
+    // --- a reminder set once, and what is added as yours (rc79 E3) ---
+    must(reminders().length === 0, "no reminder until one is chosen");
+    await tap("1 hour before", { scroll: true });
+    await syncNow();
+    const rings = (all, title) =>
+      [...all.matchAll(new RegExp(`_id=(\\d+), title=${title}`, "g"))].map(
+        ([, id]) =>
+          reminders()
+            .filter((r) => r.event_id === id)
+            .map((r) => `${r.minutes} by ${r.method}`)
+            .join() || "none",
+      );
+    must(rings(again, "Choir").join(" ") === "60 by 1 60 by 1", "Android has it for each date");
+    must(rings(again, "Theatre").join() === "none", "and none for a maybe");
+    await tap("Yours, in Your events", { scroll: true });
+    await sleep(3000);
+    screenshot("settings-choices");
+    const savedThen = website("saved");
+    insertEvent({ ...added, title: ["s", "Dentist from another app"], description: ["s", ""] });
+    await syncNow();
+    const yours = eventsIn(calendar._id);
+    console.log(yours);
+    must(count(yours, "title=Dentist from another app") === 1, "added as yours: one entry");
+    must(rings(yours, "Dentist").join() === "60 by 1", "the event's own, with the reminder");
+    must(website("saved") === savedThen, "and it isn't a maybe");
+    await syncNow();
+    must(eventsIn(calendar._id) === yours, "it stays that one entry");
+    await tap("Never", { scroll: true });
+    await syncNow();
+    must(reminders().length === 0, "and none again, when that is chosen");
 
     // --- a link shared from another app opens the save form, and saves nothing by itself ---
     const targets = phone(

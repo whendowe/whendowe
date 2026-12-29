@@ -22,6 +22,7 @@ import {
 import { DAY_MS, datesOf } from "../../src/sync/dates";
 import { afterAsked, type Memory, memorySchema } from "../../src/sync/memory";
 import { AHEAD_MS, BACK_MS } from "../../src/sync/plan";
+import { minutesBefore, type Remind, type Reminder } from "../../src/sync/remind";
 import { type SyncPorts, sync } from "../../src/sync/run";
 import { propertySettings } from "./budget";
 
@@ -34,8 +35,10 @@ import { propertySettings } from "./budget";
 //     lists it, and never for being over;
 //   - what another account saved is neither sent nor removed;
 //   - what was added under one account is not sent to another until the person has said so;
-//   - an entry deleted on the phone doesn't come back while its event has that date.
-// And once the failures stop, two syncs settle it: the third writes nothing.
+//   - an entry deleted on the phone doesn't come back while its event has that date;
+//   - a reminder somebody set on an entry stays until another should be written (rc79 E3).
+// And once the failures stop, two syncs settle it: the third writes nothing, and every event to come
+// has the reminder that is set, or none where it shouldn't ring.
 
 const ZONE = "Europe/Prague";
 const HOME = "https://whendowe.example";
@@ -46,6 +49,18 @@ function must(holds: boolean, what: string): asserts holds {
   if (!holds) throw new Error(what);
 }
 
+/** The event the instance makes of an entry; in winter, when Prague is an hour ahead of UTC. */
+function ownEvent(id: string, event: AddedEvent): AppEvent {
+  const { title, startLocal, endLocal, tzid } = event;
+  const utc = (local: string) =>
+    new Date(Date.parse(`${local}Z`) - HOUR).toISOString().replace(".000Z", "Z");
+  return {
+    ...{ id, title, startLocal, endLocal, tzid, status: "scheduled", allDay: false },
+    ...{ location: null, description: null, url: `${HOME}/events/${id}` },
+    ...{ startUtc: utc(startLocal), endUtc: utc(endLocal), rrule: null, removed: [] },
+  };
+}
+
 /** One account on the instance, as contract.ts describes it. */
 class Account {
   readonly events = new Map<string, AppEvent>();
@@ -53,6 +68,8 @@ class Account {
   /** The place of everything it ever had, which names the entry it came from. */
   readonly everHad = new Set<string | null>();
   full = false;
+  /** What is added becomes an event of theirs at once (rc79 E3). */
+  yours = false;
 
   save(now: number, entryId: string, event: AddedEvent): SavedResult {
     must(entryIdSchema.safeParse(entryId).success, `sent the id ${entryId}, which stops them all`);
@@ -61,8 +78,13 @@ class Account {
     if (Date.parse(`${event.endLocal}Z`) - HOUR <= now)
       return { entryId, result: "refused", why: "over" };
     if (before === undefined && this.full) return { entryId, result: "refused", why: "full" };
-    this.had.set(entryId, { event, stands: true });
     this.everHad.add(event.location);
+    if (before === undefined && this.yours) {
+      this.had.set(entryId, { event, stands: false });
+      this.events.set(`own-${entryId}`, ownEvent(`own-${entryId}`, event));
+      return { entryId, result: "gone" };
+    }
+    this.had.set(entryId, { event, stands: true });
     return { entryId, result: "saved" };
   }
   /** The instance lists no saved event that is over. */
@@ -82,6 +104,11 @@ class World {
   readonly accounts: Account[] = [];
   account = new Account();
   readonly entries = new Map<string, PhoneEntry>();
+  reminder: Reminder = "never";
+  /** The reminder on an entry, in minutes before; not there for none. */
+  readonly rings = new Map<string, number>();
+  /** Entries whose reminder a person changed since the app last wrote one. */
+  readonly byHand = new Set<string>();
   /** Which event's date each entry the app made is for. The app itself is never told. */
   readonly madeFor = new Map<string, string>();
   memoryText: string | null = null;
@@ -137,6 +164,13 @@ class World {
       this.away.add(key);
   }
 
+  remind(id: string, remind: Remind): void {
+    if (remind === "leave") return;
+    this.byHand.delete(id);
+    if (remind === null) this.rings.delete(id);
+    else this.rings.set(id, remind);
+  }
+
   private others(): PhoneEntry[] {
     return [...this.entries.values()].filter((e) => !this.madeFor.has(e.id));
   }
@@ -189,6 +223,7 @@ class World {
       account: String(this.accountId),
       now: () => this.now,
       phoneZone: ZONE,
+      reminder: this.reminder,
       makeId: () => {
         this.ids += 1;
         return `00000000-0000-4000-8000-${String(this.ids).padStart(12, "0")}`;
@@ -216,7 +251,7 @@ class World {
       },
       calendar: {
         entries: () => failing(() => [...this.entries.values()]),
-        make: (details) =>
+        make: (details, remind, like) =>
           failing(() => {
             const [key] = [...this.keys()].find(([, k]) => k.details.notes === details.notes) ?? [];
             must(key !== undefined, `made "${details.notes}", which no event has`);
@@ -227,9 +262,18 @@ class World {
             const id = this.id("entry-");
             this.entries.set(id, { ...details, id, repeats: false });
             this.madeFor.set(id, key);
+            this.remind(id, remind);
+            if (like !== null) {
+              must(this.entries.has(like) && !this.madeFor.has(like), `${like} was somebody's`);
+              const theirs = this.rings.get(like);
+              if (typeof remind !== "number" && theirs !== undefined) {
+                this.rings.set(id, theirs);
+                this.byHand.add(id);
+              }
+            }
             return id;
           }),
-        change: (id, details) =>
+        change: (id, details, remind) =>
           failing(() => {
             const entry = this.entries.get(id);
             must(
@@ -238,6 +282,7 @@ class World {
             );
             this.calendarWrites += 1;
             this.entries.set(id, { ...entry, ...details });
+            this.remind(id, remind);
           }),
         remove: (id) =>
           failing(() => {
@@ -307,6 +352,13 @@ function drawEvent(tc: hegel.TestCase, id: string): AppEvent {
     startUtc: allDay ? null : `${day}T18:00:00Z`,
     endUtc: allDay ? null : `${day}T19:00:00Z`,
     rrule,
+    ...drawOf(tc, [
+      {},
+      {},
+      { coming: "going" },
+      { coming: "maybe" },
+      { coming: "not_going" },
+    ] as const),
     removed: rrule !== null && drawInt(tc, 0, 2) === 0 ? [allDay ? day : `${day}T19:00:00`] : [],
   };
 }
@@ -333,7 +385,7 @@ function step(tc: hegel.TestCase, w: World): void {
       tc,
       [...w.account.had].filter(([, h]) => h.stands),
     );
-  switch (drawInt(tc, 0, 12)) {
+  switch (drawInt(tc, 0, 15)) {
     case 0: {
       // A new event, or one that was listed before and is again: few ids, so that both are common.
       const id = `e${drawInt(tc, 0, 3)}`;
@@ -401,6 +453,20 @@ function step(tc: hegel.TestCase, w: World): void {
       break;
     case 11:
       w.answer(drawInt(tc, 0, 1) === 0 ? "yes" : "no");
+      break;
+    case 12:
+      w.reminder = drawOf(tc, ["never", "ten", "hour", "day"] as const) ?? "never";
+      break;
+    case 13: {
+      // Set on one entry by a person, in a calendar app.
+      const e = entry();
+      if (e === undefined) break;
+      w.rings.set(e.id, 5);
+      w.byHand.add(e.id);
+      break;
+    }
+    case 14:
+      w.account.yours = !w.account.yours;
       break;
     default:
       w.connect(drawInt(tc, 0, 2));
@@ -477,6 +543,10 @@ test("the sync settles, never doubles an event, and never loses what someone add
           `${key}'s entry isn't as the instance has it`,
         );
         must(details.notes.endsWith(linkOf(HOME, event, key.split("@")[1] ?? null)), "its link");
+        const rings = w.rings.get(one.id) ?? null;
+        if (w.byHand.has(one.id)) must(rings === 5, `${key}'s reminder was somebody's own`);
+        else if (details.start > w.now)
+          must(rings === minutesBefore(w.reminder, event), `${key} rings ${rings} before`);
       } else if (details.end > w.now - BACK_MS) {
         must(w.deleted.has(key), `${key} has no entry, and nobody deleted it`);
       }
