@@ -165,7 +165,7 @@ export async function feedEntries(
           FROM canonical_event e
             JOIN event_participation ep ON ep.canonical_event_id = e.id AND ep.person_id = ?
             LEFT JOIN group_member gm ON gm.group_id = e.group_id AND gm.person_id = ep.person_id
-          WHERE ep.visibility <> 'HIDDEN'
+          WHERE ep.visibility <> 'HIDDEN' AND e.deleted_at IS NULL
             AND (e.status = 'scheduled' OR (e.status = 'cancelled' AND e.updated_at >= ?))
             AND (? IS NULL OR e.group_id = ?)
             AND (? = 0 OR ep.in_calendar = 1)
@@ -266,7 +266,7 @@ export async function decidedEntries(
             JOIN canonical_event e ON e.id = pe.canonical_event_id
             LEFT JOIN event_participation ep ON ep.canonical_event_id = e.id AND ep.person_id = ?
           WHERE p.thread_id = ? AND p.status = 'accepted' AND e.status IN ('scheduled', 'cancelled')
-            AND (? IS NULL OR ep.visibility <> 'HIDDEN')
+            AND e.deleted_at IS NULL AND (? IS NULL OR ep.visibility <> 'HIDDEN')
           ORDER BY e.start_local, e.id`,
     params: [input.personId, input.personId, input.threadId, input.personId],
   });

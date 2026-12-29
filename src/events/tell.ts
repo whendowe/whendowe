@@ -274,7 +274,7 @@ export async function toldOpenEvents(
             LEFT JOIN followed_calendar fc
               ON fc.id = substr(e.followed_from, 1, instr(e.followed_from, '/') - 1)
           WHERE (fc.id IS NOT NULL OR instr(e.followed_from, 'saved/') = 1)
-            AND e.status = 'scheduled'
+            AND e.status = 'scheduled' AND e.deleted_at IS NULL
             AND e.owner_id = r.person_id AND r.person_id <> ?
             AND (${READS_OPEN})
             AND ${NOT_HIDDEN}
@@ -332,7 +332,7 @@ export async function toldGoingTo(
   const rows = await storage.query({
     sql: `SELECT DISTINCT e.followed_from, r.person_id FROM answer_reader r
             JOIN canonical_event e ON e.id = r.canonical_event_id
-          WHERE e.followed_from IS NOT NULL AND e.status = 'scheduled'
+          WHERE e.followed_from IS NOT NULL AND e.status = 'scheduled' AND e.deleted_at IS NULL
             AND e.owner_id = r.person_id AND r.person_id <> ?
             AND (${READS_OPEN})
             AND ${NOT_HIDDEN}

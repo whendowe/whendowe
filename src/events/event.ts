@@ -14,6 +14,7 @@ import {
 import { visibilitySchema } from "../people/invite.js";
 import { type Shown, shownAs, shownRowSchema } from "../people/person.js";
 import { hashToken, issueToken } from "../people/tokens.js";
+import { markDeleted, markDeletedAlone, nobodyElseOn } from "../privacy/deleting.js";
 import { purge } from "../privacy/purge.js";
 import { expandOccurrences, formatRRule, parseRRule } from "../recurrence.js";
 import {
@@ -171,11 +172,12 @@ const eventRowSchema = z.object({
  * WORKFLOWS §5 / US-3: a proposal is between its parties. While an event is `proposed`
  * — and after it was `declined` or `withdrawn` — only its creator and the people asked
  * to decide (agree, or vote on a poll) can see it; everyone else sees scheduled
- * reality only. Part of the single access gate, so no page can forget it. A constant
- * fragment, never built from input.
+ * reality only. And one deleted (rc79 E2) nobody sees, while its Undo lasts. Part of the
+ * single access gate, so no page can forget it. A constant fragment, never built from input.
  */
-export const PARTY_RULE = `(e.status NOT IN ('proposed', 'declined', 'withdrawn')
-  OR e.owner_id = ep.person_id OR ep.response_kind IN ('accept', 'slot_vote'))`;
+export const PARTY_RULE = `(e.deleted_at IS NULL
+  AND (e.status NOT IN ('proposed', 'declined', 'withdrawn')
+    OR e.owner_id = ep.person_id OR ep.response_kind IN ('accept', 'slot_vote')))`;
 
 const EVENT_COLUMNS = `e.id, e.revision, e.status, e.owner_id, e.group_id, e.title, e.description,
   e.location, e.all_day, e.start_local, e.end_local, e.tzid, e.rrule, e.created_at, e.updated_at, e.verified_at, e.busy_line, e.people_shown, e.bringing, e.followed_from`;
@@ -619,6 +621,7 @@ export async function listAgreedEventsFor(
     sql: `SELECT ${EVENT_COLUMNS}, ${PARTICIPATION_COLUMNS}
           FROM canonical_event e JOIN event_participation ep ON ep.canonical_event_id = e.id
           WHERE ep.person_id = ? AND ep.visibility <> 'HIDDEN' AND e.status = 'scheduled'
+            AND e.deleted_at IS NULL
             AND e.id IN (SELECT pe.canonical_event_id FROM plan_event pe
                            JOIN plan p ON p.id = pe.plan_id
                          WHERE p.thread_id = ? AND p.status = 'accepted')
@@ -1103,32 +1106,55 @@ export function isOver(event: CanonicalEvent, now: string): boolean {
 
 export type DeleteEventResult =
   | { readonly kind: "deleted" }
+  /** rc79 E2: nobody else was on it: gone from every page and calendar, and Undo brings it back. */
+  | { readonly kind: "undoable" }
   | { readonly kind: "forbidden" }
   /** Still ahead and still on: cancel it first, so its people are told (rc13). */
   | { readonly kind: "upcoming" }
-  /** Mirrored into a calendar still (MVP-4): purged once the mirrors are gone. */
+  /** Mirrored into a calendar still (MVP-4): hidden now, purged once the mirrors are gone. */
   | { readonly kind: "mirrored" }
   /** rc42: a verified event is removed for good only when everyone agrees (slice 6). */
   | { readonly kind: "verified" };
 
 /** Whether this event may be deleted now, by this participant — for the page's buttons. */
-export function canDelete(access: EventAccess, now: string): DeleteEventResult["kind"] {
+export function canDelete(
+  access: EventAccess,
+  now: string,
+): "deleted" | "forbidden" | "upcoming" | "verified" {
   if (access.participation.editTier !== "edit") return "forbidden";
   if (access.event.verifiedAt !== null) return "verified";
   const live = access.event.status === "scheduled" || access.event.status === "proposed";
   return live && !isOver(access.event, now) ? "upcoming" : "deleted";
 }
 
-/** Delete an event for everyone: any editor, once it's over or no longer on (§10 rc21). */
+/** Whether this person may delete it in one step (rc79 E2): theirs to edit, and nobody else on it. */
+export async function deletesAlone(storage: StoragePort, access: EventAccess): Promise<boolean> {
+  const { event, participation } = access;
+  if (participation.editTier !== "edit" || event.verifiedAt !== null) return false;
+  return nobodyElseOn(storage, event.id, participation.personId);
+}
+
+/**
+ * Delete an event for everyone: any editor, once it's over or no longer on (§10 rc21); at any
+ * time, with Undo, when nobody else is on it (rc79 E2).
+ */
 export async function deleteEvent(
   storage: StoragePort,
   access: EventAccess,
   now: string,
 ): Promise<DeleteEventResult> {
+  const { event, participation } = access;
+  if (
+    (await deletesAlone(storage, access)) &&
+    (await markDeletedAlone(storage, event.id, participation.personId, now))
+  )
+    return { kind: "undoable" };
   const allowed = canDelete(access, now);
   if (allowed !== "deleted") return { kind: allowed };
-  const done = await purge(storage, "event", access.event.id, now);
-  return { kind: done.kind === "purged" ? "deleted" : "mirrored" };
+  const done = await purge(storage, "event", event.id, now);
+  if (done.kind === "purged") return { kind: "deleted" };
+  await markDeleted(storage, event.id, now);
+  return { kind: "mirrored" };
 }
 
 /** How long this event is kept after it ends (DESIGN §10 rc21 *Retention*). */

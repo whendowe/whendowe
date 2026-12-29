@@ -4,6 +4,7 @@ import type { StoragePort } from "./db/port.js";
 import type { PublicGet } from "./following/fetch.js";
 import { followingPass, followLog } from "./following/follow.js";
 import { type HeldRunners, runDueHeld } from "./held.js";
+import { purgeDeleted } from "./privacy/deleting.js";
 import { type CalendarGrants, eraseDue } from "./privacy/erasure.js";
 import { copyList, type ListCopies } from "./privacy/list-copy.js";
 import { retentionPass } from "./privacy/purge.js";
@@ -51,6 +52,11 @@ export async function minutePass(work: MinuteWork, at: string): Promise<readonly
   await piece("held_failed", async () => {
     const ran = await runDueHeld(storage, work.runners, at);
     if (ran > 0) say({ reason: "held_ran", count: ran });
+  });
+  // rc79 E2: events deleted long enough ago that Undo is over.
+  await piece("deleting_failed", async (failed) => {
+    const gone = await purgeDeleted(storage, at, failed);
+    if (gone > 0) say({ reason: "events_deleted", count: gone });
   });
   // Accounts whose 7 days are over, bounded per run.
   await piece("erasure_failed", async (failed) => {

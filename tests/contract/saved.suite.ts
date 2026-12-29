@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from "vitest";
 import { type StoragePort, stmt } from "../../src/db/port.js";
-import { findEventForParticipant, setCancelled } from "../../src/events/event.js";
+import { deleteEvent, findEventForParticipant, setCancelled } from "../../src/events/event.js";
 import { hideTold, tellOn } from "../../src/events/tell.js";
 import { ownBusy } from "../../src/feeds/busy.js";
 import { go, goingTo, undoGoing } from "../../src/following/going.js";
@@ -231,6 +231,23 @@ export function runSavedContract(makePort: () => Promise<StoragePort>): void {
       ]);
       expect(await undoGoing(port, undo)).toBe("none");
       expect(await count(port, ann)).toBe(1);
+    });
+
+    it("Going again after deleting yours (rc79 E2) makes a new one, while Undo lasts too", async () => {
+      const port = await makePort();
+      const ann = await person(port, "again-ann");
+      const id = (await save(port, ann)) ?? "";
+      const event = await followedEvent(port, ann, SAVED, id, T0);
+      if (event === null) throw new Error("saved");
+      const first = await go(port, { personId: ann, event, now: T0 });
+      if (first.kind !== "made") throw new Error("made");
+      const mine = await findEventForParticipant(port, first.eventId, ann);
+      if (mine === null) throw new Error("mine");
+      expect((await deleteEvent(port, mine, T0)).kind).toBe("undoable");
+      expect(await goingTo(port, ann, { calendarId: SAVED, uid: id })).toBeNull();
+      const second = await go(port, { personId: ann, event, now: T0 });
+      if (second.kind !== "made") throw new Error("made again");
+      expect(second.eventId).not.toBe(first.eventId);
     });
 
     it("a refused Going leaves the saved event where it was", async () => {

@@ -3,6 +3,7 @@
 import type { Context } from "hono";
 import type { StoragePort } from "../../db/port.js";
 import {
+  deletesAlone,
   type EventAccess,
   eventRetention,
   listVerifiedRequests,
@@ -24,6 +25,7 @@ import { appearanceSection } from "./account.js";
 import {
   BRINGING_WORDS,
   calendarAsChoices,
+  deleteButton,
   type EventRouteDeps,
   peopleShownChoices,
   verifyRefusal,
@@ -65,6 +67,7 @@ export async function eventSettingsPage(
   const open = editing && TAKES_PEOPLE.has(event.status);
   const title = titleFor(event, participation);
   const days = await eventRetention(deps.storage, access);
+  const only = await deletesAlone(deps.storage, access);
   const mine: readonly Section<SettingsSection>[] = [
     [
       "in-my-calendar",
@@ -137,7 +140,7 @@ export async function eventSettingsPage(
       sections: everyones,
     },
     last: html`
-${editing && event.verifiedAt === null ? html`<p class="muted"><a href="${EVENTS_PATH}/${event.id}/delete">Delete it for everyone</a></p>` : ""}`,
+${only ? deleteButton(event, csrf) : editing && event.verifiedAt === null ? html`<p class="muted"><a href="${EVENTS_PATH}/${event.id}/delete">Delete it for everyone</a></p>` : ""}`,
     notice,
   });
 }

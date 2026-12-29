@@ -49,6 +49,7 @@ import { type AskDraft, listAskDrafts } from "../../plans/ask.js";
 import { listPlans, type Plan, timesWord } from "../../plans/plan.js";
 import { decidesByConsensus, findThreadForMember, listThreadsFor } from "../../plans/thread.js";
 import { dayLabel } from "../../plans/weeks.js";
+import { justDeleted } from "../../privacy/deleting.js";
 import { ADD_STYLE, addTypedAssets, startForm } from "../add-typed.js";
 import { ADD_ANCHOR, addToWhenDoWe } from "../bookmarklet.js";
 import { BUSY_PATH, DIRECTORY_PATH, EVENTS_PATH, type Html, html } from "../layout.js";
@@ -167,8 +168,8 @@ export const STYLE = html`<style>
     line-height: 1; vertical-align: middle; }
   /* rc72 P1: a row's buttons together on a line of their own, in the same place on every row. */
   .one .acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
-  .one form.go { display: inline; }
-  .one form.go button { padding: 0 .75rem; font-size: .9rem; }
+  .one form.go, .undo form { display: inline; }
+  .one form.go button, .undo button { padding: 0 .75rem; font-size: .9rem; }
   .one .went { margin: .25rem 0 0; scroll-margin-top: 4rem; }
   /* What needs you: the one attention colour, as a sticker (rc50, rc64). */
   .needs strong.attn { display: inline-block; padding: 0 10px; border: 2px solid var(--fill-edge); border-radius: 999px;
@@ -307,6 +308,18 @@ function wentLine(eventId: string, title: string, ctx: RowContext): Html | strin
   }</div>`;
 }
 
+/** rc79 E2: "Deleted X · Undo", for ten minutes after it was deleted. */
+async function deletedLine(
+  deps: HomeDeps,
+  me: SignedIn,
+  id: string | null,
+): Promise<Html | string> {
+  const title = id === null ? null : await justDeleted(deps.storage, id, me.personId, deps.now());
+  if (id === null || title === null) return "";
+  return html`
+<div class="undo">Deleted ${title} · <form method="post" action="${EVENTS_PATH}/${id}/delete/undo"><input type="hidden" name="csrf" value="${me.csrfToken}" /><button type="submit">Undo</button></form></div>`;
+}
+
 /** "Thursday 4 March", and its year when that isn't this one. */
 function dateText(when: Dated, now: string): string {
   const day = when.startLocal.slice(0, 10);
@@ -418,11 +431,13 @@ function head(
   month: string | null = null,
   /** rc79: the calendar's weeks and the day picked in it, when it is the view asked for. */
   at: { readonly m: string; readonly day: string | null } | null = null,
+  /** rc79: what was just done, under the heading. */
+  said: Html | string = "",
 ): Html {
   const filter = (which: Show, href: string, name: Html) =>
     show === which ? html`<strong>${name}</strong>` : html`<a href="${href}">${name}</a>`;
   const h1 = html`<h1>${show === "on" ? html`What's on${month === null ? "" : ` in ${month}`}` : "Your events"}</h1>`;
-  return html`${views === null ? h1 : html`<div class="titled">${h1}${views}</div>`}
+  return html`${views === null ? h1 : html`<div class="titled">${h1}${views}</div>`}${said}
 ${ADD_STYLE}${startForm({ csrf: me.csrfToken, ask: ASK_PATH, mine: show === "mine", day: at?.day ?? null, m: at?.m ?? null })}
 <p class="filters">${filter("all", "/", html`All`)} · ${filter("mine", MINE, html`Mine`)} · ${filter("on", WHATS_ON_VIEW, html`What's on`)}</p>`;
 }
@@ -821,6 +836,8 @@ export interface HomeView {
   readonly google: boolean;
   /** The event a row's Going just made, to say so on its row (rc62); from the query. */
   readonly went: string | null;
+  /** The event just deleted, to say so with Undo (rc79 E2); from the query. */
+  readonly deleted?: string | null;
   /** rc72: the view asked for by a link (`view`), or null when none was, and the list shows. */
   readonly view?: HomeViews | null;
   /**
@@ -1286,7 +1303,7 @@ ${split.past.length === 0 ? "" : html`<details><summary>Past (${split.past.lengt
       ? views
       : html`<div data-whats-on="${BUSY_PATH}" data-from="${range.from}" data-to="${range.to}" data-clashes="1">${views}</div>`;
 
-  return html`${on.length === 0 && saved.length === 0 ? "" : FOLLOW_STYLE}${STYLE}${VIEWS_STYLE}${CALENDAR_STYLE}${YEAR_STYLE}<div data-views="homeView"${view.view === null || view.view === undefined ? "" : html` data-chosen`}>${head(me, show, toggle, null, shown === "calendar" ? homeDays(view, today) : null)}
+  return html`${on.length === 0 && saved.length === 0 ? "" : FOLLOW_STYLE}${STYLE}${VIEWS_STYLE}${CALENDAR_STYLE}${YEAR_STYLE}<div data-views="homeView"${view.view === null || view.view === undefined ? "" : html` data-chosen`}>${head(me, show, toggle, null, shown === "calendar" ? homeDays(view, today) : null, await deletedLine(deps, me, view.deleted ?? null))}
 ${
   needs.length === 0 && others.length === 0
     ? ""

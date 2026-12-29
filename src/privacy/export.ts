@@ -89,7 +89,7 @@ export async function exportPerson(storage: StoragePort, personId: string, now: 
             ep.response_kind, ep.response_state, ep.handle, ep.show_email, ep.in_calendar,
             ep.calendar_as, ep.own_line
      FROM event_participation ep JOIN canonical_event e ON e.id = ep.canonical_event_id
-     WHERE ep.person_id = ? ORDER BY e.start_local`,
+     WHERE ep.person_id = ? AND e.deleted_at IS NULL ORDER BY e.start_local`,
     [personId],
   );
   const notes = await all(
