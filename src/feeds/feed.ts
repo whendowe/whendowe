@@ -79,18 +79,34 @@ export async function issueFeedLink(
   return written.length === 1 ? token : null;
 }
 
-/** This person's link to a feed, to show them again; null if they have none. */
+/**
+ * A kept link, to show again: only the one its row opens by, so a value from anywhere else is never
+ * shown, and nothing once the key it was kept under is gone. The link itself works either way.
+ */
+async function keptLink(
+  cipher: TokenCipher,
+  row: { readonly token_hash: string; readonly token_enc: string },
+): Promise<string | null> {
+  try {
+    const token = await cipher.decrypt(row.token_enc);
+    return (await hashToken(token)) === row.token_hash ? token : null;
+  } catch {
+    return null;
+  }
+}
+
+/** This person's link to a feed, to show them again; null if they have none that can be. */
 export async function shownFeedLink(
   storage: StoragePort,
   cipher: TokenCipher,
   scope: FeedScope,
 ): Promise<string | null> {
   const rows = await storage.query({
-    sql: "SELECT token_enc FROM feed_token WHERE kind = 'feed' AND person_id = ? AND group_id IS ?",
+    sql: "SELECT token_hash, token_enc FROM feed_token WHERE kind = 'feed' AND person_id = ? AND group_id IS ?",
     params: [scope.personId, scope.groupId],
   });
-  const row = z.object({ token_enc: z.string() }).safeParse(rows[0]);
-  return row.success ? cipher.decrypt(row.data.token_enc) : null;
+  const row = z.object({ token_hash: z.string(), token_enc: z.string() }).safeParse(rows[0]);
+  return row.success ? keptLink(cipher, row.data) : null;
 }
 
 /** The feed a link opens, or null: unknown, replaced, or a group its person has left. */
@@ -480,15 +496,20 @@ async function sharedRows(storage: StoragePort, groupId: string) {
   return rows.map((raw) => sharedRowSchema.parse(raw));
 }
 
-/** The links themselves, by row, for the group's organizers to see again (the route checks). */
+/**
+ * The links themselves, by row, for the group's organizers to see again (the route checks). One
+ * that can't be shown is left out; its organizers can still replace or stop it.
+ */
 export async function shownSharedLinks(
   storage: StoragePort,
   cipher: TokenCipher,
   groupId: string,
 ): Promise<ReadonlyMap<string, string>> {
   const shown = new Map<string, string>();
-  for (const r of await sharedRows(storage, groupId))
-    shown.set(r.token_hash, await cipher.decrypt(r.token_enc));
+  for (const r of await sharedRows(storage, groupId)) {
+    const token = await keptLink(cipher, r);
+    if (token !== null) shown.set(r.token_hash, token);
+  }
   return shown;
 }
 

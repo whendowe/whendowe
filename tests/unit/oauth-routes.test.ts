@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+
 import { createClient } from "@libsql/client";
 import { expect, it } from "vitest";
 import { z } from "zod";
@@ -10,6 +11,7 @@ import { UUIDV7_PATTERN } from "../../src/ids.js";
 import type { MailMessage } from "../../src/mail/port.js";
 import { GOOGLE_AUTHORIZE_ENDPOINT } from "../../src/oauth/authorize.js";
 import { FLOW_COOKIE_NAME, PENDING_COOKIE_NAME } from "../../src/oauth/flow-cookie.js";
+import { grantPlace } from "../../src/oauth/grant-place.js";
 import type { FetchLike } from "../../src/oauth/http.js";
 import {
   GOOGLE_CALENDAR_LIST_URL,
@@ -487,8 +489,18 @@ it("completes the flow and stores an encrypted connection to a new WhenDoWe cale
   expect(row?.access_token_enc).not.toBe(ACCESS_TOKEN);
   expect(row?.refresh_token_enc).not.toBe(REFRESH_TOKEN);
   expect(String(row?.access_token_enc)).not.toContain(ACCESS_TOKEN);
-  expect(await h.cipher.decrypt(String(row?.access_token_enc))).toBe(ACCESS_TOKEN);
-  expect(await h.cipher.decrypt(String(row?.refresh_token_enc))).toBe(REFRESH_TOKEN);
+  expect(
+    await h.cipher.decrypt(
+      String(row?.access_token_enc),
+      grantPlace(String(row?.owner_id), "access"),
+    ),
+  ).toBe(ACCESS_TOKEN);
+  expect(
+    await h.cipher.decrypt(
+      String(row?.refresh_token_enc),
+      grantPlace(String(row?.owner_id), "refresh"),
+    ),
+  ).toBe(REFRESH_TOKEN);
 });
 
 it("clears the flow cookie after use", async () => {
@@ -541,8 +553,18 @@ it("upserts on reconnect instead of duplicating or colliding, keeping the calend
   expect(rows[0]?.sync_token).toBe("cursor-1");
   expect(rows[0]?.calendar_id).toBe(MADE_ID);
   expect(rows[0]?.made_by_us).toBe(1);
-  expect(await h.cipher.decrypt(String(rows[0]?.access_token_enc))).toBe(`${ACCESS_TOKEN}-2`);
-  expect(await h.cipher.decrypt(String(rows[0]?.refresh_token_enc))).toBe(`${REFRESH_TOKEN}-2`);
+  expect(
+    await h.cipher.decrypt(
+      String(rows[0]?.access_token_enc),
+      grantPlace(String(rows[0]?.owner_id), "access"),
+    ),
+  ).toBe(`${ACCESS_TOKEN}-2`);
+  expect(
+    await h.cipher.decrypt(
+      String(rows[0]?.refresh_token_enc),
+      grantPlace(String(rows[0]?.owner_id), "refresh"),
+    ),
+  ).toBe(`${REFRESH_TOKEN}-2`);
 });
 
 // --- choosing the calendar (rc40) ---

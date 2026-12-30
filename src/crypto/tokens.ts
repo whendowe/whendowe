@@ -18,6 +18,12 @@ import { base64ToBytes, bytesToBase64 } from "./base64.js";
 // written under any of them, and write new rows under the current one. Rotation
 // is therefore a config change plus a lazy re-encrypt — never a schema change.
 
+// A value can also be bound to its place: what it is for and whose it is, as GCM's additional
+// data. It then opens only where that same place is given, so a value copied to another row, or
+// read as another kind of value, doesn't open. A bound envelope begins with `b.`, which base64 never
+// holds. Both kinds are read; which is written is the caller's to say.
+
+const BOUND = "b.";
 const KEY_BYTES = 32; // AES-256
 const IV_BYTES = 12; // GCM standard nonce length
 const GCM_TAG_BYTES = 16;
@@ -40,11 +46,21 @@ export interface TokenKey {
 }
 
 export interface TokenCipher {
-  /** Encrypt under the current key. Output is safe to store in a text column. */
-  encrypt(plaintext: string): Promise<string>;
-  /** Decrypt a value written under any key in the ring. */
-  decrypt(envelope: string): Promise<string>;
+  /** Encrypt under the current key, bound to `place` if given. Safe to store in a text column. */
+  encrypt(plaintext: string, place?: string): Promise<string>;
+  /** Decrypt a value written under any key in the ring; one that is bound, only at its `place`. */
+  decrypt(envelope: string, place?: string): Promise<string>;
 }
+
+/** Whether a value was written bound to its place. */
+export const isBound = (envelope: string): boolean => envelope.startsWith(BOUND);
+
+/** AES-GCM with this IV, and the place it is bound to as additional data. */
+const gcm = (iv: Uint8Array<ArrayBuffer>, place: string | undefined) => ({
+  name: "AES-GCM",
+  iv,
+  ...(place === undefined ? {} : { additionalData: new TextEncoder().encode(place) }),
+});
 
 async function importKey(material: string, keyId: number): Promise<SubtleKey> {
   let raw: Uint8Array;
@@ -92,12 +108,12 @@ export async function createTokenCipher(
   }
 
   return {
-    async encrypt(plaintext: string): Promise<string> {
+    async encrypt(plaintext: string, place?: string): Promise<string> {
       // Fresh IV per encryption — reusing one under the same key is a total
       // break of GCM, not a weakening of it.
       const iv = crypto.getRandomValues(new Uint8Array(IV_BYTES));
       const sealed = await crypto.subtle.encrypt(
-        { name: "AES-GCM", iv },
+        gcm(iv, place),
         current,
         new TextEncoder().encode(plaintext),
       );
@@ -107,10 +123,13 @@ export async function createTokenCipher(
       envelope[0] = currentKeyId;
       envelope.set(iv, 1);
       envelope.set(sealedBytes, 1 + IV_BYTES);
-      return bytesToBase64(envelope);
+      return (place === undefined ? "" : BOUND) + bytesToBase64(envelope);
     },
 
-    async decrypt(envelope: string): Promise<string> {
+    async decrypt(stored: string, place?: string): Promise<string> {
+      const bound = isBound(stored);
+      if (bound && place === undefined) throw new Error("token is bound to a place not given");
+      const envelope = bound ? stored.slice(BOUND.length) : stored;
       let bytes: Uint8Array;
       try {
         bytes = base64ToBytes(envelope);
@@ -135,11 +154,11 @@ export async function createTokenCipher(
       const iv = bytes.slice(1, 1 + IV_BYTES);
       const sealed = bytes.slice(1 + IV_BYTES);
       try {
-        const opened = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, sealed);
+        const opened = await crypto.subtle.decrypt(gcm(iv, bound ? place : undefined), key, sealed);
         return new TextDecoder().decode(opened);
       } catch {
-        // GCM authentication failure: wrong key, or the stored bytes were
-        // tampered with. Deliberately opaque — no plaintext, no key, no
+        // GCM authentication failure: wrong key, another place than it was bound to, or the
+        // stored bytes were tampered with. Deliberately opaque — no plaintext, no key, no
         // ciphertext in the message (§13/§14).
         throw new Error(`token decryption failed under key id ${keyId}`);
       }
