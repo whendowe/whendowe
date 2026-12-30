@@ -25,7 +25,7 @@ export interface Suggestion {
   readonly createdAt: string;
 }
 
-export type SuggestResult = "suggested" | "forbidden" | "already" | "rate_limited";
+export type SuggestResult = "suggested" | "forbidden" | "already" | "again" | "rate_limited";
 
 const rowSchema = z.object({
   id: z.string(),
@@ -36,8 +36,9 @@ const rowSchema = z.object({
 });
 
 /**
- * Suggest someone (rc69 V6). Refused unless this guest may (`maySuggest`); "already" when the
- * address is taking part or already suggested. Each suggestion counts toward the event's adds
+ * Suggest someone (rc69 V6). Refused unless this guest may (`maySuggest`); "again" when they
+ * suggested the address before, "already" when it is taking part or another guest did — which
+ * tells who is on the event, so the page says it only to someone who sees that. Each suggestion counts toward the event's adds
  * per day, with the adds themselves, so a guest can't flood its editors. One statement, so two
  * at once can't both take the last place.
  */
@@ -55,11 +56,12 @@ export async function suggestGuest(
   const email = normalizeEmail(input.email);
   const eventId = access.event.id;
   const taking = await storage.query({
-    sql: `SELECT 1 FROM event_participation ep JOIN person p ON p.id = ep.person_id
+    sql: `SELECT NULL AS suggested_by FROM event_participation ep JOIN person p ON p.id = ep.person_id
           WHERE ep.canonical_event_id = ? AND p.email = ?
-          UNION ALL SELECT 1 FROM guest_suggestion WHERE canonical_event_id = ? AND email = ?`,
+          UNION ALL SELECT suggested_by FROM guest_suggestion WHERE canonical_event_id = ? AND email = ?`,
     params: [eventId, email, eventId, email],
   });
+  if (taking.some((r) => r.suggested_by === access.participation.personId)) return "again";
   if (taking.length > 0) return "already";
   const id = (input.newId ?? (() => uuidv7()))();
   const since = new Date(Date.parse(input.now) - DAY_MS).toISOString();

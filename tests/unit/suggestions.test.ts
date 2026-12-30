@@ -4,6 +4,7 @@ import { stmt } from "../../src/db/port.js";
 import { createEvent, findEventForParticipant } from "../../src/events/event.js";
 import { ADDS_PER_EVENT_PER_DAY } from "../../src/events/participation.js";
 import { suggestGuest } from "../../src/events/suggestion.js";
+import { createGroup } from "../../src/people/group.js";
 import { findOrCreatePerson } from "../../src/people/person.js";
 import { EVENTS_PATH } from "../../src/web/routes/events.js";
 import {
@@ -176,6 +177,44 @@ it("refused: someone on it already, a second suggestion of them, a guest decidin
     post({ csrf: (await home(ann)).csrf, bringing: "anyone" }),
   );
   expect((await suggest(b("bea"), eventId, "uma@example.org")).status).toBe(403);
+});
+
+it("where a guest doesn't see who is on it, suggesting someone who is says what it says of anyone", async () => {
+  const { b, ann, ids, eventId } = await setUp();
+  const dan = await findOrCreatePerson(ann.storage, "dan@example.org", { now: NOW });
+  // Cid knows Bea, who is on it, and Dan, who isn't.
+  const group = await createGroup(ann.storage, { name: "Band", creatorId: ids.cid, now: NOW });
+  await ann.storage.batch([
+    ...[ids.bea, dan.id].map((p) =>
+      stmt(
+        "INSERT INTO group_member (group_id, person_id, role, joined_at) VALUES (?, ?, 'member', ?)",
+        group.id,
+        p,
+        NOW,
+      ),
+    ),
+    stmt("UPDATE canonical_event SET people_shown = 'editors' WHERE id = ?", eventId),
+  ]);
+  await say(b("cid"), eventId, "going");
+  const page = await pageOf(b("cid"), eventId);
+  for (const id of [ids.bea, dan.id]) expect(page).toContain(`value="${id}"`);
+  const answer = async (fields: Record<string, string>) => {
+    const res = await b("cid").request(
+      `${EVENTS_PATH}/${eventId}/suggestions`,
+      post({ csrf: (await home(b("cid"))).csrf, ...fields }),
+    );
+    return [res.status, /<p class="(?:error|notice)">([^<]*)/.exec(await res.text())?.[1]];
+  };
+  const said = (label: string) => [
+    200,
+    `Suggested ${label}. The organizers decide; nobody hears of it unless they invite them.`,
+  ];
+  expect(await answer({ email: "bea@example.org" })).toEqual(said("bea@example.org"));
+  expect(await answer({ email: "uma@example.org" })).toEqual(said("uma@example.org"));
+  expect(await answer({ person: ids.bea })).toEqual(said("bea"));
+  // The organizers are asked about Uma alone.
+  const waiting = await pageOf(ann, eventId);
+  expect(waiting.match(/ suggests <strong>/g)).toHaveLength(1);
 });
 
 it("suggestions count toward the event's adds per day, with the adds", async () => {

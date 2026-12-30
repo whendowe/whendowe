@@ -58,6 +58,7 @@ import {
   removeParticipant,
   resolveInvitees,
   SOMEONE,
+  seesEveryone,
   setCalendarAs,
   setInCalendar,
   setShowsLine,
@@ -1445,6 +1446,14 @@ interface AddForm {
 
 const NOT_ADDING: AddForm = { adding: ADDING_NOBODY, said: null, brought: "" };
 
+/** Whom this viewer sees on the event (rc69, rc70), whatever they are doing on it. */
+async function seenOn(storage: StoragePort, access: EventAccess): Promise<ReadonlySet<string>> {
+  const { event, participation } = access;
+  const everyone = await listParticipants(storage, event.id, participation.personId);
+  const named = namesFor(access, everyone, await toldBy(storage, event.id, participation.personId));
+  return new Set(everyone.map((p) => p.personId).filter(named));
+}
+
 /**
  * One Add (rc73): an editor's Add, or a guest's Bring someone or Suggest someone (rc69), never
  * two of them. Null for whoever adds nobody. What its POST did is said here, where it returns.
@@ -1452,14 +1461,15 @@ const NOT_ADDING: AddForm = { adding: ADDING_NOBODY, said: null, brought: "" };
 async function addSection(
   deps: EventRouteDeps,
   access: EventAccess,
-  everyoneOn: readonly ParticipantView[],
+  /** Whom this viewer sees on it: nobody else is left out of the picker, which would name them. */
+  people: readonly ParticipantView[],
   form: AddForm,
   csrf: string,
 ): Promise<Html | null> {
   const { event, participation } = access;
   const way =
     participation.editTier === "edit"
-      ? TAKES_PEOPLE.has(event.status) && everyoneOn.length > 0
+      ? TAKES_PEOPLE.has(event.status) && people.length > 0
         ? "add"
         : null
       : maySuggest(event, participation)
@@ -1510,7 +1520,7 @@ async function addSection(
   ${oneAdd({
     adding,
     known: await listKnownPeople(deps.storage, participation.personId),
-    exclude: new Set(everyoneOn.map((p) => p.personId)),
+    exclude: new Set(people.map((p) => p.personId)),
     terms: way === "add",
     ...words,
     marked: unreadable(adding).length > 0,
@@ -1865,7 +1875,7 @@ async function eventPage(
   const only = await deletesAlone(deps.storage, access);
   const { asked, organizer } = await requestsSection(deps, access, csrf, named, only);
   const answers = await responsesSection(deps, access, csrf, stopped, named);
-  const add = await addSection(deps, access, everyoneOn, adding, csrf);
+  const add = await addSection(deps, access, people, adding, csrf);
   const change =
     participation.editTier === "edit" &&
     (event.status === "scheduled" || event.status === "cancelled")
@@ -2651,8 +2661,7 @@ ${pollForm(`/groups/${membership.group.id}/polls`, csrf, values, error, html`${a
       return c.html(notFound(c), 404);
     const known = await listKnownPeople(deps.storage, me.personId);
     const adding = readAdding(form, await c.req.parseBody({ all: true }));
-    const taking = await listParticipants(deps.storage, access.event.id, me.personId);
-    const chips = addingChips(adding, known, new Set(taking.map((p) => p.personId)));
+    const chips = addingChips(adding, known, await seenOn(deps.storage, access));
     const refusal = addingRefusal(adding, chips, known, PEOPLE_ROWS, "suggested");
     if (refusal !== null)
       return addAgain(c, me, access, { adding, said: { text: refusal, refused: true } }, 400);
@@ -2688,7 +2697,9 @@ ${pollForm(`/groups/${membership.group.id}/polls`, csrf, values, error, html`${a
         status = 429;
         break;
       }
-      if (result === "already") {
+      // Said only to someone who sees everyone on it: to anyone else it would tell who is.
+      const sees = seesEveryone(access.event, access.participation);
+      if (result === "again" || (result === "already" && sees)) {
         notices.push(`${label} is already on it, or suggested.`);
         status = 409;
         continue;
@@ -3148,8 +3159,7 @@ ${pollForm(`/groups/${membership.group.id}/polls`, csrf, values, error, html`${a
       return c.html(notFound(c), 404);
     const known = await listKnownPeople(deps.storage, me.personId);
     const adding = readAdding(form, await c.req.parseBody({ all: true }));
-    const taking = await listParticipants(deps.storage, access.event.id, me.personId);
-    const chips = addingChips(adding, known, new Set(taking.map((p) => p.personId)));
+    const chips = addingChips(adding, known, await seenOn(deps.storage, access));
     const refusal = leversValid(form, false)
       ? addingRefusal(adding, chips, known, PEOPLE_ROWS, "added")
       : "Please try again.";
