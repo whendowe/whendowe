@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
+import rrule from "rrule";
 import { Temporal } from "temporal-polyfill";
 import { test } from "vitest";
 import {
@@ -200,4 +201,28 @@ test("upcomingOccurrences: from any date on, the dates the whole series has ther
     const expected = all.slice(at, at + 5);
     if (next.join() !== expected.join())
       throw new Error(`${series.rrule} from ${startLocal}, at ${from}: ${next} is not ${expected}`);
+  }, propertySettings));
+
+// The steps from date to date are our own; rrule.js, the library calendars use most, says the same.
+// Plain days beside numbered ones are left out: there rrule.js loses dates (unit tests have those).
+test("expandOccurrences: the dates rrule.js has", () =>
+  hegel.test((tc) => {
+    const rule = drawSubsetRule(tc);
+    // Any day of the month, unlike drawStartLocal: the 31st is skipped where there is none.
+    const pad = (n: number): string => String(n).padStart(2, "0");
+    const startLocal = `2028-${pad(drawInt(tc, 1, 12))}-${pad(drawInt(tc, 1, 29))}T18:30:00`;
+    const last = Temporal.PlainDate.from(startLocal.slice(0, 10)).daysInMonth;
+    const start =
+      drawInt(tc, 0, 2) === 0 ? `${startLocal.slice(0, 8)}${last}T18:30:00` : startLocal;
+    const text = formatRRule(rule);
+    const ours = expandOccurrences(
+      { startLocal: start, endLocal: start, tzid: null, rrule: text, exdates: [] },
+      60,
+    ).map((o) => o.startLocal);
+    const options = rrule.RRule.parseString(text);
+    const theirs = new rrule.RRule({ ...options, dtstart: new Date(`${start}Z`) })
+      .all((_, i) => i < 60)
+      .map((d) => d.toISOString().slice(0, 19));
+    if (ours.join() !== theirs.join())
+      throw new Error(`${text} from ${start}: ${ours.slice(0, 6)} is not ${theirs.slice(0, 6)}`);
   }, propertySettings));
