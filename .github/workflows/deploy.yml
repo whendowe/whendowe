@@ -12,11 +12,15 @@ on:
 
 permissions:
   contents: read
-  packages: write
 
 jobs:
   publish-image:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
@@ -33,6 +37,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        id: push
         with:
           context: .
           file: deploy/node/Dockerfile
@@ -51,6 +56,11 @@ jobs:
     #   migrations/*.sql         the migrations this commit's code expects
     #   wrangler.template.jsonc  bindings, Durable Object classes + tags, crons
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
     env:
       WRANGLER_SEND_METRICS: "false"
     steps:
@@ -72,8 +82,9 @@ jobs:
             type=semver,pattern={{version}}
             type=sha
       # The oras CLI image rather than a third-party setup action, as with
-      # gitleaks in ci.yml. The token goes in on stdin and is never stored.
+      # gitleaks in ci.yml, by digest (v1.3.4). The token goes in on stdin and is never stored.
       - name: Push the bundle to ghcr
+        id: push
         env:
           TAGS: ${{ steps.meta.outputs.tags }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -83,7 +94,7 @@ jobs:
           tags=$(printf '%s\n' "$TAGS" | sed 's/.*://' | paste -sd, -)
           digest=$(printf '%s' "$GH_TOKEN" | docker run --rm -i \
             -v "$PWD/dist/worker:/workspace" -w /workspace \
-            ghcr.io/oras-project/oras:v1.3.4 push \
+            ghcr.io/oras-project/oras@sha256:f7bc056d54d97baa399414ed5048ecc67c3371b750d4bbce1d871827a5758179 push \
             --username "$GITHUB_ACTOR" --password-stdin \
             --format json \
             --artifact-type application/vnd.whendowe.worker.v1 \
@@ -92,4 +103,31 @@ jobs:
             "${image}:${tags}" \
             bundle migrations wrangler.template.jsonc | jq -r .digest)
           case "$digest" in sha256:*) ;; *) echo "::error::push returned no digest"; exit 1 ;; esac
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
           echo "Pin: \`${image}@${digest}\` (tags: ${tags})" >> "$GITHUB_STEP_SUMMARY"
+
+  attest:
+    # Signs, for each artifact by digest, which workflow, branch or tag, and commit it was
+    # built from. A tag or an annotation only says what whoever pushed it wrote; with this,
+    # the deployments repo can ask for what this workflow built from main:
+    #   gh attestation verify oci://ghcr.io/whendowe/whendowe-worker@sha256:… \
+    #     --repo whendowe/whendowe --signer-workflow whendowe/whendowe/.github/workflows/deploy.yml \
+    #     --source-ref refs/heads/main
+    # A job of its own: what installs packages and builds never holds the right to sign.
+    needs: [publish-image, publish-worker]
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      attestations: write
+    strategy:
+      matrix:
+        include:
+          - name: whendowe
+            digest: ${{ needs.publish-image.outputs.digest }}
+          - name: whendowe-worker
+            digest: ${{ needs.publish-worker.outputs.digest }}
+    steps:
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ghcr.io/whendowe/${{ matrix.name }}
+          subject-digest: ${{ matrix.digest }}
