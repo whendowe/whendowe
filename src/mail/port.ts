@@ -38,7 +38,14 @@ export const oneLine = (text: string): string =>
   text.replace(/[\s\p{Cc}]+/gu, (run) => (/[\p{Cc}\p{Zl}\p{Zp}]/u.test(run) ? " " : run));
 
 export type MailCause =
-  | { readonly kind: "self" }
+  | {
+      readonly kind: "self";
+      /**
+       * Whose share it counts against (DESIGN §13 rc37), when a signed-in person's own request
+       * sends it: the deletion email. Left out, only the instance's cap bounds it.
+       */
+      readonly senderId?: string;
+    }
   | {
       readonly kind: "from";
       readonly senderId: string;

@@ -31,8 +31,8 @@ export interface MailCap {
    */
   readonly anonymousDaily?: number;
   /**
-   * How much of the cap one sender's mail to other addresses may use (DESIGN §13
-   * rc37): by default a quarter of a day and a fifth of a month, so no one account
+   * How much of the cap the mail one sender causes may use (DESIGN §13 rc37), their
+   * own deletion email included: by default a quarter of a day and a fifth of a month, so no one account
    * spends everyone's mail however many groups, events and threads it makes.
    */
   readonly senderDaily?: number;
@@ -103,7 +103,7 @@ export interface CappedMailOptions {
 export interface SlotKind {
   /** A sign-in link: also counted against the anonymous share (rc21). */
   readonly anonymous?: boolean;
-  /** Mail someone caused to another address: also counted against their share (rc37). */
+  /** Mail this person caused: also counted against their share (rc37). */
   readonly senderId?: string;
 }
 
@@ -246,7 +246,7 @@ export function cappedMailPort(
       const now = options.now();
       const kind: SlotKind = {
         anonymous: message.anonymous === true,
-        ...(message.cause.kind === "from" ? { senderId: message.cause.senderId } : {}),
+        ...(message.cause.senderId === undefined ? {} : { senderId: message.cause.senderId }),
       };
       if (!(await reserveMailSlot(storage, cap, now, kind))) {
         throw await refusal(storage, cap, now, kind);

@@ -433,7 +433,7 @@ export async function exportPerson(storage: StoragePort, personId: string, now: 
         kept_until: r.expiresAt,
       })),
     ),
-    // How many emails you caused to other addresses this month (rc37): all the mail cap
+    // How many emails you caused this month (rc37): all the mail cap
     // keeps about you, and only until the month is over.
     emails_you_caused_this_month: await sentThisMonth(storage, personId, now),
     // Questions you started and haven't asked (rc46): only you ever saw them.
