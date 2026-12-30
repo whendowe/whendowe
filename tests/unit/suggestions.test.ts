@@ -5,7 +5,7 @@ import { createEvent, findEventForParticipant } from "../../src/events/event.js"
 import { ADDS_PER_EVENT_PER_DAY } from "../../src/events/participation.js";
 import { suggestGuest } from "../../src/events/suggestion.js";
 import { createGroup } from "../../src/people/group.js";
-import { findOrCreatePerson } from "../../src/people/person.js";
+import { findOrCreatePerson, setAccountHandle } from "../../src/people/person.js";
 import { EVENTS_PATH } from "../../src/web/routes/events.js";
 import {
   addAccount,
@@ -136,6 +136,47 @@ it("Invite adds them as an organizer would, at the suggester's visibility, and e
   });
   expect(ann.sent.at(-1)?.to).toBe("tom@example.org");
   expect(await pageOf(ann, eventId)).not.toContain('id="suggestions"');
+});
+
+it("someone suggested by name is a name to the organizers, never an address, invited or not", async () => {
+  const { b, ann, ids, eventId } = await setUp();
+  const [vera, noName] = await Promise.all(
+    ["vera@example.org", "uma@example.org"].map((e) =>
+      findOrCreatePerson(ann.storage, e, { now: NOW }),
+    ),
+  );
+  if (vera === undefined || noName === undefined) throw new Error("people");
+  await setAccountHandle(ann.storage, vera.id, "Vera N");
+  const group = await createGroup(ann.storage, { name: "Band", creatorId: ids.bea, now: NOW });
+  await ann.storage.batch(
+    [vera, noName].map((p) =>
+      stmt(
+        "INSERT INTO group_member (group_id, person_id, role, joined_at) VALUES (?, ?, 'member', ?)",
+        group.id,
+        p.id,
+        NOW,
+      ),
+    ),
+  );
+  await say(b("bea"), eventId, "going");
+  for (const { id, email } of [vera, noName]) {
+    const res = await b("bea").request(
+      `${EVENTS_PATH}/${eventId}/suggestions`,
+      post({ csrf: (await home(b("bea"))).csrf, person: id }),
+    );
+    expect(res.status).toBe(200);
+    const waiting = await pageOf(ann, eventId);
+    expect(waiting).toContain("bea suggests <strong>");
+    expect(waiting).not.toContain(email);
+    expect((await decide(ann, eventId, "invite")).status).toBe(303);
+    expect(ann.sent.at(-1)?.to).toBe(email); // it goes to them all the same
+    expect(await taking(ann, eventId, email)).toBeDefined();
+    expect(await pageOf(ann, eventId)).not.toContain(email);
+  }
+  expect(await pageOf(ann, eventId)).toContain("Vera N");
+  // An address a guest typed is still shown, with the name they gave.
+  await suggest(b("bea"), eventId, "tom@example.org", "Tom");
+  expect(await pageOf(ann, eventId)).toContain("tom@example.org");
 });
 
 it("No thanks leaves no trace for them: no person, no mail, and the suggestion gone", async () => {

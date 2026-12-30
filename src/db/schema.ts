@@ -1341,6 +1341,8 @@ export const guestSuggestion = sqliteTable(
     email: text("email").notNull(),
     // The name the guest gave, as the people picker asks.
     name: text("name"),
+    // 1 = chosen by name from people the guest knows, not typed: the editors see no address.
+    picked: integer("picked").notNull().default(0),
     suggestedBy: text("suggested_by")
       .notNull()
       .references(() => person.id, { onDelete: "cascade" }),
