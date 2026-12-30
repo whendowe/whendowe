@@ -3,6 +3,7 @@ import type { Context, Hono } from "hono";
 import { ZodError, z } from "zod";
 import { listPhones } from "../../app-api/device.js";
 import type { StoragePort } from "../../db/port.js";
+import { mailText } from "../../mail/port.js";
 import { signOutActive } from "../../people/accounts.js";
 import {
   appearanceIn,
@@ -431,7 +432,7 @@ ${loses.length === 0 ? "" : html`<p class="error">${loses.join(". ")}. To keep t
           to: me.email,
           subject: `Your WhenDoWe account will be deleted on ${day}`,
           cause: { kind: "self" },
-          text: [
+          text: mailText([
             `You asked to delete your WhenDoWe account, ${me.email}. It will be deleted on ${day}.`,
             "",
             "To keep it, or to delete it now instead:",
@@ -439,7 +440,7 @@ ${loses.length === 0 ? "" : html`<p class="error">${loses.join(". ")}. To keep t
             link.toString(),
             "",
             "You've been signed out everywhere. If you didn't ask for this, open the link and keep your account: someone else may have used it.",
-          ].join("\n"),
+          ]),
         });
       } catch {
         // The request stands either way (§10 rc22); the page says the email didn't go.

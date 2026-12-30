@@ -16,7 +16,7 @@ import {
 import { busyLineSchema, type EventAccess, listGroupEvents } from "../../events/event.js";
 import { canSee } from "../../events/participation.js";
 import { MailCapReachedError } from "../../mail/capped.js";
-import type { MailPort } from "../../mail/port.js";
+import { type MailPort, mailText } from "../../mail/port.js";
 import type { CapabilityConfig } from "../../people/capability.js";
 import {
   calendarAsSchema,
@@ -821,7 +821,7 @@ ${inviteForm(
             groupId: membership.group.id,
             why: `${from} invited this address to the group "${membership.group.name}"`,
           },
-          text: [
+          text: mailText([
             `${from} invited you to the group "${membership.group.name}" on WhenDoWe.`,
             "",
             "Join (this also signs you in — no password, nothing to install):",
@@ -829,7 +829,7 @@ ${inviteForm(
             "",
             `The link works once and expires in ${DAYS} days.`,
             "If you don't know this person, ignore this email — nothing happens unless the link is used.",
-          ].join("\n"),
+          ]),
         });
       } catch (error) {
         if (error instanceof MailCapReachedError)

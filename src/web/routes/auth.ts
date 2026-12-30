@@ -6,7 +6,7 @@ import { dropWaitingSignIns } from "../../app-api/sign-in.js";
 import type { TokenCipher } from "../../crypto/tokens.js";
 import type { StoragePort } from "../../db/port.js";
 import { MailCapReachedError } from "../../mail/capped.js";
-import type { MailPort } from "../../mail/port.js";
+import { type MailPort, mailText } from "../../mail/port.js";
 import { signOutActive, switchTo } from "../../people/accounts.js";
 import type { CapabilityConfig } from "../../people/capability.js";
 import {
@@ -235,14 +235,14 @@ export async function sendSignInLink(
       anonymous: true,
       // Asked for on our own form: no opt-out stops it (rc24).
       cause: { kind: "self" },
-      text: [
+      text: mailText([
         "Sign in to WhenDoWe:",
         "",
         link.toString(),
         "",
         `The link works once and expires in ${LOGIN_TOKEN_TTL_MS / 60_000} minutes.`,
         "If you didn't ask for it, ignore this email — nothing happens unless the link is used.",
-      ].join("\n"),
+      ]),
     });
   } catch (error) {
     return error instanceof MailCapReachedError ? "capped" : "failed";
