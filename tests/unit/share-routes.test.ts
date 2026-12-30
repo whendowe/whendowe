@@ -595,7 +595,10 @@ describe("keeping a guest's answer (rc30)", () => {
 
     // Opened on the laptop: the guest is moved as the link signs in.
     const laptop = org.another();
-    const used = await laptop.request(link.pathname, post({ t: link.searchParams.get("t") ?? "" }));
+    const used = await laptop.request(
+      link.pathname,
+      post({ t: link.searchParams.get("t") ?? "", move: "1" }),
+    );
     expect(used.status).toBe(303);
     expect(used.headers.get("location")).toBe(`${PLANS_PATH}/${f.threadId}`);
     const account = await findOrCreatePerson(org.storage, "kestrel@example.org", { now: NOW });
