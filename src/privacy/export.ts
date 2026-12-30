@@ -3,6 +3,7 @@
 import { z } from "zod";
 import { listPhones } from "../app-api/device.js";
 import type { StoragePort } from "../db/port.js";
+import { PARTY_RULE } from "../events/event.js";
 import { canSee } from "../events/participation.js";
 import { listFeeds, listKeptLinks, TIER_WORDS } from "../feeds/feed.js";
 import { readTopics } from "../following/directory.js";
@@ -60,6 +61,7 @@ export async function exportPerson(storage: StoragePort, personId: string, now: 
     [personId],
   );
 
+  // The events "Your events" lists: never one hidden from them, nor a proposal between others.
   const events = await all(
     storage,
     {
@@ -89,7 +91,7 @@ export async function exportPerson(storage: StoragePort, personId: string, now: 
             ep.response_kind, ep.response_state, ep.handle, ep.show_email, ep.in_calendar,
             ep.calendar_as, ep.own_line
      FROM event_participation ep JOIN canonical_event e ON e.id = ep.canonical_event_id
-     WHERE ep.person_id = ? AND e.deleted_at IS NULL ORDER BY e.start_local`,
+     WHERE ep.person_id = ? AND ep.visibility <> 'HIDDEN' AND ${PARTY_RULE} ORDER BY e.start_local`,
     [personId],
   );
   const notes = await all(

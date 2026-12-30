@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { z } from "zod";
 import { type StoragePort, stmt } from "../db/port.js";
+import { PARTY_RULE } from "../events/event.js";
 import { shownEmailSql } from "../events/participation.js";
 import { type Shown, shownAs, shownRowSchema } from "./person.js";
 
@@ -8,8 +9,9 @@ import { type Shown, shownAs, shownRowSchema } from "./person.js";
 // a group, an event or a thread with now. They are suggested where you name people, each shown
 // as they are shown in the place you most recently shared — a handle, and an address only where
 // they show it there (rc21), or where you typed it yourself (rc62). An event counts only where
-// you see who takes part (FULL, and rc69's guest list): what you may not see on its page, the
-// picker doesn't show either. Guests and former members have no address to send to, so they are never suggested.
+// you see who takes part (FULL, and rc69's guest list), and never one its page refuses you (a
+// proposal between others, PARTY_RULE): what you may not see on its page, the picker doesn't
+// show either. Guests and former members have no address to send to, so they are never suggested.
 //
 // Choosing a suggestion puts a person id in a form, never an address. When the form is sent,
 // knownAddresses checks again that you still share somewhere with them, so no other id works.
@@ -49,21 +51,23 @@ const IN_GROUPS = `SELECT 'group' AS kind, g.id AS place_id, g.name AS place_nam
   JOIN person p ON p.id = o.person_id
   WHERE mine.person_id = ? AND ${SENDABLE}`;
 
-// rc69 (§10 *Who sees who's coming*): on an event whose guest list `mine` may not see, only its
-// editors are named to them — so only its editors count here (seesEveryone, in SQL).
-const NAMED_ON_EVENT = `(o.edit_tier = 'edit' OR mine.edit_tier = 'edit' OR e.people_shown = 'everyone'
-    OR (e.people_shown = 'answered' AND mine.attendance IN ('going', 'maybe')))`;
+// rc69 (§10 *Who sees who's coming*): on an event whose guest list this person may
+// not see, only its editors are named to them, so only its editors count here (seesEveryone).
+const NAMED_ON_EVENT = `(o.edit_tier = 'edit' OR ep.edit_tier = 'edit' OR e.people_shown = 'everyone'
+    OR (e.people_shown = 'answered' AND ep.attendance IN ('going', 'maybe')))`;
 
-const IN_EVENTS = `SELECT 'event' AS kind, e.id AS place_id, e.title AS place_name, o.person_id,
+// A function, so that it reads the rule when called, whichever module loads first.
+const inEvents =
+  () => `SELECT 'event' AS kind, e.id AS place_id, e.title AS place_name, o.person_id,
     p.email, p.display_name, o.handle, ${shownEmailSql("o")} AS show_email, o.added_by,
-    MAX(o.created_at, mine.created_at) AS at
-  FROM event_participation mine
-  JOIN canonical_event e ON e.id = mine.canonical_event_id
-  JOIN event_participation o ON o.canonical_event_id = mine.canonical_event_id
-    AND o.person_id <> mine.person_id
+    MAX(o.created_at, ep.created_at) AS at
+  FROM event_participation ep
+  JOIN canonical_event e ON e.id = ep.canonical_event_id
+  JOIN event_participation o ON o.canonical_event_id = ep.canonical_event_id
+    AND o.person_id <> ep.person_id
   JOIN person p ON p.id = o.person_id
-  WHERE mine.person_id = ? AND mine.visibility = 'FULL' AND o.visibility <> 'HIDDEN' AND ${SENDABLE}
-    AND ${NAMED_ON_EVENT}`;
+  WHERE ep.person_id = ? AND ep.visibility = 'FULL' AND o.visibility <> 'HIDDEN' AND ${SENDABLE}
+    AND ${PARTY_RULE} AND ${NAMED_ON_EVENT}`;
 
 const IN_THREADS = `SELECT 'thread' AS kind, t.id AS place_id, t.name AS place_name, o.person_id,
     p.email, p.display_name, o.handle,
@@ -79,7 +83,7 @@ type Row = z.infer<typeof rowSchema>;
 
 async function sharedRows(storage: StoragePort, me: string): Promise<Row[]> {
   const sets = await Promise.all(
-    [IN_GROUPS, IN_EVENTS, IN_THREADS].map((sql) => storage.query(stmt(sql, me))),
+    [IN_GROUPS, inEvents(), IN_THREADS].map((sql) => storage.query(stmt(sql, me))),
   );
   return sets.flat().map((r) => rowSchema.parse(r));
 }
