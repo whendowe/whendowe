@@ -35,6 +35,19 @@ test("the organizer's page: its events, its people, inviting, then Settings", as
   await expect(page).toHaveScreenshot("group-page.png", { fullPage: true });
 });
 
+test("removing a member: what happens, and what they are on, with nothing ticked", async ({
+  page,
+}) => {
+  await open(page, "group-remove");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+    "Remove sam from “Monday climbers”?",
+  );
+  await expect(page.getByRole("checkbox")).toHaveCount(4);
+  await expect(page.getByRole("checkbox", { checked: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Remove sam" })).toBeVisible();
+  await expect(page).toHaveScreenshot("group-remove.png", { fullPage: true });
+});
+
 test("a member's page: the same, with nobody to invite", async ({ page }) => {
   await open(page, "group-page-member");
   expect(await headings(page, 2)).toEqual([
