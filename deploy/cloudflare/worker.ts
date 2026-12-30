@@ -57,6 +57,7 @@ export interface Env {
   // rc43: capabilities, and the operators who grant them (§10 Capabilities).
   CAPABILITIES_DEFAULT?: string;
   OPERATOR_EMAILS?: string;
+  PICTURES_PER_ACCOUNT?: string;
   INSTANCE_CONTACT?: string;
   APP_TEST_BUILDS?: string;
   APP_VERSION?: string;
@@ -72,6 +73,23 @@ export interface Env {
   MAIL_NEW_SENDER_DAYS?: string;
   EMAIL?: EmailBindingLike;
 }
+
+/** The settings only the Node deployment reads: its port, files, folders and mail over REST. */
+type NodeOnly =
+  | "PORT"
+  | "DATABASE_URL"
+  | "MIGRATIONS_DIR"
+  | "KEY_FILE"
+  | "SETUP_LINK_FILE"
+  | "ERASED_LIST_DIR"
+  | "CLOUDFLARE_ACCOUNT_ID"
+  | "CLOUDFLARE_EMAIL_API_TOKEN";
+
+/**
+ * Every other setting there is (src/config.ts), each by name: one added there and not passed on
+ * here doesn't typecheck, rather than silently keeping its default on Workers.
+ */
+type WorkerSettings = Readonly<Record<Exclude<keyof Config, NodeOnly>, string | undefined>>;
 
 // Built lazily because bindings only exist per-request, then cached for the life of
 // the isolate: constructing the cipher imports a key, which is async and need not
@@ -126,7 +144,7 @@ function buildMail(c: Config, env: Env, s: StoragePort): MailPort {
 const publicGet = workerPublicGet((url, init) => fetch(url, init));
 
 async function build(env: Env): Promise<Built> {
-  const config = loadConfig({
+  const settings: WorkerSettings = {
     GOOGLE_CLIENT_ID: env.GOOGLE_CLIENT_ID,
     GOOGLE_CLIENT_SECRET: env.GOOGLE_CLIENT_SECRET,
     GOOGLE_REDIRECT_URI: env.GOOGLE_REDIRECT_URI,
@@ -144,12 +162,14 @@ async function build(env: Env): Promise<Built> {
     MAIL_NEW_SENDER_DAYS: env.MAIL_NEW_SENDER_DAYS,
     CAPABILITIES_DEFAULT: env.CAPABILITIES_DEFAULT,
     OPERATOR_EMAILS: env.OPERATOR_EMAILS,
+    PICTURES_PER_ACCOUNT: env.PICTURES_PER_ACCOUNT,
     INSTANCE_CONTACT: env.INSTANCE_CONTACT,
     APP_TEST_BUILDS: env.APP_TEST_BUILDS,
     APP_VERSION:
       env.APP_VERSION ?? (typeof BUILD_VERSION === "undefined" ? undefined : BUILD_VERSION),
     GOOGLE_PUSH_CHANNELS: env.GOOGLE_PUSH_CHANNELS,
-  });
+  };
+  const config = loadConfig(settings);
   refuseUnsafe(config);
   if (env.ERASED_LISTS === undefined) console.log(JSON.stringify(NO_LIST_COPIES));
   const storage = d1StoragePort(env.DB);
@@ -174,7 +194,6 @@ async function build(env: Env): Promise<Built> {
     noMail: config.MAIL_PROVIDER === "disabled",
     picturesPerAccount: config.PICTURES_PER_ACCOUNT,
     appTestBuilds: config.APP_TEST_BUILDS === "on",
-    ...(config.INSTANCE_CONTACT === undefined ? {} : { contact: config.INSTANCE_CONTACT }),
     ...(config.INSTANCE_CONTACT === undefined ? {} : { contact: config.INSTANCE_CONTACT }),
   };
   // rc53: a push notification asks the connection's Durable Object to read, which coalesces
