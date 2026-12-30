@@ -264,6 +264,87 @@ describe("upcomingOccurrences — what's coming up, however old the series", () 
   });
 });
 
+describe("a series of any age: its dates are found from just before the ones asked for", () => {
+  const next = (startLocal: string, rrule: string, from: string) =>
+    upcomingOccurrences(
+      { startLocal, endLocal: startLocal, tzid: null, rrule, exdates: [] },
+      from,
+      2,
+    ).map((o) => o.startLocal.slice(0, 10));
+
+  it("a daily one after ten years, in step with its interval", () => {
+    expect(next("2016-01-01T19:00:00", "FREQ=DAILY", "2026-03-01T00:00:00")).toEqual([
+      "2026-03-01",
+      "2026-03-02",
+    ]);
+    // 3714 days after 2016-01-01 is 2026-03-03, and 3714 is a multiple of 3.
+    expect(next("2016-01-01T19:00:00", "FREQ=DAILY;INTERVAL=3", "2026-03-01T00:00:00")).toEqual([
+      "2026-03-03",
+      "2026-03-06",
+    ]);
+  });
+
+  it("a weekly one keeps its weekday, its other weeks, and what is left of its count", () => {
+    // 2026-01-07 is a Wednesday; Mondays count from the week after.
+    const start = "2026-01-07T19:00:00";
+    expect(next(start, "FREQ=WEEKLY;INTERVAL=2", "2026-02-10T00:00:00")).toEqual([
+      "2026-02-18",
+      "2026-03-04",
+    ]);
+    // Wed 7, Mon 12, Wed 14, Mon 19, Wed 21 January.
+    expect(next(start, "FREQ=WEEKLY;BYDAY=MO,WE;COUNT=5", "2026-01-20T00:00:00")).toEqual([
+      "2026-01-21",
+    ]);
+    expect(next(start, "FREQ=WEEKLY;BYDAY=MO,WE;COUNT=5", "2026-01-22T00:00:00")).toEqual([]);
+  });
+
+  it("a monthly or yearly one keeps its day, and the months that don't have it", () => {
+    expect(next("2016-01-31T19:00:00", "FREQ=MONTHLY", "2026-02-01T00:00:00")).toEqual([
+      "2026-03-31",
+      "2026-05-31",
+    ]);
+    expect(next("2016-02-29T19:00:00", "FREQ=YEARLY", "2026-01-01T00:00:00")).toEqual([
+      "2028-02-29",
+      "2032-02-29",
+    ]);
+  });
+});
+
+describe("a rule with plain and numbered weekdays has the dates of either", () => {
+  // Read as both at once, "every Saturday and the second Tuesday" has no dates, and looking for
+  // one to the year 9999 takes seconds each.
+  const dates = (rrule: string, from: string, before: string) =>
+    upcomingOccurrences(
+      {
+        startLocal: "2026-01-03T19:00:00",
+        endLocal: "2026-01-03T21:00:00",
+        tzid: null,
+        rrule,
+        exdates: [],
+      },
+      from,
+      100,
+      before,
+    ).map((o) => o.startLocal.slice(5, 10));
+
+  it("in a month: every Saturday and the second Tuesday, and a day named both ways once", () => {
+    const may = ["2026-05-01T00:00:00", "2026-06-01T00:00:00"] as const;
+    const expected = ["05-02", "05-09", "05-12", "05-16", "05-23", "05-30"];
+    expect(dates("FREQ=MONTHLY;BYDAY=SA,2TU", ...may)).toEqual(expected);
+    expect(dates("FREQ=MONTHLY;BYDAY=SA,2TU,1SA,-1SA", ...may)).toEqual(expected);
+  });
+
+  it("in a year: every Saturday and the year's last Monday", () => {
+    const rule = "FREQ=YEARLY;BYDAY=SA,-1MO";
+    expect(dates(rule, "2026-12-15T00:00:00", "2027-01-05T00:00:00")).toEqual([
+      "12-19",
+      "12-26",
+      "12-28",
+      "01-02",
+    ]);
+  });
+});
+
 describe("a rule with no dates (every 7th day from a Monday, on another weekday)", () => {
   // Walking one means looking at every day up to the year 9999: seconds each on this path, so
   // without the check these run past the test's own time limit.
