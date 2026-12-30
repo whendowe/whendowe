@@ -5,7 +5,7 @@ import { uuidv7 } from "../ids.js";
 import { collect } from "../privacy/purge.js";
 import { type AccountLimits, counted } from "./limits.js";
 import { type Shown, shownAs, shownRowSchema } from "./person.js";
-import { MEMBER_PICTURE_ID } from "./picture.js";
+import { keepWithoutPicture, MEMBER_PICTURE_ID } from "./picture.js";
 
 /**
  * What a person may change, and what they see (DESIGN §10 rc7). Here, with a group member's
@@ -270,20 +270,21 @@ interface Guard {
 /**
  * What ends when someone stops being in a group, leaving or removed: their link to its feed
  * (rc34), and the membership, whose row holds their nickname and carries their picture there with
- * it. How its events show in their own calendar is kept first. The membership goes last, so a
- * guard that reads it holds for all of them.
+ * it. What stays true of its events for them is kept first: how they show in their own calendar,
+ * and that they are shown without a picture. The membership goes last, so a guard that reads it
+ * holds for all of them.
  */
 function endMembership(
   groupId: string,
   personId: string,
   guard: Guard = { sql: "1 = 1", params: [] },
 ): SqlStatement[] {
-  const kept = keepCalendarAs(groupId, personId);
+  const kept = [keepCalendarAs(groupId, personId), ...keepWithoutPicture(groupId, personId)];
   return [
-    {
-      sql: `${kept.sql} AND ${guard.sql}`,
-      params: [...(kept.params ?? []), ...guard.params],
-    },
+    ...kept.map((s) => ({
+      sql: `${s.sql} AND ${guard.sql}`,
+      params: [...(s.params ?? []), ...guard.params],
+    })),
     {
       sql: `DELETE FROM feed_token WHERE kind = 'feed' AND group_id = ? AND person_id = ?
               AND ${guard.sql}`,

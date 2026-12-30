@@ -1,10 +1,22 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { expect, it } from "vitest";
 import { stmt } from "../../src/db/port.js";
+import { createEvent } from "../../src/events/event.js";
 import { listParticipants } from "../../src/events/participation.js";
-import { findGroupForMember, leaveGroup, listMembers } from "../../src/people/group.js";
+import {
+  createGroup,
+  findGroupForMember,
+  leaveGroup,
+  listMembers,
+  removeMember,
+} from "../../src/people/group.js";
 import { findOrCreatePerson } from "../../src/people/person.js";
-import { keepAccountPicture, keepGroupPicture } from "../../src/people/picture.js";
+import {
+  chooseGroupPicture,
+  keepAccountPicture,
+  keepGroupPicture,
+} from "../../src/people/picture.js";
+import { acceptPlan, agreedEvents, createPollThread } from "../../src/plans/plan.js";
 import { findThreadForMember, threadMembers } from "../../src/plans/thread.js";
 import { EXPORT_PATH } from "../../src/web/routes/account.js";
 import { ASK_PATH } from "../../src/web/routes/ask.js";
@@ -296,4 +308,82 @@ it("counts toward the account's pictures; leaving the group takes its picture", 
   await leaveGroup(f.mara.storage, membership, f.ids.lea, NOW);
   expect((await f.mara.request(`/picture/${again.id}`)).status).toBe(404);
   expect((await f.mara.request(`/picture/${f.account}`)).status).toBe(200);
+});
+
+it.each([
+  "leaving",
+  "being removed",
+])("after %s, whoever was shown without their account's picture stays without it on what they're still on", async (how) => {
+  const { storage } = await browser({ now: () => NOW });
+  const id = async (name: string) =>
+    (await findOrCreatePerson(storage, `${name}@example.org`, { now: NOW })).id;
+  const picture = { type: "image/jpeg", bytes: Uint8Array.from([1, 2, 3]) } as const;
+  const keep = { now: NOW, limit: 20 };
+  const mara = await id("mara");
+  const group = await createGroup(storage, { name: "Table", creatorId: mara, now: NOW });
+  const people = { account: await id("ann"), none: await id("lea"), own: await id("petra") };
+  const accounts = new Map<string, string>();
+  for (const [choice, personId] of Object.entries(people)) {
+    await storage.batch([
+      stmt(
+        "INSERT INTO group_member (group_id, person_id, role, joined_at) VALUES (?, ?, 'member', ?)",
+        group.id,
+        personId,
+        NOW,
+      ),
+    ]);
+    const kept = await keepAccountPicture(storage, personId, picture, keep);
+    if (kept.kind !== "kept") throw new Error("not kept");
+    accounts.set(personId, kept.id);
+    if (choice === "none") await chooseGroupPicture(storage, personId, group.id, "none");
+    if (choice === "own") await keepGroupPicture(storage, personId, group.id, picture, keep);
+  }
+  const maras = await findGroupForMember(storage, group.id, mara);
+  if (maras === null) throw new Error("no membership");
+  const fields = { title: "Pizza", description: null, location: null, allDay: true, tzid: null };
+  const day = { startLocal: "2101-12-20", endLocal: "2101-12-21" };
+  const event = await createEvent(storage, {
+    creatorId: mara,
+    group: maras,
+    fields: { ...fields, ...day },
+    now: NOW,
+  });
+  const { threadId, planIds } = await createPollThread(storage, {
+    creatorId: mara,
+    group: maras,
+    fields,
+    candidates: [day],
+    people: [],
+    now: NOW,
+  });
+  const thread = async () => {
+    const access = await findThreadForMember(storage, threadId, mara);
+    if (access === null) throw new Error("not in it");
+    return access;
+  };
+  for (const personId of Object.values(people)) {
+    const theirs = await findGroupForMember(storage, group.id, personId);
+    if (theirs === null) throw new Error("no membership");
+    if (how === "leaving") await leaveGroup(storage, theirs, personId, NOW);
+    else {
+      const removal = { groupId: group.id, organizerId: mara, personId, now: NOW };
+      expect(await removeMember(storage, removal)).toBe(true);
+    }
+  }
+  // The question is decided after they left: its event shows them as the question did.
+  const planId = planIds[0] ?? "";
+  expect((await acceptPlan(storage, await thread(), { planId, now: NOW })).kind).toBe("accepted");
+  const decided =
+    (await agreedEvents(storage, await thread())).find((e) => e.planId === planId)?.eventId ?? "";
+  for (const shown of [
+    await listParticipants(storage, event.id, mara),
+    (await thread()).members,
+    await listParticipants(storage, decided, mara),
+  ]) {
+    const pictureOf = (personId: string) =>
+      shown.find((m) => m.personId === personId)?.shown.pictureId ?? null;
+    expect(pictureOf(people.account)).toBe(accounts.get(people.account));
+    expect(pictureOf(people.none)).toBeNull();
+    expect(pictureOf(people.own)).toBeNull();
+  }
 });

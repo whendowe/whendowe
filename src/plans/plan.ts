@@ -1085,17 +1085,18 @@ async function accept(
       },
       {
         // rc42: each member's switch for their own answers comes with them. rc62, rc73: and the
-        // name the question showed, with who typed it — null when the name is their own.
+        // name the question showed, with who typed it — null when the name is their own — and
+        // whether they are shown there without a picture (rc68).
         // rc73: their answer to this option is their attendance, as and when they gave it: an
         // event that names people takes only theirs. Where only a person's own email counts
         // (rc42), an answer that came another way isn't carried, and they stay unanswered.
         sql: `INSERT INTO event_participation
                 (canonical_event_id, person_id, edit_tier, visibility, response_kind, created_at,
-                 own_answers_only, handle, added_by,
+                 own_answers_only, handle, added_by, no_picture,
                  attendance, responded_at, attendance_via, attendance_via_by)
               SELECT ?, m.person_id,
                 CASE WHEN m.person_id IN (SELECT value FROM json_each(?)) THEN 'edit' ELSE 'view' END,
-                'FULL', 'none', ?, m.own_answers_only, m.handle, m.added_by,
+                'FULL', 'none', ?, m.own_answers_only, m.handle, m.added_by, m.no_picture,
                 CASE v.answer WHEN 'yes' THEN 'going' WHEN 'ifneedbe' THEN 'maybe'
                   WHEN 'no' THEN 'not_going' END,
                 v.responded_at, v.answered_via, v.answered_via_by

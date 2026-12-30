@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { z } from "zod";
 import { bytesToBase64, bytesToBase64Url } from "../crypto/base64.js";
-import type { StoragePort } from "../db/port.js";
+import type { SqlStatement, StoragePort } from "../db/port.js";
 import type { PictureType } from "./picture-file.js";
 
 // rc68 (DESIGN §10 *An account's picture*): an account's photo, kept in the database and
@@ -24,13 +24,16 @@ const ACCOUNT_PICTURE_ID =
  * rc68 R5: the picture shown for the person aliased `p` where `group` is the group in view (a
  * column or subquery, NULL outside any group): their picture in that group, nothing when they
  * chose "No picture here", and otherwise the account's. Someone not in that group is shown with
- * their account's. Private: callers use the constants below, so no SQL is built from input (§13).
+ * their account's, unless `kept` (a row's no_picture) says they left it hiding that one
+ * (keepWithoutPicture). Private: callers use the constants below, so no SQL is built from input (§13).
  */
-function pictureShownIn(group: string): string {
+function pictureShownIn(group: string, kept = "0"): string {
   return `NULLIF(COALESCE(
     (SELECT CASE WHEN gm.no_picture = 1 THEN ''
               ELSE (SELECT gp.id FROM picture gp WHERE gp.person_id = gm.person_id AND gp.group_id = gm.group_id) END
        FROM group_member gm WHERE gm.group_id = ${group} AND gm.person_id = p.id),
+    CASE WHEN ${kept} = 1 AND NOT EXISTS (SELECT 1 FROM group_member gm
+      WHERE gm.group_id = ${group} AND gm.person_id = p.id) THEN '' END,
     ${ACCOUNT_PICTURE_ID}), '')`;
 }
 
@@ -40,12 +43,39 @@ export const MEMBER_PICTURE_ID = pictureShownIn("m.group_id");
 /** An event's people (`ep` an event_participation row): as each chose for the event's group. */
 export const PARTICIPANT_PICTURE_ID = pictureShownIn(
   "(SELECT e.group_id FROM canonical_event e WHERE e.id = ep.canonical_event_id)",
+  "ep.no_picture",
 );
 
 /** A thread's members (`m` a plan_thread_member row): as each chose for the thread's group. */
 export const THREAD_MEMBER_PICTURE_ID = pictureShownIn(
   "(SELECT t.group_id FROM plan_thread t WHERE t.id = m.thread_id)",
+  "m.no_picture",
 );
+
+/**
+ * When a membership ends, its picture and "No picture here" end with it, and the group's events
+ * and questions so far stay. Whoever was shown there without their account's picture is then
+ * shown with none, so it never appears beside a name they used there. Run these before the
+ * membership goes.
+ */
+export function keepWithoutPicture(groupId: string, personId: string): SqlStatement[] {
+  const hid = `EXISTS (SELECT 1 FROM group_member gm WHERE gm.group_id = ? AND gm.person_id = ?
+      AND (gm.no_picture = 1 OR EXISTS (SELECT 1 FROM picture gp
+             WHERE gp.person_id = gm.person_id AND gp.group_id = gm.group_id)))`;
+  const params = [personId, groupId, groupId, personId];
+  return [
+    {
+      sql: `UPDATE event_participation SET no_picture = 1 WHERE person_id = ?
+              AND canonical_event_id IN (SELECT id FROM canonical_event WHERE group_id = ?) AND ${hid}`,
+      params,
+    },
+    {
+      sql: `UPDATE plan_thread_member SET no_picture = 1 WHERE person_id = ?
+              AND thread_id IN (SELECT id FROM plan_thread WHERE group_id = ?) AND ${hid}`,
+      params,
+    },
+  ];
+}
 
 /** A picture id: 128 random bits, base64url, 22 characters. New on every upload. */
 export function newPictureId(): string {
