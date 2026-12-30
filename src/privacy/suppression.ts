@@ -2,7 +2,14 @@
 import { z } from "zod";
 import type { SqlStatement, StoragePort } from "../db/port.js";
 import { uuidv7 } from "../ids.js";
-import type { MailAbout, MailMessage, MailPort, UnsentWhat } from "../mail/port.js";
+import {
+  type MailAbout,
+  type MailMessage,
+  type MailPort,
+  mailText,
+  oneLine,
+  type UnsentWhat,
+} from "../mail/port.js";
 import { hashToken, issueToken } from "../people/tokens.js";
 import { eraseAccount } from "./erasure.js";
 
@@ -13,7 +20,8 @@ import { eraseAccount } from "./erasure.js";
 // One seam: every send passes `suppressingMailPort`, ahead of the cap. It drops mail an
 // opt-out covers, without an error (so a dropped send costs none of the cap, and no page
 // can tell an opted-out address from any other), and adds the opt-out link to the rest. A
-// caller can't forget either. Mail the address asked for itself is never stopped.
+// caller can't forget either. Mail the address asked for itself is never stopped. As every send
+// passes here, so does every subject: it is made one line (mail/port.ts).
 
 export const OPT_OUT_PATH = "/opt-out";
 
@@ -59,7 +67,8 @@ export function suppressingMailPort(
   options: SuppressingOptions,
 ): MailPort {
   return {
-    async send(message: MailMessage): Promise<void> {
+    async send(given: MailMessage): Promise<void> {
+      const message = { ...given, subject: oneLine(given.subject) };
       // Guests and former members carry `.invalid` addresses (RFC 6761): nothing goes there,
       // whoever asked (rc25, rc21). Here, so no caller can forget it.
       if (message.to.endsWith(".invalid")) return;
@@ -98,10 +107,12 @@ export function suppressingMailPort(
         ...message,
         text: [
           message.text,
-          "",
-          "--",
-          `You got this because ${cause.why}.`,
-          `Don't want these? ${link.toString()}`,
+          mailText([
+            "",
+            "--",
+            `You got this because ${cause.why}.`,
+            `Don't want these? ${link.toString()}`,
+          ]),
         ].join("\n"),
       });
     },

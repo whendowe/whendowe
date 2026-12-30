@@ -102,7 +102,7 @@ import { SAVED, saveEvent } from "../../following/saved.js";
 import { clashDays, clashes, type OnEvent } from "../../following/whats-on.js";
 import type { HeldRunner } from "../../held.js";
 import { MailCapReachedError } from "../../mail/capped.js";
-import type { MailPort } from "../../mail/port.js";
+import { type MailPort, mailText } from "../../mail/port.js";
 import {
   type CapabilityConfig,
   EVERYTHING,
@@ -3662,18 +3662,18 @@ export function googleNoticeRunner(deps: EventRouteDeps): HeldRunner {
         // Alphabetical: people added in the same instant have no order of their own.
         .sort((a, b) => a.localeCompare(b));
       subject = `Your change to ${what} is waiting`;
-      text = [
+      text = mailText([
         `You ${verb} ${what} in Google. It's a proposed change now, waiting for ${waitingFor(editors)}.`,
         "",
         `Until it's accepted, your calendar shows it as it is: ${url}`,
-      ].join("\n");
+      ]);
     } else {
       subject = `Your change to ${what} wasn't kept`;
-      text = [
+      text = mailText([
         `You ${verb} ${what} in Google, but only the people who can edit it change it, so your calendar shows it as it was again.`,
         "",
         `To suggest something, leave a note on it: ${url}`,
-      ].join("\n");
+      ]);
     }
     await deps.mail.send({ to: person.email, subject, text, cause: { kind: "self" } });
     return "Emailed you about your change in Google.";

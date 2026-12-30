@@ -22,6 +22,21 @@ export interface MailMessage {
   readonly cause: MailCause;
 }
 
+/**
+ * A mail's text from its lines: each item stays one line, whatever a title, a place or a name in
+ * it holds. People write those, so a line break or another control character in one becomes a
+ * space (`oneLine`); only the code that writes a mail starts a new line. Every mail's text is made
+ * here, and its subject passes `oneLine` where every send does (privacy/suppression.ts).
+ */
+export const mailText = (lines: readonly string[]): string => lines.map(oneLine).join("\n");
+
+/**
+ * The text on one line: a control character or a line separator becomes a space, together with
+ * the spaces around it. Spaces with none among them stay as they are.
+ */
+export const oneLine = (text: string): string =>
+  text.replace(/[\s\p{Cc}]+/gu, (run) => (/[\p{Cc}\p{Zl}\p{Zp}]/u.test(run) ? " " : run));
+
 export type MailCause =
   | { readonly kind: "self" }
   | {

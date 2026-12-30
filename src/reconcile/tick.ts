@@ -16,7 +16,7 @@ import {
 import { proposeChange } from "../events/proposal.js";
 import { feedEntries } from "../feeds/feed.js";
 import { noticeStatement } from "../held.js";
-import type { MailPort } from "../mail/port.js";
+import { type MailPort, mailText } from "../mail/port.js";
 import { HttpError } from "../oauth/http.js";
 import { type CapabilityConfig, hasCapability } from "../people/capability.js";
 import type {
@@ -1229,15 +1229,15 @@ export async function reconnectMailPass(
       await mail.send({
         to: lost.email,
         subject: "Reconnect Google Calendar",
-        text: `${
+        text: mailText([
           lost.failing_since === null
             ? `Google stopped accepting WhenDoWe's access to ${lost.account_email}, so your WhenDoWe events aren't reaching that calendar any more.`
-            : `WhenDoWe couldn't reach the Google calendar of ${lost.account_email} for three days, so it stopped trying. Your WhenDoWe events aren't reaching that calendar any more.`
-        }
-
-Reconnect it: ${input.publicBaseUrl}/
-
-If you removed WhenDoWe's access on purpose, you can disconnect it there instead.`,
+            : `WhenDoWe couldn't reach the Google calendar of ${lost.account_email} for three days, so it stopped trying. Your WhenDoWe events aren't reaching that calendar any more.`,
+          "",
+          `Reconnect it: ${input.publicBaseUrl}/`,
+          "",
+          "If you removed WhenDoWe's access on purpose, you can disconnect it there instead.",
+        ]),
         cause: { kind: "self" },
       });
     } catch {

@@ -35,7 +35,7 @@ import {
 import { decidedEntries } from "../../feeds/feed.js";
 import { type FeedEntry, serializeFeed } from "../../feeds/ics.js";
 import { MailCapReachedError } from "../../mail/capped.js";
-import type { MailPort } from "../../mail/port.js";
+import { type MailPort, mailText } from "../../mail/port.js";
 import { findPersonById } from "../../people/person.js";
 import { addVoteNote, listNotes, type PlanNote } from "../../plans/note.js";
 import {
@@ -1281,7 +1281,7 @@ export async function sendThreadReceipt(
         groupId: thread.groupId,
         why: "an answer was given for you in a question whose answers are verified",
       },
-      text: [
+      text: mailText([
         `An answer was given for you in "${thread.name}":`,
         "",
         ...input.recorded.map((line) =>
@@ -1300,7 +1300,7 @@ export async function sendThreadReceipt(
         "If this wasn't you, someone who can read your email, or a device still signed in as you, answered for you. Sign in, change the answer, and sign out everywhere from your account page.",
         "",
         "Answers in this question are verified, so every answer sends a receipt like this one.",
-      ].join("\n"),
+      ]),
     });
   } catch (error) {
     await unsent(error instanceof MailCapReachedError ? "capped" : "failed");
@@ -1747,14 +1747,14 @@ export async function sendThreadRequestLink(
       why: `${input.from} asked everyone in a question you're part of to agree`,
       about: { kind: "thread", id: input.access.thread.id, what: "request" },
     },
-    text: [
+    text: mailText([
       `${input.from} asks everyone in "${name}" to agree to stop verifying answers there.`,
       "",
       'This happens only if everyone says yes. One "no" keeps it as it is, and so does not answering within 14 days.',
       "",
       "Answer here — no account needed:",
       url.toString(),
-    ].join("\n"),
+    ]),
   });
 }
 
@@ -1789,14 +1789,14 @@ export async function sendRequestLink(
       why: `${from} asked everyone on an event you're on to agree`,
       about: { kind: "event", id: access.event.id, what: "request" },
     },
-    text: [
+    text: mailText([
       `${from} asks everyone on ${on} to agree to ${requestWhat(input.kind, input.retainDays)}.`,
       "",
       'Answers there are verified, so this happens only if everyone says yes. One "no" keeps it as it is, and so does not answering within 14 days.',
       "",
       "Answer here — no account needed:",
       url.toString(),
-    ].join("\n"),
+    ]),
   });
 }
 
@@ -1859,7 +1859,7 @@ export async function sendEventReceipt(
         groupId: event.groupId,
         why: "an answer was given for you on an event whose answers are verified",
       },
-      text: [
+      text: mailText([
         `An answer was given for you to ${what}:`,
         "",
         ...input.answered.map((line) => `- ${RECEIPT_LINE[line]}`),
@@ -1872,7 +1872,7 @@ export async function sendEventReceipt(
         "If this wasn't you, someone who can read your email, or a device still signed in as you, answered for you. Sign in, change the answer, and sign out everywhere from your account page.",
         "",
         "Answers on this event are verified, so every answer sends a receipt like this one.",
-      ].join("\n"),
+      ]),
     });
   } catch (error) {
     await unsent(error instanceof MailCapReachedError ? "capped" : "failed");
@@ -1931,7 +1931,7 @@ export async function sendResponseLink(
       why: `${from} added this address to an event on WhenDoWe`,
       about: { kind: "event", id: access.event.id, what: "answer_link" },
     },
-    text: [
+    text: mailText([
       ask,
       "",
       "Answer here — no account, nothing to install:",
@@ -1945,7 +1945,7 @@ export async function sendResponseLink(
             "",
             "Answers here are verified: they count only from your own email or signed in, and your address is shown to the others on it.",
           ]),
-    ].join("\n"),
+    ]),
   });
 }
 
@@ -2070,7 +2070,7 @@ export async function sendResultMail(
           why: `${decider} decided a question you're part of on WhenDoWe`,
           about: { kind: "thread", id: access.thread.id, what: "result" },
         },
-        text: [
+        text: mailText([
           lead,
           "",
           ...lines,
@@ -2081,7 +2081,7 @@ export async function sendResultMail(
           "",
           "It is in your WhenDoWe events, and in your calendar if you have added your WhenDoWe feed or connected Google Calendar.",
           ...link,
-        ].join("\n"),
+        ]),
       });
       sent += 1;
     } catch (error) {
@@ -2127,7 +2127,7 @@ export async function sendVoteLink(
       why: `${from} added this address to a question on WhenDoWe`,
       about: { kind: "thread", id: access.thread.id, what: "vote_link" },
     },
-    text: [
+    text: mailText([
       ...(reminder ? [`${from} is still waiting for your answer.`, ""] : []),
       one === null
         ? `${from} is finding a time for "${name}" and would like to know which times work for you.`
@@ -2137,6 +2137,6 @@ export async function sendVoteLink(
       url.toString(),
       "",
       `This link is just for you and works for ${days} days; you can change your answer with it any time.${reminder ? " It takes the place of any you had before." : ""}`,
-    ].join("\n"),
+    ]),
   });
 }
