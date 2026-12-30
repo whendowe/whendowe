@@ -4,6 +4,7 @@ import { z } from "zod";
 import { handleSchema, normalizeEmail } from "../../people/person.js";
 import { claimInstance, hasOperator, setupLinkWorks } from "../../people/setup.js";
 import { type Html, html } from "../layout.js";
+import { askHere, fromOurPage, pageMark } from "../page-mark.js";
 import { type AppEnv, page, roomFor, signInAs } from "../session.js";
 import { type AuthDeps, tooManyAccounts } from "./auth.js";
 
@@ -15,7 +16,8 @@ import { type AuthDeps, tooManyAccounts } from "./auth.js";
 //   POST /setup       claims the instance (src/people/setup.ts claimInstance), signs you in
 //
 // Signed out there is no session to carry a CSRF token, as for sign-in's confirm page: the
-// token in the form is what a forged POST can't have.
+// token in the form is what a forged POST can't have, and the page's mark (page-mark.ts) is what
+// one from another site can't.
 
 export const SETUP_PATH = "/setup";
 
@@ -67,6 +69,7 @@ ${elsewhere(c, deps.publicBaseUrl)}
 ${error === null ? "" : html`<p class="error">${error}</p>`}
 <form method="post" action="${SETUP_PATH}">
   <input type="hidden" name="t" value="${token}" />
+  ${pageMark(c, deps.secureCookies)}
   <p><label>Your name<br /><input name="name" maxlength="40" required autocomplete="name" value="${values.name}" /></label></p>
   <p><label>Your email address<br /><input name="email" type="email" required autocomplete="email" value="${values.email}" /></label></p>
   <p class="muted">The address is how people find you here. Nothing is sent to it unless this instance is given a way to send email.</p>
@@ -100,6 +103,7 @@ export function registerSetupRoutes(app: Hono<AppEnv>, deps: AuthDeps): void {
     const form = await c.req.parseBody();
     const token = tokenSchema.safeParse(form.t);
     if (!token.success) return c.html(usedPage(c), 400);
+    if (!fromOurPage(c, form)) return askHere(c, SETUP_PATH, token.data);
     const values = {
       name: typeof form.name === "string" ? form.name.slice(0, 200) : "",
       email: typeof form.email === "string" ? form.email.slice(0, 200) : "",
