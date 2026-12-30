@@ -804,7 +804,7 @@ ${inviteForm(
       if (deps.noMail === true)
         return {
           status: 200,
-          notice: html`<strong>${label}</strong>'s invite link. Send it only to them: it works once, for ${DAYS} days, and joining also signs in someone who has never signed in here.`,
+          notice: html`<strong>${label}</strong>'s invite link. Send it only to them: it works once, for ${DAYS} days, and joining also signs in someone who is new here.`,
           box: shareBox(`${label}'s invite link`, link.toString(), 2),
         };
       try {
@@ -867,13 +867,17 @@ ${inviteForm(
     );
   });
 
+  // rc60: without mail the inviter saw the link, so it doesn't prove whose the address is.
+  const copied =
+    deps.noMail === true ? { operators: deps.capabilities?.operators ?? [] } : undefined;
+
   app.get(INVITE_PATH, async (c) => {
     sensitive(c);
     const token = c.req.query("t");
     const preview =
       token === undefined || token.length > 256
         ? null
-        : await peekInvite(deps.storage, token, deps.now());
+        : await peekInvite(deps.storage, token, deps.now(), copied);
     if (token === undefined || preview === null) return c.html(inviteExpired(c), 400);
     const signedIn = c.get("signedIn");
     return c.html(
@@ -902,7 +906,7 @@ ${
     const form = await c.req.parseBody();
     const token = typeof form.t === "string" && form.t.length <= 256 ? form.t : null;
     const now = deps.now();
-    const accepted = token === null ? null : await acceptInvite(deps.storage, token, now);
+    const accepted = token === null ? null : await acceptInvite(deps.storage, token, now, copied);
     if (accepted === null) return c.html(inviteExpired(c), 400);
 
     // Sign the browser in as the invited account too (§13 rc18): it joins this browser's
@@ -918,7 +922,12 @@ ${
           c,
           "Joined",
           html`<h1>You've joined “${accepted.groupName}”</h1>
-<p><a href="${SIGN_IN_PATH}">Sign in</a> to see it.</p>`,
+<p><a href="${SIGN_IN_PATH}">Sign in</a> to see it.</p>${
+            deps.noMail === true
+              ? html`
+<p class="muted">Never signed in here? This link can't do it for that address. Ask whoever runs this instance for a sign-in link.</p>`
+              : ""
+          }`,
         ),
       );
     if (!here && !(await signInAs(c, deps, accepted.personId, "invite"))) {
