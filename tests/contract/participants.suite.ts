@@ -298,6 +298,31 @@ export function runParticipantsContract(makePort: () => Promise<StoragePort>): v
       expect(await findPersonByEmail(port, "pp-other-tiers@example.org")).toBeNull();
     });
 
+    it("an editor adds nobody who sees more of the event than they do", async () => {
+      const port = await makePort();
+      const d = await dinner(port, "within");
+      const tiers = ["FULL", "DETAILS", "BUSY"] as const; // each sees all the next one does
+      const ed = await added(port, d.eventId, d.mara, "pp-ed-within@example.org", "edit");
+      for (const [i, own] of tiers.entries()) {
+        await port.query({
+          sql: "UPDATE event_participation SET visibility = ? WHERE canonical_event_id = ? AND person_id = ?",
+          params: [own, d.eventId, ed],
+        });
+        for (const [j, asked] of tiers.entries()) {
+          const r = await addParticipant(port, await access(port, d.eventId, ed), {
+            email: `pp-${own}-${asked}-within@example.org`,
+            editTier: "edit",
+            visibility: asked,
+            now: T1,
+          });
+          if (r.kind !== "added") throw new Error(r.kind);
+          expect((await access(port, d.eventId, r.personId)).participation.visibility).toBe(
+            tiers[Math.max(i, j)],
+          );
+        }
+      }
+    });
+
     it("someone already taking part is not added twice, even by two editors at once", async () => {
       const port = await makePort();
       const d = await dinner(port, "twice");

@@ -291,6 +291,11 @@ export function canSee(visibility: Visibility, part: EventPart): boolean {
   return VISIBLE[visibility].has(part);
 }
 
+/** The one of two tiers that sees less: each sees all that the one below it does. */
+function lesser(a: Visibility, b: Visibility): Visibility {
+  return VISIBLE[a].size <= VISIBLE[b].size ? a : b;
+}
+
 /**
  * Whether this person sees everyone on the event (DESIGN §10 rc69 *Who sees who's coming*): a
  * tier that sees people at all, and then its editors always; everyone else as the event's
@@ -493,6 +498,8 @@ export async function addParticipant(
     readonly email: string;
     readonly editTier: EditTier;
     readonly visibility: Visibility;
+    /** Whose view bounds theirs, when not the editor's own: the guest's who suggested them (rc69). */
+    readonly within?: Visibility;
     /**
      * rc62: the address was typed (not picked from the suggestions), with the name the adder
      * gave, if any: the adder sees the address until the person has a name of their own.
@@ -505,9 +512,11 @@ export async function addParticipant(
   const editor = access.participation.editTier === "edit";
   if (!editor && !mayBring(access.event, access.participation)) return { kind: "forbidden" };
   if (!TAKES_PEOPLE.has(access.event.status)) return { kind: "closed" };
-  // rc69: someone a guest brings can change nothing, and sees no more than the guest does.
+  // rc69: someone a guest brings can change nothing, and sees no more than the guest does. Nor
+  // does an editor show anyone more of the event than they see: the tiers are two axes (rc7).
+  const within = input.within ?? access.participation.visibility;
   const terms = editor
-    ? { editTier: input.editTier, visibility: input.visibility }
+    ? { editTier: input.editTier, visibility: lesser(input.visibility, within) }
     : { editTier: "view" as const, visibility: access.participation.visibility };
   const from = { senderId: access.participation.personId, groupId: access.event.groupId };
   if (await isSuppressed(storage, normalizeEmail(input.email), from))
