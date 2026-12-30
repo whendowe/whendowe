@@ -2,7 +2,10 @@
 import { createClient } from "@libsql/client";
 import { expect, it } from "vitest";
 import { sqliteStoragePort } from "../../src/db/sqlite.js";
+import { createEvent } from "../../src/events/event.js";
 import type { MailMessage } from "../../src/mail/port.js";
+import type { CapabilityConfig } from "../../src/people/capability.js";
+import { acceptInvite } from "../../src/people/invite.js";
 import { findOrCreatePerson } from "../../src/people/person.js";
 import { shellSignInLink } from "../../src/people/setup.js";
 import { createPollThread } from "../../src/plans/plan.js";
@@ -22,7 +25,7 @@ import { loadMigrationSql } from "../conftest.js";
 const WAYS_IN = "This instance doesn't send email, so signing in is by a link someone gives you";
 
 /** `noMail: false` is the same instance with mail, for what must stay as it was. */
-async function harness(noMail = true) {
+async function harness(noMail = true, capabilities?: CapabilityConfig) {
   const client = createClient({ url: ":memory:" });
   for (const sql of await loadMigrationSql()) await client.executeMultiple(sql);
   const storage = sqliteStoragePort(client);
@@ -41,6 +44,7 @@ async function harness(noMail = true) {
       secureCookies: false,
       now,
       noMail,
+      ...(capabilities === undefined ? {} : { capabilities }),
     },
   });
   const loginTokens = async () =>
@@ -158,6 +162,175 @@ it("an invite is a link to copy, shown once, that joins and signs in; nothing is
   expect((await h.app.request(group, { headers: { cookie: friend } })).status).toBe(200);
   // Once only.
   expect((await h.app.request(INVITE_PATH, post({ t }))).status).toBe(400);
+});
+
+/** Invites an address to a new group of theirs, and gives the link's token, as the inviter sees it. */
+async function inviteFrom(h: H, me: { cookie: string; csrf: string }, email: string) {
+  const made = await h.app.request(GROUPS_PATH, post({ csrf: me.csrf, name: "Mine" }, me.cookie));
+  const res = await h.app.request(
+    `${made.headers.get("location") ?? ""}/invites`,
+    post({ csrf: me.csrf, email, editTier: "view", visibility: "FULL" }, me.cookie),
+  );
+  const token = /\/invite\?t=([A-Za-z0-9_-]{43})/.exec(await res.text())?.[1];
+  if (token === undefined) throw new Error("no invite link");
+  return token;
+}
+
+/** What following the invite does: its page, then Join, in a browser signed in to nothing. */
+async function follow(h: H, token: string) {
+  const preview = await (await h.app.request(`${INVITE_PATH}?t=${token}`)).text();
+  const joined = await h.app.request(INVITE_PATH, post({ t: token }));
+  return { preview, joined, page: await joined.clone().text(), cookie: cookieOf(joined) };
+}
+
+const personIdOf = async (h: H, email: string) =>
+  (await findOrCreatePerson(h.storage, email, { now: h.now() })).id;
+
+const VISIT = {
+  title: "Clinic visit",
+  description: null,
+  location: "Ward 4",
+  allDay: false,
+  startLocal: "2101-11-21T20:00",
+  endLocal: "2101-11-21T23:00",
+  tzid: "Europe/Prague",
+};
+
+/** An event of Ann's with Bob on it, who has never signed in. */
+async function annsEvent(h: H, typed: boolean) {
+  const bob = await personIdOf(h, "bob@example.org");
+  await createEvent(h.storage, {
+    creatorId: await personIdOf(h, "ann@example.org"),
+    group: null,
+    fields: VISIT,
+    now: h.now(),
+    people: [
+      {
+        personId: bob,
+        editTier: "view",
+        visibility: "FULL",
+        ...(typed ? { typed: { name: "Bob" } } : {}),
+      },
+    ],
+  });
+}
+
+const holds: readonly (readonly [string, (h: H) => Promise<void>])[] = [
+  ["an event", (h) => annsEvent(h, false)],
+  ["an event whose organizer typed the address", (h) => annsEvent(h, true)],
+  [
+    "a question",
+    async (h) => {
+      const { startLocal, endLocal, ...fields } = VISIT;
+      await createPollThread(h.storage, {
+        creatorId: await personIdOf(h, "ann@example.org"),
+        group: null,
+        fields,
+        candidates: [{ startLocal, endLocal }],
+        people: [await personIdOf(h, "bob@example.org")],
+        now: h.now(),
+      });
+    },
+  ],
+  [
+    "another group",
+    async (h) => {
+      const ann = await signIn(h, "ann@example.org");
+      // Joined, but signed in nowhere: as when four accounts were already in the browser.
+      if (
+        (await acceptInvite(h.storage, await inviteFrom(h, ann, "bob@example.org"), h.now())) ===
+        null
+      )
+        throw new Error("accept");
+    },
+  ],
+  [
+    "a capability",
+    async (h) => {
+      await h.storage.query({
+        sql: "INSERT INTO account_capability (person_id, capability, granted_at) VALUES (?, 'verify', ?)",
+        params: [await personIdOf(h, "bob@example.org"), h.now()],
+      });
+    },
+  ],
+  [
+    "a curator's place",
+    async (h) => {
+      await h.storage.query({
+        sql: "INSERT INTO directory_curator (person_id, created_at) VALUES (?, ?)",
+        params: [await personIdOf(h, "bob@example.org"), h.now()],
+      });
+    },
+  ],
+  [
+    "a part in running the instance",
+    async (h) => {
+      await h.storage.query({
+        sql: "INSERT INTO instance_operator (person_id, added_at, added_by) VALUES (?, ?, NULL)",
+        params: [await personIdOf(h, "bob@example.org"), h.now()],
+      });
+    },
+  ],
+];
+
+it.each(
+  holds,
+)("a copied invite joins, and signs nobody in, where someone else gave %s", async (_, give) => {
+  const h = await harness();
+  await signIn(h, "ann@example.org");
+  await give(h);
+  const cem = await signIn(h, "cem@example.org");
+  const { preview, joined, page, cookie } = await follow(
+    h,
+    await inviteFrom(h, cem, "bob@example.org"),
+  );
+  expect(preview).not.toContain("Joining also signs");
+  expect(joined.status).toBe(200);
+  expect(cookie).toBe("");
+  expect(page).toContain("You've joined “Mine”");
+  expect(page).toContain("Ask whoever runs this instance for a sign-in link.");
+  const bob = await personIdOf(h, "bob@example.org");
+  const count = async (sql: string) => (await h.storage.query({ sql, params: [bob] })).length;
+  expect(await count("SELECT id FROM session WHERE person_id = ?")).toBe(0);
+  expect(await count("SELECT group_id FROM group_member WHERE person_id = ?")).toBeGreaterThan(0);
+  // The way in the page names does work.
+  expect((await signIn(h, "bob@example.org")).csrf).not.toBe("");
+});
+
+it("nor does one to an address the configuration names as operator", async () => {
+  const h = await harness(true, { default: "all", operators: ["boss@example.org"] });
+  const cem = await signIn(h, "cem@example.org");
+  const { preview, joined, cookie } = await follow(h, await inviteFrom(h, cem, "boss@example.org"));
+  expect(preview).not.toContain("Joining also signs");
+  expect(joined.status).toBe(200);
+  expect(cookie).toBe("");
+});
+
+it("whoever put them on an event by address can still invite them in", async () => {
+  const h = await harness();
+  const ann = await signIn(h, "ann@example.org");
+  await annsEvent(h, true);
+  const { preview, joined, cookie } = await follow(h, await inviteFrom(h, ann, "bob@example.org"));
+  expect(preview).toContain("Joining also signs you in as bob@example.org.");
+  expect(joined.status).toBe(303);
+  expect(cookie).not.toBe("");
+});
+
+it("an emailed invite signs in a newcomer whatever they are on: it went to their own address", async () => {
+  const h = await harness(false);
+  await signIn(h, "ann@example.org");
+  await annsEvent(h, false);
+  const cem = await signIn(h, "cem@example.org");
+  const made = await h.app.request(GROUPS_PATH, post({ csrf: cem.csrf, name: "Mine" }, cem.cookie));
+  await h.app.request(
+    `${made.headers.get("location") ?? ""}/invites`,
+    post(
+      { csrf: cem.csrf, email: "bob@example.org", editTier: "view", visibility: "FULL" },
+      cem.cookie,
+    ),
+  );
+  const token = /\/invite\?t=([A-Za-z0-9_-]{43})/.exec(h.sent.at(-1)?.text ?? "")?.[1] ?? "";
+  expect((await follow(h, token)).joined.status).toBe(303);
 });
 
 it("several invites at once each get their own link", async () => {
