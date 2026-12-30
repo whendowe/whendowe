@@ -95,7 +95,12 @@ import {
   setAttendance,
   setOwnAnswersOnly,
 } from "../../events/response.js";
-import { decideSuggestion, listSuggestions, suggestGuest } from "../../events/suggestion.js";
+import {
+  decideSuggestion,
+  listSuggestions,
+  type Suggestion,
+  suggestGuest,
+} from "../../events/suggestion.js";
 import { isOpen, listTells, mayTell, takeBack, tellOn, toldBy } from "../../events/tell.js";
 import { readingOf, readTyped, type Typed } from "../../events/typed.js";
 import type { Busy } from "../../feeds/busy.js";
@@ -1656,6 +1661,9 @@ ${peopleShownChoices(current)}
 </details>`;
 }
 
+/** How an editor reads a suggestion: a name, or the address the guest typed with none. */
+const suggestedName = (s: Suggestion): string => s.name ?? (s.picked ? "Someone" : s.email);
+
 /**
  * Guests' suggestions (rc69 V6), for the event's editors only: who suggested whom, and Invite or
  * No thanks. Nothing here is mailed or put in Needs you: an editor looks when they want to.
@@ -1674,7 +1682,7 @@ async function suggestionsSection(
   return html`<h2 id="suggestions">Suggested</h2>
 <ul>${waiting.map(
     (s) =>
-      html`<li>${nameOf.get(s.suggestedBy) ?? "Someone"} suggests <strong>${s.name ?? s.email}</strong>${s.name === null ? "" : html` <span class="muted">· ${s.email}</span>`} ${decide(s.id, "invite", "Invite")} ${decide(s.id, "decline", "No thanks")}</li>`,
+      html`<li>${nameOf.get(s.suggestedBy) ?? "Someone"} suggests <strong>${suggestedName(s)}</strong>${s.name === null || s.picked ? "" : html` <span class="muted">· ${s.email}</span>`} ${decide(s.id, "invite", "Invite")} ${decide(s.id, "decline", "No thanks")}</li>`,
   )}</ul>
 <p class="muted">They hear nothing until you invite them, and nothing at all if you don't.</p>`;
 }
@@ -2682,7 +2690,12 @@ ${pollForm(`/groups/${membership.group.id}/polls`, csrf, values, error, html`${a
         continue;
       }
       const name = chip.kind === "email" ? (chip.name === "" ? null : chip.name) : knownAs;
-      const result = await suggestGuest(deps.storage, access, { email, name, now: deps.now() });
+      const result = await suggestGuest(deps.storage, access, {
+        email,
+        name,
+        picked: chip.kind === "person",
+        now: deps.now(),
+      });
       if (result === "forbidden")
         return c.html(
           page(
@@ -2739,13 +2752,14 @@ ${pollForm(`/groups/${membership.group.id}/polls`, csrf, values, error, html`${a
     const suggester = (await listParticipants(deps.storage, access.event.id, null)).find(
       (p) => p.personId === decided.suggestedBy,
     );
-    const label = decided.name ?? decided.email;
+    const label = suggestedName(decided);
     const added = await addParticipant(deps.storage, access, {
       email: decided.email,
       editTier: "view",
       visibility: suggester?.visibility ?? "FULL",
       within: suggester?.visibility ?? access.participation.visibility,
-      typed: { name: decided.name },
+      // Chosen by name, nobody typed their address, so no one is shown it (rc62).
+      ...(decided.picked ? {} : { typed: { name: decided.name } }),
       now: deps.now(),
     });
     if (added.kind !== "added")

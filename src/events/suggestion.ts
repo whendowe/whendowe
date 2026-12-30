@@ -21,6 +21,11 @@ export interface Suggestion {
   readonly email: string;
   /** The name the guest gave, as the people picker asks; null when none. */
   readonly name: string | null;
+  /**
+   * Chosen by name from the people the guest knows, not typed. Then nobody here typed `email`,
+   * so it is for inviting them alone, and shown to no one (rc21, rc62).
+   */
+  readonly picked: boolean;
   readonly suggestedBy: string;
   readonly createdAt: string;
 }
@@ -31,6 +36,7 @@ const rowSchema = z.object({
   id: z.string(),
   email: z.string(),
   name: z.string().nullable(),
+  picked: z.number(),
   suggested_by: z.string(),
   created_at: z.string(),
 });
@@ -48,6 +54,8 @@ export async function suggestGuest(
   input: {
     readonly email: string;
     readonly name: string | null;
+    /** Chosen by name from the people they know, not typed. */
+    readonly picked?: boolean;
     readonly now: string;
     readonly newId?: () => string;
   },
@@ -67,8 +75,8 @@ export async function suggestGuest(
   const since = new Date(Date.parse(input.now) - DAY_MS).toISOString();
   await storage.batch([
     {
-      sql: `INSERT INTO guest_suggestion (id, canonical_event_id, email, name, suggested_by, created_at)
-            SELECT ?, ?, ?, ?, ?, ?
+      sql: `INSERT INTO guest_suggestion (id, canonical_event_id, email, name, picked, suggested_by, created_at)
+            SELECT ?, ?, ?, ?, ?, ?, ?
             WHERE (SELECT count(*) FROM event_participant_change
                    WHERE canonical_event_id = ? AND action = 'added' AND created_at > ?)
                 + (SELECT count(*) FROM guest_suggestion
@@ -79,6 +87,7 @@ export async function suggestGuest(
         eventId,
         email,
         input.name,
+        input.picked === true ? 1 : 0,
         access.participation.personId,
         input.now,
         eventId,
@@ -103,7 +112,7 @@ export async function listSuggestions(
 ): Promise<Suggestion[]> {
   if (access.participation.editTier !== "edit") return [];
   const rows = await storage.query({
-    sql: `SELECT id, email, name, suggested_by, created_at FROM guest_suggestion
+    sql: `SELECT id, email, name, picked, suggested_by, created_at FROM guest_suggestion
           WHERE canonical_event_id = ? ORDER BY created_at, id`,
     params: [access.event.id],
   });
@@ -113,6 +122,7 @@ export async function listSuggestions(
       id: r.id,
       email: r.email,
       name: r.name,
+      picked: r.picked === 1,
       suggestedBy: r.suggested_by,
       createdAt: r.created_at,
     };
