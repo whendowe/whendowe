@@ -16,6 +16,7 @@ import {
 } from "../../src/plans/plan.js";
 import { claimName, GUESTS_PER_DAY, resolveShareLink } from "../../src/plans/share.js";
 import { findThreadForMember } from "../../src/plans/thread.js";
+import { SIGN_IN_PATH } from "../../src/web/routes/auth.js";
 import { PLANS_PATH } from "../../src/web/routes/plans.js";
 import {
   CLAIM_COOKIE,
@@ -681,6 +682,55 @@ describe("keeping a guest's answer (rc30)", () => {
     expect(thread).toContain("Kestrel");
     // The phone's claim is gone with the guest: it asks for a name again.
     expect(await (await k.phone.request(path)).text()).toContain('name="name"');
+  });
+
+  it("a confirm link names the guest and the question, and moves nothing unless asked to", async () => {
+    const org = await browser({ now: () => NOW });
+    const f = await maraPoll(org);
+    const { path } = await share(org, f.threadId);
+    const k = await kestrel(org, f, path);
+    const vera = org.another();
+    await addAccount(vera, "vera@example.org");
+    const link = async () => {
+      await k.phone.request(
+        `${SHARE_PATH}/confirm`,
+        post({ t: tokenOf(path), email: "vera@example.org" }),
+      );
+      const text = org.sent.at(-1)?.text ?? "";
+      expect(text).toContain("you choose whether they become yours");
+      // Anyone may have typed the name, so the mail doesn't carry it.
+      expect(text).not.toContain("Kestrel");
+      return new URL(/https?:\/\/\S+/.exec(text)?.[0] ?? "");
+    };
+    const first = await link();
+    const page = await (await vera.request(`${first.pathname}${first.search}`)).text();
+    expect(page).toContain(
+      "Someone answered as <strong>Kestrel</strong> in <strong>Picnic</strong>",
+    );
+    expect(page).toContain('name="move" value="1"');
+    expect(page).toContain("Only sign in");
+    const only = await vera.request(first.pathname, post({ t: first.searchParams.get("t") ?? "" }));
+    expect(only.status).toBe(303);
+    expect(only.headers.get("location")).toBe("/");
+    const account = await findOrCreatePerson(org.storage, "vera@example.org", { now: NOW });
+    expect(await findThreadForMember(org.storage, f.threadId, account.id)).toBeNull();
+    expect(await votesOf(org, f.threadId, k.guestId)).toEqual(["yes", "no"]);
+    // A link that carries no guest asks nothing more than before.
+    await vera.request(SIGN_IN_PATH, post({ email: "vera@example.org" }));
+    const plain = new URL(/https?:\/\/\S+/.exec(org.sent.at(-1)?.text ?? "")?.[0] ?? "");
+    const asks = await (await vera.request(`${plain.pathname}${plain.search}`)).text();
+    expect(asks).toContain(">Continue</button>");
+    expect(asks).not.toContain("Only sign in");
+    // Someone who takes answers only from their own email there is told only notes would move.
+    await org.storage.query({
+      sql: `INSERT INTO plan_thread_member (thread_id, person_id, created_at, own_answers_only)
+            VALUES (?, ?, ?, 1)`,
+      params: [f.threadId, account.id, NOW],
+    });
+    const second = await link();
+    expect(await (await vera.request(`${second.pathname}${second.search}`)).text()).toContain(
+      "make Kestrel's notes mine",
+    );
   });
 
   it("confirming needs a claim and an address; a plain sign-in link moves nothing", async () => {

@@ -15,12 +15,12 @@ import {
   consumeLoginLink,
   issueLoginToken,
   LOGIN_TOKEN_TTL_MS,
-  peekLoginToken,
+  peekLoginLink,
 } from "../../people/login.js";
 import { findOrCreatePerson, findPersonByEmail, normalizeEmail } from "../../people/person.js";
 import { revokeSession } from "../../people/session.js";
 import type { InvitedOnly } from "../../people/sign-up.js";
-import { moveGuest } from "../../plans/share.js";
+import { type GuestToMove, guestToMove, moveGuest } from "../../plans/share.js";
 import {
   type Html,
   html,
@@ -46,7 +46,9 @@ import { clearThisDevice } from "./app-shell.js";
 //   POST /auth/sign-in   issue a link, email it, "check your inbox"
 //   GET  /auth/confirm   "Sign in as ann@…? [Continue]" — reads, never consumes
 //   POST /auth/confirm   consume the link, create the person if new, start a session;
-//                        a link from Confirm with email also moves the guest (rc30)
+//                        a link from Confirm with email also moves the guest (rc30), when
+//                        that button is the one pressed: whoever typed the address may not
+//                        be its owner, so the page names the guest and the question
 //   POST /auth/sign-out      sign out of the active account; the next becomes active
 //   POST /auth/sign-out-all  sign out of every account on this browser
 //   POST /auth/switch        make another of this browser's accounts active
@@ -236,8 +238,9 @@ function afterAnswering(c: Context<AppEnv>, work: () => Promise<void>): void {
 }
 
 /**
- * Issue a sign-in link for an address and email it. With a guest (rc30), using the link
- * also moves that guest's answers to the address: Confirm with email on a shared link.
+ * Issue a sign-in link for an address and email it. With a guest (rc30), the link's page
+ * offers that guest's answers to the address: Confirm with email on a shared link. The mail
+ * says so without the guest's name, which anyone may have typed.
  * With `next` (rc51), using it lands there; the caller has checked it with backTo.
  *
  * Where only invited people make accounts (rc80), an address nobody named gets nothing, and the
@@ -277,6 +280,12 @@ export async function sendSignInLink(
         "",
         link.toString(),
         "",
+        ...(carries.guestId === undefined
+          ? []
+          : [
+              "It was asked for on a question's shared link, to confirm the answers given there. The page it opens says whose they are, and you choose whether they become yours.",
+              "",
+            ]),
         `The link works once and expires in ${LOGIN_TOKEN_TTL_MS / 60_000} minutes.`,
         "If you didn't ask for it, ignore this email — nothing happens unless the link is used.",
       ]),
@@ -335,6 +344,18 @@ export function notSent(c: Context<AppEnv>, why: Exclude<SendResult, "sent">) {
     ),
     502,
   );
+}
+
+/** The link's button; with a guest's answers on offer (rc30), whose they are, and a choice. */
+function confirmButtons(guest: GuestToMove | null): Html {
+  if (guest === null) return html`<button type="submit">Continue</button>`;
+  return html`<p>Someone answered as <strong>${guest.name}</strong> in <strong>${guest.question}</strong>, and asked for this link to confirm those answers. If that was you, ${
+    guest.notesOnly
+      ? "their notes become yours. The answers don't: there you take answers only from your own email."
+      : "they become yours, with any notes. Where you both answered, the later answer is kept."
+  }</p>
+  <p><button class="primary" type="submit" name="move" value="1">Sign in, and make ${guest.name}'s ${guest.notesOnly ? "notes" : "answers"} mine</button></p>
+  <p><button type="submit">Only sign in</button></p>`;
 }
 
 export function registerAuthRoutes(
@@ -414,19 +435,21 @@ export function registerAuthRoutes(
   app.get(CONFIRM_PATH, async (c) => {
     sensitive(c);
     const token = tokenSchema.safeParse(c.req.query("t"));
-    const email = token.success
-      ? await peekLoginToken(deps.storage, token.data, { now: deps.now() })
+    const link = token.success
+      ? await peekLoginLink(deps.storage, token.data, { now: deps.now() })
       : null;
-    if (!token.success || email === null) return c.html(expiredPage(c), 400);
+    if (!token.success || link === null) return c.html(expiredPage(c), 400);
+    const guest =
+      link.guestId === null ? null : await guestToMove(deps.storage, link.guestId, link.email);
     return c.html(
       page(
         c,
         "Sign in",
-        html`<h1>Sign in as ${email}?</h1>
+        html`<h1>Sign in as ${link.email}?</h1>
 <p class="muted">If that isn't you, close this page — nothing happens unless you continue.</p>
 <form method="post" action="${CONFIRM_PATH}">
   <input type="hidden" name="t" value="${token.data}" />
-  <button type="submit">Continue</button>
+  ${confirmButtons(guest)}
 </form>`,
       ),
     );
@@ -439,9 +462,9 @@ export function registerAuthRoutes(
     const now = deps.now();
     // A full browser refuses before the link is used, so it still works after signing
     // out of one account.
-    const peeked = token.success ? await peekLoginToken(deps.storage, token.data, { now }) : null;
+    const peeked = token.success ? await peekLoginLink(deps.storage, token.data, { now }) : null;
     if (peeked !== null) {
-      const known = await findPersonByEmail(deps.storage, peeked);
+      const known = await findPersonByEmail(deps.storage, peeked.email);
       if (!roomFor(c, known?.id ?? null)) return tooManyAccounts(c);
     }
     const used = token.success ? await consumeLoginLink(deps.storage, token.data, { now }) : null;
@@ -449,8 +472,8 @@ export function registerAuthRoutes(
 
     const person = await findOrCreatePerson(deps.storage, used.email, { now });
     if (!(await signInAs(c, deps, person.id, used.via ?? "magic"))) return tooManyAccounts(c);
-    // Confirm with email (rc30): the link carries the guest, and using it moves its answers.
-    if (used.guestId !== null) {
+    // Confirm with email (rc30): the link carries the guest, and this button moves its answers.
+    if (used.guestId !== null && form.move === "1") {
       const moved = await moveGuest(deps.storage, { guestId: used.guestId, personId: person.id });
       const [thread] = moved.kind === "moved" ? moved.threadIds : [];
       if (thread !== undefined) return c.redirect(`${PLANS_PATH}/${thread}`, 303);

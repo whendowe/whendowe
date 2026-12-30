@@ -331,12 +331,50 @@ export type MoveGuestResult =
   /** No such guest any more — removed, collected, or already moved — or no such account. */
   | { readonly kind: "gone" };
 
+/** A guest as the page that offers its answers names it: who answered, and which question. */
+export interface GuestToMove {
+  readonly name: string;
+  readonly question: string;
+  /** The account takes answers only from its own email there (rc42), so no vote would move. */
+  readonly notesOnly: boolean;
+}
+
+/** The guest a sign-in link to `email` carries (rc30); null once moved, removed or collected. */
+export async function guestToMove(
+  storage: StoragePort,
+  guestId: string,
+  email: string,
+): Promise<GuestToMove | null> {
+  const [row] = await storage.query({
+    sql: `SELECT m.handle, t.name,
+            EXISTS (SELECT 1 FROM plan_thread_member o JOIN person a ON a.id = o.person_id
+                    WHERE o.thread_id = m.thread_id AND a.email = ? AND o.own_answers_only = 1)
+              AS own_only
+          FROM plan_thread_member m
+          JOIN plan_thread t ON t.id = m.thread_id
+          JOIN person p ON p.id = m.person_id
+          WHERE m.person_id = ? AND p.guest_at IS NOT NULL ORDER BY m.created_at LIMIT 1`,
+    params: [email, guestId],
+  });
+  if (row === undefined) return null;
+  const r = z
+    .object({ handle: z.string().nullable(), name: z.string(), own_only: z.number() })
+    .parse(row);
+  return { name: r.handle ?? "a guest", question: r.name, notesOnly: r.own_only === 1 };
+}
+
+/** The account (?) takes answers only from its own email in this vote's question (rc42). */
+const OWN_ONLY_THERE = `EXISTS (SELECT 1 FROM plan p
+  JOIN plan_thread_member m ON m.thread_id = p.thread_id
+  WHERE p.id = plan_vote.plan_id AND m.person_id = ? AND m.own_answers_only = 1)`;
+
 /**
  * Move everything a guest is to an account, then delete the guest (rc30): confirming by
  * email and signing in over a claim both end here. Where both answered a plan, the later
  * answer is kept, a tie going to the guest (rc32); the account takes the guest's place, and its name in a thread the account
  * wasn't in; anything else the guest became passes over, the account's own row kept
- * where both have one. What a guest can become is what the shared page lets it: a member
+ * where both have one. Where the account takes answers only from its own email (rc42), it takes
+ * none of the guest's votes, and in a verified question it keeps its own. What a guest can become is what the shared page lets it: a member
  * who votes and notes, the organizer after a hand-over (leaveThread), and a participant of
  * the event its thread agreed. Anything more would need a page a guest doesn't have; the
  * guest's deletion would take it, as for any person.
@@ -374,10 +412,17 @@ export async function moveGuest(
                               WHERE o.thread_id = m.thread_id AND o.person_id = ?)`,
       params: [a, g, ...both, a],
     },
+    // rc42: a guest's vote came by the shared link, which doesn't count for such an account.
+    {
+      sql: `DELETE FROM plan_vote WHERE person_id = ? AND ${guard} AND ${OWN_ONLY_THERE}`,
+      params: [g, ...both, a],
+    },
     // Where both answered, the later answer is kept (rc32): first the account's, where the
     // guest's is as late or later, then the guest's, where the account's that is left is later.
     {
       sql: `DELETE FROM plan_vote WHERE person_id = ? AND ${guard}
+              AND (SELECT t.verified_at FROM plan p JOIN plan_thread t ON t.id = p.thread_id
+                   WHERE p.id = plan_vote.plan_id) IS NULL
               AND EXISTS (SELECT 1 FROM plan_vote gv WHERE gv.person_id = ?
                             AND gv.plan_id = plan_vote.plan_id
                             AND gv.responded_at >= plan_vote.responded_at)`,
