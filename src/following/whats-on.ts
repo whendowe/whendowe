@@ -565,7 +565,7 @@ export async function whatsOnLater(
   });
 }
 
-/** A told event (rc70 T3b) as a followed event's row: the teller's copy, under its key. */
+/** A told event (rc70 T3b) as a followed event's row, under its key: see `ToldOpenEvent`. */
 function toldRow(t: ToldOpenEvent): z.input<typeof rowSchema> {
   return {
     calendar_id: t.calendarId,
@@ -573,7 +573,7 @@ function toldRow(t: ToldOpenEvent): z.input<typeof rowSchema> {
     title: t.title,
     location: t.location,
     description: t.description,
-    url: null,
+    url: t.url,
     start_local: t.startLocal,
     end_local: t.endLocal,
     tzid: t.tzid,
@@ -583,7 +583,7 @@ function toldRow(t: ToldOpenEvent): z.input<typeof rowSchema> {
 
 /** The calendar a told event came from, as someone who doesn't follow it sees it. */
 function toldCalendar(t: ToldOpenEvent): Calendar {
-  // rc61: one they saved from a page; its link, if it had one, is in their copy's description.
+  // rc61: one they saved from a page; its link, if it had one, is the event's own.
   if (t.calendarUrl === null) return { name: "From a page", url: null, colour: SAVED };
   return {
     name: t.calendarName ?? new URL(t.calendarUrl).hostname,

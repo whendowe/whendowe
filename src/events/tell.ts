@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { z } from "zod";
 import type { StoragePort } from "../db/port.js";
+import { linkUnder } from "../following/saved.js";
 import { uuidv7 } from "../ids.js";
 import { listKnownPeople } from "../people/known.js";
 import type { EventAccess } from "./event.js";
@@ -224,7 +225,11 @@ const READS_OPEN = `(r.reader_kind = 'person' AND r.reader_person_id = ?)
 const NOT_HIDDEN = `NOT EXISTS (SELECT 1 FROM told_hidden th
   WHERE th.person_id = ? AND th.canonical_event_id = e.id)`;
 
-/** A followed event someone told you they're going to, as their own copy has it (rc70 T3b). */
+/**
+ * A followed event someone told you they're going to (rc70 T3b): the title, time and place their
+ * own copy has, and the link it came from. Their copy's description isn't here: they can write in
+ * it, and a tell shows that they're coming, nothing else of theirs.
+ */
 export interface ToldOpenEvent {
   /** "<calendar_id>/<uid>" (rc59). */
   readonly key: string;
@@ -234,7 +239,10 @@ export interface ToldOpenEvent {
   readonly calendarUrl: string | null;
   readonly title: string;
   readonly location: string | null;
+  /** The calendar's own text about it, never the teller's; null for one saved from a page. */
   readonly description: string | null;
+  /** Where it came from: the calendar's link for it, or the page it was saved from. */
+  readonly url: string | null;
   readonly startLocal: string;
   readonly endLocal: string;
   readonly tzid: string | null;
@@ -248,6 +256,8 @@ const toldOpenRowSchema = z.object({
   title: z.string(),
   location: z.string().nullable(),
   description: z.string().nullable(),
+  url: z.string().nullable(),
+  made_with: z.string().nullable(),
   start_local: z.string(),
   end_local: z.string(),
   tzid: z.string().nullable(),
@@ -258,8 +268,9 @@ const toldOpenRowSchema = z.object({
  * The followed events people told `viewerId` they're going to, each once, as the first teller's
  * own copy has it (DESIGN §10 rc70: an open invitation says where anyway) — while its calendar is
  * still followed by someone, which is where Follow this calendar and Going come from. One the
- * teller saved from a page (rc61) has no calendar, only their copy. Not the ones the viewer said
- * Not for me to.
+ * teller saved from a page (rc61) has no calendar: its link is the one Going wrote under the
+ * description of the event it made (`withLink`), read from how the event was made, not from what
+ * the teller has written since. Not the ones the viewer said Not for me to.
  */
 export async function toldOpenEvents(
   storage: StoragePort,
@@ -267,12 +278,17 @@ export async function toldOpenEvents(
 ): Promise<ToldOpenEvent[]> {
   const rows = await storage.query({
     sql: `SELECT e.followed_from, fc.name AS calendar_name,
-                 fc.url AS calendar_url, e.title, e.location, e.description,
+                 fc.url AS calendar_url, e.title, e.location, s.description, s.url,
+                 CASE WHEN fc.id IS NULL THEN json_extract(made.diff, '$.description.after') END
+                   AS made_with,
                  e.start_local, e.end_local, e.tzid, e.all_day
           FROM answer_reader r
             JOIN canonical_event e ON e.id = r.canonical_event_id
             LEFT JOIN followed_calendar fc
               ON fc.id = substr(e.followed_from, 1, instr(e.followed_from, '/') - 1)
+            LEFT JOIN followed_event s
+              ON s.calendar_id = fc.id AND s.uid = substr(e.followed_from, instr(e.followed_from, '/') + 1)
+            LEFT JOIN change_log made ON made.canonical_event_id = e.id AND made.revision = 1
           WHERE (fc.id IS NOT NULL OR instr(e.followed_from, 'saved/') = 1)
             AND e.status = 'scheduled' AND e.deleted_at IS NULL
             AND e.owner_id = r.person_id AND r.person_id <> ?
@@ -293,6 +309,7 @@ export async function toldOpenEvents(
       title: r.title,
       location: r.location,
       description: r.description,
+      url: r.url ?? linkUnder(r.made_with),
       startLocal: r.start_local,
       endLocal: r.end_local,
       tzid: r.tzid,
