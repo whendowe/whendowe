@@ -11,7 +11,13 @@ import { moveSharedLinks } from "../people/group.js";
 import { eraseReportsStatement } from "../people/problem.js";
 import { hashToken, issueToken } from "../people/tokens.js";
 import { copiesOn } from "../reconcile/tick.js";
-import { collect, reapplyLedger } from "./purge.js";
+import {
+  collect,
+  purgeEventStatements,
+  purgeGroupStatements,
+  purgeThreadStatements,
+  reapplyLedger,
+} from "./purge.js";
 
 // Deleting an account (DESIGN §10 rc21 *Privacy basics*, GDPR Art. 17).
 //
@@ -313,6 +319,33 @@ export async function erasePreview(storage: StoragePort, p: string): Promise<Era
   };
 }
 
+/**
+ * Whether nobody but the person holds a container up: no other editor of the event, and no copy
+ * of it in anyone else's calendar (purge.ts would leave it for that); nobody else in the group or
+ * thread.
+ */
+const theirsAlone = {
+  event: (e: string, p: string): SqlStatement => ({
+    sql: `SELECT 1 FROM canonical_event WHERE id = ?
+      AND NOT EXISTS (SELECT 1 FROM event_participation
+                      WHERE canonical_event_id = ? AND person_id <> ? AND edit_tier = 'edit')
+      AND NOT EXISTS (SELECT 1 FROM projection pr
+                      JOIN calendar_connection c ON c.id = pr.calendar_connection_id
+                      WHERE pr.canonical_event_id = ? AND pr.state <> 'deleted' AND c.owner_id <> ?)`,
+    params: [e, e, p, e, p],
+  }),
+  group: (g: string, p: string): SqlStatement => ({
+    sql: `SELECT 1 FROM person_group WHERE id = ?
+      AND NOT EXISTS (SELECT 1 FROM group_member WHERE group_id = ? AND person_id <> ?)`,
+    params: [g, g, p],
+  }),
+  thread: (th: string, p: string): SqlStatement => ({
+    sql: `SELECT 1 FROM plan_thread WHERE id = ?
+      AND NOT EXISTS (SELECT 1 FROM plan_thread_member WHERE thread_id = ? AND person_id <> ?)`,
+    params: [th, th, p],
+  }),
+};
+
 /** A calendar connection to revoke at the provider before its tokens are deleted. */
 export interface ConnectionToRevoke {
   readonly id: string;
@@ -353,9 +386,35 @@ export async function eraseAccount(
   const email = z.string().parse(emailRows[0]?.email);
   const where = await containersOf(storage, p);
 
-  for (const e of where.events) await storage.batch(eventStatements(e, p, newId(), now));
-  for (const g of where.groups) await storage.batch(groupStatements(g, p, newId(), now));
-  for (const th of where.threads) await storage.batch(threadStatements(th, p, newId(), now));
+  // What was theirs alone goes in the batch that takes them out of it: stopped anywhere, the rest
+  // still names them, so erasing again finds it. Left for the end, it would be nobody's to find.
+  const gone = { events: [] as string[], groups: [] as string[], threads: [] as string[] };
+  const theirs = async (kind: keyof typeof theirsAlone, id: string) =>
+    (await storage.query(theirsAlone[kind](id, p))).length > 0;
+  for (const e of where.events) {
+    const alone = await theirs("event", e);
+    await storage.batch([
+      ...eventStatements(e, p, newId(), now),
+      ...(alone ? purgeEventStatements(e, now) : []),
+    ]);
+    if (alone) gone.events.push(e);
+  }
+  for (const g of where.groups) {
+    const alone = await theirs("group", g);
+    await storage.batch([
+      ...groupStatements(g, p, newId(), now),
+      ...(alone ? purgeGroupStatements(g, now) : []),
+    ]);
+    if (alone) gone.groups.push(g);
+  }
+  for (const th of where.threads) {
+    const alone = await theirs("thread", th);
+    await storage.batch([
+      ...threadStatements(th, p, newId(), now),
+      ...(alone ? purgeThreadStatements(th, now) : []),
+    ]);
+    if (alone) gone.threads.push(th);
+  }
 
   await storage.batch([
     { sql: "DELETE FROM session WHERE person_id = ?", params: [p] },
@@ -408,8 +467,13 @@ export async function eraseAccount(
       params: [p, now],
     },
   ]);
-  // What nobody can edit, or nobody is in, any more: gone too.
-  return collect(storage, where, now);
+  // And what others left meanwhile: nobody can edit it, or is in it, any more.
+  const left = await collect(storage, where, now);
+  return {
+    events: [...gone.events, ...left.events],
+    groups: [...gone.groups, ...left.groups],
+    threads: [...gone.threads, ...left.threads],
+  };
 }
 
 /**
