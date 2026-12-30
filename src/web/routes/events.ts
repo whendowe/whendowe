@@ -54,6 +54,7 @@ import {
   namesFor,
   othersAfterLeaving,
   type ParticipantView,
+  type RemoveResult,
   removeParticipant,
   resolveInvitees,
   SOMEONE,
@@ -220,6 +221,16 @@ import { sheetPath } from "./whats-on.js";
 // hidden field would leak it (WORKFLOWS US-6).
 
 export { EVENTS_PATH };
+
+/** Why someone is still on an event after an editor asked to take them off it. */
+export const NOT_REMOVED: Record<Exclude<RemoveResult["kind"], "removed" | "forbidden">, string> = {
+  creator: "Whoever created the event can't be removed from it.",
+  last_editor: "Someone has to be able to edit the event; add another editor first.",
+  awaited: "The event is waiting for their agreement. Withdraw it instead.",
+  not_taking_part: "They aren't taking part.",
+  verified:
+    "Answers here are verified, so nobody removes anyone else. People can leave by themselves.",
+};
 
 export interface EventRouteDeps {
   readonly storage: StoragePort;
@@ -3312,19 +3323,8 @@ ${pollForm(`/groups/${membership.group.id}/polls`, csrf, values, error, html`${a
           page(c, "Not allowed", html`<h1>Only people who can edit it remove people</h1>`),
           403,
         );
-      case "creator":
-        return refused("Whoever created the event can't be removed from it.", 409);
-      case "last_editor":
-        return refused("Someone has to be able to edit the event; add another editor first.", 409);
-      case "awaited":
-        return refused("The event is waiting for their agreement. Withdraw it instead.", 409);
-      case "not_taking_part":
-        return refused("They aren't taking part.", 409);
-      case "verified":
-        return refused(
-          "Answers here are verified, so nobody removes anyone else. People can leave by themselves.",
-          409,
-        );
+      default:
+        return refused(NOT_REMOVED[removed.kind], 409);
     }
   });
 
