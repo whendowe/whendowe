@@ -18,12 +18,13 @@ COPY --from=build /app/dist ./dist
 COPY migrations ./migrations
 # rc60: `docker compose exec whendowe setup-link` / `sign-in-link <address>` — print a link to
 # the terminal that runs them, never to the log (deploy/node/cli.ts). `erased-list` and
-# `erase-again`: README *Restoring a backup*; a backup may be from before a migration.
+# `erase-again`, or `sign-out-everyone`: README *Restoring a backup*; a backup may be from before a migration.
 RUN printf '#!/bin/sh\nexec node /app/dist/deploy/node/cli.js setup-link "$@"\n' > /usr/local/bin/setup-link \
  && printf '#!/bin/sh\nexec node /app/dist/deploy/node/cli.js sign-in-link "$@"\n' > /usr/local/bin/sign-in-link \
  && printf '#!/bin/sh\nexec node /app/dist/deploy/node/cli.js erased-list "$@"\n' > /usr/local/bin/erased-list \
  && printf '#!/bin/sh\nnode /app/dist/deploy/node/migrate.js && exec node /app/dist/deploy/node/cli.js erase-again "$@"\n' > /usr/local/bin/erase-again \
- && chmod 755 /usr/local/bin/setup-link /usr/local/bin/sign-in-link /usr/local/bin/erased-list /usr/local/bin/erase-again
+ && printf '#!/bin/sh\nnode /app/dist/deploy/node/migrate.js && exec node /app/dist/deploy/node/cli.js sign-out-everyone "$@"\n' > /usr/local/bin/sign-out-everyone \
+ && chmod 755 /usr/local/bin/setup-link /usr/local/bin/sign-in-link /usr/local/bin/erased-list /usr/local/bin/erase-again /usr/local/bin/sign-out-everyone
 # rc60: the database and the generated key each in a volume of their own, owned by the
 # unprivileged user the server runs as (the image's `node`, not root). A named volume mounted
 # there starts with this ownership.

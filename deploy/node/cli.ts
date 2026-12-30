@@ -8,7 +8,12 @@ import type { StoragePort } from "../../src/db/port.js";
 import { sqliteStoragePort } from "../../src/db/sqlite.js";
 import { normalizeEmail } from "../../src/people/person.js";
 import { makeSetupLink, shellSignInLink } from "../../src/people/setup.js";
-import { eraseAgain, erasedList, parseErasedList } from "../../src/privacy/restore.js";
+import {
+  eraseAgain,
+  erasedList,
+  parseErasedList,
+  signOutEveryone,
+} from "../../src/privacy/restore.js";
 import { CONFIRM_PATH } from "../../src/web/routes/auth.js";
 import { SETUP_PATH } from "../../src/web/routes/setup.js";
 
@@ -23,7 +28,7 @@ import { SETUP_PATH } from "../../src/web/routes/setup.js";
 //
 // `erased-list` and `erase-again` go around restoring a backup (README *Restoring a backup*,
 // src/privacy/restore.ts), with the server stopped: the first prints the list, the second
-// reads it back from its input.
+// reads it back from its input. `sign-out-everyone` is what is left to do with no list.
 
 export interface CliDeps {
   readonly storage: StoragePort;
@@ -42,7 +47,8 @@ const USAGE = `Usage:
   setup-link              a link that makes you this instance's owner, while it has none
   sign-in-link <address>  a sign-in link for an account that exists here
   erased-list             what was deleted here lately, to keep while a backup is restored
-  erase-again             delete it again after the restore: erase-again < the list
+  erase-again             after the restore, delete it again and sign everyone out: erase-again < the list
+  sign-out-everyone       after a restore with no list: end every session, phone and unused link
 `;
 
 /**
@@ -118,8 +124,13 @@ export async function runCli(args: readonly string[], deps: CliDeps): Promise<nu
     }
     const done = await eraseAgain(deps.storage, list, deps.now());
     deps.out(
-      `Deleted again: ${done.erased}. Accounts waiting to be deleted: ${done.waiting}.\nThe instance can start now.\n`,
+      `Deleted again: ${done.erased}. Accounts waiting to be deleted: ${done.waiting}.\nEveryone is signed out.\nThe instance can start now.\n`,
     );
+    return 0;
+  }
+  if (command === "sign-out-everyone" && rest.length === 0) {
+    await signOutEveryone(deps.storage);
+    deps.out("Everyone is signed out.\n");
     return 0;
   }
   deps.out(USAGE);
