@@ -3203,6 +3203,7 @@ ${pollForm(`/groups/${membership.group.id}/polls`, csrf, values, error, html`${a
         const issued = await issueResponseLinks(deps.storage, access, {
           now: deps.now(),
           only: added.personId,
+          brought: true,
           copy: true,
         });
         const link = issued.kind === "issued" ? issued.links[0] : undefined;
@@ -3232,6 +3233,7 @@ ${pollForm(`/groups/${membership.group.id}/polls`, csrf, values, error, html`${a
       const issued = await issueResponseLinks(deps.storage, access, {
         now: deps.now(),
         only: added.personId,
+        brought: true,
       });
       const link = issued.kind === "issued" ? issued.links[0] : undefined;
       if (link === undefined) {
@@ -3336,6 +3338,12 @@ ${pollForm(`/groups/${membership.group.id}/polls`, csrf, values, error, html`${a
     const access = await findEventForParticipant(deps.storage, c.req.param("id"), me.personId);
     if (access === null || access.participation.visibility === "HIDDEN")
       return c.html(notFound(c), 404);
+    // Before anything about the person: a guest may not be allowed to see them named.
+    if (access.participation.editTier !== "edit")
+      return c.html(
+        page(c, "Not allowed", html`<h1>Only people who can edit it copy links</h1>`),
+        403,
+      );
     const personId = str(form, "person");
     if (access.event.verifiedAt !== null)
       return c.html(
