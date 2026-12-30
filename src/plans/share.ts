@@ -9,6 +9,7 @@ import { goneSince, listPlans, type Plan, type QuestionStep, questionStep } from
 import {
   findThreadById,
   findThreadForMember,
+  GROUP_NAME,
   memberName,
   OWN_ANSWERS_DEFAULT,
   type Thread,
@@ -177,7 +178,8 @@ export type JoinResult =
 /**
  * A signed-in person joins from the link (rc25: one tap). Already a member, it is a no-op
  * that answers "joined". The insert carries the link and the open question, so a link turned
- * off a moment ago adds nobody. A thread has no member limit (rc38).
+ * off a moment ago adds nobody. In a question from a group they are in, they are shown by their
+ * name there. A thread has no member limit (rc38).
  */
 export async function joinByShareLink(
   storage: StoragePort,
@@ -188,10 +190,19 @@ export async function joinByShareLink(
   const threadId = question.thread.id;
   await storage.batch([
     {
-      sql: `INSERT INTO plan_thread_member (thread_id, person_id, created_at, own_answers_only)
-            SELECT ?, ?, ?, ${OWN_ANSWERS_DEFAULT} WHERE ${LIVE}
+      sql: `INSERT INTO plan_thread_member (thread_id, person_id, created_at, own_answers_only, handle)
+            SELECT ?, ?, ?, ${OWN_ANSWERS_DEFAULT}, ${GROUP_NAME} WHERE ${LIVE}
             ON CONFLICT DO NOTHING`,
-      params: [threadId, personId, now, threadId, personId, ...liveParams(question, now)],
+      params: [
+        threadId,
+        personId,
+        now,
+        threadId,
+        personId,
+        threadId,
+        personId,
+        ...liveParams(question, now),
+      ],
     },
   ]);
   const access = await findThreadForMember(storage, threadId, personId);

@@ -48,6 +48,13 @@ export interface ThreadMember {
 export const OWN_ANSWERS_DEFAULT = `coalesce((SELECT gm.default_own_answers_only FROM group_member gm
   WHERE gm.group_id = (SELECT t.group_id FROM plan_thread t WHERE t.id = ?) AND gm.person_id = ?), 0)`;
 
+/**
+ * The name a member uses in the thread's group (rc21), which its members already know them by;
+ * null with none, or without a group. Params: the thread's id, then the person's.
+ */
+export const GROUP_NAME = `(SELECT gm.handle FROM group_member gm
+  WHERE gm.group_id = (SELECT t.group_id FROM plan_thread t WHERE t.id = ?) AND gm.person_id = ?)`;
+
 /** Proof that a person is a member of a thread, with everyone who plans in it. */
 export interface ThreadAccess {
   readonly thread: Thread;
@@ -170,17 +177,24 @@ export function threadStatements(input: {
     },
     ...[input.creatorId, ...others].map((personId) => {
       // rc62: an address the creator typed keeps who typed it, and the name given, as its handle.
+      // A group nickname is the person's own name, so it takes the place of both, as on an
+      // event made from the group.
       const given = personId === input.creatorId ? undefined : input.typed?.get(personId);
       return {
         sql: `INSERT INTO plan_thread_member (thread_id, person_id, created_at, own_answers_only, handle, added_by)
-              VALUES (?, ?, ?, ${OWN_ANSWERS_DEFAULT}, ?, ?)`,
+              VALUES (?, ?, ?, ${OWN_ANSWERS_DEFAULT}, coalesce(${GROUP_NAME}, ?),
+                CASE WHEN ${GROUP_NAME} IS NULL THEN ? END)`,
         params: [
           id,
           personId,
           input.now,
           id,
           personId,
+          id,
+          personId,
           given ?? null,
+          id,
+          personId,
           given === undefined ? null : input.creatorId,
         ],
       };
