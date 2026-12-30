@@ -17,7 +17,7 @@ services:
       PUBLIC_BASE_URL: "http://localhost:8080"
     volumes:
       - whendowe-data:/data
-      # The key calendar feeds and followed links are kept under, made on first start. A volume
+      # The key the links of calendar feeds are kept under, made on first start. A volume
       # of its own, so a copy of the database never holds the key too. Lose it and existing
       # feed links stop working (making a new one fixes each).
       - whendowe-keys:/keys

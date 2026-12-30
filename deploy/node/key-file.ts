@@ -2,7 +2,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 
-// The key calendar feeds and followed links are kept under (rc34), on Node, when
+// The key the links of calendar feeds are kept under (rc34), on Node, when
 // TOKEN_ENCRYPTION_KEY isn't set (DESIGN §10 rc60 *Running without email*): generated on first
 // start into KEY_FILE, mode 600, and read on every start after. It lives in a volume of its own,
 // so a copy of the database never holds the safe and its combination together (§13). Nothing

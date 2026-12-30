@@ -77,6 +77,18 @@ describe("followableLink", () => {
     expect(followableLink(longest)).toEqual({ ok: true, url: longest });
   });
 
+  it("refuses a calendar's secret address, as only public calendars are followed", () => {
+    const secret = `/calendar/ical/${encodeURIComponent(ID)}/private-0123456789abcdef/basic.ics`;
+    for (const link of [
+      `https://calendar.google.com${secret}`,
+      `webcal://calendar.google.com${secret}`,
+      `https://calendar.google.com/calendar/ical/me%40example.org/private-0a1b/full.ics?x=1`,
+    ])
+      expect(followableLink(link)).toEqual({ ok: false, reason: "private" });
+    // Only Google's own means that by it.
+    expect(followableLink(`https://club.example${secret}`).ok).toBe(true);
+  });
+
   it("refuses a user name alone, or a password alone", () => {
     for (const link of ["https://me@club.example/cal.ics", "https://:pw@club.example/cal.ics"]) {
       expect(followableLink(link)).toEqual({ ok: false, reason: "credentials" });

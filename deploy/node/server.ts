@@ -38,7 +38,7 @@ const now = () => new Date().toISOString();
 
 /**
  * rc60: TOKEN_ENCRYPTION_KEY, or else the key in KEY_FILE, made there on first start. Without
- * either, the instance runs with no calendar feeds or followed links, and says why — naming the
+ * either, the instance runs with no calendar feeds, and says why — naming the
  * file, never the key.
  */
 async function withKey(c: Config): Promise<Config> {
@@ -50,7 +50,7 @@ async function withKey(c: Config): Promise<Config> {
         reason: "key_file_unavailable",
         file: c.KEY_FILE,
         why: got.reason,
-        message: "Running without calendar feeds or followed links: no key to keep them under.",
+        message: "Running without calendar feeds: no key to keep their links under.",
       }),
     );
     return c;

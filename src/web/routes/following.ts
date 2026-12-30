@@ -76,6 +76,8 @@ const REFUSED: Readonly<Record<LinkRefusal, string>> = {
     "That isn't a link we can read. Paste the calendar's address, as its page gives it.",
   "not-https": "Only https: and webcal: links can be followed.",
   credentials: "A link with a name or password in it can't be followed: only public calendars.",
+  private:
+    "That is the calendar's secret address, which lets anyone who has it read all of it. Only public calendars can be followed.",
   port: "A link with a port number in it can't be followed.",
 };
 

@@ -13,6 +13,7 @@ export type LinkRefusal =
   | "not-a-link" // not a URL at all, or too long
   | "not-https" // http:, ftp:, javascript:, … — only https: (and webcal:) is fetched
   | "credentials" // user:password@ — nothing is sent but a plain GET
+  | "private" // Google's secret address of a calendar: only public calendars are followed
   | "port"; // only the default port: anything else is a way to reach a service that isn't a calendar
 
 export type FollowableLink =
@@ -37,6 +38,10 @@ function googleCid(cid: string): string | null {
     return null;
   }
 }
+
+/** Google's "secret address in iCal format": whoever has it reads the whole calendar. */
+const googleSecret = (url: URL): boolean =>
+  url.hostname === GOOGLE_HOST && /^\/calendar\/ical\/[^/]+\/private-/i.test(url.pathname);
 
 function googleIcal(id: string): string {
   return `https://${GOOGLE_HOST}/calendar/ical/${encodeURIComponent(id)}/public/basic.ics`;
@@ -64,6 +69,8 @@ export function followableLink(pasted: string): FollowableLink {
   if (url.protocol !== "https:") return { ok: false, reason: "not-https" };
   if (url.username !== "" || url.password !== "") return { ok: false, reason: "credentials" };
   if (url.port !== "") return { ok: false, reason: "port" };
+  // The address is kept as it is, and shown to everyone who follows it: it can't be a secret.
+  if (googleSecret(url)) return { ok: false, reason: "private" };
   const google = googleCalendarId(url);
   if (google !== null) return { ok: true, url: googleIcal(google) };
   url.hash = "";
