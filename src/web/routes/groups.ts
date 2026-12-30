@@ -226,6 +226,8 @@ interface EventsView {
   readonly view: HomeShows | null;
   readonly m: string | null;
   readonly day: string | null;
+  /** rc81: the day of the calendar whose lines are all drawn. */
+  readonly more: string | null;
 }
 
 /** More others to come than this are listed by month, as home's are. */
@@ -354,6 +356,8 @@ function eventsSection(
   const m = month ?? day ?? today;
   const { start, end } = shownOf(m);
   const [first, last] = [start.toString(), end.toString()];
+  const href = (to: string, on: string | null) =>
+    `${calendarHref}&m=${to}${on === null ? "" : `&day=${on}`}`;
   const calendar = monthCalendar({
     m,
     today,
@@ -369,10 +373,11 @@ function eventsSection(
         // A line of the list, a series dated by the occurrence on that day.
         draw: ({ access, when }) => html`<li>${datedSummary(access, when, clock)}</li>`,
         zone,
+        rest: (d) => (d === asked.more ? null : `${href(m, d)}&more=${d}#cal-day`),
       },
     ),
     picked: day ?? (month === null ? today : null),
-    href: (to, on) => `${calendarHref}&m=${to}${on === null ? "" : `&day=${on}`}`,
+    href,
     roomy: true,
   });
   const list = eventsList({
@@ -481,6 +486,7 @@ ${createForm(me.csrfToken, "", null)}`,
       view: homeShowsOf(c.req.query("view")),
       m: c.req.query("m") ?? null,
       day: c.req.query("day") ?? null,
+      more: c.req.query("more") ?? null,
     };
     return c.html(await groupPage(c, me, membership, asked));
   });
