@@ -1,12 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { expect, it } from "vitest";
+import { createTokenCipher } from "../../src/crypto/tokens.js";
+import type { SqlStatement } from "../../src/db/port.js";
 import { createEvent, findEventForParticipant, setCancelled } from "../../src/events/event.js";
 import { listParticipants } from "../../src/events/participation.js";
+import { makeSharedLink, shownSharedLinks } from "../../src/feeds/feed.js";
+import { SenderShareReachedError } from "../../src/mail/capped.js";
 import { createGroup, findGroupForMember, listMembers } from "../../src/people/group.js";
 import { acceptInvite, createInvite, type EditTier, peekInvite } from "../../src/people/invite.js";
 import { findOrCreatePerson } from "../../src/people/person.js";
 import { createPollThread } from "../../src/plans/plan.js";
 import { findThreadForMember } from "../../src/plans/thread.js";
+import { suppress } from "../../src/privacy/suppression.js";
+import { createApp } from "../../src/web/app.js";
 import { GROUPS_PATH } from "../../src/web/routes/groups.js";
 import {
   addAccount,
@@ -298,4 +304,203 @@ it("does nothing without this session's CSRF token, or signed out", async () => 
   expect((await t.ann.request(t.removal(t.bob.id), post({ csrf: "nope" }))).status).toBe(403);
   expect((await t.ann.another().request(t.removal(t.bob.id), post({}))).status).toBe(303);
   expect(await t.inGroup(t.bob.id)).toBe(true);
+});
+
+it("a message goes out as one email, as the organizer's words and under their name, on their share", async () => {
+  const t = await table();
+  const asked = await page(t.ann, t.removal(t.bob.id));
+  expect(asked).toContain(
+    '<textarea name="message" rows="3" maxlength="1000" class="wide"></textarea>',
+  );
+  const res = await t.remove(t.ann, t.bob.id, [
+    ["message", "Sorry, we play online now.\r\nYou're no longer <welcome>."],
+  ]);
+  expect(await res.text()).toContain("Your message was emailed to them.");
+  expect(t.ann.sent).toHaveLength(1);
+  const [mail] = t.ann.sent;
+  expect(mail).toMatchObject({
+    to: "bob@example.org",
+    subject: 'You\'re no longer in "Table" on WhenDoWe',
+    // From: what the sender's share counts (mail/capped.ts) and an opt-out is asked about.
+    cause: { kind: "from", senderId: t.annId, groupId: t.id },
+  });
+  expect(mail?.anonymous).toBeUndefined();
+  expect(mail?.text).toMatch(
+    /^You're no longer in the group "Table" on WhenDoWe\.\n\nann, who organizes it, wrote:\n\n> Sorry, we play online now\.\n> You're no longer <welcome>\.\n\n--\n/,
+  );
+  // Sent again, it does nothing: they aren't in it any more.
+  expect((await t.remove(t.ann, t.bob.id, [["message", "Again"]])).status).toBe(404);
+  expect(t.ann.sent).toHaveLength(1);
+});
+
+it("of two presses at once, one email", async () => {
+  const t = await table();
+  await Promise.all([
+    t.remove(t.ann, t.bob.id, [["message", "Bye"]]),
+    t.remove(t.ann, t.bob.id, [["message", "Bye"]]),
+  ]);
+  expect(await t.inGroup(t.bob.id)).toBe(false);
+  expect(t.ann.sent).toHaveLength(1);
+});
+
+it("nothing written, nothing sent; and it isn't kept anywhere", async () => {
+  const t = await table();
+  await t.remove(t.ann, t.cid.id, [["message", "  \n "]]);
+  expect(t.ann.sent).toEqual([]);
+  // Everything the app gives its database while it removes Bob, and nothing it was told is in it.
+  const given: unknown[] = [];
+  const note = (s: SqlStatement) => given.push(s.sql, ...s.params);
+  const app = createApp({
+    auth: {
+      storage: {
+        query: (s) => {
+          note(s);
+          return t.storage.query(s);
+        },
+        batch: (all) => {
+          all.forEach(note);
+          return t.storage.batch(all);
+        },
+      },
+      mail: {
+        send: (m) => {
+          t.ann.sent.push(m);
+          return Promise.resolve();
+        },
+      },
+      publicBaseUrl: "https://whendowe.example",
+      secureCookies: true,
+      now: () => NOW,
+    },
+  });
+  const res = await app.request(t.removal(t.bob.id), {
+    ...post({ csrf: (await home(t.ann)).csrf, message: "Peculiar words" }),
+    headers: { "content-type": "application/x-www-form-urlencoded", cookie: t.ann.cookie },
+  });
+  expect(res.status).toBe(200);
+  expect(t.ann.sent).toHaveLength(1);
+  expect(given.length).toBeGreaterThan(20);
+  expect(JSON.stringify(given)).not.toContain("Peculiar");
+  const kept = await t.storage.query({
+    sql: `SELECT (SELECT count(*) FROM event_participant_change) AS changes,
+                 (SELECT count(*) FROM capability_change) AS log,
+                 (SELECT count(*) FROM held_action) AS held,
+                 (SELECT count(*) FROM mail_trail) AS trail,
+                 (SELECT count(*) FROM opt_out_token WHERE email = 'bob@example.org') AS optout`,
+    params: [],
+  });
+  // The one email's own opt-out link, as every email has.
+  expect(kept[0]).toMatchObject({ changes: 0, log: 0, held: 0, trail: 0, optout: 1 });
+});
+
+it("an opt-out stops the message, not the removal, and the page says it didn't go out", async () => {
+  for (const scope of ["person", "group", "all"] as const) {
+    const t = await table();
+    await suppress(
+      t.storage,
+      "bob@example.org",
+      scope === "all" ? { kind: "all" } : { kind: scope, id: scope === "person" ? t.annId : t.id },
+      NOW,
+    );
+    const res = await t.remove(t.ann, t.bob.id, [["message", "Bye"]]);
+    expect(res.status).toBe(200);
+    const said = await res.text();
+    expect(said).toContain("Your message didn&#39;t go out.");
+    expect(said).not.toContain("was emailed");
+    expect(t.ann.sent).toEqual([]);
+    expect(await t.inGroup(t.bob.id)).toBe(false);
+  }
+});
+
+it("past the organizer's share, or not delivered, the page says it didn't go out", async () => {
+  const cap = { daily: 200, monthly: 2500 };
+  for (const [error, why] of [
+    [new SenderShareReachedError(cap, "day", null), "as much email today as one person can"],
+    [new Error("the provider is down"), "tell them yourself"],
+  ] as const) {
+    const t = await table({ mailFails: (m) => (m.cause.kind === "from" ? error : null) });
+    const res = await t.remove(t.ann, t.bob.id, [["message", "Bye"]]);
+    expect(res.status).toBe(200);
+    const said = await res.text();
+    expect(said).toContain("Your message didn&#39;t go out.");
+    expect(said).toContain(why);
+    expect(await t.inGroup(t.bob.id)).toBe(false);
+  }
+});
+
+it("a message too long is refused before anything is done, with everything as it was", async () => {
+  const t = await table();
+  const dinner = await t.make("Dinner", "2101-12-04");
+  const long = `<${"x".repeat(1000)}`;
+  const res = await t.remove(t.ann, t.bob.id, [
+    ["message", long],
+    ["event", dinner.id],
+  ]);
+  expect(res.status).toBe(400);
+  const text = await res.text();
+  expect(text).toContain("Keep the message to 1000 characters.");
+  expect(text).toContain(`&lt;${"x".repeat(1000)}</textarea>`);
+  expect(text).toContain(`name="event" value="${dinner.id}" checked />`);
+  expect(await t.inGroup(t.bob.id)).toBe(true);
+  expect(t.ann.sent).toEqual([]);
+});
+
+it("without email there is no field, and it says to tell them yourself", async () => {
+  const t = await table();
+  // The same instance, once it stops sending: sessions and rows are as they were.
+  const quiet = createApp({
+    auth: {
+      storage: t.storage,
+      mail: { send: () => Promise.reject(new Error("nothing is sent")) },
+      publicBaseUrl: "https://whendowe.example",
+      secureCookies: true,
+      now: () => NOW,
+      noMail: true,
+    },
+  });
+  const cookie = t.ann.cookie;
+  const text = await (await quiet.request(t.removal(t.bob.id), { headers: { cookie } })).text();
+  expect(text).not.toContain('name="message"');
+  expect(text).toContain("if you want bob to know, tell them yourself");
+  const res = await quiet.request(t.removal(t.bob.id), {
+    ...post({ csrf: (await home(t.ann)).csrf, message: "Bye" }),
+    headers: { "content-type": "application/x-www-form-urlencoded", cookie },
+  });
+  expect(res.status).toBe(200);
+  expect(await res.text()).not.toContain("Your message");
+  expect(await t.inGroup(t.bob.id)).toBe(false);
+});
+
+it("offers new calendar links, unticked; ticked, every old one stops and new ones take over", async () => {
+  const cipher = await createTokenCipher(
+    [{ id: 1, material: Buffer.alloc(32, 7).toString("base64") }],
+    1,
+  );
+  const t = await table({ feedCipher: cipher });
+  expect(await page(t.ann, t.removal(t.bob.id))).not.toContain('name="links"');
+  const share = async (label: string) => {
+    const token = await makeSharedLink(t.storage, cipher, {
+      groupId: t.id,
+      organizerId: t.annId,
+      label,
+      tier: "DETAILS",
+      now: NOW,
+    });
+    if (token === null) throw new Error("no link");
+    return token;
+  };
+  const old = [await share("Grandparents"), await share("Babysitter")];
+  const text = await page(t.ann, t.removal(t.bob.id));
+  expect(text).toContain('<input type="checkbox" name="links" value="new" />');
+  expect(text).toContain("everyone who uses the old one has to add the new one");
+  const opens = async (token: string) => (await t.cid.b.request(`/c/${token}`)).status;
+
+  await t.remove(t.ann, t.cid.id);
+  for (const token of old) expect(await opens(token)).toBe(200);
+  const res = await t.remove(t.ann, t.bob.id, [["links", "new"]]);
+  expect(await res.text()).toContain("The old calendar links have stopped working.");
+  for (const token of old) expect(await opens(token)).toBe(404);
+  const now = [...(await shownSharedLinks(t.storage, cipher, t.id)).values()];
+  expect(now).toHaveLength(2);
+  for (const token of now) expect(await opens(token)).toBe(200);
 });
