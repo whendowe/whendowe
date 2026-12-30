@@ -169,6 +169,7 @@ async function everyMail(title: string, name: string): Promise<MailMessage[]> {
 
 /** An email's subject and its lines, without its random links and a guest's random number. */
 const read = (m: MailMessage) => ({
+  to: m.to,
   subject: m.subject,
   lines: m.text
     .replace(/https:\/\/\S+/g, "LINK")
@@ -176,11 +177,18 @@ const read = (m: MailMessage) => ({
     .split("\n"),
 });
 
+/**
+ * The emails by who gets them, each person's in the order sent: a result goes to everyone at once,
+ * in the order of their random ids.
+ */
+const byReader = (mails: readonly MailMessage[]) =>
+  mails.map(read).sort((a, b) => a.to.localeCompare(b.to));
+
 it("no title, place or name starts a line of its own, in any email's subject or text", async () => {
   const plain = await everyMail(PLAIN, "Mara Nová");
   const broken = await everyMail(BROKEN, "Mara Nová");
   // Two answer links, a request, a receipt, two notices; two vote links, a request, a receipt, and
   // the result to all three.
   expect(plain).toHaveLength(13);
-  expect(broken.map(read)).toEqual(plain.map(read));
+  expect(byReader(broken)).toEqual(byReader(plain));
 });
