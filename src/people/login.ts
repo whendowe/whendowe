@@ -145,9 +145,9 @@ export async function consumeLoginLink(
  *
  * Backs the GET confirm page: email security scanners open links automatically, so
  * a GET that consumed the token would burn people's links before they click. GET
- * shows "Sign in as …? [Continue]"; only the POST consumes. Showing the address also
- * defeats silent login-CSRF — being tricked into finishing a login to someone ELSE's
- * account — because the page names whose account it is.
+ * shows "Sign in as …? [Continue]"; only the POST consumes, and only from that page
+ * (web/page-mark.ts), which names whose account it is: so nobody is signed in to
+ * someone ELSE's account without having been shown it.
  */
 export async function peekLoginToken(
   storage: StoragePort,

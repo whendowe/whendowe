@@ -26,6 +26,7 @@ import {
   SIGN_OUT_PATH,
   SWITCH_PATH,
 } from "../layout.js";
+import { askHere, fromOurPage, pageMark } from "../page-mark.js";
 import {
   type AppEnv,
   page,
@@ -60,7 +61,8 @@ import { clearThisDevice } from "./app-shell.js";
 //   header. Otherwise a forged Host makes the app email someone's real login link
 //   pointing at an attacker's domain (host-header injection → account takeover).
 // - GET confirm never consumes: mail scanners open links automatically (§13 "GET
-//   never mutates"). It names the account, which defeats silent login-CSRF.
+//   never mutates"). It names the account, and POST confirm takes the form only from
+//   that page (page-mark.ts), so no other site can sign a browser in unasked.
 // - The token is in the query string. §13 forbids LOGGING query strings and nothing
 //   here logs them; exposure to intermediate logs is bounded by single use + 15 min.
 //   Token-bearing responses send no-referrer and no-store.
@@ -355,6 +357,7 @@ export function registerAuthRoutes(
 <p class="muted">If that isn't you, close this page — nothing happens unless you continue.</p>
 <form method="post" action="${CONFIRM_PATH}">
   <input type="hidden" name="t" value="${token.data}" />
+  ${pageMark(c, deps.secureCookies)}
   <button type="submit">Continue</button>
 </form>`,
       ),
@@ -365,6 +368,7 @@ export function registerAuthRoutes(
     sensitive(c);
     const form = await c.req.parseBody();
     const token = tokenSchema.safeParse(form.t);
+    if (token.success && !fromOurPage(c, form)) return askHere(c, CONFIRM_PATH, token.data);
     const now = deps.now();
     // A full browser refuses before the link is used, so it still works after signing
     // out of one account.
