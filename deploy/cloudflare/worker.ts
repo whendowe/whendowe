@@ -58,6 +58,8 @@ export interface Env {
   CAPABILITIES_DEFAULT?: string;
   OPERATOR_EMAILS?: string;
   PICTURES_PER_ACCOUNT?: string;
+  // rc80: who can make an account.
+  SIGN_UP?: string;
   INSTANCE_CONTACT?: string;
   APP_TEST_BUILDS?: string;
   APP_VERSION?: string;
@@ -163,6 +165,7 @@ async function build(env: Env): Promise<Built> {
     CAPABILITIES_DEFAULT: env.CAPABILITIES_DEFAULT,
     OPERATOR_EMAILS: env.OPERATOR_EMAILS,
     PICTURES_PER_ACCOUNT: env.PICTURES_PER_ACCOUNT,
+    SIGN_UP: env.SIGN_UP,
     INSTANCE_CONTACT: env.INSTANCE_CONTACT,
     APP_TEST_BUILDS: env.APP_TEST_BUILDS,
     APP_VERSION:
@@ -190,6 +193,8 @@ async function build(env: Env): Promise<Built> {
         : await tokenCipherFor(config.TOKEN_ENCRYPTION_KEY),
     // Capabilities (rc43): who may use what, and the operators who decide.
     capabilities: capabilityConfigOf(config),
+    // rc80: whether anyone makes an account here, or only whom someone here named.
+    signUp: config.SIGN_UP,
     // rc60: an instance with no mail provider sends no email; its links are copied instead.
     noMail: config.MAIL_PROVIDER === "disabled",
     picturesPerAccount: config.PICTURES_PER_ACCOUNT,
