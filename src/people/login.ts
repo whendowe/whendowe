@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { StoragePort } from "../db/port.js";
 import { uuidv7 } from "../ids.js";
 import { normalizeEmail } from "./person.js";
+import { type InvitedOnly, MAY_SIGN_IN, maySignInParams } from "./sign-up.js";
 import { hashToken, issueToken } from "./tokens.js";
 
 // Magic-link login (DESIGN §13 token-link rules): single-purpose, short-lived,
@@ -30,7 +31,8 @@ export type IssueResult =
       readonly email: string;
       readonly expiresAt: string;
     }
-  | { readonly ok: false; readonly reason: "rate_limited" };
+  /** `refused`: under `invitedOnly`, and either too many links or nobody named the address. */
+  | { readonly ok: false; readonly reason: "rate_limited" | "refused" };
 
 /**
  * Issue a login token for an address, if it is under its rate limit.
@@ -50,6 +52,8 @@ export async function issueLoginToken(
     readonly guestId?: string | undefined;
     /** rc51: the page to land on once the link is used; the caller checks it is local. */
     readonly next?: string | undefined;
+    /** rc80: only for an address that was named, checked in the statement that writes it. */
+    readonly invitedOnly?: InvitedOnly | undefined;
   },
 ): Promise<IssueResult> {
   const email = normalizeEmail(rawEmail);
@@ -60,6 +64,7 @@ export async function issueLoginToken(
     sql: `INSERT INTO login_token (id, token_hash, email, expires_at, created_at, guest_id, next_path)
           SELECT ?, ?, ?, ?, ?, ?, ?
           WHERE (SELECT count(*) FROM login_token WHERE email = ? AND created_at > ?) < ?
+            AND ${MAY_SIGN_IN}
           RETURNING id`,
     params: [
       (options.newId ?? (() => uuidv7()))(),
@@ -72,10 +77,11 @@ export async function issueLoginToken(
       email,
       windowStart,
       LOGIN_REQUESTS_PER_WINDOW,
+      ...maySignInParams(email, options.now, options.invitedOnly),
     ],
   });
   return rows.length === 0
-    ? { ok: false, reason: "rate_limited" }
+    ? { ok: false, reason: options.invitedOnly === undefined ? "rate_limited" : "refused" }
     : { ok: true, token, email, expiresAt };
 }
 

@@ -32,7 +32,7 @@ import { askedLine, busyAssets, busyAttrs, PLAN_STYLE } from "../plan-editor.js"
 import { type AppEnv, page, rejectedPage, type SignedIn, verifyFormCsrf } from "../session.js";
 import { clockLine, zonesOf } from "../whose-clock.js";
 import { clearThisDevice, keepCopy } from "./app-shell.js";
-import { type AuthDeps, notSent, sendSignInLink } from "./auth.js";
+import { type AuthDeps, invitedOnlyOf, notSent, sendSignInLink, sendUnsaid } from "./auth.js";
 import {
   type Answers,
   type Asked,
@@ -91,7 +91,14 @@ const MAX_CLAIMS = 8;
 
 export type ShareRouteDeps = Pick<
   AuthDeps,
-  "storage" | "now" | "secureCookies" | "mail" | "publicBaseUrl" | "noMail"
+  | "storage"
+  | "now"
+  | "secureCookies"
+  | "mail"
+  | "publicBaseUrl"
+  | "noMail"
+  | "signUp"
+  | "capabilities"
 >;
 
 // --- The claim cookie: pure ---------------------------------------------------------------
@@ -627,6 +634,19 @@ export function registerShareRoutes(app: Hono<AppEnv>, deps: ShareRouteDeps): vo
           html`<p class="error">That doesn't look like an email address.</p>`,
         ),
         400,
+      );
+    }
+    // rc80: any address may confirm, but one that had its links by the sign-in page is one
+    // someone here named, so that isn't said here either.
+    if (invitedOnlyOf(deps) !== undefined && deps.noMail !== true) {
+      sendUnsaid(c, deps, email, { guestId: who.access.personId });
+      return c.html(
+        linkPage(
+          "Check your email",
+          html`<h1>Check your email</h1>
+<p>A sign-in link is on its way to <strong>${email}</strong>. Using it signs you in and makes ${claimedName(who.access)}'s answers yours. It works once and expires in ${LOGIN_TOKEN_TTL_MS / 60_000} minutes.</p>
+<p class="muted">If none comes, check the address, or try again in an hour.</p>`,
+        ),
       );
     }
     const sent = await sendSignInLink(deps, email, { guestId: who.access.personId });
