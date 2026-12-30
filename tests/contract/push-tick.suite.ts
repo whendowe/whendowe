@@ -12,13 +12,15 @@ import {
   findEventForParticipant,
   setCancelled,
 } from "../../src/events/event.js";
-import { addParticipant, setInCalendar } from "../../src/events/participation.js";
+import { addParticipant, leaveEvent, setInCalendar } from "../../src/events/participation.js";
 import { PROPOSAL_CEILING } from "../../src/events/proposal.js";
 import { HttpError } from "../../src/oauth/http.js";
 import { type CapabilityConfig, EVERYTHING, grantCapability } from "../../src/people/capability.js";
 import { findOrCreatePerson } from "../../src/people/person.js";
 import { hashToken } from "../../src/people/tokens.js";
 import { COPIES_WAIT_MS, purgeDeleted, UNDO_MS, undoDelete } from "../../src/privacy/deleting.js";
+import { eraseAccount } from "../../src/privacy/erasure.js";
+import { RETENTION_CHUNK, retentionPass } from "../../src/privacy/purge.js";
 import type {
   CalendarProvider,
   EventFields,
@@ -361,6 +363,81 @@ export function runPushTickContract(makePort: () => Promise<StoragePort>): void 
       expect(
         await t.inner.query(stmt("SELECT 1 FROM canonical_event WHERE id = ?", dinner)),
       ).toEqual([]);
+    });
+
+    it("an event whose period is over goes from here, stays in Google, and holds nothing up", async () => {
+      const t = await setUp(makePort, "retained");
+      const there = async (id: string) =>
+        (await t.inner.query(stmt("SELECT 1 FROM canonical_event WHERE id = ?", id))).length;
+      const dinner = await t.event();
+      await t.tick();
+      // As many more with a copy as one pass takes, then an event with none.
+      const stuck: string[] = [];
+      for (let i = 0; i < RETENTION_CHUNK; i += 1) stuck.push(await t.event());
+      await t.inner.batch(
+        stuck.map((id) =>
+          stmt(
+            `INSERT INTO projection (id, canonical_event_id, calendar_connection_id,
+               visibility_profile, recent_write_nonces, state, created_at, updated_at)
+             VALUES (?, ?, ?, 'FULL', '[]', 'synced', ?, ?)`,
+            `retained-${id}`,
+            id,
+            t.connectionId,
+            T0,
+            T0,
+          ),
+        ),
+      );
+      const plain = await t.event();
+      const over = "2102-12-01T10:00:00.000Z";
+      for (let pass = 0; pass < 4; pass += 1) await retentionPass(t.inner, over);
+      for (const id of [dinner, plain, ...stuck]) expect(await there(id)).toBe(0);
+      // The copy is the person's own now: later ticks leave it as it is.
+      t.setClock(over);
+      expect((await t.tick()).decisions).toEqual([]);
+      expect((await t.google().fake.findByMetadata(dinner))?.fields.title).toBe("Dinner");
+    });
+
+    it("an event nobody can edit any more goes, and stays in the Google calendar of who was on it", async () => {
+      const t = await setUp(makePort, "orphaned");
+      const tom = await findOrCreatePerson(t.inner, "tick-orphan-tom@example.org", { now: T0 });
+      const { id } = await createEvent(t.inner, {
+        creatorId: tom.id,
+        group: null,
+        fields: DINNER,
+        now: T0,
+        people: [{ personId: t.ann, editTier: "view", visibility: "FULL" }],
+      });
+      expect((await t.tick()).decisions).toEqual([{ eventId: id, reason: "pushed" }]);
+      await eraseAccount(t.inner, tom.id, { now: at(1000) });
+      expect(await t.inner.query(stmt("SELECT 1 FROM canonical_event WHERE id = ?", id))).toEqual(
+        [],
+      );
+      t.setClock(at(2000));
+      expect((await t.tick()).decisions).toEqual([]);
+      expect(await t.google().fake.findByMetadata(id)).not.toBeNull();
+    });
+
+    it("the last editor leaving takes it out of their own Google calendar, and then it goes", async () => {
+      const t = await setUp(makePort, "left-last");
+      const tom = await findOrCreatePerson(t.inner, "tick-left-tom@example.org", { now: T0 });
+      const { id } = await createEvent(t.inner, {
+        creatorId: t.ann,
+        group: null,
+        fields: DINNER,
+        now: T0,
+        people: [{ personId: tom.id, editTier: "view", visibility: "FULL" }],
+      });
+      await t.tick();
+      await leaveEvent(t.inner, await t.access(id), { now: at(1000) });
+      expect(await findEventForParticipant(t.inner, id, tom.id)).toBeNull();
+      t.setClock(at(2000));
+      expect((await t.tick()).decisions).toEqual([{ eventId: id, reason: "removed" }]);
+      expect(await t.google().fake.findByMetadata(id)).toBeNull();
+      await purgeDeleted(t.inner, at(1000 + UNDO_MS));
+      expect(await t.inner.query(stmt("SELECT 1 FROM canonical_event WHERE id = ?", id))).toEqual(
+        [],
+      );
     });
 
     it("a copy whose repeat ended without UTC is written once more, then a tick writes nothing", async () => {

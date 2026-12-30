@@ -2,7 +2,7 @@
 import { z } from "zod";
 import { apart, type Failed } from "../apart.js";
 import { type StoragePort, stmt } from "../db/port.js";
-import { purge, purgeEventStatements } from "./purge.js";
+import { markDeletedStatement, purge, purgeEventStatements } from "./purge.js";
 
 // Deleting an event in one step, with Undo (DESIGN §10 *A calendar of your own*, rc79 E2). Such
 // an event is marked, which hides it everywhere at once: pages, feeds, the phone, and Google,
@@ -60,13 +60,7 @@ export async function markDeleted(
   eventId: string,
   now: string,
 ): Promise<void> {
-  await storage.batch([
-    stmt(
-      "UPDATE canonical_event SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL",
-      now,
-      eventId,
-    ),
-  ]);
+  await storage.batch([markDeletedStatement(eventId, now)]);
 }
 
 /** What Undo may still bring back: marked less than UNDO_MS ago, theirs to edit and theirs alone. */

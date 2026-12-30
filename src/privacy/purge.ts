@@ -145,9 +145,45 @@ export async function purge(
   return { kind: "purged" };
 }
 
+/** Hide an event everywhere, and let the tick take its copies out (rc79 E2); once is enough. */
+export const markDeletedStatement = (eventId: string, now: string): SqlStatement =>
+  stmt(
+    "UPDATE canonical_event SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL",
+    now,
+    eventId,
+  );
+
+/**
+ * Forget the Google copies of an event that belong to someone still on it: they stay in Google as
+ * they are, the person's own from then on. A copy with no row here is never touched again.
+ */
+const leaveCopiesStatement = (eventId: string): SqlStatement =>
+  stmt(
+    `DELETE FROM projection WHERE canonical_event_id = ? AND calendar_connection_id IN
+       (SELECT c.id FROM calendar_connection c
+          JOIN event_participation ep ON ep.person_id = c.owner_id
+        WHERE ep.canonical_event_id = ?)`,
+    eventId,
+    eventId,
+  );
+
+/**
+ * Purge an event nobody deleted by hand: its time is up, or nobody can edit it. It stays in the
+ * Google calendars of those on it (owner, 2026-12-30). A copy of someone who left is still to be
+ * taken out: then the event is marked deleted, the tick removes that copy, and the scheduled pass
+ * purges the event (deleting.ts), within a day whatever Google says. True if it is purged now.
+ */
+async function letGo(storage: StoragePort, eventId: string, now: string): Promise<boolean> {
+  await storage.batch([leaveCopiesStatement(eventId)]);
+  if ((await purge(storage, "event", eventId, now)).kind === "purged") return true;
+  await storage.batch([markDeletedStatement(eventId, now)]);
+  return false;
+}
+
 /**
  * Garbage collection (rc21): an event nobody can edit any more, and a group or thread
- * with nobody in it, is purged. Called after anyone leaves; returns what went.
+ * with nobody in it, is purged. Called after anyone leaves; returns what went at once: an event
+ * still in the Google calendar of someone who left goes once it is out of there (letGo).
  */
 export async function collect(
   storage: StoragePort,
@@ -167,8 +203,7 @@ export async function collect(
          (SELECT 1 FROM event_participation ep WHERE ep.canonical_event_id = e.id AND ep.edit_tier = 'edit')`,
       id,
     );
-    if (noEditor && (await purge(storage, "event", id, now)).kind === "purged")
-      gone.events.push(id);
+    if (noEditor && (await letGo(storage, id, now))) gone.events.push(id);
   }
   for (const id of candidates.groups ?? []) {
     const empty = await orphan(
@@ -273,7 +308,7 @@ async function pastEvents(storage: StoragePort, now: string): Promise<string[]> 
     const rows = await storage.query({
       sql: `SELECT id, start_local, end_local, all_day, tzid, rrule, status, updated_at, retain_days
             FROM canonical_event
-            WHERE id > ?
+            WHERE id > ? AND deleted_at IS NULL
               AND (substr(start_local, 1, 10) < date(?, '-' || (retain_days + 1) || ' days')
                    OR (status = 'cancelled'
                        AND substr(updated_at, 1, 10) < date(?, '-' || (retain_days + 1) || ' days')))
@@ -610,8 +645,7 @@ export async function retentionPass(
 ): Promise<Retained> {
   let events = 0;
   for (const id of (await apart(failed, () => pastEvents(storage, now))) ?? []) {
-    const done = await apart(failed, () => purge(storage, "event", id, now));
-    if (done?.kind === "purged") events += 1;
+    if ((await apart(failed, () => letGo(storage, id, now))) === true) events += 1;
   }
   let plans = 0;
   for (const id of (await apart(failed, () => pastPlans(storage, now))) ?? []) {
