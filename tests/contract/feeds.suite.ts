@@ -9,7 +9,7 @@ import {
   findEventForParticipant,
   setCancelled,
 } from "../../src/events/event.js";
-import { removeParticipant, setInCalendar } from "../../src/events/participation.js";
+import { removeParticipant, setCalendarAs, setInCalendar } from "../../src/events/participation.js";
 import {
   FEED_CANCELLED_DAYS,
   feedEntries,
@@ -26,7 +26,12 @@ import {
   shownSharedLinks,
   stopSharedLink,
 } from "../../src/feeds/feed.js";
-import { createGroup, findGroupForMember, leaveGroup } from "../../src/people/group.js";
+import {
+  createGroup,
+  findGroupForMember,
+  leaveGroup,
+  setGroupCalendarAs,
+} from "../../src/people/group.js";
 import { acceptInvite, createInvite } from "../../src/people/invite.js";
 import { findOrCreatePerson } from "../../src/people/person.js";
 import { eraseAccount } from "../../src/privacy/erasure.js";
@@ -304,6 +309,56 @@ export function runFeedsContract(makePort: () => Promise<StoragePort>): void {
           params: [bob],
         }),
       ).toEqual([]);
+    });
+  });
+
+  describe("in my calendar as (rc69), after leaving the group", () => {
+    it("whatever was chosen for an event and for its group, leaving the group changes nothing in the calendar", async () => {
+      const port = await makePort();
+      const { group, membership, join } = await table(port, "as");
+      const choices = [null, "as_is", "line", "busy"] as const;
+      for (const [i, groupAs] of choices.entries())
+        for (const groupLine of [null, "Rehearsal"]) {
+          const bob = await join(`bob${i}${groupLine === null ? "" : "line"}`, "FULL");
+          for (const eventAs of choices)
+            for (const eventLine of [null, "Mine"]) {
+              const made = await createEvent(port, {
+                creatorId: bob,
+                group: null,
+                fields: DINNER,
+                now: T0,
+              });
+              // Bob's own alone, made of the group: nobody else's rows to write.
+              await port.batch([
+                {
+                  sql: "UPDATE canonical_event SET group_id = ? WHERE id = ?",
+                  params: [group, made.id],
+                },
+              ]);
+              await setCalendarAs(port, await access(port, made.id, bob), eventAs, eventLine);
+            }
+          // And one outside the group, which its default never touched.
+          const lunch = await createEvent(port, {
+            creatorId: bob,
+            group: null,
+            fields: { ...DINNER, title: "Lunch" },
+            now: T0,
+          });
+          await setGroupCalendarAs(port, group, bob, groupAs, groupLine);
+          const own = () =>
+            feedEntries(
+              port,
+              { personId: bob, groupId: null, ownCalendar: true },
+              { now: T1, eventUrl: url },
+            );
+          const before = await own();
+          expect(before).toHaveLength(9);
+          const his = await findGroupForMember(port, membership.group.id, bob);
+          if (his === null) throw new Error("membership");
+          await leaveGroup(port, his, bob, T1);
+          expect(await own()).toEqual(before);
+          expect((await access(port, lunch.id, bob)).participation.calendarAs).toBeNull();
+        }
     });
   });
 
