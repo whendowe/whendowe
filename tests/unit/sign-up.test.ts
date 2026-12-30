@@ -256,7 +256,8 @@ it("someone who answered by a shared link confirms with any address, and has an 
   expect(anns.text.replaceAll("ann@", "X@")).toBe(strangers.text.replaceAll("stranger@", "X@"));
 
   const link = new URL(/https:\S+/.exec(t.sent[0]?.text ?? "")?.[0] ?? "");
-  expect((await t.send(CONFIRM_PATH, { t: link.searchParams.get("t") ?? "" })).status).toBe(303);
+  const mine = { t: link.searchParams.get("t") ?? "", move: "1" };
+  expect((await t.send(CONFIRM_PATH, mine)).status).toBe(303);
   const account = await findPersonByEmail(t.storage, "kestrel@example.org");
   expect(await findThreadForMember(t.storage, threadId, account?.id ?? "")).not.toBeNull();
 });
