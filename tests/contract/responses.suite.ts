@@ -787,6 +787,53 @@ export function runResponsesContract(makePort: () => Promise<StoragePort>): void
       expect((await deleteEvent(port, await asDm(), later(1))).kind).toBe("deleted");
     });
 
+    it("a link an organizer copied for someone ends with them on the event; a mailed one, and another's, go on", async () => {
+      const port = await makePort();
+      const ways = {
+        removed: (asEd: EventAccess, asDm: EventAccess) =>
+          removeParticipant(port, asDm, { personId: asEd.participation.personId, now: T0 }),
+        left: (asEd: EventAccess) => leaveEvent(port, asEd, { now: T0 }),
+      };
+      for (const [way, out] of Object.entries(ways)) {
+        const { dm, membership, ann, bob } = await table(port, `copier-${way}`);
+        const event = await createEvent(port, {
+          creatorId: dm.id,
+          group: membership,
+          fields: SESSION,
+          now: T0,
+        });
+        const asDm = await access(port, event.id, dm.id);
+        const join = async (who: string, editTier: "edit" | "view") => {
+          const added = await addParticipant(port, asDm, {
+            email: `resp-${who}-copier-${way}@example.org`,
+            editTier,
+            visibility: "FULL",
+            now: T0,
+          });
+          if (added.kind !== "added") throw new Error(added.kind);
+          return added.personId;
+        };
+        const ed = await join("ed", "edit");
+        const cid = await join("cid", "view");
+        const asEd = await access(port, event.id, ed);
+        const link = async (by: EventAccess, only: string, copy: boolean) => {
+          const made = await issueResponseLinks(port, by, { now: T0, only, copy });
+          return made.kind === "issued" ? (made.links[0]?.token ?? "") : "";
+        };
+        const byEd = await link(asEd, ann, true);
+        const mailedByEd = await link(asEd, bob, false);
+        const byDm = await link(asDm, cid, true);
+        const opens = async (token: string) =>
+          (await resolveResponseLink(port, token, T0)) !== null;
+        // While Ed is on the event, all three open it.
+        expect(await Promise.all([byEd, mailedByEd, byDm].map(opens))).toEqual([true, true, true]);
+        expect((await out(asEd, asDm)).kind).toBe(way);
+        expect(await Promise.all([byEd, mailedByEd, byDm].map(opens))).toEqual([false, true, true]);
+        // Ann is asked again at once: no earlier link holds hers back.
+        expect(await opens(await link(asDm, ann, false))).toBe(true);
+      }
+    });
+
     it("receipts that didn't go out (rc42): listed for the event, gone with the person or the event", async () => {
       const port = await makePort();
       const { dm, membership, ann, bob, ghost } = await table(port, "unsent");

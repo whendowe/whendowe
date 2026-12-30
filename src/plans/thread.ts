@@ -399,8 +399,13 @@ export async function leaveThread(
       params: [me, t],
     },
     { sql: "DELETE FROM plan_note WHERE thread_id = ? AND author_id = ?", params: [t, me] },
-    // A vote link outlives nothing it can no longer open (rc26).
-    { sql: "DELETE FROM plan_vote_token WHERE thread_id = ? AND person_id = ?", params: [t, me] },
+    // A vote link outlives nothing it can no longer open (rc26), and one you copied for someone
+    // goes with you; a link mailed to them is their own.
+    {
+      sql: `DELETE FROM plan_vote_token
+            WHERE thread_id = ? AND (person_id = ? OR (origin = 'copied' AND issued_by = ?))`,
+      params: [t, me, me],
+    },
     // So do a guest's claim and the shared link this person made (rc25).
     { sql: "DELETE FROM guest_claim WHERE thread_id = ? AND person_id = ?", params: [t, me] },
     { sql: "DELETE FROM share_link WHERE thread_id = ? AND created_by = ?", params: [t, me] },
