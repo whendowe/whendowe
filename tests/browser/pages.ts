@@ -1106,8 +1106,12 @@ for (const more of climbs) {
   );
   if (res.status !== 303) throw new Error(`the climbers' event answered ${res.status}`);
 }
+// rc80: where Noor removes Sam from it, by the link beside Sam's name.
+const mondaysPage = await (await app.request(mondays, { headers: { cookie: noorsPhone } })).text();
+const removeSam = must(/href="(\/groups\/[^"]+\/remove)"/.exec(mondaysPage)?.[1], "remove Sam");
 for (const [name, path, phone] of [
   ["group-page", mondays, noorsPhone],
+  ["group-remove", removeSam, noorsPhone],
   ["group-settings", `${mondays}/settings`, noorsPhone],
   ["group-page-member", mondays, samsPhone],
   ["group-settings-member", `${mondays}/settings`, samsPhone],
