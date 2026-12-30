@@ -378,8 +378,23 @@ export async function leaveThread(
   now: string,
 ): Promise<{ readonly deleted: boolean }> {
   const t = access.thread.id;
-  const me = access.personId;
-  await storage.batch([
+  await storage.batch(leavingStatements(t, access.personId, access.personId, now));
+  const gone = await collect(storage, { threads: [t] }, now);
+  return { deleted: gone.threads.length > 0 };
+}
+
+/**
+ * Whether person `?` may take member `?` out of thread `?`: themselves, by leaving, or anyone in
+ * it but whoever organizes it, who does it as the statement runs. In a verified thread nobody
+ * removes anyone else (rc42).
+ */
+const LEAVES_OR_REMOVED = `EXISTS (SELECT 1 FROM plan_thread_member g JOIN plan_thread gt ON gt.id = g.thread_id
+  WHERE g.thread_id = ? AND g.person_id = ?
+    AND (g.person_id = ? OR (gt.organizer_id = ? AND gt.verified_at IS NULL)))`;
+
+/** What goes when `me` stops being in thread `t`, by leaving or by whoever organizes it (`by`). */
+function leavingStatements(t: string, me: string, by: string, now: string): SqlStatement[] {
+  const ends: SqlStatement[] = [
     {
       sql: `UPDATE plan SET status = 'withdrawn', decided_at = ?, updated_at = ?
             WHERE thread_id = ? AND author_id = ? AND status = 'on_table'`,
@@ -418,9 +433,61 @@ export async function leaveThread(
       sql: "DELETE FROM plan_thread_member WHERE thread_id = ? AND person_id = ?",
       params: [t, me],
     },
-  ]);
-  const gone = await collect(storage, { threads: [t] }, now);
-  return { deleted: gone.threads.length > 0 };
+  ];
+  // The last one deletes the row the guard reads, so it holds for each of them.
+  return ends.map((s) => ({
+    sql: `${s.sql} AND ${LEAVES_OR_REMOVED}`,
+    params: [...s.params, t, me, by, by],
+  }));
+}
+
+/**
+ * Whoever organizes a question takes someone out of it (DESIGN §10 rc80), offered when they remove
+ * that person from its group: what leaving it does. False, and nothing written, for anyone else, in
+ * a verified question, and for the organizer themselves.
+ */
+export async function removeThreadMember(
+  storage: StoragePort,
+  access: ThreadAccess,
+  personId: string,
+  now: string,
+): Promise<boolean> {
+  const t = access.thread.id;
+  if (personId === access.personId) return false;
+  const there = async () =>
+    (
+      await storage.query({
+        sql: "SELECT 1 FROM plan_thread_member WHERE thread_id = ? AND person_id = ?",
+        params: [t, personId],
+      })
+    ).length > 0;
+  if (!(await there())) return false;
+  await storage.batch(leavingStatements(t, personId, access.personId, now));
+  return !(await there());
+}
+
+/**
+ * The questions made from a group that aren't decided, which `organizerId` organizes and may take
+ * `personId` out of (rc80), newest first. Open as `questionStep` has it: an option on the table, or
+ * nothing sent yet.
+ */
+export async function questionsToRemoveFrom(
+  storage: StoragePort,
+  of: { readonly groupId: string; readonly organizerId: string; readonly personId: string },
+): Promise<Thread[]> {
+  const rows = await storage.query({
+    sql: `SELECT t.id, t.name, t.organizer_id, t.tzid, t.created_at, t.group_id, t.shared_at, t.verified_at
+          FROM plan_thread t
+            JOIN plan_thread_member me ON me.thread_id = t.id AND me.person_id = t.organizer_id
+            JOIN plan_thread_member them ON them.thread_id = t.id AND them.person_id = ?
+          WHERE t.group_id = ? AND t.organizer_id = ? AND them.person_id <> t.organizer_id
+            AND t.verified_at IS NULL
+            AND (EXISTS (SELECT 1 FROM plan p WHERE p.thread_id = t.id AND p.status = 'on_table')
+              OR NOT EXISTS (SELECT 1 FROM plan p WHERE p.thread_id = t.id AND p.status <> 'draft'))
+          ORDER BY t.created_at DESC, t.id`,
+    params: [of.personId, of.groupId, of.organizerId],
+  });
+  return rows.map(toThread);
 }
 
 // --- Receipts that didn't go out (DESIGN §10 rc42), as on events (events/response.ts) ----

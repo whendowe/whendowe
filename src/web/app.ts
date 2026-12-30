@@ -29,6 +29,7 @@ import {
 import { registerFeedRoutes } from "./routes/feeds.js";
 import { FOLLOWING_PATH, registerFollowingRoutes } from "./routes/following.js";
 import { registerFontRoutes } from "./routes/fonts.js";
+import { registerGroupRemoveRoutes } from "./routes/group-remove.js";
 import { GROUPS_PATH, registerGroupRoutes } from "./routes/groups.js";
 import { homeList, homeViewOf, registerHomeRoutes, showOf } from "./routes/home.js";
 import { registerHookRoutes } from "./routes/hooks.js";
@@ -238,6 +239,7 @@ ${account}`
     registerAppConnectRoutes(app, auth);
     registerAppContinueRoutes(app, auth);
     registerGroupRoutes(app, auth);
+    registerGroupRemoveRoutes(app, auth);
     registerEventRoutes(app, auth);
     registerHomeRoutes(app);
     registerPlanRoutes(app, auth);

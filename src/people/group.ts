@@ -243,18 +243,78 @@ export async function leaveGroup(
     },
     // The group calendar links they keep move to the organizer who takes over (rc36).
     moveSharedLinks(groupId, personId),
-    {
-      sql: "DELETE FROM group_member WHERE group_id = ? AND person_id = ?",
-      params: [groupId, personId],
-    },
-    // Their link to the group's feed goes with them (rc34).
-    {
-      sql: "DELETE FROM feed_token WHERE kind = 'feed' AND group_id = ? AND person_id = ?",
-      params: [groupId, personId],
-    },
+    ...endMembership(groupId, personId),
   ]);
   const gone = await collect(storage, { groups: [groupId] }, now);
   return { deleted: gone.groups.length > 0 };
+}
+
+/** A condition added to a statement, as a constant and its parameters. */
+interface Guard {
+  readonly sql: string;
+  readonly params: readonly string[];
+}
+
+/**
+ * What ends when someone stops being in a group, leaving or removed: their link to its feed
+ * (rc34), and the membership, whose row holds their nickname and carries their picture there with
+ * it. The membership goes last, so a guard that reads it holds for both.
+ */
+function endMembership(
+  groupId: string,
+  personId: string,
+  guard: Guard = { sql: "1 = 1", params: [] },
+): SqlStatement[] {
+  return [
+    {
+      sql: `DELETE FROM feed_token WHERE kind = 'feed' AND group_id = ? AND person_id = ?
+              AND ${guard.sql}`,
+      params: [groupId, personId, ...guard.params],
+    },
+    {
+      sql: `DELETE FROM group_member WHERE group_id = ? AND person_id = ? AND ${guard.sql}
+            RETURNING person_id`,
+      params: [groupId, personId, ...guard.params],
+    },
+  ];
+}
+
+/** Whether, as the statement runs, the one organizes the group and the other is a member of it. */
+const MAY_REMOVE = `EXISTS (SELECT 1 FROM group_member o
+    JOIN group_member m ON m.group_id = o.group_id AND m.role = 'member'
+  WHERE o.group_id = ? AND o.person_id = ? AND o.role = 'organizer' AND m.person_id = ?)`;
+
+/**
+ * An organizer removes a member (DESIGN §10 rc80): what leaving ends, and an invitation still open
+ * for them. Never another organizer, nor themselves. False, and nothing written, for anyone else.
+ * Nothing records it. Of two presses at once one is true, so whoever it is said to hears it once.
+ */
+export async function removeMember(
+  storage: StoragePort,
+  input: {
+    readonly groupId: string;
+    readonly organizerId: string;
+    readonly personId: string;
+    readonly now: string;
+  },
+): Promise<boolean> {
+  const { groupId, organizerId, personId } = input;
+  const guard = { sql: MAY_REMOVE, params: [groupId, organizerId, personId] };
+  const ends = endMembership(groupId, personId, guard);
+  const last = ends.pop();
+  if (last === undefined) return false;
+  await storage.batch([
+    // Ended as if never sent, not deleted: the day's invites are still counted by these rows.
+    {
+      sql: `UPDATE group_invite SET expires_at = created_at
+            WHERE group_id = ? AND accepted_at IS NULL AND expires_at > ?
+              AND email = (SELECT email FROM person WHERE id = ?) AND ${guard.sql}`,
+      params: [groupId, input.now, personId, ...guard.params],
+    },
+    ...ends,
+  ]);
+  // On its own for what it returns. Failing between the two leaves a member, to remove again.
+  return (await storage.query(last)).length > 0;
 }
 
 /**
