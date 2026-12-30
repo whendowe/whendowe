@@ -134,7 +134,7 @@ function connectForm(me: SignedIn, asked: Asked): Html {
     <li>show the events of <strong>${me.email}</strong>, as your own calendar feed has them</li>
     <li>save what you add to it, to your What's on or as an event of yours, as you choose in the app. Only you see it</li>
   </ul>
-  <p class="muted">Nothing else: it can't change the events you have, answer for you or open your account. Disconnect it on your account page whenever you like. Unused for ${PHONE_DAYS} days, it is disconnected by itself.</p>
+  <p class="muted">Nothing else: it can't change the events you have, answer for you or open your account. Sign out in the app, or disconnect it on your account page, whenever you like. Unused for ${PHONE_DAYS} days, it is disconnected by itself.</p>
   <p><button class="primary" type="submit">Connect</button> <a href="/">Not now</a></p>
 </form>`;
 }
@@ -178,6 +178,7 @@ export function registerAppConnectRoutes(app: Hono<AppEnv>, deps: AppConnectDeps
       personId: me.personId,
       name: asked.name,
       challenge: asked.challenge,
+      sessionId: me.sessionId,
       now: deps.now(),
     });
     if (code === null)

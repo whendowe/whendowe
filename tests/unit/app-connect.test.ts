@@ -1,13 +1,26 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { APP_LINKS, KEY_PATH, keyResponseSchema } from "../../src/app-api/contract.js";
+import {
+  APP_EVENTS_PATH,
+  APP_LINKS,
+  CONTINUE_PATH,
+  KEY_PATH,
+  keyResponseSchema,
+  SESSION_PATH,
+} from "../../src/app-api/contract.js";
 import { listPhones, MAX_PHONES } from "../../src/app-api/device.js";
 import { stmt } from "../../src/db/port.js";
 import { createPkcePair } from "../../src/oauth/pkce.js";
 import { CONTENT_SECURITY_POLICY, toAppPolicy } from "../../src/web/csp.js";
 import { ACCOUNT_PATH } from "../../src/web/layout.js";
 import { DISCONNECT_PHONE_PATH } from "../../src/web/routes/app-connect.js";
-import { CONFIRM_PATH, SIGN_IN_PATH } from "../../src/web/routes/auth.js";
+import {
+  CONFIRM_PATH,
+  SIGN_IN_PATH,
+  SIGN_OUT_ALL_PATH,
+  SIGN_OUT_PATH,
+} from "../../src/web/routes/auth.js";
+import { SIGN_OUT_ELSEWHERE_PATH } from "../../src/web/routes/sessions.js";
 import { addAccount, type Browser, browser, home, post } from "../property/one-browser.js";
 
 // Connecting a phone (DESIGN §10 rc74): the page that says what it will be able to do, the code
@@ -115,6 +128,90 @@ it("a request that isn't the app's makes nothing; a hostile name is only text", 
   expect(account).toContain("&lt;script&gt;alert(1)");
   expect(account).not.toContain("<script>alert");
 });
+
+/** The WhenDoWe app on a phone, signed in as Ann by Continue in the app (`via` app). */
+async function appOn(b: Browser) {
+  const { csrf } = await home(b);
+  const { verifier, challenge } = await createPkcePair();
+  const res = await b.request(CONTINUE_PATH, post({ csrf, challenge, build: "release" }));
+  const code = /code=([A-Za-z0-9_-]{43})$/.exec(res.headers.get("location") ?? "")?.[1] ?? "";
+  const app = b.another();
+  expect((await app.request(SESSION_PATH, json({ code, verifier }))).status).toBe(200);
+  return app;
+}
+
+it("signing the app out disconnects its phone, and no other; elsewhere leaves phones alone", async () => {
+  const clock = { now: NOW };
+  const { b } = await signedIn(clock);
+  const names = async () => {
+    const [row] = await b.storage.query(
+      stmt("SELECT id FROM person WHERE email = ?", "ann@example.org"),
+    );
+    return (await listPhones(b.storage, String(row?.id), clock.now)).map((p) => p.name).sort();
+  };
+  const works = async (key: string) =>
+    (await b.another().request(APP_EVENTS_PATH, { headers: { authorization: `Bearer ${key}` } }))
+      .status === 200;
+  const phone = async (name: string) => {
+    const app = await appOn(b);
+    return { app, key: (await connect(app, (await home(app)).csrf, name)).key };
+  };
+  const signOut = async (from: Browser, path = SIGN_OUT_PATH) =>
+    from.request(path, post({ csrf: (await home(from)).csrf }));
+
+  const one = await phone("One");
+  const two = await phone("Two");
+  const three = await phone("Three");
+  // Another browser signing out is not a phone's business.
+  const laptop = b.another();
+  await addAccount(laptop, "ann@example.org");
+  await signOut(laptop);
+  expect(await names()).toEqual(["One", "Three", "Two"]);
+
+  await signOut(one.app);
+  expect(await names()).toEqual(["Three", "Two"]);
+  expect([await works(one.key), await works(two.key)]).toEqual([false, true]);
+  await signOut(two.app, SIGN_OUT_ALL_PATH);
+  expect(await names()).toEqual(["Three"]);
+
+  // From the account page, Sign out beside the app's own sign-in does the same.
+  const { sessionId } = (await listed(b))[0] ?? { sessionId: "" };
+  await b.request(
+    SIGN_OUT_ELSEWHERE_PATH,
+    post({ csrf: (await home(b)).csrf, session: sessionId }),
+  );
+  expect(await names()).toEqual([]);
+  expect(await works(three.key)).toBe(false);
+});
+
+it("a phone stays its app's when the app signs in again, also after the first sign-in ran out", async () => {
+  const clock = { now: NOW };
+  const { b } = await signedIn(clock);
+  const app = await appOn(b);
+  await connect(app, (await home(app)).csrf);
+  // Again while signed in: the new sign-in stands in for the old.
+  await addAccount(app, "ann@example.org");
+  expect(await phones(b)).toBe(1);
+  await app.request(SIGN_OUT_PATH, post({ csrf: (await home(app)).csrf }));
+  expect(await phones(b)).toBe(0);
+
+  const later = await appOn(b);
+  await connect(later, (await home(later)).csrf);
+  clock.now = "2027-02-10T10:00:00.000Z"; // past the 30 days a sign-in lasts
+  await addAccount(b, "ann@example.org");
+  const again = await appOn(b);
+  expect(await phones(b)).toBe(1);
+  await again.request(SIGN_OUT_PATH, post({ csrf: (await home(again)).csrf }));
+  expect(await phones(b)).toBe(0);
+});
+
+/** Ann's sign-ins made in the app, as the account page offers to end them. */
+const listed = async (b: Browser) =>
+  (
+    await b.storage.query(
+      stmt("SELECT id FROM session WHERE via = 'app' AND revoked_at IS NULL ORDER BY created_at"),
+    )
+  ).map((r) => ({ sessionId: String(r.id) }));
 
 async function connect(b: Browser, csrf: string, name = "Pixel 9", build = "release") {
   const { verifier, challenge } = await createPkcePair();

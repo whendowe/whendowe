@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { Hono } from "hono";
+import { disconnectSignedOut } from "../../app-api/device.js";
 import { dropWaitingSignIns } from "../../app-api/sign-in.js";
 import {
   listSessions,
@@ -64,6 +65,12 @@ export function registerSessionRoutes(app: Hono<AppEnv>, deps: SessionDeps): voi
     if (typeof form.session === "string" && form.session !== me.sessionId) {
       await revokeSessionById(deps.storage, me.personId, form.session, deps.now());
       await dropWaitingSignIns(deps.storage, [me.personId], deps.now());
+      // The app signed out from here: its calendar on that phone goes with it.
+      await disconnectSignedOut(deps.storage, {
+        personId: me.personId,
+        sessionId: form.session,
+        now: deps.now(),
+      });
     }
     return c.redirect(`${ACCOUNT_PATH}#signed-in`, 303);
   });
