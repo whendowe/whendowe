@@ -2711,6 +2711,7 @@ ${pollForm(`/groups/${membership.group.id}/polls`, csrf, values, error, html`${a
       email: decided.email,
       editTier: "view",
       visibility: suggester?.visibility ?? "FULL",
+      within: suggester?.visibility ?? access.participation.visibility,
       typed: { name: decided.name },
       now: deps.now(),
     });
