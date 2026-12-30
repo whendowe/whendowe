@@ -174,13 +174,25 @@ function fromNaive(d: Date): string {
   )}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`;
 }
 
-function toByWeekday(byday: readonly string[]): Weekday[] {
-  return byday.map((entry) => {
+/** A weekday's most dates in one period: five in a month, 53 in a year. */
+const MOST_IN = { DAILY: 1, WEEKLY: 1, MONTHLY: 5, YEARLY: 53 } as const;
+
+/**
+ * The days for rrule. "Every Saturday and the second Tuesday" (SA,2TU) is either of the two
+ * (RFC 5545 §3.3.10), but given plain days beside numbered ones rrule wants both at once: it
+ * loses dates, and where there are none it looks for one up to the year 9999. So beside a
+ * numbered day a plain one is written out: the first, the second, and so on to the last there is.
+ */
+function toByWeekday(freq: RRuleSubset["freq"], byday: readonly string[]): Weekday[] {
+  const numbered = byday.some((entry) => entry.length > 2);
+  return byday.flatMap((entry) => {
     const m = BYDAY.exec(entry);
     if (m === null || m[2] === undefined) throw new Error(`invalid BYDAY entry: "${entry}"`);
     const weekday = WEEKDAY_MAP[m[2]];
     if (weekday === undefined) throw new Error(`invalid BYDAY weekday: "${entry}"`);
-    return m[1] === undefined ? weekday : weekday.nth(Number(m[1]));
+    if (m[1] !== undefined) return [weekday.nth(Number(m[1]))];
+    if (!numbered) return [weekday];
+    return Array.from({ length: MOST_IN[freq] }, (_, i) => weekday.nth(i + 1));
   });
 }
 
@@ -198,16 +210,97 @@ export function neverHappens(rule: RRuleSubset, startLocal: string): boolean {
   return !rule.byday.some((day) => day === weekday);
 }
 
-/** The rule for rrule to walk, or null when it has no dates to walk to. */
-function toRRule(input: ExpandInput, rrule: string): InstanceType<typeof RRule> | null {
+const DAY_MS = 86_400_000;
+
+/** Where a walk begins: a start and what is left of the rule from there. */
+interface Walk {
+  readonly from: Date;
+  /** Left of COUNT; null for a rule without one. */
+  readonly count: number | null;
+  readonly byweekday: Weekday[] | null;
+  readonly bymonthday: number | null;
+  readonly bymonth: number | null;
+}
+
+/**
+ * A walk that begins just before `notBefore` instead of at the series' start, with the same dates
+ * from there on: rrule takes every date before the ones wanted one by one, and an old series has
+ * thousands. It begins at a whole period in step with INTERVAL, and says the day the start
+ * implied, which the new one may not be. A COUNT is followed only where the dates passed by can be
+ * counted; another is walked from its start, and is at most 1000 dates.
+ */
+function walkFrom(rule: RRuleSubset, start: Date, notBefore: number): Walk {
+  const byweekday = rule.byday === undefined ? null : toByWeekday(rule.freq, rule.byday);
+  const count = rule.count ?? null;
+  const whole: Walk = { from: start, count, byweekday, bymonthday: null, bymonth: null };
+  if (notBefore <= start.getTime()) return whole;
+  const interval = rule.interval ?? 1;
+  switch (rule.freq) {
+    case "DAILY": {
+      const passed = Math.floor((notBefore - start.getTime()) / DAY_MS / interval);
+      if (passed <= 0 || (count !== null && byweekday !== null)) return whole;
+      return {
+        ...whole,
+        from: new Date(start.getTime() + passed * interval * DAY_MS),
+        count: count === null ? null : count - passed,
+      };
+    }
+    case "WEEKLY": {
+      // Weeks begin on Monday (WKST is outside the subset): the first may have only some of its days.
+      const since = (start.getUTCDay() + 6) % 7;
+      const monday = start.getTime() - since * DAY_MS;
+      const passed = Math.floor((notBefore - monday) / DAY_MS / 7 / interval);
+      if (passed <= 0) return whole;
+      const own = WEEKDAYS[start.getUTCDay()] ?? "MO";
+      const days = [...new Set(rule.byday ?? [own])];
+      const inFirst = days.filter((d) => (WEEKDAYS.findIndex((w) => w === d) + 6) % 7 >= since);
+      return {
+        ...whole,
+        from: new Date(monday + passed * interval * 7 * DAY_MS),
+        count: count === null ? null : count - inFirst.length - (passed - 1) * days.length,
+        byweekday: toByWeekday(rule.freq, days),
+      };
+    }
+    case "MONTHLY":
+    case "YEARLY": {
+      const to = new Date(notBefore);
+      const years = to.getUTCFullYear() - start.getUTCFullYear();
+      const yearly = rule.freq === "YEARLY";
+      const periods = yearly ? years : years * 12 + to.getUTCMonth() - start.getUTCMonth();
+      const passed = Math.floor(periods / interval) * interval;
+      if (passed <= 0 || count !== null) return whole;
+      const from = new Date(start);
+      from.setUTCDate(1);
+      if (yearly) from.setUTCFullYear(start.getUTCFullYear() + passed, 0);
+      else from.setUTCMonth(start.getUTCMonth() + passed);
+      if (byweekday !== null) return { ...whole, from };
+      const bymonth = yearly ? start.getUTCMonth() + 1 : null;
+      return { ...whole, from, bymonthday: start.getUTCDate(), bymonth };
+    }
+  }
+}
+
+/**
+ * The rule for rrule to walk, or null when it has no dates to walk to. It may leave out dates
+ * before `notBefore`.
+ */
+function toRRule(
+  input: ExpandInput,
+  rrule: string,
+  notBefore = Number.NEGATIVE_INFINITY,
+): InstanceType<typeof RRule> | null {
   const rule = parseRRule(rrule);
   if (neverHappens(rule, input.startLocal)) return null;
+  const walk = walkFrom(rule, toNaive(input.startLocal), notBefore);
+  if (walk.count !== null && walk.count <= 0) return null;
   return new RRule({
     freq: FREQ_MAP[rule.freq],
-    dtstart: toNaive(input.startLocal),
+    dtstart: walk.from,
     interval: rule.interval ?? 1,
-    byweekday: rule.byday === undefined ? null : toByWeekday(rule.byday),
-    count: rule.count ?? null,
+    byweekday: walk.byweekday,
+    bymonthday: walk.bymonthday,
+    bymonth: walk.bymonth,
+    count: walk.count,
     until: rule.until === undefined ? null : toNaive(rule.until),
   });
 }
@@ -273,16 +366,16 @@ export function expandOccurrences(input: ExpandInput, limit: number): Occurrence
 }
 
 /**
- * How many series starts upcomingOccurrences will walk, however old the series: rrule
- * iterates from DTSTART, so this bounds the CPU a page view can spend (a Worker has
- * ~10ms). 2000 covers a weekly series for 38 years or a daily one for 5½.
+ * How many starts upcomingOccurrences will walk, however long the window and whatever is deleted
+ * in it, so this bounds the CPU a page view can spend (a Worker has ~10ms). The walk begins near
+ * the window (walkFrom), so the age of a series doesn't count towards it.
  */
 export const MAX_SCAN = 2000;
 
 /**
  * The next `limit` occurrences (capped at MAX_OCCURRENCES) that haven't ended by
  * `fromLocal` — a wall-clock time in the series' own zone — for "what's coming up".
- * Walks from the series start; past MAX_SCAN starts it returns what it found (perhaps
+ * Walks from just before then; past MAX_SCAN starts it returns what it found (perhaps
  * nothing) rather than spend unbounded work. With `beforeLocal`, it stops at the first start
  * that isn't before it — a window's end, so a rule with no end isn't walked for 38 years.
  */
@@ -317,22 +410,27 @@ export function upcomingOccurrences(
   };
 
   if (input.rrule === null) consider(toNaive(input.startLocal));
-  else toRRule(input, input.rrule)?.all((d, i) => i < MAX_SCAN && consider(d));
+  else toRRule(input, input.rrule, fromMs - lengthMs)?.all((d, i) => i < MAX_SCAN && consider(d));
   return found;
 }
 
 /**
  * Which of these times, wall clock in the series' own zone, the series starts at, less its
- * exdates. One walk for all of them, however many, as far as the last and at most MAX_SCAN starts.
+ * exdates. One walk for all of them, however many, from the first to the last and at most
+ * MAX_SCAN starts.
  */
 export function startsAmong(input: ExpandInput, times: ReadonlySet<string>): Set<string> {
   const found = new Set<string>();
   if (input.rrule === null || times.size === 0) return found;
   const wanted = new Map([...times].map((t) => [toNaive(t).getTime(), t]));
+  let first = Number.POSITIVE_INFINITY;
   let last = Number.NEGATIVE_INFINITY;
-  for (const ms of wanted.keys()) last = Math.max(last, ms);
+  for (const ms of wanted.keys()) {
+    first = Math.min(first, ms);
+    last = Math.max(last, ms);
+  }
   const exdates = new Set(input.exdates);
-  toRRule(input, input.rrule)?.all((d, i) => {
+  toRRule(input, input.rrule, first)?.all((d, i) => {
     if (i >= MAX_SCAN || d.getTime() > last) return false;
     const time = wanted.get(d.getTime());
     if (time !== undefined && !exdates.has(time)) found.add(time);

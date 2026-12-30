@@ -9,6 +9,7 @@ import {
   neverHappens,
   parseRRule,
   type RRuleSubset,
+  upcomingOccurrences,
 } from "../../src/recurrence.js";
 import { propertySettings } from "./budget.js";
 
@@ -169,4 +170,34 @@ test("neverHappens: exactly the rules none of whose dates fall on a weekday they
     );
     if ((first === undefined) !== none)
       throw new Error(`${formatRRule(rule)} from ${startLocal}: first date ${first?.startLocal}`);
+  }, propertySettings));
+
+// upcomingOccurrences begins its walk near the dates asked for; expandOccurrences takes the series
+// from its start. From any of its dates on, they say the same.
+test("upcomingOccurrences: from any date on, the dates the whole series has there", () =>
+  hegel.test((tc) => {
+    const startLocal = drawStartLocal(tc);
+    const rule = drawSubsetRule(tc);
+    const series = {
+      startLocal,
+      endLocal: Temporal.PlainDateTime.from(startLocal)
+        .add({ hours: drawInt(tc, 1, 72) })
+        .toString(),
+      tzid: null,
+      rrule: formatRRule(rule),
+      exdates: [],
+    };
+    const all = expandOccurrences(series, 120).map((o) => o.startLocal);
+    if (all.length === 0) return;
+    const at = drawInt(tc, 0, Math.min(all.length - 1, 100));
+    const from = all[at];
+    if (from === undefined) throw new Error("no such date");
+    // A long one before it may still be on: compare from `from` on.
+    const next = upcomingOccurrences(series, from, 12)
+      .map((o) => o.startLocal)
+      .filter((o) => o >= from)
+      .slice(0, 5);
+    const expected = all.slice(at, at + 5);
+    if (next.join() !== expected.join())
+      throw new Error(`${series.rrule} from ${startLocal}, at ${from}: ${next} is not ${expected}`);
   }, propertySettings));

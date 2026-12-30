@@ -937,6 +937,14 @@ describe("a calendar with more in it than can be read is read in time, and says 
     expect(r.leftOut).toBeGreaterThan(2900);
   });
 
+  it("a thousand series on every Saturday and the second Tuesday", () => {
+    const r = read(
+      many(1000, () => ["DTSTART:20261201T180000Z", "RRULE:FREQ=MONTHLY;BYDAY=SA,2TU"]),
+    );
+    expect(r.events).toHaveLength(MAX_KEPT);
+    expect(r.events[0]?.startLocal).toBe("2026-12-05T19:00:00");
+  });
+
   it("60,000 deleted dates", () => {
     const deleted = (n: number) =>
       Array.from({ length: 1000 }, (_, j) => time(soon, n * 1000 + j)).join(",");

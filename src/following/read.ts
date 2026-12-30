@@ -708,13 +708,14 @@ function datesOf(master: Read, starts: ReadonlySet<string>): Set<string> {
 const PERIOD_DAYS = { DAILY: 1, WEEKLY: 7, MONTHLY: 30, YEARLY: 365 } as const;
 
 /**
- * About how many steps walking a series from its start to `to` (wall clock) takes, before any is
- * taken: a daily rule with weekdays looks at every day, a monthly or yearly one at every such
+ * About how many steps walking a series from `from` to `to` (wall clock) takes, before any is
+ * taken; one with a COUNT may be walked from its start: a daily rule with weekdays looks at every day, a monthly or yearly one at every such
  * weekday, and a year is three steps by itself.
  */
-function stepsTo(master: Read, rrule: string, to: number): number {
+function stepsTo(master: Read, rrule: string, from: number, to: number): number {
   const rule = parseRRule(rrule);
-  const start = naiveMs(master.ruleStart.toString());
+  const own = naiveMs(master.ruleStart.toString());
+  const start = rule.count === undefined ? Math.max(own, from) : own;
   const end = Math.min(to, rule.until === undefined ? to : naiveMs(rule.until));
   if (end < start) return 0;
   const periods = 1 + (end - start) / DAY_MS / (PERIOD_DAYS[rule.freq] * (rule.interval ?? 1));
@@ -931,13 +932,19 @@ export function readFeed(text: string, now: string): ReadFeed {
     if (master === null || master.rrule === null) continue;
     let steps = 0;
     if (!outsideWindow(master, master.rrule, w)) {
-      steps += SERIES_STEPS + stepsTo(master, master.rrule, w.before.epochMilliseconds);
+      const length = naiveMs(master.ruleEnd.toString()) - naiveMs(master.ruleStart.toString());
+      const since = w.from.epochMilliseconds - length;
+      steps += SERIES_STEPS + stepsTo(master, master.rrule, since, w.before.epochMilliseconds);
     }
     const starts = asked.get(uid);
     if (starts !== undefined) {
+      let first = Number.POSITIVE_INFINITY;
       let last = Number.NEGATIVE_INFINITY;
-      for (const start of starts) last = Math.max(last, naiveMs(start));
-      steps += SERIES_STEPS + stepsTo(master, master.rrule, last);
+      for (const start of starts) {
+        first = Math.min(first, naiveMs(start));
+        last = Math.max(last, naiveMs(start));
+      }
+      steps += SERIES_STEPS + stepsTo(master, master.rrule, first, last);
     }
     walks.push({ uid, steps });
   }
