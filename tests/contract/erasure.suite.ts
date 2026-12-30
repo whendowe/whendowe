@@ -38,6 +38,7 @@ import {
   reapplyErasures,
   requestDeletion,
 } from "../../src/privacy/erasure.js";
+import { suppressingMailPort } from "../../src/privacy/suppression.js";
 import { leftoverPollVotes } from "./legacy-event-poll.js";
 
 // Deleting an account (DESIGN §10 rc21, WORKFLOWS US-20) on BOTH drivers. The test that
@@ -234,6 +235,21 @@ async function busyTom(port: StoragePort, tag: string) {
 
   await createSession(port, tom.id, { now: T0, via: "magic" });
   await issueLoginToken(port, tom.email, { now: T0 });
+  // Mail Mara caused, which leaves its opt-out link, and Adam's suggestion to add him to an event.
+  await suppressingMailPort({ send: () => Promise.resolve() }, port, {
+    publicBaseUrl: "https://whendowe.example",
+    now: () => T0,
+  }).send({
+    to: tom.email,
+    subject: "s",
+    text: "t",
+    cause: { kind: "from", senderId: mara.id, groupId: null, why: "w" },
+  });
+  await port.query({
+    sql: `INSERT INTO guest_suggestion (id, canonical_event_id, email, name, suggested_by, created_at)
+          VALUES (?, ?, ?, ?, ?, ?)`,
+    params: [`er-suggested-${tag}`, poll.id, tom.email, `Tommy ${tag}`, adam.id, T0],
+  });
   return { tom, mara, lena, adam, jam, asked, shared, alone, poll, group, thread };
 }
 
@@ -316,6 +332,7 @@ export function runErasureContract(makePort: () => Promise<StoragePort>): void {
       const after = await everywhere(port);
       expect(after).not.toContain(f.tom.id);
       expect(after).not.toContain(f.tom.email);
+      expect(after).not.toContain("Tommy all"); // the name given with the suggestion
       // Only the ledger knows, and only the id.
       const ledger = await port.query({
         sql: "SELECT kind FROM erasure_ledger WHERE id = ?",
