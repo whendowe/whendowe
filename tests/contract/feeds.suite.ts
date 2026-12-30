@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from "vitest";
-import { createTokenCipher } from "../../src/crypto/tokens.js";
+import { createTokenCipher, type TokenCipher } from "../../src/crypto/tokens.js";
 import type { StoragePort } from "../../src/db/port.js";
 import {
   createEvent,
@@ -111,6 +111,34 @@ export function runFeedsContract(makePort: () => Promise<StoragePort>): void {
       expect(stored).toHaveLength(1);
       expect(JSON.stringify(stored)).not.toContain(second ?? "?"); // never in the clear
       expect(await resolveFeed(port, "not-a-token")).toBeNull();
+    });
+
+    it("shows only the link its row opens by, and nothing once the key is another", async () => {
+      const port = await makePort();
+      const cipher = await createTokenCipher([{ id: 1, material: KEY }], 1);
+      const { ann, group } = await table(port, "kept");
+      const link = await issueFeedLink(port, cipher, { personId: ann, groupId: null, now: T0 });
+      const shared = await makeSharedLink(port, cipher, {
+        groupId: group,
+        organizerId: ann,
+        label: "Grandparents",
+        tier: "BUSY",
+        now: T0,
+      });
+      expect(shared).not.toBeNull();
+      const shown = async (key: TokenCipher) => [
+        await shownFeedLink(port, key, { personId: ann, groupId: null }),
+        [...(await shownSharedLinks(port, key, group)).values()],
+      ];
+      expect(await shown(cipher)).toEqual([link, [shared]]);
+      const other = await createTokenCipher([{ id: 1, material: `${"B".repeat(43)}=` }], 1);
+      expect(await shown(other)).toEqual([null, []]);
+      await port.query({
+        sql: "UPDATE feed_token SET token_enc = ? WHERE person_id = ?",
+        params: [await cipher.encrypt("something else kept here"), ann],
+      });
+      expect(await shown(cipher)).toEqual([null, []]);
+      expect(await resolveFeed(port, link ?? "")).not.toBeNull(); // it still works
     });
 
     it("a group's feed is a member's own link; leaving the group ends it", async () => {

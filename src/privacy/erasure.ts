@@ -362,6 +362,7 @@ export const addressStatements = (email: string): SqlStatement[] => [
 /** A calendar connection to revoke at the provider before its tokens are deleted. */
 export interface ConnectionToRevoke {
   readonly id: string;
+  readonly ownerId: string;
   readonly refreshTokenEnc: string;
 }
 
@@ -376,7 +377,7 @@ export async function connectionsOf(
   });
   return rows.map((r) => {
     const v = z.object({ id: z.string(), refresh_token_enc: z.string() }).parse(r);
-    return { id: v.id, refreshTokenEnc: v.refresh_token_enc };
+    return { id: v.id, ownerId: p, refreshTokenEnc: v.refresh_token_enc };
   });
 }
 
