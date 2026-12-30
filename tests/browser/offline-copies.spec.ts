@@ -236,3 +236,22 @@ test("the pictures a kept page shows are kept with it, and go when no kept page 
     await removeAccountPicture(b.storage, lea.id);
   }
 });
+
+test("switching account drops the copies made for the one before", async ({ page, context }) => {
+  // Nina signs in beside Mara, and is the one in use; switching back leaves Mara in use, as before.
+  await addAccount(b, "nina@example.org");
+  await installed(page);
+  await page.goto(`${origin}${f.vote}`);
+  await page.goto(`${origin}/`);
+  await page.evaluate(
+    `[...document.querySelectorAll('form[action="/auth/switch"]')][0].requestSubmit()`,
+  );
+  await expect(page.locator(".wd-who summary")).toContainText("mara@example.org");
+  await context.setOffline(true);
+  // Home was opened again by the switch: it is Mara's. The link's page was only Nina's copy.
+  await page.goto(`${origin}/`);
+  await expect(page.getByRole("status")).toHaveText(COPY_LINE);
+  await expect(page.locator(".wd-who summary")).toContainText("mara@example.org");
+  await page.goto(`${origin}${f.vote}`);
+  await expect(page.getByRole("heading", { name: "You're offline" })).toBeVisible();
+});
