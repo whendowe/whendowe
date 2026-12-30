@@ -849,3 +849,128 @@ describe("a description written as HTML — what is broken stays text", () => {
     );
   });
 });
+
+describe("a calendar that arrives cut off is unreadable, so what was kept from it stays", () => {
+  const whole = feed(["UID:a", "DTSTART:20261201T180000Z"], ["UID:b", "DTSTART:20261202T180000Z"]);
+
+  it.each([
+    ["in an event", whole.indexOf("DTSTART:20261202")],
+    ["between events", whole.lastIndexOf("BEGIN:VEVENT")],
+    ["before the first event", whole.indexOf("BEGIN:VEVENT")],
+    ["in its last line", whole.length - 3],
+  ])("%s", (_, at) => {
+    expect(read(whole).events).toHaveLength(2);
+    expect(readFeed(whole.slice(0, at), NOW)).toEqual({ ok: false });
+  });
+
+  it("one with blank lines or spaces after its end is whole", () => {
+    expect(read(`${whole}  \r\n\r\n`).events).toHaveLength(2);
+  });
+});
+
+describe("events long over or far ahead are passed by, and still count for what they are", () => {
+  const coming = ["UID:real", "DTSTART:20261201T180000Z"];
+
+  it("a date of one long over names nothing, and a second event with its UID isn't taken", () => {
+    const over = ["UID:x", "DTSTART:20200101T180000Z", "DTEND:20200101T190000Z"];
+    const moved = ["UID:x", "RECURRENCE-ID:20200101T180000Z", "DTSTART:20261202T180000Z"];
+    const again = ["UID:x", "DTSTART:20261203T180000Z"];
+    expect(read(feed(over, moved, again, coming)).events.map((e) => e.uid)).toEqual(["real"]);
+  });
+
+  it("a calendar of nothing else is readable", () => {
+    const over = ["UID:x", "DTSTART:20200101T180000Z"];
+    const ahead = ["UID:y", "DTSTART:20400101T180000Z"];
+    expect(read(feed(over, ahead))).toMatchObject({ events: [], leftOut: 0 });
+  });
+
+  it("an old date moved to now is kept, unless its series had deleted it", () => {
+    const series = ["UID:s", "DTSTART:20200106T180000Z", "RRULE:FREQ=WEEKLY;COUNT=5"];
+    const moved = (day: string) => [
+      "UID:s",
+      `RECURRENCE-ID:${day}T180000Z`,
+      "DTSTART:20261202T180000Z",
+      `SUMMARY:${day}`,
+    ];
+    const deleted = [...series, "EXDATE:20200113T180000Z"];
+    const r = read(feed(deleted, moved("20200113"), moved("20200120")));
+    expect(r.events.map((e) => e.title)).toEqual(["20200120"]);
+  });
+});
+
+// The test's own time limit is the check here too: each of these took from ten seconds to minutes.
+describe("a calendar with more in it than can be read is read in time, and says what is left out", () => {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  /** A time of its own for each `i`, a minute apart, from the day given. */
+  const time = (day: number, i: number) => {
+    const at = new Date(day + i * 60_000);
+    return `${at.toISOString().slice(0, 10).replaceAll("-", "")}T${pad(at.getUTCHours())}${pad(at.getUTCMinutes())}00Z`;
+  };
+  const many = (n: number, event: (i: number) => string[]) =>
+    feed(...Array.from({ length: n }, (_, i) => [`UID:e${i}`, ...event(i)]));
+  const soon = Date.UTC(2026, 11, 1);
+  const longAgo = Date.UTC(2015, 0, 1);
+
+  it("20,000 events to come: the first are kept", () => {
+    const r = read(many(20_000, (i) => [`DTSTART:${time(soon, i)}`]));
+    expect(r.events).toHaveLength(MAX_KEPT);
+    expect(r.events[0]?.uid).toBe("e0");
+    expect(r.leftOut).toBe(20_000 - MAX_KEPT);
+  });
+
+  it("20,000 events long over, and one to come", () => {
+    const over = many(20_000, (i) => [`DTSTART:${time(longAgo, i)}`]);
+    const r = read(over.replace(time(longAgo, 19_999), time(soon, 0)));
+    expect(r.events.map((e) => e.uid)).toEqual(["e19999"]);
+    expect(r.leftOut).toBe(0);
+  });
+
+  it("3,000 old daily series, and a weekly one: the longest are left out", () => {
+    const r = read(
+      many(3000, (i) =>
+        i === 2999
+          ? ["DTSTART:20261123T180000Z", "RRULE:FREQ=WEEKLY;COUNT=3"]
+          : [`DTSTART:${time(longAgo, i)}`, "RRULE:FREQ=DAILY"],
+      ),
+    );
+    expect(r.events.map((e) => e.uid)).toEqual([
+      "e2999/2026-11-23T18:00:00",
+      "e2999/2026-11-30T18:00:00",
+      "e2999/2026-12-07T18:00:00",
+    ]);
+    expect(r.leftOut).toBeGreaterThan(2900);
+  });
+
+  it("60,000 deleted dates", () => {
+    const deleted = (n: number) =>
+      Array.from({ length: 1000 }, (_, j) => time(soon, n * 1000 + j)).join(",");
+    const r = read(
+      many(60, (i) => ["DTSTART:20261123T180000Z", "RRULE:FREQ=WEEKLY", `EXDATE:${deleted(i)}`]),
+    );
+    expect(r.leftOut).toBe(50);
+  });
+
+  it("a rule that names a day thousands of times is left out", () => {
+    const r = read(
+      feed(
+        ["UID:a", "DTSTART:20261123T180000Z"],
+        [
+          "UID:b",
+          "DTSTART:20261123T180000Z",
+          `RRULE:FREQ=MONTHLY;BYDAY=${Array.from({ length: 50_000 }, () => "1MO").join(",")}`,
+        ],
+      ),
+    );
+    expect([r.events.map((e) => e.uid), r.leftOut]).toEqual([["a"], 1]);
+  });
+
+  it("a school's 1,200 weekly classes since September are all read", () => {
+    const r = read(
+      many(1200, (i) => [
+        `DTSTART:${time(Date.UTC(2026, 8, 7, 8), i % 600)}`,
+        "RRULE:FREQ=WEEKLY;UNTIL=20261130T235959Z",
+      ]),
+    );
+    expect([r.events.length, r.leftOut]).toEqual([2000, 400]);
+  });
+});
