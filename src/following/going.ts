@@ -11,6 +11,7 @@ import {
   flatten,
 } from "../events/event.js";
 import { tellBackOpen, toldOpenEvents } from "../events/tell.js";
+import type { AccountLimits } from "../people/limits.js";
 import { purge } from "../privacy/purge.js";
 import { followsFor } from "./follow.js";
 import { removeStatement, restoreStatement, SAVED, withLink } from "./saved.js";
@@ -112,6 +113,8 @@ export async function go(
     readonly personId: string;
     readonly event: OnEvent;
     readonly now: string;
+    /** rc80: how many events a day; absent, it isn't counted. */
+    readonly limits?: AccountLimits | undefined;
   },
 ): Promise<GoResult> {
   const before = await goingTo(storage, input.personId, input.event);
@@ -140,6 +143,7 @@ export async function go(
       fields,
       now: input.now,
       followedFrom: followedKey(input.event),
+      limits: input.limits,
       ...(saved ? { alongside: [removeStatement(input.personId, event.uid)] } : {}),
     });
     // rc70: whoever told you they're going to it reads yours back.

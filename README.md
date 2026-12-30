@@ -162,6 +162,13 @@ who is on the instance; if a link that should have gone out didn't, the log says
 
 The first account needs naming too: put your address in `OPERATOR_EMAILS`, or use `setup-link`.
 
+### What one account can make
+
+So that no single account can fill an instance, each makes at most 100 events, 50 questions and 10
+groups in any 24 hours, and a person, or a group, follows at most 20 calendars at once. The settings
+are `EVENTS_PER_ACCOUNT_PER_DAY`, `QUESTIONS_PER_ACCOUNT_PER_DAY`, `GROUPS_PER_ACCOUNT_PER_DAY` and
+`FOLLOWS_PER_OWNER`. Someone who reaches one is told when there is room again.
+
 ### The phone app's test builds
 
 A test build of the phone app can only be connected to an instance started with

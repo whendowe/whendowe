@@ -9,6 +9,7 @@ import { readTopics } from "../following/directory.js";
 import { sentThisMonth } from "../mail/capped.js";
 import { visibilitySchema } from "../people/invite.js";
 import { listKnownPeople } from "../people/known.js";
+import { madeLately } from "../people/limits.js";
 import { accountPictureDataUrl, groupPictureForExport } from "../people/picture.js";
 import { factLines, listReports } from "../people/problem.js";
 import { exportAdded } from "../people/problem-added.js";
@@ -436,6 +437,8 @@ export async function exportPerson(storage: StoragePort, personId: string, now: 
     // How many emails you caused to other addresses this month (rc37): all the mail cap
     // keeps about you, and only until the month is over.
     emails_you_caused_this_month: await sentThisMonth(storage, personId, now),
+    // What you made in the last day (rc80), as it is counted: what kind and when, never which.
+    made_in_the_last_day: await madeLately(storage, personId),
     // Questions you started and haven't asked (rc46): only you ever saw them.
     unsent_questions: (await listAskDrafts(storage, personId)).map((d) => ({
       ...d.body,

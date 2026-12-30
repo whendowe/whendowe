@@ -11,6 +11,7 @@ import { holdAction } from "../../held.js";
 import { uuidv7 } from "../../ids.js";
 import { findGroupForMember, listMembers } from "../../people/group.js";
 import { type KnownPerson, listKnownPeople } from "../../people/known.js";
+import { LimitReachedError } from "../../people/limits.js";
 import {
   type AskBody,
   type AskDraft,
@@ -1071,6 +1072,7 @@ function addedOf(value: string | undefined, body: AskBody): number | null {
 export function askProblem(err: unknown): string | null {
   if (err instanceof ZodError) return err.issues[0]?.message ?? "Check the form.";
   if (err instanceof PollInputError || err instanceof UnreachableAddressError) return err.message;
+  if (err instanceof LimitReachedError) return err.message;
   return null;
 }
 
@@ -1209,6 +1211,7 @@ export function registerAskRoutes(app: Hono<AppEnv>, deps: AuthDeps): void {
       );
     }
     const saved: AskDraft = { ...draft, body, updatedAt: now };
+    const asking = { id, authorId: me.personId, now, limits: deps.limits };
     let asked: Awaited<ReturnType<typeof askDraft>>;
     try {
       // rc72 P2: picking never needs a name; sending does, asked for here, with the rest kept.
@@ -1216,11 +1219,11 @@ export function registerAskRoutes(app: Hono<AppEnv>, deps: AuthDeps): void {
         throw new PollInputError("Give it a name before asking: what are you planning?");
       // rc50: one time and nobody to ask is made as an event, and the page after is its own.
       if (await makesEvent(deps.storage, saved, me.personId)) {
-        const made = await askAsEvent(deps.storage, { id, authorId: me.personId, now });
+        const made = await askAsEvent(deps.storage, asking);
         if (made === null) return notFound(c);
         return c.redirect(`${EVENTS_PATH}/${made.eventId}`, 303);
       }
-      asked = await askDraft(deps.storage, { id, authorId: me.personId, now });
+      asked = await askDraft(deps.storage, asking);
     } catch (err) {
       const message = askProblem(err);
       if (message === null) throw err;

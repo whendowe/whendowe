@@ -33,6 +33,7 @@ import {
 } from "../../people/group.js";
 import { acceptInvite, createInvite, INVITE_TTL_MS, peekInvite } from "../../people/invite.js";
 import { type KnownPerson, knownAddresses, listKnownPeople } from "../../people/known.js";
+import type { AccountLimits } from "../../people/limits.js";
 import { appearanceIn, normalizeEmail } from "../../people/person.js";
 import {
   chooseGroupPicture,
@@ -124,6 +125,8 @@ export interface GroupDeps {
   readonly noMail?: boolean;
   /** rc68: PICTURES_PER_ACCOUNT (AuthDeps.picturesPerAccount). */
   readonly picturesPerAccount?: number;
+  /** rc80: what one account can make (AuthDeps.limits). */
+  readonly limits?: AccountLimits;
 }
 
 const DAYS = INVITE_TTL_MS / (24 * 60 * 60 * 1000);
@@ -457,6 +460,7 @@ ${createForm(me.csrfToken, "", null)}`,
         name: raw,
         creatorId: me.personId,
         now: deps.now(),
+        limits: deps.limits,
       });
       return c.redirect(`${GROUPS_PATH}/${group.id}`, 303);
     } catch (error) {

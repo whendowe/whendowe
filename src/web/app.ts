@@ -4,6 +4,7 @@ import { Hono } from "hono";
 import type { PublicGet } from "../following/fetch.js";
 import type { HeldRunners } from "../held.js";
 import { revokeGoogleGrant } from "../oauth/token-exchange.js";
+import { DEFAULT_LIMITS } from "../people/limits.js";
 import { findPersonById } from "../people/person.js";
 import type { CalendarGrants } from "../privacy/erasure.js";
 import { suppressingMailPort } from "../privacy/suppression.js";
@@ -102,10 +103,14 @@ export function calendarGrants(oauth: OAuthRouteDeps | undefined): CalendarGrant
   };
 }
 
-/** Every send passes the opt-out seam (rc24): applied here, so no route or pass can bypass it. */
+/**
+ * Every send passes the opt-out seam (rc24), and every account has its limits (rc80): applied
+ * here, so no route or pass can bypass them.
+ */
 function withOptOut(auth: AuthDeps): AuthDeps {
   return {
     ...auth,
+    limits: auth.limits ?? DEFAULT_LIMITS,
     mail: suppressingMailPort(auth.mail, auth.storage, {
       publicBaseUrl: auth.publicBaseUrl,
       now: auth.now,

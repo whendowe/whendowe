@@ -2,6 +2,7 @@
 import { z } from "zod";
 import type { MailCap } from "./mail/capped.js";
 import type { CapabilityConfig } from "./people/capability.js";
+import { type AccountLimits, DEFAULT_LIMITS } from "./people/limits.js";
 import { normalizeEmail } from "./people/person.js";
 
 // Config comes from env, parsed and validated here (DESIGN.md §13).
@@ -98,6 +99,13 @@ export const configSchema = z.object({
   // rc68: how many pictures one account keeps, its own and its groups' together. Groups are
   // free to make, so without a bound one account could keep a picture in each of thousands.
   PICTURES_PER_ACCOUNT: z.coerce.number().int().min(1).default(20),
+
+  // rc80: what one account can make in any 24 hours, and how many calendars a person, or a group,
+  // follows at once (src/people/limits.ts). Far above what someone does by hand.
+  EVENTS_PER_ACCOUNT_PER_DAY: z.coerce.number().int().min(1).default(DEFAULT_LIMITS.events),
+  QUESTIONS_PER_ACCOUNT_PER_DAY: z.coerce.number().int().min(1).default(DEFAULT_LIMITS.questions),
+  GROUPS_PER_ACCOUNT_PER_DAY: z.coerce.number().int().min(1).default(DEFAULT_LIMITS.groups),
+  FOLLOWS_PER_OWNER: z.coerce.number().int().min(1).default(DEFAULT_LIMITS.follows),
 
   // rc71: where to write about this instance (the DSA contact point, DESIGN §13), an email
   // address or an https link. The directory names it for asking that a listing be removed;
@@ -253,6 +261,24 @@ export function mailCapOf(c: Config): MailCap {
       ? {}
       : { newSenderDaily: c.MAIL_NEW_SENDER_DAILY_CAP }),
     ...(c.MAIL_NEW_SENDER_DAYS === undefined ? {} : { newSenderDays: c.MAIL_NEW_SENDER_DAYS }),
+  };
+}
+
+/** What one account can make (DESIGN §10 rc80), for the app. */
+export function accountLimitsOf(
+  c: Pick<
+    Config,
+    | "EVENTS_PER_ACCOUNT_PER_DAY"
+    | "QUESTIONS_PER_ACCOUNT_PER_DAY"
+    | "GROUPS_PER_ACCOUNT_PER_DAY"
+    | "FOLLOWS_PER_OWNER"
+  >,
+): AccountLimits {
+  return {
+    events: c.EVENTS_PER_ACCOUNT_PER_DAY,
+    questions: c.QUESTIONS_PER_ACCOUNT_PER_DAY,
+    groups: c.GROUPS_PER_ACCOUNT_PER_DAY,
+    follows: c.FOLLOWS_PER_OWNER,
   };
 }
 

@@ -20,6 +20,7 @@ import {
 import { followableLink, type LinkRefusal, MAX_LINK_LENGTH } from "../../following/link.js";
 import { KEEP_DAYS } from "../../following/read.js";
 import { listGroupsFor } from "../../people/group.js";
+import { type AccountLimits, DEFAULT_LIMITS } from "../../people/limits.js";
 import { DIRECTORY_PATH, type Html, html, WHATS_ON_VIEW } from "../layout.js";
 import {
   type AppEnv,
@@ -45,6 +46,8 @@ export interface FollowingDeps {
    * is read in its turn of the six-hourly pass.
    */
   readonly publicGet?: PublicGet;
+  /** rc80: what one account can make (AuthDeps.limits). */
+  readonly limits?: AccountLimits;
 }
 
 /**
@@ -149,7 +152,12 @@ ${mayChange ? changeForms(f, csrf) : html`<br /><span class="muted">The group's 
 async function followingPage(
   deps: FollowingDeps,
   me: SignedIn,
-  problem: { readonly link: string; readonly message: string } | null,
+  problem: {
+    readonly link: string;
+    readonly message: string;
+    /** Whom it was for: "me", or a group's id. */
+    readonly forWhom?: string;
+  } | null,
   /** rc62: the follow just made, to say so and lead to What's on; from the query. */
   followed: string | null = null,
 ): Promise<Html> {
@@ -162,7 +170,8 @@ async function followingPage(
     organized.length === 0
       ? html`<input type="hidden" name="for" value="me" />`
       : html`<p><label>For <select name="for"><option value="me">You</option>${organized.map(
-          (g) => html`<option value="${g.id}">${g.name}: everyone in it</option>`,
+          (g) =>
+            html`<option value="${g.id}"${problem?.forWhom === g.id ? html` selected` : ""}>${g.name}: everyone in it</option>`,
         )}</select></label></p>`;
   const own = follows.filter((f) => f.group === null);
   const groups = new Map<string, { name: string; follows: FollowShown[] }>();
@@ -212,7 +221,18 @@ export function registerFollowingRoutes(app: Hono<AppEnv>, deps: FollowingDeps):
       return c.html(page(c, "Calendars you follow", await followingPage(deps, me, problem)), 400);
     }
     const now = deps.now();
-    const followed = await follow(deps.storage, followerOf(me, form), link.url, now);
+    const most = (deps.limits ?? DEFAULT_LIMITS).follows;
+    const follower = followerOf(me, form);
+    const followed = await follow(deps.storage, follower, link.url, now, most);
+    if (!followed.ok && followed.reason === "full") {
+      const who = follower.kind === "person" ? "You follow" : "That group follows";
+      const problem = {
+        link: pasted.slice(0, MAX_LINK_LENGTH),
+        message: `${who} ${most} calendars already, as many as one can. Stop following one to follow another.`,
+        ...(follower.kind === "group" ? { forWhom: follower.groupId } : {}),
+      };
+      return c.html(page(c, "Calendars you follow", await followingPage(deps, me, problem)), 409);
+    }
     if (!followed.ok) return c.text("Only a group's organizers follow calendars for it.", 403);
     // Following a link fetches it at once (rc56), bounded by the fetch's own limits (rc57).
     if (followed.fetchNow && deps.publicGet !== undefined)

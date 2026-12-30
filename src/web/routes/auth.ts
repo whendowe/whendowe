@@ -10,6 +10,7 @@ import { MailCapReachedError } from "../../mail/capped.js";
 import type { MailPort } from "../../mail/port.js";
 import { signOutActive, switchTo } from "../../people/accounts.js";
 import type { CapabilityConfig } from "../../people/capability.js";
+import type { AccountLimits } from "../../people/limits.js";
 import {
   consumeLoginLink,
   issueLoginToken,
@@ -96,6 +97,8 @@ export interface AuthDeps {
   readonly capabilities?: CapabilityConfig;
   /** rc80: SIGN_UP, who can make an account; absent, anyone. */
   readonly signUp?: "open" | "invited";
+  /** rc80: what one account can make in a day, and follow at once; absent: the defaults. */
+  readonly limits?: AccountLimits;
   /** rc68: how many pictures an account keeps, its own and its groups'; absent: the default. */
   readonly picturesPerAccount?: number;
   /** rc71: INSTANCE_CONTACT, an email address or an https link; absent, none is named. */
