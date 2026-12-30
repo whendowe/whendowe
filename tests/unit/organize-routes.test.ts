@@ -138,6 +138,19 @@ it("a read that finds the code lists it as yours, added by its organizer", async
   expect(await again.text()).toContain("listed by you");
 });
 
+it("a code for a calendar another organizer listed says that it waits for a curator", async () => {
+  const b = await browser({ now: () => NOW });
+  const csrf = await signedIn(b, "ann@example.org");
+  const { code, calendarId } = await asked(b, csrf);
+  expect(await text(b)).not.toContain("added by another organizer");
+  await readWith(b, calendarId, code);
+  const bob = b.another();
+  await bob.request(ORGANIZE_PATH, adding(await signedIn(bob, "bob@example.org")));
+  expect(await text(bob)).toContain(
+    "added by another organizer. Your code lists it only once a curator has removed that listing.",
+  );
+});
+
 it("only its organizer changes or removes a listing; a wrong field shows beside it, unwritten", async () => {
   const b = await browser({ now: () => NOW });
   const csrf = await signedIn(b, "ann@example.org");

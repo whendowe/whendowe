@@ -8,6 +8,7 @@ import {
   type ListingFields,
   listings,
   MAX_WAITING,
+  removeListing,
   removeOwnListing,
   suggest,
   waitingSuggestions,
@@ -230,6 +231,64 @@ export function runOrganizerContract(makePort: () => Promise<StoragePort>): void
       expect(own(await listings(port), "takeover").map((l) => [l.addedBy, l.name])).toEqual([
         ["organizer", "Swing school"],
       ]);
+    });
+
+    it("a calendar its organizer listed stays theirs when another's code is found in it, until a curator removes it", async () => {
+      const port = await makePort();
+      const { ann, bea, kim } = await people(port, "stays");
+      const url = "https://club.example/stays.ics";
+      const c = await claimed(port, ann, url, CODE);
+      await claimFound(port, { calendarId: c.calendarId, codes: [CODE], now: T0 });
+      const other = await claim(port, {
+        personId: bea,
+        url,
+        fields: { name: "Not the school", area: null, topics: [] },
+        now: T0,
+        newCode: () => OTHER,
+      });
+      if (!other.ok) throw new Error(other.reason);
+      const found = () =>
+        claimFound(port, { calendarId: c.calendarId, codes: [CODE, OTHER], now: T1 });
+
+      expect(await found()).toBe("none");
+      expect((await yourListings(port, ann)).map((l) => l.name)).toEqual(["Swing school"]);
+      expect(await yourListings(port, bea)).toEqual([]);
+      expect(own(await directoryLog(port), "stays")).toHaveLength(1);
+      // The code waits, and says why it lists nothing.
+      expect((await yourCodes(port, bea)).map((x) => [x.code, x.taken])).toEqual([[OTHER, true]]);
+
+      await removeListing(port, { calendarId: c.calendarId, curatorId: kim, now: T1 });
+      expect((await yourCodes(port, bea)).map((x) => x.taken)).toEqual([false]);
+      expect(await found()).toBe("listed");
+      expect((await yourListings(port, bea)).map((l) => l.name)).toEqual(["Not the school"]);
+      expect(await yourCodes(port, bea)).toEqual([]);
+    });
+
+    it("a listing made by another organizer while a code is being read stays theirs", async () => {
+      const port = await makePort();
+      const { ann, bea } = await people(port, "meanwhile");
+      const url = "https://club.example/meanwhile.ics";
+      const c = await claimed(port, ann, url, CODE);
+      await claimed(port, bea, url, OTHER);
+      // Ann's code lists it between the read for Bea's and the write.
+      let first = true;
+      const slow: StoragePort = {
+        ...port,
+        query: (s) => port.query(s),
+        batch: async (s) => {
+          if (first) {
+            first = false;
+            await claimFound(port, { calendarId: c.calendarId, codes: [CODE], now: T1 });
+          }
+          return port.batch(s);
+        },
+      };
+      expect(await claimFound(slow, { calendarId: c.calendarId, codes: [OTHER], now: T1 })).toBe(
+        "none",
+      );
+      expect((await yourListings(port, ann)).map((l) => l.url)).toEqual([url]);
+      expect((await yourCodes(port, bea)).map((x) => x.code)).toEqual([OTHER]);
+      expect(own(await directoryLog(port), "meanwhile")).toHaveLength(1);
     });
 
     it("the organizer changes and removes their listing, logged; nobody else can", async () => {

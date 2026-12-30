@@ -54,7 +54,7 @@ export type ClaimResult =
  * code per calendar and person: asking again keeps the code, takes the new name, area and topics
  * and starts its days again. Refused when you added it already, and when you have MAX_WAITING
  * codes waiting for other calendars. A calendar listed by a member can be claimed: once the code
- * is found it is the organizer's.
+ * is found it is the organizer's. One listed by another organizer stays theirs (claimFound).
  */
 export async function claim(
   storage: StoragePort,
@@ -138,8 +138,9 @@ export async function claim(
 /**
  * A fetch found `codes` in a calendar (read.ts codesIn): when one is a waiting code for it, the
  * calendar is listed as added by its organizer — the code's owner — at once, logged, and the
- * code is used up. A suggestion waiting for it is dropped: it is listed now. With no code of
- * this calendar's among them, this only reads.
+ * code is used up. A suggestion waiting for it is dropped: it is listed now. A calendar another
+ * organizer has listed stays theirs, whoever's code is in it: the code waits, and counts once a
+ * curator has removed that listing. With no code that counts among them, this only reads.
  */
 export async function claimFound(
   storage: StoragePort,
@@ -153,10 +154,13 @@ export async function claimFound(
   if (input.codes.length === 0) return "none";
   const [row] = await storage.query(
     stmt(
-      `SELECT id, person_id FROM directory_request
-       WHERE kind = 'claim' AND calendar_id = ? AND created_at >= ?
-         AND code IN (SELECT value FROM json_each(?))
-       ORDER BY created_at, id LIMIT 1`,
+      `SELECT r.id, r.person_id FROM directory_request r
+       WHERE r.kind = 'claim' AND r.calendar_id = ? AND r.created_at >= ?
+         AND r.code IN (SELECT value FROM json_each(?))
+         AND NOT EXISTS (
+           SELECT 1 FROM directory_listing l
+           WHERE l.calendar_id = r.calendar_id AND l.organizer_id != r.person_id)
+       ORDER BY r.created_at, r.id LIMIT 1`,
       input.calendarId,
       isoMinus(input.now, CODE_DAYS),
       JSON.stringify(input.codes),
@@ -170,8 +174,9 @@ export async function claimFound(
     actorId: found.person_id,
     now: input.now,
   } as const;
+  // The listing first, which another organizer's refuses; the rest only where it is now this
+  // organizer's, so one listed by someone else since the read above changes nothing.
   await storage.batch([
-    logRow((input.newId ?? uuidv7)(), at, "request", found.id),
     stmt(
       `INSERT INTO directory_listing (calendar_id, name, area, topics, added_by, organizer_id, listed_at)
        SELECT calendar_id, name, area, topics, 'organizer', person_id, ? FROM directory_request
@@ -179,17 +184,31 @@ export async function claimFound(
        ON CONFLICT (calendar_id) DO UPDATE
        SET name = excluded.name, area = excluded.area, topics = excluded.topics,
            added_by = 'organizer', organizer_id = excluded.organizer_id,
-           listed_at = excluded.listed_at`,
+           listed_at = excluded.listed_at
+       WHERE directory_listing.organizer_id IS NULL
+          OR directory_listing.organizer_id = excluded.organizer_id`,
       input.now,
       found.id,
     ),
-    stmt("DELETE FROM directory_request WHERE id = ?", found.id),
+    logRow((input.newId ?? uuidv7)(), at, "claim", found.id),
     stmt(
-      "DELETE FROM directory_request WHERE calendar_id = ? AND kind = 'suggest'",
+      `DELETE FROM directory_request
+       WHERE calendar_id = ? AND (id = ? OR kind = 'suggest') AND EXISTS (
+         SELECT 1 FROM directory_listing l WHERE l.calendar_id = ? AND l.organizer_id = ?)`,
       input.calendarId,
+      found.id,
+      input.calendarId,
+      found.person_id,
     ),
   ]);
-  return "listed";
+  const listed = await storage.query(
+    stmt(
+      "SELECT 1 AS one FROM directory_listing WHERE calendar_id = ? AND organizer_id = ?",
+      input.calendarId,
+      found.person_id,
+    ),
+  );
+  return listed.length > 0 ? "listed" : "none";
 }
 
 /** A code of yours, waiting to be found. */
@@ -200,14 +219,18 @@ export interface YourCode {
   readonly code: string;
   /** When it goes unfound: CODE_DAYS after it was asked for. */
   readonly until: string;
+  /** Another organizer has it listed: the code counts only once a curator removes that listing. */
+  readonly taken: boolean;
 }
 
 export async function yourCodes(storage: StoragePort, personId: string): Promise<YourCode[]> {
   return (
     await storage.query(
       stmt(
-        `SELECT r.id, r.name, c.url, r.code, r.created_at FROM directory_request r
-         JOIN followed_calendar c ON c.id = r.calendar_id
+        `SELECT r.id, r.name, c.url, r.code, r.created_at,
+                EXISTS (SELECT 1 FROM directory_listing l
+                        WHERE l.calendar_id = r.calendar_id AND l.organizer_id != r.person_id) AS taken
+         FROM directory_request r JOIN followed_calendar c ON c.id = r.calendar_id
          WHERE r.person_id = ? AND r.kind = 'claim' ORDER BY r.created_at, r.id`,
         personId,
       ),
@@ -220,6 +243,7 @@ export async function yourCodes(storage: StoragePort, personId: string): Promise
         url: z.string(),
         code: z.string(),
         created_at: z.string(),
+        taken: z.number(),
       })
       .parse(r);
     return {
@@ -228,6 +252,7 @@ export async function yourCodes(storage: StoragePort, personId: string): Promise
       url: x.url,
       code: x.code,
       until: isoMinus(x.created_at, -CODE_DAYS),
+      taken: x.taken === 1,
     };
   });
 }
