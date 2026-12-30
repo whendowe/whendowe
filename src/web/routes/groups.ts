@@ -110,6 +110,10 @@ import { PICTURES_FULL, receivedPicture, UPLOAD_BODY_LIMIT } from "./picture.js"
 export { GROUPS_PATH };
 export const INVITE_PATH = "/invite";
 
+/** Where an organizer removes a member (rc80): group-remove.ts. */
+export const removeMemberPath = (groupId: string, personId: string) =>
+  `${GROUPS_PATH}/${groupId}/members/${personId}/remove`;
+
 export interface GroupDeps {
   readonly storage: StoragePort;
   /** The capped mail port (src/mail/capped.ts). */
@@ -418,7 +422,11 @@ ${eventsSection(membership.group, events, asked, deps.now())}
 <h2>People</h2>
 <ul>${members.map(
         (m) =>
-          html`<li>${who(m.shown)}${m.personId === me.personId ? " (you)" : ""}${m.role === "organizer" ? html` <span class="muted">· organizer</span>` : ""}</li>`,
+          html`<li>${who(m.shown)}${m.personId === me.personId ? " (you)" : ""}${m.role === "organizer" ? html` <span class="muted">· organizer</span>` : ""}${
+            membership.role === "organizer" && m.role === "member"
+              ? html` · <a href="${removeMemberPath(membership.group.id, m.personId)}">Remove<span class="wd-sr"> ${m.shown.name}</span></a>`
+              : ""
+          }</li>`,
       )}</ul>
 ${membership.role === "organizer" ? inviteForm(membership, me.csrfToken, null, await invitePicker(deps.storage, membership, me.personId), deps.noMail === true) : ""}
 <p><a href="${groupSettingsPath(membership.group.id)}">Settings</a></p>

@@ -711,6 +711,30 @@ export async function listGroupEvents(
 }
 
 /**
+ * Of the events made from a group, those `organizerId` may take `personId` off (DESIGN §10 rc80):
+ * what removeParticipant allows, on events whose people they see. Each with the organizer's own
+ * participation, in start order; the caller leaves out what is over.
+ */
+export async function eventsToRemoveFrom(
+  storage: StoragePort,
+  of: { readonly groupId: string; readonly organizerId: string; readonly personId: string },
+): Promise<EventAccess[]> {
+  const rows = await storage.query({
+    sql: `SELECT ${EVENT_COLUMNS}, ${PARTICIPATION_COLUMNS}
+          FROM canonical_event e
+            JOIN event_participation ep ON ep.canonical_event_id = e.id AND ep.person_id = ?
+            JOIN event_participation them ON them.canonical_event_id = e.id AND them.person_id = ?
+          WHERE e.group_id = ? AND ep.edit_tier = 'edit' AND ep.visibility = 'FULL' AND ${PARTY_RULE}
+            AND e.owner_id <> them.person_id AND e.verified_at IS NULL
+            AND e.status IN ('scheduled', 'proposed')
+            AND NOT (e.status = 'proposed' AND them.response_kind = 'accept')
+          ORDER BY e.start_local, e.id`,
+    params: [of.organizerId, of.personId, of.groupId],
+  });
+  return rows.map((row) => ({ event: toEvent(row), participation: toParticipation(row) }));
+}
+
+/**
  * Every event this person takes part in, at any visibility but HIDDEN, soonest first —
  * "Your events" (DESIGN rc15). The event is the primary object: this does not go
  * through groups, so an event someone was added to directly is here too. Each comes
