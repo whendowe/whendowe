@@ -239,6 +239,66 @@ async function busyTom(port: StoragePort, tag: string) {
 
 export function runErasureContract(makePort: () => Promise<StoragePort>): void {
   describe("deleting an account (DESIGN §10 rc21)", () => {
+    it("stopped after any of its batches, erasing again leaves nothing that was theirs alone", async () => {
+      const port = await makePort();
+      const mara = await findOrCreatePerson(port, "er-stop-mara@example.org", { now: T0 });
+      const left = async (sql: string, id: string) =>
+        (await port.query({ sql, params: [id] })).length;
+      let finished = false;
+      for (let batches = 1; !finished; batches++) {
+        const tom = await findOrCreatePerson(port, `er-stop-${batches}@example.org`, { now: T0 });
+        // Two events only Tom can edit, one with Mara on it; a group and a question of his alone.
+        const events = await Promise.all(
+          [[], [{ personId: mara.id, editTier: "propose", visibility: "FULL" }] as const].map(
+            async (people) =>
+              createEvent(port, {
+                creatorId: tom.id,
+                group: null,
+                fields: DINNER,
+                now: T0,
+                people,
+              }),
+          ),
+        );
+        const group = await createGroup(port, { name: "Alone", creatorId: tom.id, now: T0 });
+        const thread = await createThread(port, {
+          name: "Alone",
+          tzid: "Europe/Prague",
+          creatorId: tom.id,
+          memberIds: [mara.id],
+          now: T0,
+        });
+        const maras = await findThreadForMember(port, thread.id, mara.id);
+        if (maras === null) throw new Error("member");
+        await leaveThread(port, maras, T0);
+
+        let ran = 0;
+        const stopping: StoragePort = {
+          ...port,
+          query: (q) => (ran < batches ? port.query(q) : Promise.reject(new Error("stopped"))),
+          batch: async (statements) => {
+            if (ran >= batches) throw new Error("stopped");
+            await port.batch(statements);
+            ran++;
+          },
+        };
+        finished = await eraseAccount(stopping, tom.id, { now: T1 }).then(
+          () => true,
+          () => false,
+        );
+        // As the purge pass does: again, for as long as the person is there.
+        if ((await left("SELECT 1 FROM person WHERE id = ?", tom.id)) > 0)
+          await eraseAccount(port, tom.id, { now: T1 });
+        for (const e of events)
+          expect(await left("SELECT 1 FROM canonical_event WHERE id = ?", e.id)).toBe(0);
+        expect(await left("SELECT 1 FROM person_group WHERE id = ?", group.id)).toBe(0);
+        expect(await left("SELECT 1 FROM plan_thread WHERE id = ?", thread.id)).toBe(0);
+        expect(await left("SELECT 1 FROM person WHERE id = ?", tom.id)).toBe(0);
+        // Two events, a group, a thread and the person: stopped at least after each.
+        if (finished) expect(batches).toBeGreaterThan(5);
+      }
+    });
+
     it("leaves nothing of the person anywhere, and 'a former member' in others' history", async () => {
       const port = await makePort();
       const f = await busyTom(port, "all");
