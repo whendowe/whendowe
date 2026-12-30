@@ -16,7 +16,7 @@ import { type Shown, shownAs, shownRowSchema } from "../people/person.js";
 import { hashToken, issueToken } from "../people/tokens.js";
 import { markDeleted, markDeletedAlone, nobodyElseOn } from "../privacy/deleting.js";
 import { purge } from "../privacy/purge.js";
-import { expandOccurrences, formatRRule, parseRRule } from "../recurrence.js";
+import { expandOccurrences, formatRRule, neverHappens, parseRRule } from "../recurrence.js";
 import {
   type GroupDefault,
   groupDefaults,
@@ -99,6 +99,8 @@ export const eventFieldsSchema = z
       try {
         const rule = parseRRule(v.rrule);
         if (rule.until !== undefined && !inRange(rule.until)) return fail(years);
+        if (neverHappens(rule, times.startLocal))
+          return fail("That repeat rule has no dates. Choose another.");
         rrule = formatRRule(rule);
       } catch {
         return fail("That repeat rule isn't supported.");

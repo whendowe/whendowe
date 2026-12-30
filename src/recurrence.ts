@@ -157,6 +157,9 @@ const WEEKDAY_MAP: Record<string, Weekday> = {
   SU: RRule.SU,
 };
 
+/** By `Date.getUTCDay()`. */
+const WEEKDAYS = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"] as const;
+
 /** Wall-clock string → the naive Date rrule iterates on (UTC fields as plain fields). */
 function toNaive(local: string): Date {
   const p = Temporal.PlainDateTime.from(local);
@@ -181,8 +184,24 @@ function toByWeekday(byday: readonly string[]): Weekday[] {
   });
 }
 
-function toRRule(input: ExpandInput, rrule: string): InstanceType<typeof RRule> {
+/**
+ * Whether a rule has no dates at all, whatever its end: every 7th day (or 14th, ...) from a
+ * Monday, on Tuesdays. rrule looks for the first date of such a rule day by day up to the year
+ * 9999, seconds of CPU that stop everyone on a Node instance. Nothing else in the subset can be
+ * empty: any other daily step reaches every weekday within 7 steps, and the other frequencies
+ * have the weekdays they name in every period.
+ */
+export function neverHappens(rule: RRuleSubset, startLocal: string): boolean {
+  if (rule.freq !== "DAILY" || rule.byday === undefined || (rule.interval ?? 1) % 7 !== 0)
+    return false;
+  const weekday = WEEKDAYS[toNaive(startLocal).getUTCDay()];
+  return !rule.byday.some((day) => day === weekday);
+}
+
+/** The rule for rrule to walk, or null when it has no dates to walk to. */
+function toRRule(input: ExpandInput, rrule: string): InstanceType<typeof RRule> | null {
   const rule = parseRRule(rrule);
+  if (neverHappens(rule, input.startLocal)) return null;
   return new RRule({
     freq: FREQ_MAP[rule.freq],
     dtstart: toNaive(input.startLocal),
@@ -240,9 +259,9 @@ export function expandOccurrences(input: ExpandInput, limit: number): Occurrence
   const starts =
     input.rrule === null
       ? [start]
-      : toRRule(input, input.rrule)
-          .all((_, i) => i < cap)
-          .map((d) => Temporal.PlainDateTime.from(fromNaive(d)));
+      : (toRRule(input, input.rrule)?.all((_, i) => i < cap) ?? []).map((d) =>
+          Temporal.PlainDateTime.from(fromNaive(d)),
+        );
 
   const occurrences: Occurrence[] = [];
   for (const occStart of starts) {
@@ -298,6 +317,6 @@ export function upcomingOccurrences(
   };
 
   if (input.rrule === null) consider(toNaive(input.startLocal));
-  else toRRule(input, input.rrule).all((d, i) => i < MAX_SCAN && consider(d));
+  else toRRule(input, input.rrule)?.all((d, i) => i < MAX_SCAN && consider(d));
   return found;
 }

@@ -258,3 +258,30 @@ describe("upcomingOccurrences — what's coming up, however old the series", () 
     expect(upcomingOccurrences(daily, "2031-06-01T00:00:00", 1)).toHaveLength(1);
   });
 });
+
+describe("a rule with no dates (every 7th day from a Monday, on another weekday)", () => {
+  // Walking one means looking at every day up to the year 9999: seconds each on this path, so
+  // without the check these run past the test's own time limit.
+  const monday = {
+    startLocal: "2027-01-04T19:00:00",
+    endLocal: "2027-01-04T21:00:00",
+    tzid: "Europe/Prague",
+    exdates: [],
+  };
+
+  it("has none, and is never walked to find that out", () => {
+    for (const day of ["TU", "WE", "TH", "FR", "SA", "SU"])
+      for (const interval of [7, 14, 364]) {
+        const series = { ...monday, rrule: `FREQ=DAILY;INTERVAL=${interval};BYDAY=${day}` };
+        expect(expandOccurrences(series, 1)).toEqual([]);
+        expect(upcomingOccurrences(series, "2027-01-01T00:00:00", 1)).toEqual([]);
+      }
+  });
+
+  it("one on the start's own weekday, or a step that isn't whole weeks, has its dates", () => {
+    const first = (rrule: string) => expandOccurrences({ ...monday, rrule }, 1)[0]?.startLocal;
+    expect(first("FREQ=DAILY;INTERVAL=7;BYDAY=TU,MO")).toBe("2027-01-04T19:00:00");
+    expect(first("FREQ=DAILY;INTERVAL=6;BYDAY=TU")).toBe("2027-02-09T19:00:00");
+    expect(first("FREQ=DAILY;BYDAY=SU")).toBe("2027-01-10T19:00:00");
+  });
+});

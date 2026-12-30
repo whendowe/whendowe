@@ -706,6 +706,16 @@ describe("readFeed — the edges of reading", () => {
   });
 });
 
+it("a series with no dates is never walked, and the rest of the feed is read", () => {
+  const never = Array.from({ length: 20 }, (_, i) => [
+    `UID:n${i}`,
+    "DTSTART:20261123T180000Z", // a Monday
+    "RRULE:FREQ=DAILY;INTERVAL=7;BYDAY=TU",
+  ]);
+  const r = read(feed(...never, ["UID:real", "DTSTART:20261201T180000Z"]));
+  expect(r.events.map((e) => e.uid)).toEqual(["real"]);
+});
+
 describe("feedRule — the edges", () => {
   it("drops empty parts and a lowercase WKST, and keeps a local or date UNTIL as it is", () => {
     expect(feedRule("FREQ=WEEKLY;;wkst=MO;", null)).toBe("FREQ=WEEKLY");
