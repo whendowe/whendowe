@@ -68,7 +68,7 @@ import {
 //   POST /s              answer: signed in, join and vote; otherwise claim a name and vote,
 //                        or vote again as the name this browser claimed
 //   POST /s/forget       "Not you?": this browser forgets its claim on this question
-//   POST /s/confirm      Confirm with email (rc30): a sign-in link that, used, moves this
+//   POST /s/confirm      Confirm with email (rc30): a sign-in link whose page offers this
 //                        name's answers to that address
 //   POST /s/move         Signed in over a claim (rc30): move this name's answers to the
 //                        active account
@@ -603,7 +603,8 @@ export function registerShareRoutes(app: Hono<AppEnv>, deps: ShareRouteDeps): vo
   });
 
   // Confirm with email (rc30): only for a name this browser (or its link) holds. The link
-  // is a sign-in link with the same limits; it moves nothing until it's used.
+  // is a sign-in link with the same limits; its page names this guest and asks, and nothing
+  // moves before that.
   app.post(`${SHARE_PATH}/confirm`, async (c) => {
     sensitive(c);
     const form = await c.req.parseBody();
@@ -635,7 +636,7 @@ export function registerShareRoutes(app: Hono<AppEnv>, deps: ShareRouteDeps): vo
       linkPage(
         "Check your email",
         html`<h1>Check your email</h1>
-<p>We sent a sign-in link to <strong>${email}</strong>. Using it signs you in and makes ${claimedName(who.access)}'s answers yours. It works once and expires in ${LOGIN_TOKEN_TTL_MS / 60_000} minutes.</p>`,
+<p>We sent a sign-in link to <strong>${email}</strong>. It signs you in, and the page it opens makes ${claimedName(who.access)}'s answers yours. It works once and expires in ${LOGIN_TOKEN_TTL_MS / 60_000} minutes.</p>`,
       ),
     );
   });

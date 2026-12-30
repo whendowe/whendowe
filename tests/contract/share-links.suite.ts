@@ -456,6 +456,51 @@ export function runShareLinksContract(makePort: () => Promise<StoragePort>): voi
       expect(await voteOf(port, g1, g.david.id)).toBe("yes");
     });
 
+    it("a guest's vote never becomes that of someone only their own email answers for (rc42)", async () => {
+      const port = await makePort();
+      const run = async (
+        tag: string,
+        sql: string,
+        params: (f: Awaited<ReturnType<typeof poll>>) => string[],
+      ) => {
+        const f = await poll(port, tag);
+        const { q } = await shared(port, f);
+        const [p0 = "", p1 = ""] = f.planIds;
+        const r = await claimed(port, q, "Kestrel");
+        await castVote(port, await f.as(f.david.id), {
+          planId: p0,
+          answer: "yes",
+          now: T0,
+          arrival: SIGNED_IN,
+        });
+        for (const planId of [p0, p1])
+          await castVote(port, r.access, {
+            planId,
+            answer: "no",
+            now: LATER,
+            arrival: SHARED_LINK,
+          });
+        await port.query({ sql, params: params(f) });
+        await moveGuest(port, { guestId: r.access.personId, personId: f.david.id });
+        expect(await exists(port, r.access.personId)).toBe(false);
+        return [await voteOf(port, p0, f.david.id), await voteOf(port, p1, f.david.id)];
+      };
+      expect(
+        await run(
+          "own1",
+          "UPDATE plan_thread_member SET own_answers_only = 1 WHERE person_id = ?",
+          (f) => [f.david.id],
+        ),
+      ).toEqual(["yes", undefined]);
+      // Verified since: their own answer stands, and what was already given stays given.
+      expect(
+        await run("own2", "UPDATE plan_thread SET verified_at = ? WHERE id = ?", (f) => [
+          LATER,
+          f.threadId,
+        ]),
+      ).toEqual(["yes", "no"]);
+    });
+
     it("only a guest moves, and only to an account", async () => {
       const port = await makePort();
       const f = await poll(port, "p");

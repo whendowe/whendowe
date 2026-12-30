@@ -79,7 +79,6 @@ export async function issueLoginToken(
     : { ok: true, token, email, expiresAt };
 }
 
-const consumedSchema = z.object({ email: z.string() });
 const linkSchema = z.object({
   email: z.string(),
   guest_id: z.string().nullable(),
@@ -154,10 +153,21 @@ export async function peekLoginToken(
   token: string,
   options: { readonly now: string },
 ): Promise<string | null> {
+  return (await peekLoginLink(storage, token, options))?.email ?? null;
+}
+
+/** peekLoginToken, with the guest whose answers the link offers to move (rc30). Reads only. */
+export async function peekLoginLink(
+  storage: StoragePort,
+  token: string,
+  options: { readonly now: string },
+): Promise<{ readonly email: string; readonly guestId: string | null } | null> {
   const rows = await storage.query({
-    sql: `SELECT email FROM login_token
+    sql: `SELECT email, guest_id FROM login_token
           WHERE token_hash = ? AND consumed_at IS NULL AND expires_at > ?`,
     params: [await hashToken(token), options.now],
   });
-  return rows[0] === undefined ? null : consumedSchema.parse(rows[0]).email;
+  if (rows[0] === undefined) return null;
+  const row = linkSchema.pick({ email: true, guest_id: true }).parse(rows[0]);
+  return { email: row.email, guestId: row.guest_id };
 }
