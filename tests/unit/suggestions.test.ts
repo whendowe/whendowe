@@ -156,7 +156,9 @@ it("No thanks leaves no trace for them: no person, no mail, and the suggestion g
 it("refused: someone on it already, a second suggestion of them, a guest deciding, or an event that doesn't take them", async () => {
   const { b, ann, eventId } = await setUp();
   await say(b("bea"), eventId, "going");
-  expect((await suggest(b("bea"), eventId, "cid@example.org")).status).toBe(409);
+  // Cid sees who is on it, so is told Bea is; Bea doesn't see that, and isn't told of Cid.
+  await say(b("cid"), eventId, "going");
+  expect((await suggest(b("cid"), eventId, "bea@example.org")).status).toBe(409);
   await suggest(b("bea"), eventId, "tom@example.org");
   expect((await suggest(b("bea"), eventId, "TOM@example.org")).status).toBe(409);
   // A guest can't decide, even knowing the id.
