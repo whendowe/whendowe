@@ -325,7 +325,7 @@ export function notSent(c: Context<AppEnv>, why: Exclude<SendResult, "sent">) {
         c,
         "Too many requests",
         html`<h1>Too many sign-in links</h1>
-<p>Several links were already sent to this address in the last hour. Use the newest one, or try again later.</p>`,
+<p>Several links were already sent to this address in the last hour. Use the newest one, or try again in ${LOGIN_TOKEN_TTL_MS / 60_000} minutes.</p>`,
       ),
       429,
     );
