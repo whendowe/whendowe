@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from "vitest";
-import { createTokenCipher, type TokenCipher } from "../../src/crypto/tokens.js";
+import { createTokenCipher, isBound, type TokenCipher } from "../../src/crypto/tokens.js";
 import { type SqlStatement, type StoragePort, stmt } from "../../src/db/port.js";
 import {
   createEvent,
@@ -335,6 +335,37 @@ export function runPushTickContract(makePort: () => Promise<StoragePort>): void 
       t.setClock(at(COPIES_WAIT_MS));
       await t.tick();
       expect(t.refreshes).toEqual(["refresh-bound"]);
+    });
+
+    it("a grant from before is bound to its person at its next refresh, once", async () => {
+      const t = await setUp(makePort, "rebind", { expiry: null });
+      await t.event();
+      const held = async () => {
+        const [c] = await t.inner.query(
+          stmt(
+            "SELECT access_token_enc, refresh_token_enc FROM calendar_connection WHERE id = ?",
+            t.connectionId,
+          ),
+        );
+        return { access: String(c?.access_token_enc), refresh: String(c?.refresh_token_enc) };
+      };
+      expect(isBound((await held()).refresh)).toBe(false);
+      await t.tick();
+      const first = await held();
+      expect([isBound(first.access), isBound(first.refresh)]).toEqual([true, true]);
+      const refresh = (who: string) =>
+        t.ports.cipher.decrypt(first.refresh, grantPlace(who, "refresh"));
+      expect(await refresh(t.ann)).toBe("refresh-1");
+      await expect(refresh("somebody-else")).rejects.toThrow();
+
+      // The next refresh keeps it as it is, and works with it.
+      await t.inner.query(
+        stmt("UPDATE calendar_connection SET token_expiry = NULL WHERE id = ?", t.connectionId),
+      );
+      await t.event({ ...DINNER, title: "Lunch" });
+      await t.tick();
+      expect(t.refreshes).toEqual(["refresh-1", "refresh-1"]);
+      expect((await held()).refresh).toBe(first.refresh);
     });
 
     it("deleting in one step (rc79 E2) takes its copy out; Undo puts it back; then both are purged", async () => {
