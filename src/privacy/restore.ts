@@ -77,11 +77,30 @@ export function parseErasedList(text: string): ErasedList | null {
   }
 }
 
+/**
+ * End every way in that a restored database holds. A backup brings back sessions signed out since,
+ * phones disconnected since, and links and codes already used, and nothing says which those are.
+ * So all of them end: everyone signs in again, connects their phone again, and is invited again
+ * if they hadn't joined yet. The accounts and what is in them are untouched.
+ */
+export async function signOutEveryone(storage: StoragePort): Promise<void> {
+  await storage.batch([
+    stmt("DELETE FROM session"),
+    stmt("DELETE FROM app_device"),
+    stmt("DELETE FROM app_sign_in"),
+    stmt("DELETE FROM login_token"),
+    stmt("DELETE FROM setup_token"),
+    // An invite signs a newcomer in (rc42), so an unused one is a way in too.
+    stmt("DELETE FROM group_invite WHERE accepted_at IS NULL"),
+  ]);
+}
+
 /** Rows written per batch. */
 const CHUNK = 100;
 
 /**
- * Give a restored database the list back, then delete again all it brought back. Safe to run
+ * Sign everyone out of a restored database, give it the list back, then delete again all it
+ * brought back. The signing out is first, so that it holds even if the rest stops. Safe to run
  * again, so one that stopped part-way is finished by another. Returns how many accounts,
  * events, groups and plans were deleted again, and how many accounts are waiting.
  */
@@ -90,6 +109,7 @@ export async function eraseAgain(
   list: ErasedList,
   now: string,
 ): Promise<{ readonly erased: number; readonly waiting: number }> {
+  await signOutEveryone(storage);
   const rows = list.erased.map((r) =>
     stmt(
       "INSERT INTO erasure_ledger (kind, id, erased_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING",

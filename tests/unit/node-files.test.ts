@@ -9,6 +9,8 @@ import { keyFromFile } from "../../deploy/node/key-file.js";
 import { loadConfig } from "../../src/config.js";
 import { sqliteStoragePort } from "../../src/db/sqlite.js";
 import { disabledMailPort } from "../../src/mail/port.js";
+import { findOrCreatePerson } from "../../src/people/person.js";
+import { createSession, resolveAccounts } from "../../src/people/session.js";
 import { createApp } from "../../src/web/app.js";
 import { SETUP_PATH } from "../../src/web/routes/setup.js";
 import { loadMigrationSql } from "../conftest.js";
@@ -215,6 +217,30 @@ it("erased-list prints the list, and erase-again takes only a whole one", async 
   expect((await run("erase-again", list.said)).code).toBe(0);
   expect((await run("erased-list")).said).toBe(list.said);
   client.close();
+});
+
+it("sign-out-everyone, for a restore with no list, is a command in the image too", async () => {
+  const client = createClient({ url: ":memory:" });
+  for (const sql of await loadMigrationSql()) await client.executeMultiple(sql);
+  const storage = sqliteStoragePort(client);
+  const now = "2026-11-02T10:00:00.000Z";
+  const ann = await findOrCreatePerson(storage, "ann@example.org", { now });
+  const { token } = await createSession(storage, ann.id, { now, via: "magic" });
+  const said: string[] = [];
+  const code = await runCli(["sign-out-everyone"], {
+    storage,
+    config: loadConfig({}),
+    now: () => now,
+    out: (line) => said.push(line),
+  });
+  expect({ code, said }).toEqual({ code: 0, said: ["Everyone is signed out.\n"] });
+  expect(await resolveAccounts(storage, [token], { now })).toEqual([]);
+  client.close();
+  const dockerfile = await readFile("deploy/node/Dockerfile", "utf8");
+  expect(dockerfile).toContain(
+    "migrate.js && exec node /app/dist/deploy/node/cli.js sign-out-everyone",
+  );
+  expect(dockerfile).toMatch(/chmod 755 .*\/usr\/local\/bin\/sign-out-everyone$/m);
 });
 
 it("the image has the commands for restoring a backup, and migrates before it erases again", async () => {

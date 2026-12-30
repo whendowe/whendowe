@@ -1,7 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from "vitest";
+import { exchangeCode, issueCode, phoneOf } from "../../src/app-api/device.js";
+import { issueSignInCode, takeSignIn } from "../../src/app-api/sign-in.js";
 import { type StoragePort, stmt } from "../../src/db/port.js";
+import { createPkcePair } from "../../src/oauth/pkce.js";
+import { createGroup, findGroupForMember } from "../../src/people/group.js";
+import { createInvite, peekInvite } from "../../src/people/invite.js";
+import { issueLoginToken, peekLoginToken } from "../../src/people/login.js";
 import { findOrCreatePerson } from "../../src/people/person.js";
+import { createSession, resolveAccounts } from "../../src/people/session.js";
+import { deviceSignInLink, makeSetupLink, setupLinkWorks } from "../../src/people/setup.js";
 import {
   deleteNow,
   eraseAccount,
@@ -165,6 +173,56 @@ export function runRestoreContract(makePort: () => Promise<StoragePort>): void {
         expect(now.map((o) => o.address_hash)).toEqual(["ro-both", "ro-hers", "ro-new", "ro-late"]);
         expect(now.slice(0, 3)).toEqual(list.opted_out);
       }
+    });
+
+    it("signs everyone out: what was signed out, disconnected or used since is back", async () => {
+      const port = await makePort();
+      const [tom, mara] = [await person(port, "rl-tom"), await person(port, "rl-mara")];
+      const list = await erasedList(port, SINCE);
+      // As the backup has it: Tom's stolen session and lost phone, which he ended since, a session
+      // of Mara's, and codes, links and an invite nobody had used yet.
+      const now = RESTORED;
+      const stolen = await createSession(port, tom.id, { now, via: "magic" });
+      const maras = await createSession(port, mara.id, { now, via: "magic" });
+      const { verifier, challenge } = await createPkcePair();
+      const phone = async (code: string | null) =>
+        (await exchangeCode(port, { code: code ?? "", verifier, now })) ?? "";
+      const key = await phone(
+        await issueCode(port, { personId: tom.id, name: "Tom's", challenge, now }),
+      );
+      const waiting =
+        (await issueCode(port, { personId: tom.id, name: "Tom's", challenge, now })) ?? "";
+      const appCode = await issueSignInCode(port, { personId: tom.id, challenge, now });
+      const mailed = await issueLoginToken(port, tom.email, { now });
+      const device = await deviceSignInLink(port, tom.id, { now });
+      const setup = await makeSetupLink(port, undefined, { now });
+      const group = await createGroup(port, { name: "Jam", creatorId: mara.id, now });
+      const membership = await findGroupForMember(port, group.id, mara.id);
+      if (membership === null) throw new Error("no group");
+      const invite = await createInvite(port, membership, {
+        email: "rl-new@example.org",
+        invitedBy: mara.id,
+        editTier: "view",
+        visibility: "FULL",
+        now,
+      });
+      if (!mailed.ok || !device.ok || !setup.ok || !invite.ok) throw new Error("not made");
+      expect(await resolveAccounts(port, [stolen.token, maras.token], { now })).toHaveLength(2);
+      expect(await phoneOf(port, key, now)).not.toBeNull();
+
+      await eraseAgain(port, list, now);
+      expect(await resolveAccounts(port, [stolen.token, maras.token], { now })).toEqual([]);
+      expect(await phoneOf(port, key, now)).toBeNull();
+      expect(await exchangeCode(port, { code: waiting, verifier, now })).toBeNull();
+      expect(await takeSignIn(port, { code: appCode, verifier, now })).toBeNull();
+      for (const link of [mailed, device])
+        expect(await peekLoginToken(port, link.token, { now })).toBeNull();
+      expect(await setupLinkWorks(port, undefined, setup.token, { now })).toBe(false);
+      expect(await peekInvite(port, invite.token, now)).toBeNull();
+      // Only the ways in: the accounts and the group are there, and Tom can sign in again.
+      expect(await findGroupForMember(port, group.id, mara.id)).not.toBeNull();
+      const again = await issueLoginToken(port, tom.email, { now });
+      expect(again.ok && (await peekLoginToken(port, again.token, { now }))).toBe(tom.email);
     });
 
     it("a request made after the list was taken stays", async () => {

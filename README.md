@@ -83,6 +83,15 @@ docker compose run --rm -T whendowe erase-again < erased.json
 docker compose start
 ```
 
+`erase-again` also signs everyone out. A backup brings back sessions that were signed out after it,
+phones that were disconnected and links that were used, and nothing says which. So everyone signs in
+again, connects their phone app again, and needs a new invite if they hadn't joined yet. On an
+instance without email, give each person a link with `sign-in-link`, yourself first.
+
+Other things people took away after the backup are back, and only they can take them away again: tell
+them its date. Someone who left a group or was taken off an event is in it again. Answer links,
+shared links and calendar links that were replaced or turned off work again.
+
 Look at `erased.json` before you go on: it must not be empty. If `erase-again` stops with an
 error, leave the instance stopped, and run it again with the same list once the cause is gone.
 Don't use a list that is older than the backup: the backup already knows all that is in it.
@@ -129,7 +138,9 @@ as `erased-2026-12-27T21Z.json`. Leave out the step that runs `erased-list`, and
 On Cloudflare, `npx wrangler r2 object get <bucket>/erased-2026-12-27T21Z.json --remote --file erased.json`
 fetches one. What was deleted between the copy and the loss, about an hour at most, comes back.
 
-Without a copy, `erase-again` can't help:
+Without a copy, `erase-again` can't help. Run `sign-out-everyone` in its place, with the instance
+still stopped, so that nobody is signed in by what the backup brought back. On Cloudflare that is
+`npx tsx scripts/erased-d1.ts sign-out-everyone <database id>`. Then:
 
 - Accounts that asked to be deleted before the backup are still deleted, on their day.
 - Accounts that asked after it, or chose *delete it now*, are back, and so are events deleted

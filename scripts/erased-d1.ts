@@ -6,7 +6,12 @@ import type { D1Database } from "@cloudflare/workers-types";
 import { getPlatformProxy } from "wrangler";
 import { d1StoragePort } from "../src/db/d1.js";
 import type { StoragePort } from "../src/db/port.js";
-import { eraseAgain, erasedList, parseErasedList } from "../src/privacy/restore.js";
+import {
+  eraseAgain,
+  erasedList,
+  parseErasedList,
+  signOutEveryone,
+} from "../src/privacy/restore.js";
 
 // `erased-list` and `erase-again` for a D1 database (README *Restoring a backup*): what the
 // commands in the Node image do, run from a checkout, since a Worker has no shell. It reaches
@@ -15,11 +20,12 @@ import { eraseAgain, erasedList, parseErasedList } from "../src/privacy/restore.
 //
 //   npx tsx scripts/erased-d1.ts erased-list <database id> <file>
 //   npx tsx scripts/erased-d1.ts erase-again <database id> <file>
+//   npx tsx scripts/erased-d1.ts sign-out-everyone <database id>
 //
 // `--local` instead of an id: the database `npm run dev:cf` uses, to try it out.
 
 const USAGE =
-  "Usage: npx tsx scripts/erased-d1.ts <erased-list | erase-again> <database id | --local> <file>\n";
+  "Usage: npx tsx scripts/erased-d1.ts <erased-list | erase-again> <database id | --local> <file>\n       npx tsx scripts/erased-d1.ts sign-out-everyone <database id | --local>\n";
 const LOCAL_ID = "00000000-0000-0000-0000-000000000000"; // wrangler.jsonc's placeholder
 
 async function withD1<T>(database: string, run: (storage: StoragePort) => Promise<T>): Promise<T> {
@@ -58,7 +64,10 @@ async function withD1<T>(database: string, run: (storage: StoragePort) => Promis
 
 const [command, database, file, ...rest] = process.argv.slice(2);
 const now = new Date().toISOString();
-if (database === undefined || file === undefined || rest.length > 0) {
+if (command === "sign-out-everyone" && database !== undefined && file === undefined) {
+  await withD1(database, signOutEveryone);
+  console.log("Everyone is signed out.");
+} else if (database === undefined || file === undefined || rest.length > 0) {
   process.stderr.write(USAGE);
   process.exitCode = 2;
 } else if (command === "erased-list") {
@@ -73,7 +82,9 @@ if (database === undefined || file === undefined || rest.length > 0) {
     process.exitCode = 1;
   } else {
     const done = await withD1(database, (storage) => eraseAgain(storage, list, now));
-    console.log(`Deleted again: ${done.erased}. Accounts waiting to be deleted: ${done.waiting}.`);
+    console.log(
+      `Deleted again: ${done.erased}. Accounts waiting to be deleted: ${done.waiting}. Everyone is signed out.`,
+    );
   }
 } else {
   process.stderr.write(USAGE);
