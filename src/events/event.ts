@@ -12,6 +12,7 @@ import {
   peopleShownSchema,
 } from "../people/group.js";
 import { visibilitySchema } from "../people/invite.js";
+import { type AccountLimits, counted } from "../people/limits.js";
 import { type Shown, shownAs, shownRowSchema } from "../people/person.js";
 import { hashToken, issueToken } from "../people/tokens.js";
 import { markDeleted, markDeletedAlone, nobodyElseOn } from "../privacy/deleting.js";
@@ -331,6 +332,8 @@ export async function createEvent(
     readonly followedFrom?: string;
     /** rc61: written in the same batch, last: the saved event Going makes this one from. */
     readonly alongside?: readonly SqlStatement[];
+    /** rc80: how many a day; absent, it isn't counted. */
+    readonly limits?: AccountLimits | undefined;
   },
 ): Promise<CanonicalEvent> {
   const others = await takingPart(storage, input);
@@ -346,73 +349,82 @@ export async function createEvent(
     input.verified === true ||
     (input.group !== null && (await groupDefaultVerified(storage, input.group.group.id)));
 
-  await storage.batch([
-    {
-      sql: `INSERT INTO canonical_event
+  const making = {
+    personId: input.creatorId,
+    kind: "events",
+    now: input.now,
+    limits: input.limits,
+  } as const;
+  await counted(storage, making, (count) =>
+    storage.batch([
+      ...count,
+      {
+        sql: `INSERT INTO canonical_event
               (id, revision, origin, owner_id, group_id, title, description, location, all_day,
                start_local, end_local, tzid, rrule, status, created_at, updated_at, retain_days,
                verified_at, followed_from, followed_until, people_shown)
             VALUES (?, 1, 'user_edit', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
                     -- Kept as long as its group keeps events (§10 rc21 *Retention*).
                     coalesce((SELECT retain_days FROM person_group WHERE id = ?), 365), ?, ?, ?, ?)`,
-      params: [
-        id,
-        input.creatorId,
-        input.group?.group.id ?? null,
-        fields.title,
-        fields.description,
-        fields.location,
-        fields.allDay ? 1 : 0,
-        fields.startLocal,
-        fields.endLocal,
-        fields.tzid,
-        fields.rrule,
-        status,
-        input.now,
-        input.now,
-        input.group?.group.id ?? null,
-        verified ? input.now : null,
-        input.followedFrom ?? null,
-        input.followedFrom === undefined ? null : "1",
-        input.peopleShown ?? "everyone",
-      ],
-    },
-    {
-      sql: `INSERT INTO event_participation (canonical_event_id, person_id, edit_tier, visibility, response_kind, created_at)
+        params: [
+          id,
+          input.creatorId,
+          input.group?.group.id ?? null,
+          fields.title,
+          fields.description,
+          fields.location,
+          fields.allDay ? 1 : 0,
+          fields.startLocal,
+          fields.endLocal,
+          fields.tzid,
+          fields.rrule,
+          status,
+          input.now,
+          input.now,
+          input.group?.group.id ?? null,
+          verified ? input.now : null,
+          input.followedFrom ?? null,
+          input.followedFrom === undefined ? null : "1",
+          input.peopleShown ?? "everyone",
+        ],
+      },
+      {
+        sql: `INSERT INTO event_participation (canonical_event_id, person_id, edit_tier, visibility, response_kind, created_at)
             VALUES (?, ?, 'edit', 'FULL', 'none', ?)`,
-      params: [id, input.creatorId, input.now],
-    },
-    ...others.map((m) => {
-      const requested = requests.get(m.personId);
-      return {
-        // rc62: an address typed keeps who typed it, and the name they gave, as its handle.
-        sql: `INSERT INTO event_participation
+        params: [id, input.creatorId, input.now],
+      },
+      ...others.map((m) => {
+        const requested = requests.get(m.personId);
+        return {
+          // rc62: an address typed keeps who typed it, and the name they gave, as its handle.
+          sql: `INSERT INTO event_participation
                 (canonical_event_id, person_id, edit_tier, visibility, response_kind, response_state, created_at,
                  handle, added_by)
               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        params: [
-          id,
-          m.personId,
-          m.editTier,
-          m.visibility,
-          requested ?? "none",
-          requested === undefined ? null : "pending",
-          input.now,
-          m.typed?.name ?? null,
-          m.typed === undefined ? null : input.creatorId,
-        ],
-      };
-    }),
-    ...(input.group === null ? [] : [copyAppearance(id, input.group.group.id)]),
-    logRow(
-      id,
-      1,
-      input.creatorId,
-      diff({}, { ...flatten(fields), status, ...(verified ? { verified: 1 } : {}) }),
-      input.now,
-    ),
-    ...(input.alongside ?? []),
-  ]);
+          params: [
+            id,
+            m.personId,
+            m.editTier,
+            m.visibility,
+            requested ?? "none",
+            requested === undefined ? null : "pending",
+            input.now,
+            m.typed?.name ?? null,
+            m.typed === undefined ? null : input.creatorId,
+          ],
+        };
+      }),
+      ...(input.group === null ? [] : [copyAppearance(id, input.group.group.id)]),
+      logRow(
+        id,
+        1,
+        input.creatorId,
+        diff({}, { ...flatten(fields), status, ...(verified ? { verified: 1 } : {}) }),
+        input.now,
+      ),
+      ...(input.alongside ?? []),
+    ]),
+  );
 
   return {
     ...fields,

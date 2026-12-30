@@ -17,12 +17,14 @@ import { endInRange, inRange, isTimeZone, withinYear } from "../events/range.js"
 import { type Arrival, arrivalOf } from "../events/response.js";
 import { uuidv7 } from "../ids.js";
 import type { GroupMembership } from "../people/group.js";
+import { type AccountLimits, counted, LimitReachedError, type Making } from "../people/limits.js";
 import type { Typed } from "../people/person.js";
 import { type PlanEventLike, sameTime } from "./diff.js";
 import {
   deciders,
   decidesByConsensus,
   memberName,
+  questionBy,
   type ThreadAccess,
   threadStatements,
   verifiedAtBirth,
@@ -818,7 +820,9 @@ export type DecideResult =
   | { readonly kind: "accepted"; readonly replaced: readonly string[] }
   | { readonly kind: "forbidden" }
   | { readonly kind: "closed" }
-  | { readonly kind: "invalid" };
+  | { readonly kind: "invalid" }
+  /** rc80: its events are more than whoever organizes it can make today; it is still asked. */
+  | { readonly kind: "full"; readonly why: LimitReachedError };
 
 export type VoteResult =
   | { readonly kind: "recorded" }
@@ -826,6 +830,8 @@ export type VoteResult =
   | { readonly kind: "forbidden" }
   /** With two members, this vote was the second yes. */
   | { readonly kind: "accepted"; readonly replaced: readonly string[] }
+  /** rc80: recorded, and the second yes; but undecided, as DecideResult's. */
+  | { readonly kind: "full"; readonly why: LimitReachedError }
   | { readonly kind: "closed" }
   | { readonly kind: "invalid" };
 
@@ -843,6 +849,8 @@ export async function castVote(
     readonly now: string;
     /** How this vote arrived (rc42); null only for a link from before it was recorded. */
     readonly arrival: Arrival | null;
+    /** rc80: what the second yes makes counts for whoever organizes it; absent, it doesn't. */
+    readonly limits?: AccountLimits | undefined;
   },
 ): Promise<VoteResult> {
   const answer = answerSchema.safeParse(input.answer);
@@ -889,8 +897,9 @@ export async function castVote(
     decidedBy: null,
     actorId: access.personId,
     now: input.now,
+    limits: input.limits,
   });
-  return result.kind === "accepted" ? result : { kind: "recorded" };
+  return result.kind === "accepted" || result.kind === "full" ? result : { kind: "recorded" };
 }
 
 /**
@@ -937,7 +946,13 @@ export async function retractVote(
 export async function acceptPlan(
   storage: StoragePort,
   access: ThreadAccess,
-  input: { readonly planId: string; readonly now: string; readonly newId?: () => string },
+  input: {
+    readonly planId: string;
+    readonly now: string;
+    readonly newId?: () => string;
+    /** rc80: how many events a day; absent, they aren't counted. */
+    readonly limits?: AccountLimits | undefined;
+  },
 ): Promise<DecideResult> {
   if (decidesByConsensus(access) || access.thread.organizerId !== access.personId)
     return { kind: "forbidden" };
@@ -945,6 +960,7 @@ export async function acceptPlan(
     decidedBy: access.personId,
     actorId: access.personId,
     now: input.now,
+    limits: input.limits,
     ...(input.newId === undefined ? {} : { newId: input.newId }),
   });
 }
@@ -964,6 +980,7 @@ async function accept(
     readonly decidedBy: string | null;
     readonly actorId: string;
     readonly now: string;
+    readonly limits: AccountLimits | undefined;
     readonly newId?: () => string;
   },
 ): Promise<DecideResult> {
@@ -1113,7 +1130,23 @@ async function accept(
       },
     );
   }
-  await storage.batch(statements);
+  // rc80: counted only if this accept is the one that won. They are the organizer's events.
+  const making: Making = {
+    personId: owner,
+    kind: "events",
+    n: plan.events.length,
+    now: input.now,
+    limits: input.limits,
+  };
+  try {
+    await counted(storage, making, (count) => storage.batch([...statements, ...count]), {
+      sql: guard,
+      params: g,
+    });
+  } catch (error) {
+    if (error instanceof LimitReachedError) return { kind: "full", why: error };
+    throw error;
+  }
   const won = await storage.query({
     sql: "SELECT decision_id FROM plan WHERE id = ?",
     params: [plan.id],
@@ -1424,6 +1457,8 @@ export async function createPollThread(
     readonly verified?: boolean;
     readonly now: string;
     readonly newId?: () => string;
+    /** rc80: how many a day; absent, it isn't counted. */
+    readonly limits?: AccountLimits | undefined;
   },
 ): Promise<{ readonly threadId: string; readonly planIds: readonly string[] }> {
   // A poll is a question of one-event options, all of one kind, in time order (rc26).
@@ -1434,6 +1469,8 @@ export async function createPollThread(
     fields,
     options: times.map((t) => [{ allDay, startLocal: t.startLocal, endLocal: t.endLocal }]),
   });
-  await storage.batch(statements);
+  await counted(storage, questionBy(input.creatorId, input), (count) =>
+    storage.batch([...count, ...statements]),
+  );
   return { threadId, planIds };
 }

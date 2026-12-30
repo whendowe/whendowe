@@ -486,6 +486,8 @@ async function expired(storage: StoragePort, now: string): Promise<number> {
       flag: "problem",
       stmt: stmt("DELETE FROM problem_report WHERE expires_at <= ?", now),
     },
+    // rc80: what an account made, once it no longer counts.
+    { flag: "made", stmt: stmt("DELETE FROM account_made WHERE created_at < ?", dayAgo) },
   ];
   const [flags] = await storage.query({
     sql: `SELECT
@@ -511,7 +513,8 @@ async function expired(storage: StoragePort, now: string): Promise<number> {
             EXISTS (SELECT 1 FROM app_entry WHERE saved_id IS NULL AND keep_until < date(?))
               AS entry,
             EXISTS (SELECT 1 FROM app_sign_in WHERE code_until < ?) AS signin,
-            EXISTS (SELECT 1 FROM problem_report WHERE expires_at <= ?) AS problem`,
+            EXISTS (SELECT 1 FROM problem_report WHERE expires_at <= ?) AS problem,
+            EXISTS (SELECT 1 FROM account_made WHERE created_at < ?) AS made`,
     params: [
       dayAgo,
       dayAgo,
@@ -534,6 +537,7 @@ async function expired(storage: StoragePort, now: string): Promise<number> {
       now,
       dayAgo,
       now,
+      dayAgo,
     ],
   });
   // A code going may leave its calendar unwanted: the calendars' sweep runs after it too.

@@ -12,6 +12,7 @@ import { followedEvent, type OnEvent } from "../../following/whats-on.js";
 import { holdAction } from "../../held.js";
 import { uuidv7 } from "../../ids.js";
 import { type KnownPerson, listKnownPeople } from "../../people/known.js";
+import { type AccountLimits, LimitReachedError } from "../../people/limits.js";
 import {
   type AskBody,
   askNow,
@@ -104,6 +105,8 @@ export interface WhatsOnDeps {
   readonly now: () => string;
   /** rc60: an instance with no mail holds nothing; each person's link is copied instead. */
   readonly noMail?: boolean;
+  /** rc80: what one account can make (AuthDeps.limits). */
+  readonly limits?: AccountLimits;
 }
 
 /** "Who's coming?" (rc62): a GET, so a row's Invite is a link-like form that makes nothing. */
@@ -429,7 +432,28 @@ export function registerWhatsOnRoutes(app: Hono<AppEnv>, deps: WhatsOnDeps): voi
     // A cancelled one offers no Going; one you went to before goes to your event.
     if (e === null || (e.cancelled && e.going === null))
       return goneTo(c, me, c.req.param("calendar"), uid);
-    const went = await go(deps.storage, { personId: me.personId, event: e, now: deps.now() });
+    let went: Awaited<ReturnType<typeof go>>;
+    try {
+      went = await go(deps.storage, {
+        personId: me.personId,
+        event: e,
+        now: deps.now(),
+        limits: deps.limits,
+      });
+    } catch (error) {
+      // rc80: Going makes an event of yours, so it counts as one.
+      if (!(error instanceof LimitReachedError)) throw error;
+      return c.html(
+        page(
+          c,
+          "Not added",
+          html`<h1>Not added to your events</h1>
+<p>${error.message}</p>
+<p><a href="${sheetPath(e)}">Back to ${e.title}</a></p>`,
+        ),
+        429,
+      );
+    }
     if (went.kind === "moment") return c.redirect(sheetPath(e), 303);
     // From a row of home's list (rc62): back to that list, which says so with Undo.
     // One you saved (rc61) is gone from What's on once it's yours, so from there, to your event.
@@ -613,7 +637,12 @@ export function registerWhatsOnRoutes(app: Hono<AppEnv>, deps: WhatsOnDeps): voi
       const now = deps.now();
       let asked: Awaited<ReturnType<typeof askNow>>;
       try {
-        asked = await askNow(deps.storage, { authorId: me.personId, body, now });
+        asked = await askNow(deps.storage, {
+          authorId: me.personId,
+          body,
+          now,
+          limits: deps.limits,
+        });
       } catch (err) {
         const message = askProblem(err);
         if (message === null) throw err;

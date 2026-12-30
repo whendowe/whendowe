@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { SqlStatement, StoragePort } from "../db/port.js";
 import { uuidv7 } from "../ids.js";
 import { collect } from "../privacy/purge.js";
+import { type AccountLimits, counted } from "./limits.js";
 import { type Shown, shownAs, shownRowSchema } from "./person.js";
 import { MEMBER_PICTURE_ID } from "./picture.js";
 
@@ -118,22 +119,33 @@ export async function createGroup(
     readonly creatorId: string;
     readonly now: string;
     readonly newId?: () => string;
+    /** rc80: how many a day; absent, it isn't counted. */
+    readonly limits?: AccountLimits | undefined;
   },
 ): Promise<Group> {
   const name = normalizeGroupName(input.name);
   const id = (input.newId ?? (() => uuidv7()))();
   // One batch: a group with no organizer would be unreachable by anyone, forever.
-  await storage.batch([
-    {
-      sql: "INSERT INTO person_group (id, name, created_by, created_at) VALUES (?, ?, ?, ?)",
-      params: [id, name, input.creatorId, input.now],
-    },
-    {
-      sql: `INSERT INTO group_member (group_id, person_id, role, joined_at)
+  const making = {
+    personId: input.creatorId,
+    kind: "groups",
+    now: input.now,
+    limits: input.limits,
+  } as const;
+  await counted(storage, making, (count) =>
+    storage.batch([
+      ...count,
+      {
+        sql: "INSERT INTO person_group (id, name, created_by, created_at) VALUES (?, ?, ?, ?)",
+        params: [id, name, input.creatorId, input.now],
+      },
+      {
+        sql: `INSERT INTO group_member (group_id, person_id, role, joined_at)
             VALUES (?, ?, 'organizer', ?)`,
-      params: [id, input.creatorId, input.now],
-    },
-  ]);
+        params: [id, input.creatorId, input.now],
+      },
+    ]),
+  );
   return { id, name, createdAt: input.now };
 }
 

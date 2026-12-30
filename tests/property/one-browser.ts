@@ -8,6 +8,7 @@ import type { PublicGet } from "../../src/following/fetch.js";
 import { HOLD_MS, runDueHeld } from "../../src/held.js";
 import type { MailMessage } from "../../src/mail/port.js";
 import type { CapabilityConfig } from "../../src/people/capability.js";
+import type { AccountLimits } from "../../src/people/limits.js";
 import { createApp, heldRunners } from "../../src/web/app.js";
 import type { AuthDeps } from "../../src/web/routes/auth.js";
 import { CONFIRM_PATH, SIGN_IN_PATH } from "../../src/web/routes/auth.js";
@@ -57,6 +58,8 @@ export async function browser(
     contact?: string;
     /** rc80: SIGN_UP; anyone makes an account by default. */
     signUp?: "open" | "invited";
+    /** rc80: what one account can make in a day; the defaults, unless given. */
+    limits?: AccountLimits;
     /** rc74: APP_TEST_BUILDS; test builds of the phone app are refused by default. */
     appTestBuilds?: boolean;
   } = {},
@@ -95,6 +98,7 @@ export async function browser(
     ...(options.noMail === undefined ? {} : { noMail: options.noMail }),
     ...(options.contact === undefined ? {} : { contact: options.contact }),
     ...(options.signUp === undefined ? {} : { signUp: options.signUp }),
+    ...(options.limits === undefined ? {} : { limits: options.limits }),
     ...(options.appTestBuilds === undefined ? {} : { appTestBuilds: options.appTestBuilds }),
   };
   const app = createApp({

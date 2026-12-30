@@ -27,6 +27,7 @@ import { MailCapReachedError } from "../../mail/capped.js";
 import type { MailPort } from "../../mail/port.js";
 import type { CapabilityConfig } from "../../people/capability.js";
 import { findGroupForMember, listGroupsFor, listMembers } from "../../people/group.js";
+import { type AccountLimits, LimitReachedError, refuseWhenFull } from "../../people/limits.js";
 import { normalizeEmail } from "../../people/person.js";
 import type { PlanEventLike } from "../../plans/diff.js";
 import { addVoteNote, listNotes, noteTouches, type PlanNote } from "../../plans/note.js";
@@ -190,6 +191,7 @@ import {
   threadVerifiedLine,
   timesOf,
   tookParam,
+  undecided,
   type Views,
   voteUrl,
 } from "./respond.js";
@@ -214,6 +216,8 @@ export interface PlanRouteDeps {
   readonly capabilities?: CapabilityConfig;
   /** rc60: this instance sends no email (AuthDeps.noMail): vote links are copied, never mailed. */
   readonly noMail?: boolean;
+  /** rc80: what one account can make (AuthDeps.limits). */
+  readonly limits?: AccountLimits;
 }
 
 const threadPath = (t: string) => `${PLANS_PATH}/${t}`;
@@ -360,7 +364,8 @@ function strs(form: Record<string, unknown>, key: string): string[] {
 function problem(err: unknown): string | null {
   if (err instanceof ZodError) return err.issues[0]?.message ?? "Check the form.";
   if (err instanceof PlanInputError || err instanceof ThreadInputError) return err.message;
-  if (err instanceof UnreachableAddressError) return err.message;
+  if (err instanceof UnreachableAddressError || err instanceof LimitReachedError)
+    return err.message;
   return null;
 }
 
@@ -1898,6 +1903,8 @@ export function registerPlanRoutes(app: Hono<AppEnv>, deps: PlanRouteDeps): void
       for (const m of await listMembers(deps.storage, membership)) memberIds.push(m.personId);
     }
     try {
+      const making = { personId: me.personId, now: deps.now(), limits: deps.limits };
+      await refuseWhenFull(deps.storage, { ...making, kind: "questions" });
       const people = await resolveInvitees(
         deps.storage,
         // rc62: every address here was typed (this form has no names: a guest name for now).
@@ -1922,6 +1929,7 @@ export function registerPlanRoutes(app: Hono<AppEnv>, deps: PlanRouteDeps): void
         typed: typedOf(people),
         verified: values.verified,
         now: deps.now(),
+        limits: deps.limits,
       });
       return c.redirect(threadPath(thread.id), 303);
     } catch (err) {
@@ -2002,6 +2010,7 @@ export function registerPlanRoutes(app: Hono<AppEnv>, deps: PlanRouteDeps): void
       answers,
       now,
       SIGNED_IN,
+      deps.limits,
     );
     await sendThreadReceipt(deps, access, { recorded, arrival: SIGNED_IN, now });
     if (agreed !== null) await sendResultMail(deps, access, { planId: agreed, how: "agreed" });
@@ -2464,8 +2473,10 @@ ${
       answer: answer.data,
       now,
       arrival: SIGNED_IN,
+      limits: deps.limits,
     });
-    if (result.kind === "recorded" || result.kind === "accepted")
+    const recorded = ["recorded", "accepted", "full"].includes(result.kind);
+    if (recorded)
       await sendThreadReceipt(deps, r.access, {
         recorded: [{ kind: "vote", planId, answer: answer.data, previous: null }],
         arrival: SIGNED_IN,
@@ -2473,14 +2484,13 @@ ${
       });
     // rc46: two people just agreed it — both are told, one more layer of paper trail.
     if (result.kind === "accepted") await sendResultMail(deps, r.access, { planId, how: "agreed" });
-    if (result.kind === "closed" || result.kind === "invalid" || result.kind === "forbidden") {
+    if (!recorded || result.kind === "full") {
       const v = await load(deps, r.access, r.me);
       const p = v.plans.find((x) => x.id === planId);
       if (p === undefined) return notFound(c);
-      return c.html(
-        page(c, p.name, planPage(v, p, planQuery(c), deps, "This isn't being asked any more.")),
-        409,
-      );
+      const why =
+        result.kind === "full" ? undecided(result.why) : "This isn't being asked any more.";
+      return c.html(page(c, p.name, planPage(v, p, planQuery(c), deps, why)), 409);
     }
     return c.redirect(planPath(r.access.thread.id, planId), 303);
   });
@@ -2801,7 +2811,8 @@ export function chooseRunner(deps: PlanRouteDeps): HeldRunner {
         : await findThreadForMember(deps.storage, threadId, actorId);
     if (access === null || planId === undefined)
       return "You're no longer in this question, so nothing was chosen.";
-    const result = await acceptPlan(deps.storage, access, { planId, now });
+    const result = await acceptPlan(deps.storage, access, { planId, now, limits: deps.limits });
+    if (result.kind === "full") return `${result.why.message} Nothing was chosen.`;
     if (result.kind === "forbidden")
       return "You're no longer the one who decides here, so nothing was chosen.";
     if (result.kind !== "accepted")

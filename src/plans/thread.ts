@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { SqlStatement, StoragePort } from "../db/port.js";
 import { isTimeZone } from "../events/range.js";
 import { uuidv7 } from "../ids.js";
+import { type AccountLimits, counted, type Making } from "../people/limits.js";
 import { type Shown, shownAs, shownRowSchema, type Typed } from "../people/person.js";
 import { THREAD_MEMBER_PICTURE_ID } from "../people/picture.js";
 import { hashToken, issueToken } from "../people/tokens.js";
@@ -92,6 +93,12 @@ export function normalizeThreadName(raw: string): string {
   return name;
 }
 
+/** A question this person is about to make (rc80), of any kind: a thread, a poll, Ask when. */
+export const questionBy = (
+  personId: string,
+  input: { readonly now: string; readonly limits?: AccountLimits | undefined },
+): Making => ({ personId, kind: "questions", now: input.now, limits: input.limits });
+
 /**
  * Start a thread. The creator is its organizer and a member; everyone in `memberIds`
  * joins too. One batch: a thread its organizer can't reach must never exist.
@@ -111,11 +118,14 @@ export async function createThread(
     readonly verified?: boolean;
     readonly now: string;
     readonly newId?: () => string;
+    /** rc80: how many a day; absent, it isn't counted. */
+    readonly limits?: AccountLimits | undefined;
   },
 ): Promise<Thread> {
   const verified = await verifiedAtBirth(storage, input.groupId ?? null, input.verified === true);
   const { thread, statements } = threadStatements({ ...input, verified });
-  await storage.batch(statements);
+  const making = questionBy(input.creatorId, input);
+  await counted(storage, making, (count) => storage.batch([...count, ...statements]));
   return thread;
 }
 
