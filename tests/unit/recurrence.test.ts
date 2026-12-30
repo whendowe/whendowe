@@ -252,10 +252,15 @@ describe("upcomingOccurrences — what's coming up, however old the series", () 
   });
 
   it(`walks at most MAX_SCAN (${MAX_SCAN}) starts: bounded work for any series`, () => {
-    const daily = { ...weekly, rrule: "FREQ=DAILY" };
-    // 2000 days from 2026-01-05 is 2031-06-28: past it, nothing, rather than unbounded work.
-    expect(upcomingOccurrences(daily, "2031-07-01T00:00:00", 1)).toEqual([]);
-    expect(upcomingOccurrences(daily, "2031-06-01T00:00:00", 1)).toHaveLength(1);
+    const day = (n: number) => new Date(Date.UTC(2026, 0, 5 + n, 19)).toISOString().slice(0, 19);
+    // From the first date asked for, every one deleted: past the last it may look at, nothing.
+    const deleted = (n: number) => ({
+      ...weekly,
+      rrule: "FREQ=DAILY",
+      exdates: Array.from({ length: n }, (_, i) => day(i)),
+    });
+    expect(upcomingOccurrences(deleted(MAX_SCAN), day(0), 1)).toEqual([]);
+    expect(upcomingOccurrences(deleted(MAX_SCAN - 1), day(0), 1)).toHaveLength(1);
   });
 });
 
