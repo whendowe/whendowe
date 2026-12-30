@@ -1,11 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { describe, expect, it } from "vitest";
+import { editEvent, findEventForParticipant } from "../../src/events/event.js";
+import { removeParticipant } from "../../src/events/participation.js";
 import { SIGNED_IN } from "../../src/events/response.js";
 import { MailCapReachedError } from "../../src/mail/capped.js";
 import { LOGIN_REQUESTS_PER_WINDOW } from "../../src/people/login.js";
 import { findOrCreatePerson } from "../../src/people/person.js";
-import { acceptPlan, castVote, createPollThread, listPlans } from "../../src/plans/plan.js";
+import {
+  acceptPlan,
+  agreedEvents,
+  castVote,
+  createPollThread,
+  listPlans,
+} from "../../src/plans/plan.js";
 import { claimName, GUESTS_PER_DAY, resolveShareLink } from "../../src/plans/share.js";
 import { findThreadForMember } from "../../src/plans/thread.js";
 import { PLANS_PATH } from "../../src/web/routes/plans.js";
@@ -336,6 +344,75 @@ describe("the shared link's page (rc25, rc29)", () => {
     expect(late.status).toBe(409);
     expect(await late.text()).toContain("decided meanwhile");
     expect((await member(org, f.threadId, f.mara.id)).members).toHaveLength(2);
+  });
+
+  it("once decided, the organizer can still turn off a link that works; nobody else is offered it", async () => {
+    const org = await browser({ now: () => NOW });
+    const f = await maraPoll(org);
+    const { path } = await share(org, f.threadId);
+    const plan = (await listPlans(org.storage, await member(org, f.threadId, f.mara.id)))[0];
+    await acceptPlan(org.storage, await member(org, f.threadId, f.mara.id), {
+      planId: plan?.id ?? "",
+      now: NOW,
+    });
+    const page = async (b: Browser) => (await b.request(`${PLANS_PATH}/${f.threadId}`)).text();
+    const david = org.another();
+    await addAccount(david, "david@example.org");
+    expect(await page(david)).not.toContain("Turn the link off");
+    const guest = org.another();
+    expect((await guest.request(path)).status).toBe(200);
+    const mine = await page(org);
+    expect(mine).toContain("Turn the link off");
+    expect(mine).not.toContain("New link"); // nothing is left to answer
+    const { csrf } = await home(org);
+    const off = await org.request(`${PLANS_PATH}/${f.threadId}/share/off`, post({ csrf }));
+    expect(off.status).toBe(200);
+    expect(await off.text()).not.toContain("Turn the link off");
+    expect((await guest.request(path)).status).toBe(404);
+  });
+
+  it("a member no longer on the decided event doesn't see on the question what it is now", async () => {
+    const org = await browser({ now: () => NOW });
+    const f = await maraPoll(org);
+    await share(org, f.threadId); // so that Mara decides
+    const plan = (await listPlans(org.storage, await member(org, f.threadId, f.mara.id)))[0];
+    await acceptPlan(org.storage, await member(org, f.threadId, f.mara.id), {
+      planId: plan?.id ?? "",
+      now: NOW,
+    });
+    const david = org.another();
+    await addAccount(david, "david@example.org");
+    const question = async (b: Browser) => (await b.request(`${PLANS_PATH}/${f.threadId}`)).text();
+    const eventId =
+      (await agreedEvents(org.storage, await member(org, f.threadId, f.mara.id)))[0]?.eventId ?? "";
+    const maras = async () => {
+      const a = await findEventForParticipant(org.storage, eventId, f.mara.id);
+      if (a === null) throw new Error("expected access");
+      return a;
+    };
+    const rename = async (title: string) => {
+      const a = await maras();
+      const r = await editEvent(org.storage, a, {
+        fields: { ...a.event, title },
+        actorId: f.mara.id,
+        now: NOW,
+      });
+      expect(r.kind).toBe("updated");
+    };
+    // On it, he sees what it became; removed, he doesn't; Mara still does.
+    await rename("Heron walk");
+    expect(await question(david)).toContain("Heron walk");
+    const removed = await removeParticipant(org.storage, await maras(), {
+      personId: f.david.id,
+      now: NOW,
+    });
+    expect(removed.kind).toBe("removed");
+    await rename("Kingfisher walk");
+    const his = await question(david);
+    expect(his).not.toContain("Kingfisher walk");
+    expect(his).not.toContain("Heron walk");
+    expect(his).not.toContain(eventId);
+    expect(await question(org)).toContain("Kingfisher walk");
   });
 
   it("a busy day takes no more guests; past 20 people a plan still takes anyone (rc38)", async () => {
