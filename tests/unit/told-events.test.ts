@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { expect, it } from "vitest";
 import { stmt } from "../../src/db/port.js";
+import { editEvent, findEventForParticipant } from "../../src/events/event.js";
 import { go } from "../../src/following/going.js";
 import { followedEvent, whatsOn } from "../../src/following/whats-on.js";
 import { createGroup } from "../../src/people/group.js";
@@ -76,7 +77,7 @@ async function setUp() {
     `${EVENTS_PATH}/${made.eventId}/tell`,
     post({ csrf: (await home(annB)).csrf, person: ids.bea }),
   );
-  return { b: (name: string) => phones[name] ?? ann, ann, ids };
+  return { b: (name: string) => phones[name] ?? ann, ann, ids, eventId: made.eventId };
 }
 
 const onFor = async (b: Browser, personId: string) =>
@@ -136,4 +137,31 @@ it("Follow this calendar makes it one she follows, still saying who's going", as
   const on = await onFor(b("bea"), ids.bea);
   expect(on?.toldOnly).toBe(false);
   expect(on?.toldGoing).toEqual(["ann"]);
+});
+
+it("what Ann writes on her own event stays hers: Bea reads the calendar's text and link", async () => {
+  const { b, ids, eventId } = await setUp();
+  const { storage } = b("ann");
+  await storage.batch([
+    stmt(
+      "UPDATE followed_event SET description = 'Beginners welcome', url = 'https://dance.example/2' WHERE uid = ?",
+      UID,
+    ),
+  ]);
+  const access = await findEventForParticipant(storage, eventId, ids.ann);
+  if (access === null) throw new Error("hers");
+  const edited = await editEvent(storage, access, {
+    expectedRevision: access.event.revision,
+    fields: { ...access.event, description: "Ask Cid for the money back" },
+    actorId: ids.ann,
+    now: NOW,
+  });
+  expect(edited.kind).toBe("updated");
+  const page = await (await sheet(b("bea"))).text();
+  expect(page).not.toContain("money back");
+  expect(page).toContain("Beginners welcome");
+  expect(page).toContain("https://dance.example/2");
+  // The calendar dropped it since: still told, with no text at all rather than hers.
+  await storage.batch([stmt("DELETE FROM followed_event WHERE uid = ?", UID)]);
+  expect(await onFor(b("bea"), ids.bea)).toMatchObject({ description: null, toldGoing: ["ann"] });
 });

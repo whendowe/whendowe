@@ -206,6 +206,9 @@ function apart(text: string | null): { description: string | null; url: string |
   return { description: cut < 0 ? null : text.slice(0, cut), url: last };
 }
 
+/** The page's link in a description `withLink` made, or null when it ends in none. */
+export const linkUnder = (text: string | null): string | null => apart(text).url;
+
 /**
  * Save again what Going made an event of, as a statement: Undo (rc62) deletes the event, and
  * the saved one it came from is gone, so without this the person would lose both.
