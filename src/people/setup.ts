@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { z } from "zod";
-import type { StoragePort } from "../db/port.js";
+import type { SqlStatement, StoragePort } from "../db/port.js";
 import { uuidv7 } from "../ids.js";
 import type { CapabilityConfig } from "./capability.js";
 import { LOGIN_TOKEN_TTL_MS } from "./login.js";
@@ -194,6 +194,14 @@ export type DeviceSignInResult =
   | { readonly ok: true; readonly token: string; readonly expiresAt: string }
   | { readonly ok: false; readonly reason: "no_account" };
 
+/** A person's Sign in on another device link that nobody has used yet stops working. */
+export const withdrawDeviceLinkStatement = (personId: string, now: string): SqlStatement => ({
+  sql: `UPDATE login_token SET consumed_at = ?
+        WHERE via = 'device' AND consumed_at IS NULL
+          AND email = (SELECT email FROM person WHERE id = ?)`,
+  params: [now, personId],
+});
+
 /**
  * Sign in on another device (rc60): a sign-in link for the account it is pressed in, shown
  * once, used once, in 15 minutes like an emailed one, recorded as `device`. Making another
@@ -207,12 +215,7 @@ export async function deviceSignInLink(
   const { token, hash } = await issueToken();
   const expiresAt = plusMs(options.now, LOGIN_TOKEN_TTL_MS);
   // Not one batch: the port's batch returns no rows. Withdrawing first is safe alone.
-  await storage.query({
-    sql: `UPDATE login_token SET consumed_at = ?
-          WHERE via = 'device' AND consumed_at IS NULL
-            AND email = (SELECT email FROM person WHERE id = ?)`,
-    params: [options.now, personId],
-  });
+  await storage.query(withdrawDeviceLinkStatement(personId, options.now));
   const rows = await storage.query({
     sql: `INSERT INTO login_token (id, token_hash, email, expires_at, created_at, via)
           SELECT ?, ?, email, ?, ?, 'device' FROM person WHERE id = ? AND erased_at IS NULL

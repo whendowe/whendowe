@@ -3,7 +3,7 @@
 import { z } from "zod";
 import { apart, type Failed } from "../apart.js";
 import { disconnectAllStatement } from "../app-api/device.js";
-import { dropSignInStatement } from "../app-api/sign-in.js";
+import { dropSignInStatement, dropWaitingSignInStatements } from "../app-api/sign-in.js";
 import type { SqlStatement, StoragePort } from "../db/port.js";
 import { transitionStatements } from "../events/event.js";
 import { uuidv7 } from "../ids.js";
@@ -502,9 +502,9 @@ export async function requestDeletion(
       params: [now, personId],
     },
     // rc74: its phones too, for the same reason; keeping the account, they are connected again.
-    // And a code that would still sign the app in.
+    // And whatever would still sign someone in: the app's code, a link for another device.
     disconnectAllStatement(personId),
-    dropSignInStatement(personId),
+    ...dropWaitingSignInStatements(personId, now),
   ]);
   const day = await pendingDeletion(storage, personId);
   if (day === null) throw new Error("the deletion request did not record");

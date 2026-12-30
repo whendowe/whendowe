@@ -8,9 +8,10 @@ import { findOrCreatePerson } from "../../src/people/person.js";
 import { createSession, listSessions, revokeSession } from "../../src/people/session.js";
 import { deviceSignInLink, shellSignInLink } from "../../src/people/setup.js";
 import { createApp } from "../../src/web/app.js";
-import { ACCOUNT_PATH } from "../../src/web/layout.js";
-import { DEVICE_SIGN_IN_PATH } from "../../src/web/routes/account.js";
+import { ACCOUNT_PATH, SIGN_OUT_ALL_PATH, SIGN_OUT_PATH } from "../../src/web/layout.js";
+import { DELETE_ACCOUNT_PATH, DEVICE_SIGN_IN_PATH } from "../../src/web/routes/account.js";
 import { CONFIRM_PATH, SIGN_IN_PATH } from "../../src/web/routes/auth.js";
+import { SIGN_OUT_ELSEWHERE_PATH } from "../../src/web/routes/sessions.js";
 import { loadMigrationSql } from "../conftest.js";
 
 // Sign in on another device (DESIGN §10 rc60 *Running without email*, way in 3): the account
@@ -139,6 +140,51 @@ it("making another stops the first; after 15 minutes neither works", async () =>
   expect((await h.app.request(second)).status).toBe(200);
   h.advance(15 * 60 * 1000);
   expect((await h.app.request(second)).status).toBe(400);
+});
+
+it.each([
+  ["signing out", SIGN_OUT_PATH, {}],
+  ["signing out of every account", SIGN_OUT_ALL_PATH, {}],
+  ["asking for the account's deletion", DELETE_ACCOUNT_PATH, { confirm: "ann@example.org" }],
+])("%s ends the link too, and nobody else's", async (_, path, fields) => {
+  const h = await harness();
+  const [ann, bo] = [await signIn(h, "ann@example.org"), await signIn(h, "bo@example.org")];
+  const make = async (who: typeof ann) =>
+    linkOn(
+      await (await h.app.request(DEVICE_SIGN_IN_PATH, post({ csrf: who.csrf }, who.cookie))).text(),
+    );
+  const [anns, bos] = [await make(ann), await make(bo)];
+  expect((await h.app.request(anns)).status).toBe(200);
+
+  const done = await h.app.request(path, post({ csrf: ann.csrf, ...fields }, ann.cookie));
+  expect(done.status).toBeLessThan(400);
+  expect((await h.app.request(anns)).status).toBe(400);
+  const t = new URL(anns, "https://x").searchParams.get("t") ?? "";
+  const used = await h.app.request(CONFIRM_PATH, post({ t }));
+  expect(used.status).toBe(400);
+  expect(used.headers.get("set-cookie")).toBeNull();
+  expect((await h.app.request(bos)).status).toBe(200);
+});
+
+it("signing out another place from the account page ends the link made there", async () => {
+  const h = await harness();
+  const there = await signIn(h, "ann@example.org");
+  const link = linkOn(
+    await (
+      await h.app.request(DEVICE_SIGN_IN_PATH, post({ csrf: there.csrf }, there.cookie))
+    ).text(),
+  );
+  h.advance(60_000);
+  const here = await signIn(h, "ann@example.org");
+  const ann = await findOrCreatePerson(h.storage, "ann@example.org", { now: h.now() });
+  const other = (await listSessions(h.storage, ann.id, h.now())).at(-1)?.id ?? "";
+  const out = await h.app.request(
+    SIGN_OUT_ELSEWHERE_PATH,
+    post({ csrf: here.csrf, session: other }, here.cookie),
+  );
+  expect(out.status).toBe(303);
+  expect(await listSessions(h.storage, ann.id, h.now())).toHaveLength(1);
+  expect((await h.app.request(link)).status).toBe(400);
 });
 
 it("needs a session and its CSRF token; it is there with mail on too", async () => {

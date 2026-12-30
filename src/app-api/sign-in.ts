@@ -2,6 +2,7 @@
 import { z } from "zod";
 import { type SqlStatement, type StoragePort, stmt } from "../db/port.js";
 import type { RandomBytes } from "../ids.js";
+import { withdrawDeviceLinkStatement } from "../people/setup.js";
 import { hashToken } from "../people/tokens.js";
 import { newCode, provesChallenge } from "./code.js";
 
@@ -71,15 +72,22 @@ export async function takeSignIn(storage: StoragePort, shown: Shown): Promise<st
 }
 
 /**
- * Signing out, anywhere, also ends a code still waiting for these people: somebody ending what is
- * signed in as them doesn't mean the app to be let in after it.
+ * Signing out, anywhere, also ends what would still sign these people in: a code waiting for the
+ * app, and a link for another device. Somebody ending what is signed in as them doesn't mean
+ * anything to be let in after it.
  */
-export async function dropSignInCodes(
+export async function dropWaitingSignIns(
   storage: StoragePort,
   personIds: readonly string[],
+  now: string,
 ): Promise<void> {
-  await storage.batch(personIds.map(dropSignInStatement));
+  await storage.batch(personIds.flatMap((id) => dropWaitingSignInStatements(id, now)));
 }
+
+export const dropWaitingSignInStatements = (personId: string, now: string): SqlStatement[] => [
+  dropSignInStatement(personId),
+  withdrawDeviceLinkStatement(personId, now),
+];
 
 /** A person's code that is still waiting goes: with their account, or its asked-for deletion. */
 export const dropSignInStatement = (personId: string): SqlStatement =>
