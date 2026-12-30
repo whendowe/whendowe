@@ -383,14 +383,20 @@ export function logRow(
     readonly actorId: string;
     readonly now: string;
   },
-  from: "request" | "listing",
+  from: "request" | "claim" | "listing",
   key: string,
 ): SqlStatement {
-  // The calendar's link and the listing's name, copied: the log outlives both.
-  const source =
-    from === "request"
-      ? "FROM directory_request x JOIN followed_calendar c ON c.id = x.calendar_id WHERE x.id = ?"
-      : "FROM directory_listing x JOIN followed_calendar c ON c.id = x.calendar_id WHERE x.calendar_id = ?";
+  // The calendar's link and the listing's name, copied: the log outlives both. A claim is logged
+  // only once the listing is its maker's (organizer.ts claimFound).
+  const source = {
+    request:
+      "FROM directory_request x JOIN followed_calendar c ON c.id = x.calendar_id WHERE x.id = ?",
+    claim: `FROM directory_request x JOIN followed_calendar c ON c.id = x.calendar_id
+       JOIN directory_listing l ON l.calendar_id = x.calendar_id AND l.organizer_id = x.person_id
+       WHERE x.id = ?`,
+    listing:
+      "FROM directory_listing x JOIN followed_calendar c ON c.id = x.calendar_id WHERE x.calendar_id = ?",
+  }[from];
   return stmt(
     `INSERT INTO directory_log (id, at, action, actor, actor_id, calendar_url, name)
      SELECT ?, ?, ?, ?, ?, c.url, x.name ${source}`,

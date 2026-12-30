@@ -71,6 +71,7 @@ function codeItem(x: YourCode, csrf: Html): Html {
   return html`<li><strong>${x.name}</strong><br />
 <a href="${x.url}" rel="noreferrer noopener" class="muted">${x.url}</a><br />
 <p>Put <code class="code">${x.code}</code> in the calendar's description, or in the description of any event in it. The calendar is listed when this instance next reads it, within six hours; then you can take the code out again.</p>
+${x.taken ? html`<p>This calendar is in the directory already, added by another organizer. Your code lists it only once a curator has removed that listing.</p>` : ""}
 <p class="muted">The code works until ${when(x.until)} (UTC); after that, ask for another.</p>
 <form method="post" action="${ORGANIZE_PATH}/codes/${x.id}/withdraw">${csrf}<button type="submit">Withdraw</button></form></li>`;
 }
