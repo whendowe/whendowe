@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { z } from "zod";
-import type { StoragePort } from "../db/port.js";
+import type { SqlStatement, StoragePort } from "../db/port.js";
 import { uuidv7 } from "../ids.js";
 import {
   type Bringing,
@@ -587,11 +587,23 @@ export type RemoveResult = {
 };
 
 /**
- * Remove a person from an event: their participation, their response links and their
- * poll votes go — they are no longer asked, and no longer counted. Their feedback stays,
- * attributed: it was said. The creator cannot be removed, and an event always keeps at
- * least one `edit` participant. Nor can someone whose agreement the event is still
- * waiting for: the proposal would wait on nobody. Withdraw it instead.
+ * The answer links that end when a person is removed or leaves, once the change row `changeId`
+ * is written: the one that answers as them, and those they copied for others (rc36), as whoever
+ * holds a copied link reads and answers by it. A link mailed to someone is that person's own.
+ */
+const endLinks = (eventId: string, personId: string, changeId: string): SqlStatement => ({
+  sql: `DELETE FROM response_token
+        WHERE canonical_event_id = ? AND (person_id = ? OR (origin = 'copied' AND issued_by = ?))
+          AND EXISTS (SELECT 1 FROM event_participant_change WHERE id = ?)`,
+  params: [eventId, personId, personId, changeId],
+});
+
+/**
+ * Remove a person from an event: their participation, their response links, the links they
+ * copied for others and their poll votes go — they are no longer asked, and no longer counted.
+ * Their feedback stays, attributed: it was said. The creator cannot be removed, and an event
+ * always keeps at least one `edit` participant. Nor can someone whose agreement the event is
+ * still waiting for: the proposal would wait on nobody. Withdraw it instead.
  */
 export async function removeParticipant(
   storage: StoragePort,
@@ -631,10 +643,7 @@ export async function removeParticipant(
         input.personId,
       ],
     },
-    {
-      sql: `DELETE FROM response_token WHERE canonical_event_id = ? AND person_id = ? AND ${recorded}`,
-      params: [eventId, input.personId, changeId],
-    },
+    endLinks(eventId, input.personId, changeId),
     {
       sql: `DELETE FROM slot_response WHERE canonical_event_id = ? AND person_id = ? AND ${recorded}`,
       params: [eventId, input.personId, changeId],
@@ -794,8 +803,8 @@ export type LeaveEventResult =
 
 /**
  * Leave an event (DESIGN §10 rc21): your participation, answers, votes, notes and links
- * go, and your pending proposals are withdrawn. Your past changes in its history stay
- * yours (WORKFLOWS US-12). The change row decides, as with removal, and records "left".
+ * go, those you copied for others too, and your pending proposals are withdrawn. Your past
+ * changes in its history stay yours (WORKFLOWS US-12). The change row decides, as with removal, and records "left".
  * If nobody can edit it any more, it is deleted for everyone (garbage collection).
  */
 export async function leaveEvent(
@@ -817,10 +826,7 @@ export async function leaveEvent(
             WHERE EXISTS (${taking}) AND NOT EXISTS (${awaited})`,
       params: [changeId, eventId, me, me, input.now, eventId, me, eventId, me],
     },
-    {
-      sql: `DELETE FROM response_token WHERE canonical_event_id = ? AND person_id = ? AND ${recorded}`,
-      params: [eventId, me, changeId],
-    },
+    endLinks(eventId, me, changeId),
     {
       sql: `DELETE FROM slot_response WHERE canonical_event_id = ? AND person_id = ? AND ${recorded}`,
       params: [eventId, me, changeId],

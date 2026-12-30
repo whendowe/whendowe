@@ -932,6 +932,22 @@ export function runVoteLinksContract(makePort: () => Promise<StoragePort>): void
       expect(await issued(port, mara, LATER)).toMatchObject({ throttled: 1 });
     });
 
+    it("a link someone copied for another ends when they leave; the ones mailed go on", async () => {
+      const port = await makePort();
+      const f = await poll(port, "copier");
+      const mara = await f.as(f.mara.id);
+      const mailed = await issued(port, mara);
+      const copied = await issueVoteLinks(port, mara, { now: LATER, only: f.david.id, copy: true });
+      if (copied.kind !== "issued") throw new Error(copied.kind);
+      const davids = copied.links[0]?.token ?? "";
+      const anas = mailed.links.find((l) => l.personId === f.ana.id)?.token ?? "";
+      expect((await resolveVoteLink(port, davids, LATER))?.access.personId).toBe(f.david.id);
+
+      await leaveThread(port, await f.as(f.mara.id), LATER);
+      expect(await resolveVoteLink(port, davids, LATER)).toBeNull();
+      expect((await resolveVoteLink(port, anas, LATER))?.access.personId).toBe(f.ana.id);
+    });
+
     it("a link stops working on expiry, on leaving, and on erasure, and is swept a day on", async () => {
       const port = await makePort();
       const f = await poll(port, "e");
