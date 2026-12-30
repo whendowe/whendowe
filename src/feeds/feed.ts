@@ -386,8 +386,9 @@ async function written(storage: StoragePort, hash: string): Promise<boolean> {
 }
 
 /**
- * A new link in place of one that got out: same label, tier, keeper and maker. The old
- * link answers 404 from then on. Null unless an organizer asks for a link of this group.
+ * A new link in place of one that got out: same label, tier and keeper, made by whoever asks
+ * for it, so a maker who has left the group isn't said to know the new one. The old link
+ * answers 404 from then on. Null unless an organizer asks for a link of this group.
  */
 export async function replaceSharedLink(
   storage: StoragePort,
@@ -406,10 +407,19 @@ export async function replaceSharedLink(
     {
       sql: `INSERT INTO feed_token
               (token_hash, token_enc, person_id, group_id, created_at, kind, label, tier, made_by)
-            SELECT ?, ?, person_id, group_id, ?, 'shared', label, tier, made_by
+            SELECT ?, ?, person_id, group_id, ?, 'shared', label, tier, ?
             FROM feed_token
             WHERE token_hash = ? AND group_id = ? AND kind = 'shared' AND ${IS_ORGANIZER}`,
-      params: [hash, enc, input.now, input.hash, input.groupId, input.groupId, input.organizerId],
+      params: [
+        hash,
+        enc,
+        input.now,
+        input.organizerId,
+        input.hash,
+        input.groupId,
+        input.groupId,
+        input.organizerId,
+      ],
     },
     {
       sql: `DELETE FROM feed_token WHERE token_hash = ? AND group_id = ? AND kind = 'shared'
