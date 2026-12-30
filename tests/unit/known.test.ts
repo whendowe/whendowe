@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { expect, it } from "vitest";
 import { stmt } from "../../src/db/port.js";
+import { createEvent, findEventForParticipant } from "../../src/events/event.js";
 import { knownAddresses, listKnownPeople } from "../../src/people/known.js";
 import { findOrCreatePerson } from "../../src/people/person.js";
+import { exportPerson } from "../../src/privacy/export.js";
 import { ASK_PATH } from "../../src/web/routes/ask.js";
 import { EVENTS_PATH } from "../../src/web/routes/events.js";
 import { addAccount, browser, home, nameActive, post } from "../property/one-browser.js";
@@ -107,4 +109,50 @@ it("counts events and threads, newest place first; never a hidden participant, a
   );
   // Lea knows Mara the same way back.
   expect((await listKnownPeople(b.storage, lea)).map((k) => k.personId)).toEqual([mara]);
+});
+
+it("an event whose page refuses someone, or hidden from them, is in neither their picker nor their export", async () => {
+  const now = "2101-12-01T09:00:00.000Z";
+  const b = await browser({ now: () => now });
+  const id = async (name: string) =>
+    (await findOrCreatePerson(b.storage, `${name}@example.org`, { now })).id;
+  const [ann, lea] = [await id("ann"), await id("lea")];
+  const seen: string[] = [];
+  for (const status of ["scheduled", "cancelled", "proposed", "declined", "withdrawn"])
+    for (const visibility of ["FULL", "HIDDEN"])
+      for (const asked of ["none", "accept"]) {
+        const title = `${status} ${visibility} ${asked}`;
+        const made = await createEvent(b.storage, {
+          creatorId: ann,
+          group: null,
+          fields: {
+            title,
+            description: null,
+            location: null,
+            allDay: false,
+            startLocal: "2101-12-20T19:00",
+            endLocal: "2101-12-20T22:00",
+            tzid: "Europe/Prague",
+          },
+          people: [{ personId: lea, editTier: "view", visibility: "FULL" }],
+          now,
+        });
+        await b.storage.batch([
+          stmt("UPDATE canonical_event SET status = ? WHERE id = ?", status, made.id),
+          stmt(
+            "UPDATE event_participation SET visibility = ?, response_kind = ? WHERE canonical_event_id = ? AND person_id = ?",
+            visibility,
+            asked,
+            made.id,
+            lea,
+          ),
+        ]);
+        if (visibility !== "HIDDEN" && (await findEventForParticipant(b.storage, made.id, lea)))
+          seen.push(title);
+      }
+  expect(seen).toHaveLength(7);
+  const places = (await listKnownPeople(b.storage, lea)).flatMap((k) => k.places);
+  expect(places.map((p) => p.name).sort()).toEqual([...seen].sort());
+  const exported = await exportPerson(b.storage, lea, now);
+  expect(exported.events.map((e) => e.title).sort()).toEqual([...seen].sort());
 });
