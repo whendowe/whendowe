@@ -3,7 +3,7 @@ import { createClient } from "@libsql/client";
 import { expect, it } from "vitest";
 import type { StoragePort } from "../../src/db/port.js";
 import { sqliteStoragePort } from "../../src/db/sqlite.js";
-import { cappedMailPort } from "../../src/mail/capped.js";
+import { cappedMailPort, type MailCap } from "../../src/mail/capped.js";
 import type { MailMessage, MailPort } from "../../src/mail/port.js";
 import { LOGIN_REQUESTS_PER_WINDOW } from "../../src/people/login.js";
 import { createApp } from "../../src/web/app.js";
@@ -22,9 +22,7 @@ interface Harness {
   storage: StoragePort;
 }
 
-async function harness(
-  options: { mail?: MailPort; cap?: { daily: number; monthly: number } } = {},
-): Promise<Harness> {
+async function harness(options: { mail?: MailPort; cap?: MailCap } = {}): Promise<Harness> {
   const client = createClient({ url: ":memory:" });
   for (const sql of await loadMigrationSql()) await client.executeMultiple(sql);
   const storage = sqliteStoragePort(client);
@@ -304,4 +302,32 @@ it("next is a path on this site, checked when asked and when used; anything else
     params: ["//evil.example"],
   });
   expect(await confirmLocation(h, link)).toBe("/");
+});
+
+it("the deletion email draws on the account's own share: used up, the deletion stands and says so (rc37)", async () => {
+  const h = await harness({ cap: { daily: 100, monthly: 100, senderDaily: 1 } });
+  const askedBy = async (email: string) => {
+    const headers = { cookie: await signIn(h, email) };
+    const account = await (await h.app.request("/account", { headers })).text();
+    const csrf = /name="csrf" value="([^"]+)"/.exec(account)?.[1] ?? "";
+    const init = form({ csrf, confirm: email });
+    const res = await h.app.request("/account/delete", {
+      ...init,
+      headers: { ...init.headers, ...headers },
+    });
+    expect(res.status).toBe(200);
+    return res.text();
+  };
+  const emails = (to: string) =>
+    h.sent.filter((m) => m.to === to && m.subject.includes("will be deleted on")).length;
+
+  expect(await askedBy("ann@example.org")).toContain("We've emailed ann@example.org a link");
+  expect(emails("ann@example.org")).toBe(1);
+  // Signed in again and asked again the same day: her share is used.
+  const again = await askedBy("ann@example.org");
+  expect(again).toContain("Your account will be deleted on");
+  expect(again).toContain("We couldn't email you just now");
+  expect(emails("ann@example.org")).toBe(1);
+  // Nobody else's is.
+  expect(await askedBy("bea@example.org")).toContain("We've emailed bea@example.org a link");
 });

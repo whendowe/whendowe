@@ -431,7 +431,8 @@ ${loses.length === 0 ? "" : html`<p class="error">${loses.join(". ")}. To keep t
         await deps.mail.send({
           to: me.email,
           subject: `Your WhenDoWe account will be deleted on ${day}`,
-          cause: { kind: "self" },
+          // No opt-out stops it, but it draws on this account's own share of the cap (rc37).
+          cause: { kind: "self", senderId: me.personId },
           text: mailText([
             `You asked to delete your WhenDoWe account, ${me.email}. It will be deleted on ${day}.`,
             "",
