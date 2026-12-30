@@ -105,10 +105,16 @@ export interface AnswerPages {
  * posted where `answers.paths` say goes to the network too, after anything waiting; offline, it
  * waits (DESIGN §10 *Answers wait for a connection*). rc68: the pictures a kept page shows are
  * kept with it, and dropped when no kept page shows them; a picture is asked of the network
- * first, so one removed is gone as soon as the instance says so. Anything else, and every other
- * POST, goes to the network as if the worker weren't here.
+ * first, so one removed is gone as soon as the instance says so. A POST to one of `leaving` moves
+ * this browser away from the account the copies were made for: once the instance has done it, they
+ * go, and the answers waiting are sent before it, while they still go as that account's. Anything
+ * else, and every other POST, goes to the network as if the worker weren't here.
  */
-export function serviceWorkerSource(cache: string, answers: AnswerPages): string {
+export function serviceWorkerSource(
+  cache: string,
+  answers: AnswerPages,
+  leaving: readonly string[] = [],
+): string {
   return `"use strict";
 // WhenDoWe's service worker (DESIGN §10 Works offline, rc66). Nothing here logs.
 var CACHE = ${JSON.stringify(cache)};
@@ -126,6 +132,7 @@ var KEPT_AT = "whendowe-kept-at";
 var OPENED_AT = "whendowe-opened-at";
 var QUEUE = ${JSON.stringify(QUEUE)};
 var ANSWER_PATHS = ${JSON.stringify(answers.paths)};
+var LEAVING = ${JSON.stringify(leaving)};
 var ANSWER_FIELDS = ${JSON.stringify(ANSWER_FIELDS)};
 var ANSWERS = ["yes", "ifneedbe", "no", "none"];
 var CELLS = ${JSON.stringify(answers.markup.cells)};
@@ -169,6 +176,10 @@ self.addEventListener("fetch", function (event) {
   if (url.origin !== self.location.origin) return;
   if (request.method === "POST" && request.mode === "navigate" && ANSWER_PATHS.indexOf(url.pathname) !== -1) {
     event.respondWith(answer(request, url));
+    return;
+  }
+  if (request.method === "POST" && request.mode === "navigate" && LEAVING.indexOf(url.pathname) !== -1) {
+    event.respondWith(leave(request));
     return;
   }
   if (request.method !== "GET") return;
@@ -341,6 +352,39 @@ function prunePictures(cache) {
       }));
     });
   });
+}
+
+/**
+ * Switching account, or asking for one to be deleted. What waits is sent first; what can't go yet
+ * stays. The copies go once the instance has answered, before the page it leads to is kept. A
+ * redirect's status reads as 0 here; one refused left nothing, so its copies stay.
+ */
+function leave(request) {
+  return send().then(function () { return fetch(request); }).then(function (response) {
+    if (response.status >= 400) return response;
+    return forget().then(function () { return response; });
+  }, function () { return caches.open(CACHE).then(offline); });
+}
+
+/**
+ * Drops every copy with its pictures, and the pages answers were saved on that nobody has seen
+ * yet. Answers waiting, and what was refused, stay. Never fails.
+ */
+function forget() {
+  return Promise.all([caches.open(CACHE), caches.open(QUEUE)]).then(function (both) {
+    return Promise.all(both.map(function (cache) {
+      return cache.keys().then(function (requests) {
+        return Promise.all(requests.map(function (request) {
+          var path = new URL(request.url).pathname;
+          if (path === WAITING || path === NOTE) return null;
+          return cache.match(request).then(function (kept) {
+            var goes = path === SAID ? kept && kept.ok : path.indexOf(PICTURES) === 0 || (kept && kept.headers.has(KEPT_AT));
+            return goes ? cache.delete(request) : null;
+          });
+        }));
+      });
+    }));
+  }).catch(function () { return null; });
 }
 
 // --- Answers wait for a connection (rc66 P3) ----------------------------------------------

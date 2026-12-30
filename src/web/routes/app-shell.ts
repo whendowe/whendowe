@@ -23,6 +23,8 @@ import type { AppEnv } from "../session.js";
  * rc66: this browser drops what the service worker keeps for the app — its copies of pages and
  * what is waiting to be sent — and the worker itself, which the next page registers again.
  * Cookies are not touched: signing out has its own cookie, and the rest is others' accounts.
+ * Switching account and asking for a deletion drop the copies but not what is waiting, which no
+ * header can say: the worker does that itself (offline.ts `leaving`).
  */
 export function clearThisDevice(c: Context<AppEnv>): void {
   c.header("Clear-Site-Data", '"cache", "storage"');
@@ -53,14 +55,14 @@ export function offlinePage(): string {
 
 /** The worker's cache, named for this release's worker and offline page together. */
 let worker: Promise<string> | null = null;
-function workerScript(answers: AnswerPages): Promise<string> {
+function workerScript(answers: AnswerPages, leaving: readonly string[]): Promise<string> {
   worker ??= (async () => {
     const digest = await crypto.subtle.digest(
       "SHA-256",
-      new TextEncoder().encode(serviceWorkerSource("", answers) + offlinePage()),
+      new TextEncoder().encode(serviceWorkerSource("", answers, leaving) + offlinePage()),
     );
     const hex = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
-    return serviceWorkerSource(`whendowe-${hex.slice(0, 12)}`, answers);
+    return serviceWorkerSource(`whendowe-${hex.slice(0, 12)}`, answers, leaving);
   })();
   return worker;
 }
@@ -78,9 +80,14 @@ function iconFile(file: string): Uint8Array<ArrayBuffer> | null {
 
 /**
  * `answers` is what the worker needs of the answer pages (rc66 P3), handed in by the app, which
- * has both: the pages' own routes register after the session.
+ * has both: the pages' own routes register after the session. `leaving` is where a form moves the
+ * browser away from an account.
  */
-export function registerAppShellRoutes(app: Hono<AppEnv>, answers: AnswerPages): void {
+export function registerAppShellRoutes(
+  app: Hono<AppEnv>,
+  answers: AnswerPages,
+  leaving: readonly string[],
+): void {
   app.get(MANIFEST_PATH, (c) =>
     c.body(manifest(), 200, {
       "Content-Type": "application/manifest+json",
@@ -89,7 +96,7 @@ export function registerAppShellRoutes(app: Hono<AppEnv>, answers: AnswerPages):
   );
   // Checked again on every visit, so a new release reaches phones the next time they open it.
   app.get(SERVICE_WORKER_PATH, async (c) =>
-    c.body(await workerScript(answers), 200, {
+    c.body(await workerScript(answers, leaving), 200, {
       "Content-Type": "text/javascript; charset=utf-8",
       "Cache-Control": "no-cache",
     }),
