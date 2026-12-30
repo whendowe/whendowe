@@ -21,6 +21,7 @@ import {
   revokeSession,
   verifyCsrf,
 } from "../../src/people/session.js";
+import { deviceSignInLink } from "../../src/people/setup.js";
 import { hashToken } from "../../src/people/tokens.js";
 
 // People, login and sessions on BOTH drivers. Every security property here leans on
@@ -134,6 +135,35 @@ export function runPeopleContract(makePort: () => Promise<StoragePort>): void {
       expect((await issueLoginToken(port, "other@example.org", { now: at(10) })).ok).toBe(true);
       // …and once the oldest request leaves the 60-minute window, one more is allowed.
       expect((await issueLoginToken(port, "flood@example.org", { now: at(61) })).ok).toBe(true);
+    });
+
+    it("whoever keeps asking, an address refused a link has one that works, and gets few", async () => {
+      const port = await makePort();
+      const sent: number[] = [];
+      // Asked for every minute, for a day; a link works for fifteen.
+      for (let minute = 0; minute < 24 * 60; minute += 1) {
+        const asked = await issueLoginToken(port, "pestered@example.org", { now: at(minute) });
+        if (asked.ok) sent.push(minute);
+        else expect(sent.some((m) => minute < m + 15)).toBe(true);
+      }
+      // Past the limit, one each time the last has run out: four more in any hour at most.
+      for (const from of sent)
+        expect(sent.filter((m) => m >= from && m < from + 60).length).toBeLessThanOrEqual(
+          LOGIN_REQUESTS_PER_WINDOW + 4,
+        );
+    });
+
+    it("a link already used, or made to be copied, isn't one to go back to the inbox for", async () => {
+      const port = await makePort();
+      const ask = () => issueLoginToken(port, "used-up@example.org", { now: T0 });
+      const links = [];
+      for (let i = 0; i < LOGIN_REQUESTS_PER_WINDOW; i += 1) links.push(await ask());
+      expect((await ask()).ok).toBe(false);
+      for (const link of links) if (link.ok) await consumeLoginToken(port, link.token, { now: T0 });
+      const kim = await findOrCreatePerson(port, "used-up@example.org", { now: T0 });
+      expect((await deviceSignInLink(port, kim.id, { now: T0 })).ok).toBe(true);
+      expect((await ask()).ok).toBe(true);
+      expect((await ask()).ok).toBe(false);
     });
 
     it("concurrent requests cannot exceed the rate limit", async () => {

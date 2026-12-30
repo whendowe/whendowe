@@ -14,7 +14,10 @@ import { hashToken, issueToken } from "./tokens.js";
 /** Long enough to switch to a mail app; short enough that a stale link is useless. */
 export const LOGIN_TOKEN_TTL_MS = 15 * 60 * 1000;
 
-/** Per-address requests allowed in the rate-limit window. */
+/**
+ * Per-address requests allowed in the rate-limit window. Past them, one more is allowed whenever no
+ * emailed link still works, so whoever asked before, the wait is never longer than a link lasts.
+ */
 export const LOGIN_REQUESTS_PER_WINDOW = 5;
 export const LOGIN_RATE_WINDOW_MS = 60 * 60 * 1000;
 
@@ -35,7 +38,8 @@ export type IssueResult =
   | { readonly ok: false; readonly reason: "rate_limited" | "refused" };
 
 /**
- * Issue a login token for an address, if it is under its rate limit.
+ * Issue a login token for an address, if it is under its rate limit, or no emailed link of its
+ * own works any more: "use the newest one" is then always something they can do.
  *
  * The rate limit and the insert are ONE statement (… WHERE recent count < limit
  * RETURNING id), the same reservation shape as the mail cap: concurrent requests
@@ -63,7 +67,9 @@ export async function issueLoginToken(
   const rows = await storage.query({
     sql: `INSERT INTO login_token (id, token_hash, email, expires_at, created_at, guest_id, next_path)
           SELECT ?, ?, ?, ?, ?, ?, ?
-          WHERE (SELECT count(*) FROM login_token WHERE email = ? AND created_at > ?) < ?
+          WHERE ((SELECT count(*) FROM login_token WHERE email = ? AND created_at > ?) < ?
+              OR NOT EXISTS (SELECT 1 FROM login_token WHERE email = ? AND via IS NULL
+                               AND consumed_at IS NULL AND expires_at > ?))
             AND ${MAY_SIGN_IN}
           RETURNING id`,
     params: [
@@ -77,6 +83,8 @@ export async function issueLoginToken(
       email,
       windowStart,
       LOGIN_REQUESTS_PER_WINDOW,
+      email,
+      options.now,
       ...maySignInParams(email, options.now, options.invitedOnly),
     ],
   });
