@@ -804,3 +804,48 @@ describe("a description written as HTML — the edges", () => {
     );
   });
 });
+
+// A feed is a stranger's text, read on the thread that answers everyone. The test's own time limit
+// is the check. Tags that never close, and spaces, were never slow: they are here to stay so.
+describe("a feed made to be slow is read in time", () => {
+  const event = (...lines: string[]) => ["UID:a", "DTSTART:20270105T190000", ...lines];
+
+  it.each([
+    ["links that never close", '<a href="x"'.repeat(1400)],
+    ["one tag with many addresses", `<a${" href=''".repeat(1900)}`],
+    ["opened links", '<a href="x">'.repeat(1300)],
+    ["tags that never close", "<a ".repeat(5000)],
+    ["spaces", " ".repeat(15000)],
+  ])("a description of %s", (_, html) => {
+    const r = read(feed(event(`DESCRIPTION:<br>${html}`)));
+    expect(r.events.map((e) => e.uid)).toEqual(["a"]);
+  });
+
+  it("one line given 40,000 times", () => {
+    const r = read(feed(event(...Array.from({ length: 40_000 }, () => "X-A:"))));
+    expect(r.events).toHaveLength(1);
+  });
+
+  it("thousands of dates moved in one long series; the ones it has still count", () => {
+    const old = ["UID:m", "DTSTART:20210801T190000", "RRULE:FREQ=DAILY"];
+    const moved = Array.from({ length: 3000 }, (_, i) => [
+      "UID:m",
+      // Not at 19:00, so not a date of the series, but for the last.
+      `RECURRENCE-ID:20261201T${i === 2999 ? "190000" : `18${String(i % 60).padStart(2, "0")}00`}`,
+      "DTSTART:20261201T210000",
+      `SUMMARY:${i}`,
+    ]);
+    const r = read(feed(old, ...moved));
+    expect(r.events.filter((e) => e.title !== "").map((e) => e.title)).toEqual(["2999"]);
+  });
+});
+
+describe("a description written as HTML — what is broken stays text", () => {
+  it("a < that opens no tag, a link that never closes, and one inside another", () => {
+    expect(descriptionText("1 < 2 <b>yes</b>")).toBe("1 < 2 yes");
+    expect(descriptionText('<a href="https://x.example/">Tickets')).toBe("Tickets");
+    expect(descriptionText('<a href="https://x.example/">a<br><a href="y">b</a> c')).toBe(
+      "ab (https://x.example/) c",
+    );
+  });
+});

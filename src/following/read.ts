@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { Temporal } from "temporal-polyfill";
 import { isTimeZone, LAST_YEAR, readable } from "../events/range.js";
-import { MAX_OCCURRENCES, parseRRule, upcomingOccurrences } from "../recurrence.js";
+import { MAX_OCCURRENCES, parseRRule, startsAmong, upcomingOccurrences } from "../recurrence.js";
 
 // Reading a followed calendar (DESIGN §10 rc56/rc57). Pure: RFC 5545 text -> the events in the
 // window kept, today to KEEP_DAYS ahead, one row per occurrence. What comes back is data (§13):
@@ -113,8 +113,9 @@ function capped(value: string | undefined, max: number): string | null {
 }
 
 /** The tags Google Calendar's editor writes into a description. One of them makes it HTML. */
-const HTML_TAG = /<\/?(?:a|b|i|u|em|strong|br|p|div|span|ul|ol|li|html|body)\b[^>]*>/i;
-const LINK = /<a\b[^>]*?\bhref\s*=\s*(["'])(.*?)\1[^>]*>([\s\S]*?)<\/a\s*>/gi;
+const HTML_TAG = /^\/?(?:a|b|i|u|em|strong|br|p|div|span|ul|ol|li|html|body)\b/i;
+/** A link's address, in the inside of one tag. */
+const HREF = /^a\b.*?\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')/is;
 const NAMED: Readonly<Record<string, string>> = {
   amp: "&",
   lt: "<",
@@ -137,6 +138,41 @@ function entity(
   return n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : whole;
 }
 
+/** Text between tags, and the inside of each tag (`a href="x"`, `/a`), in order. */
+type Piece = { readonly text: string } | { readonly tag: string };
+
+/**
+ * HTML as text and tags, in one pass: this is a stranger's text, and a pattern that looks for a
+ * whole link at once can take minutes over one made for it. A `<` with no `>` before the next `<`
+ * is text.
+ */
+function pieces(html: string): Piece[] {
+  const [first = "", ...rest] = html.split("<");
+  const found: Piece[] = [{ text: first }];
+  for (const part of rest) {
+    const end = part.indexOf(">");
+    if (end < 0) found.push({ text: `<${part}` });
+    else found.push({ tag: part.slice(0, end) }, { text: part.slice(end + 1) });
+  }
+  return found;
+}
+
+/** Each line without the spaces and tabs at its end. */
+function trimLines(text: string): string {
+  const trimmed = text.split("\n").map((line) => {
+    let end = line.length;
+    while (end > 0 && (line[end - 1] === " " || line[end - 1] === "\t")) end--;
+    return line.slice(0, end);
+  });
+  return trimmed.join("\n");
+}
+
+/** What a tag other than a link leaves behind. */
+function tagText(tag: string): string {
+  if (/^br\s*\/?$/i.test(tag) || /^\/(?:p|div|li)\s*$/i.test(tag)) return "\n";
+  return /^li\b/i.test(tag) ? "- " : "";
+}
+
 /**
  * A description as plain text. Google Calendar's feeds carry a description as the HTML its
  * editor wrote ("registrace zde: <a href=…>…</a>", "<br>"), which drawn as text shows the
@@ -145,18 +181,27 @@ function entity(
  * (§13). Text with none of those tags is left as written, so "a < b" stays.
  */
 export function descriptionText(value: string): string {
-  if (!HTML_TAG.test(value)) return value;
-  return value
-    .replace(LINK, (_, _quote: string, href: string, inner: string) => {
-      const text = inner.replace(/<[^>]*>/g, "").trim();
-      return text === "" || text === href ? href : `${text} (${href})`;
-    })
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<\/(?:p|div|li)\s*>/gi, "\n")
-    .replace(/<li\b[^>]*>/gi, "- ")
-    .replace(/<[^>]*>/g, "")
-    .replace(ENTITY, entity)
-    .replace(/[ \t]+\n/g, "\n")
+  const all = pieces(value);
+  if (!all.some((p) => "tag" in p && HTML_TAG.test(p.tag))) return value;
+  const out: string[] = [];
+  /** The link being read: its address, its words so far, and where in `out` it began. */
+  let link: { readonly href: string; readonly words: string[]; readonly at: number } | null = null;
+  for (const p of all) {
+    if ("text" in p) {
+      out.push(p.text);
+      link?.words.push(p.text);
+    } else if (link !== null && /^\/a\s*$/i.test(p.tag)) {
+      const text = link.words.join("").trim();
+      out.length = link.at;
+      out.push(text === "" || text === link.href ? link.href : `${text} (${link.href})`);
+      link = null;
+    } else {
+      const href: RegExpExecArray | null = link === null ? HREF.exec(p.tag) : null;
+      if (href !== null) link = { href: href[1] ?? href[2] ?? "", words: [], at: out.length };
+      out.push(tagText(p.tag));
+    }
+  }
+  return trimLines(out.join("").replace(ENTITY, entity))
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }
@@ -542,23 +587,18 @@ function occurrences(
     );
 }
 
-/** Whether a series has a date starting at `at` (its rule's wall clock), not deleted. */
-function hasDate(master: Read, at: Temporal.PlainDateTime): boolean {
-  if (master.rrule === null) return false;
-  const [found] = upcomingOccurrences(
+/** Which of these starts (its rule's wall clock) a series has, not deleted. */
+function datesOf(master: Read, starts: ReadonlySet<string>): Set<string> {
+  return startsAmong(
     {
       startLocal: master.ruleStart.toString(),
-      // A minute long, so a date with no length still counts as not over at its own start.
-      endLocal: master.ruleStart.add({ minutes: 1 }).toString(),
+      endLocal: master.ruleEnd.toString(),
       tzid: master.ruleZone,
       rrule: master.rrule,
       exdates: master.exdates.map((m) => wallClock(m, master.ruleZone).toString()),
     },
-    at.toString(),
-    1,
-    at.add({ seconds: 1 }).toString(),
+    starts,
   );
-  return found?.startLocal === at.toString();
 }
 
 // ---------------------------------------------------------------------------
@@ -623,7 +663,9 @@ export function readFeed(text: string, now: string): ReadFeed {
     if (stack.length === 1) calendar.set(line.name, line.value);
     const current = events[events.length - 1];
     if (stack.length === 2 && stack[1] === "VEVENT" && current !== undefined) {
-      current.set(line.name, [...(current.get(line.name) ?? []), line]);
+      const same = current.get(line.name);
+      if (same === undefined) current.set(line.name, [line]);
+      else same.push(line);
     }
   }
 
@@ -649,14 +691,23 @@ export function readFeed(text: string, now: string): ReadFeed {
 
   const kept: FollowedEventRow[] = [];
   const overriddenBy = new Map<string, Set<string>>();
-  for (const { e: o, recurrenceId } of overrides) {
-    const master = masters.get(o.uid);
-    // The date it replaces, in its series' zone: that is the key its own occurrence had.
-    const original = wallClock(recurrenceId, master?.ruleZone ?? o.ruleZone);
-    const key = original.toString();
+  // The date each replaces, in its series' zone: that is the key its own occurrence had.
+  const replacing = overrides.map(({ e, recurrenceId }) => ({
+    e,
+    key: wallClock(recurrenceId, masters.get(e.uid)?.ruleZone ?? e.ruleZone).toString(),
+  }));
+  // Asked of each series once, for all of its overrides: one may have thousands.
+  const asked = new Map<string, Set<string>>();
+  for (const { e, key } of replacing) asked.set(e.uid, (asked.get(e.uid) ?? new Set()).add(key));
+  const dates = new Map<string, Set<string>>();
+  for (const [uid, starts] of asked) {
+    const master = masters.get(uid);
+    if (master !== undefined) dates.set(uid, datesOf(master, starts));
+  }
+  for (const { e: o, key } of replacing) {
     // An override counts only for a date its series has: one it doesn't (or has deleted) names
     // nothing, as Thunderbird's reader has it. With no series in the feed at all, it stands alone.
-    if (master !== undefined && !hasDate(master, original)) continue;
+    if (dates.get(o.uid)?.has(key) === false) continue;
     overriddenBy.set(o.uid, (overriddenBy.get(o.uid) ?? new Set()).add(key));
     if (inWindow(o.placed, feedZone, w)) {
       kept.push(row(o, `${o.uid}/${key}`, o.placed));
