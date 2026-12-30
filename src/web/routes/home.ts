@@ -276,6 +276,11 @@ interface RowContext {
   readonly month?: { readonly name: string; readonly dates: number };
 }
 
+/** The row Going just made (rc62), which says so. */
+const isWent = (ctx: RowContext) => (r: Row) =>
+  (r.kind === "event" && r.access.event.id === ctx.went) ||
+  (r.kind === "on" && goes(r.on) && r.on.going?.eventId === ctx.went);
+
 /** What a row's Going and Undo come back to, beside its list. */
 const backFields = (ctx: RowContext) =>
   html`${ctx.around ? html`<input type="hidden" name="around" value="1" />` : ""}${
@@ -420,9 +425,30 @@ export function draftName(d: AskDraft): string {
   return day === undefined ? "Untitled question" : `${dayLabel(day)}?`;
 }
 
+/** The most lines drawn under one heading, or on one day, until the rest is asked for (rc81). */
+export const LINES = 20;
+
+/**
+ * The first LINES of a heading's lines, then a link to the page with all of them (rc81): whoever
+ * is on hundreds of events has a page that still opens. `rest` is null where they were asked for.
+ * What `keep` says is drawn, wherever it comes: what was just done, for one.
+ */
+export function firstLines<T>(
+  rows: readonly T[],
+  draw: (row: T) => Html,
+  rest: string | null,
+  keep: (row: T) => boolean = () => false,
+): Html[] {
+  const shown = rest === null ? rows : rows.filter((row, i) => i < LINES || keep(row));
+  const more = rows.length - shown.length;
+  const lines = shown.map(draw);
+  return more === 0 ? lines : [...lines, html`<li><a href="${rest}">and ${more} more</a></li>`];
+}
+
 const whens = (rows: readonly Row[]) => rows.map((r) => r.when);
 
-const items = (lines: readonly Html[]) => html`<ul>${lines.map((l) => html`<li>${l}</li>`)}</ul>`;
+const items = (lines: readonly Html[], rest: string | null = null) =>
+  html`<ul>${firstLines(lines, (l) => html`<li>${l}</li>`, rest)}</ul>`;
 
 /** The top of home: its heading, Add and Ask when, and the filters (rc62, rc79). */
 function head(
@@ -847,6 +873,8 @@ export interface HomeView {
    */
   readonly m?: string | null;
   readonly day?: string | null;
+  /** rc81: the heading whose lines are all drawn: a day, a month, "needs", "others", "later", "past". */
+  readonly more?: string | null;
 }
 
 /** rc72: the two views of its days, home's and a group's page's. */
@@ -936,6 +964,9 @@ export function calendarDays<R extends { readonly when: Dated }>(
     /** Whose clock says which day is today (clockOf). */
     readonly zone?: string | null;
     readonly clock: ListClock;
+    /** The page with all of a day's lines (rc81), null on it; without this, all are drawn. */
+    readonly rest?: (day: string) => string | null;
+    readonly keep?: (r: R) => boolean;
   },
 ): Map<string, CalendarDay> {
   const onDays = new Map<string, R[]>();
@@ -959,7 +990,7 @@ export function calendarDays<R extends { readonly when: Dated }>(
       marks,
       label: dayCalled(dayHeading(d, zone, now), marks),
       heading: dayTitle(d, zone, now),
-      rows: ordered.map((r) => as.draw(r, d)),
+      rows: firstLines(ordered, (r) => as.draw(r, d), as.rest?.(d) ?? null, as.keep),
     });
   }
   return days;
@@ -991,6 +1022,9 @@ function calendarOf(input: {
   const { start, end } = shownOf(m);
   const first = start.toString();
   const last = end.toString();
+  const base = view.show === "mine" ? `${MINE}&` : "/?";
+  const href = (to: string, on: string | null) =>
+    `${base}view=calendar&m=${to}${on === null ? "" : `&day=${on}`}`;
   const rows: Row[] = [
     ...eventsBetween(input.events, first, last).map((s): Row => ({ kind: "event", ...s })),
     ...input.options,
@@ -1009,15 +1043,16 @@ function calendarOf(input: {
           anchor: view.view === "calendar" && d === picked,
         }),
       zone,
+      rest: (d) => (d === view.more ? null : `${href(m, d)}&more=${d}#cal-day`),
+      keep: isWent(input.ctx),
     },
   );
-  const base = view.show === "mine" ? `${MINE}&` : "/?";
   return monthCalendar({
     m,
     today,
     days,
     picked,
-    href: (to, on) => `${base}view=calendar&m=${to}${on === null ? "" : `&day=${on}`}`,
+    href,
     roomy: true,
     empty: (d) => ({ label: dayHeading(d, zone, now), heading: dayTitle(d, zone, now) }),
   });
@@ -1222,12 +1257,12 @@ export async function homeList(deps: HomeDeps, me: SignedIn, view: HomeView): Pr
   const months = byMonth(later);
   // After the year, folded: your events, and what you saved.
   const folded = [
-    ...after.map((a) => ({ start: a.event.startLocal, line: summary(a) })),
+    ...after.map((a) => ({ start: a.event.startLocal, line: () => summary(a) })),
     ...saved
       .filter((r) => !inYear(r))
       .map((r) => ({
         start: r.when.startLocal,
-        line: savedLine(r, now),
+        line: () => savedLine(r, now),
       })),
   ].sort((a, b) => a.start.localeCompare(b.start));
   const nothing =
@@ -1238,13 +1273,17 @@ export async function homeList(deps: HomeDeps, me: SignedIn, view: HomeView): Pr
     folded.length === 0;
   const range = busyRange(now, listUntil(now));
   const ctx = { ...(await rowContext(deps, me, "all", view.went, clock)), whose };
-  const summaries = (list: readonly EventAccess[]) => items(list.map(summary));
 
   // rc72: the list, or the same days as a calendar, chosen by the icons beside the heading.
   const shown: HomeViews = view.view ?? "list";
   const listCtx = { ...ctx, anchor: shown === "list" };
   const listHref = show === "mine" ? MINE : "/";
   const base = show === "mine" ? `${MINE}&` : "/?";
+  // rc81: the rest of a heading's lines are on the same page, asked for by its name.
+  const restOf = (key: string) =>
+    key === view.more ? null : `${base}view=list&more=${key}${key === "needs" ? "" : "#more"}`;
+  const opened = (key: string) => (key === view.more ? html` id="more"` : "");
+  const foldedAs = (key: string) => (key === view.more ? html` id="more" open` : "");
   const toggle = viewSwitch([
     { view: "list", name: "List", icon: LIST_ICON, href: listHref, current: shown === "list" },
     {
@@ -1287,15 +1326,15 @@ export async function homeList(deps: HomeDeps, me: SignedIn, view: HomeView): Pr
         ? html`<p class="muted">Nothing in the next ${LIST_DAYS} days.</p>`
         : days.map(
             (d) =>
-              html`<h2 class="day">${dayTitle(d.day, d.rows[0]?.when.tzid ?? zone, now)}</h2><ul class="one">${d.rows.map((r) => row(r, listCtx))}</ul>`,
+              html`<h2 class="day"${opened(d.day)}>${dayTitle(d.day, d.rows[0]?.when.tzid ?? zone, now)}</h2><ul class="one">${firstLines(d.rows, (r) => row(r, listCtx), restOf(d.day), isWent(listCtx))}</ul>`,
           )
   }
 ${months.map(
   ({ month, rows }) =>
-    html`<h2 class="day">${monthName(month, now)}</h2><ul class="one">${rows.map((r) => row(r, inMonthOf(listCtx, month, r.dates)))}</ul>`,
+    html`<h2 class="day"${opened(month)}>${monthName(month, now)}</h2><ul class="one">${firstLines(rows, (r) => row(r, inMonthOf(listCtx, month, r.dates)), restOf(month), isWent(listCtx))}</ul>`,
 )}
-${folded.length === 0 ? "" : html`<details><summary>Later (${folded.length})</summary>${items(folded.map((f) => f.line))}</details>`}
-${split.past.length === 0 ? "" : html`<details><summary>Past (${split.past.length})</summary>${summaries(split.past)}</details>`}`;
+${folded.length === 0 ? "" : html`<details${foldedAs("later")}><summary>Later (${folded.length})</summary><ul>${firstLines(folded, (f) => html`<li>${f.line()}</li>`, restOf("later"))}</ul></details>`}
+${split.past.length === 0 ? "" : html`<details${foldedAs("past")}><summary>Past (${split.past.length})</summary><ul>${firstLines(split.past, (a) => html`<li>${summary(a)}</li>`, restOf("past"))}</ul></details>`}`;
   const views = html`<div${inView("list calendar", shown)}>${listClockLine(clock)}</div><div${inView("list", shown)}>${list}</div><div${inView("calendar", shown)}>${calendar}</div><div${inView("year", shown)}>${year}</div>`;
   // The page's script marks, and never hides, what Google says you're busy for (rc58), in
   // either view; the year has none of them.
@@ -1309,10 +1348,10 @@ ${
   needs.length === 0 && others.length === 0
     ? ""
     : // rc67 H3: what waits for you in a box of sun; what waits for others folded under it.
-      html`<section class="needs">${needs.length === 0 ? "" : html`<div class="sun"><h2>Needs you</h2>${items(needs)}</div>`}${
+      html`<section class="needs">${needs.length === 0 ? "" : html`<div class="sun"><h2>Needs you</h2>${items(needs, restOf("needs"))}</div>`}${
         others.length === 0
           ? ""
-          : html`<details><summary>${others.length} ${others.length === 1 ? "question" : "questions"} waiting for others</summary>${items(others)}</details>`
+          : html`<details${foldedAs("others")}><summary>${others.length} ${others.length === 1 ? "question" : "questions"} waiting for others</summary>${items(others, restOf("others"))}</details>`
       }</section>`
 }
 ${body}</div>${viewAssets()}${addTypedAssets()}${on.length === 0 ? "" : whatsOnBusyAssets()}`;
