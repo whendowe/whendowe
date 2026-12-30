@@ -1992,7 +1992,7 @@ export interface ResultMailed {
 /**
  * The result email (DESIGN §10 *Asking when*, rc46, owner 2026-11-16): once an option is
  * agreed — chosen by the organizer, or agreed by two people's yeses — everyone its events
- * went to is told, at their own tier, the one who decided included: one more layer of paper
+ * went to is told, at their own tier (only when, at BUSY), the one who decided included: one more layer of paper
  * trail. Opt-outs drop through the mail seam (rc24); it counts against the decider's share
  * (rc37). Someone who has signed in gets a link to the event; one who never has gets none,
  * as the page would only ask them to sign in. A reached cap stops the rest. Never throws.
@@ -2064,8 +2064,22 @@ export async function sendResultMail(
         ? `- ${BUSY_LABEL}, ${when}`
         : `- ${e.title}, ${when}${e.location === null ? "" : `, ${e.location}`}`;
     });
-    const lead =
-      input.how === "agreed"
+    // Someone who sees only that they're busy (rc27) is told when, never what it is: the
+    // question's name is the event's title.
+    const busyOnly = events.every((e) => e.visibility === "BUSY");
+    const times =
+      events.length === 1
+        ? whenText({
+            allDay: first.all_day === 1,
+            startLocal: first.start_local,
+            endLocal: first.end_local,
+          })
+        : `${events.length} times`;
+    const lead = busyOnly
+      ? input.how === "agreed"
+        ? `${times}: agreed.`
+        : `${decider} chose ${times}.`
+      : input.how === "agreed"
         ? `${what} is agreed for "${thread}": both of you said yes.`
         : personId === access.personId
           ? `You chose ${what} for "${thread}".`
@@ -2080,7 +2094,7 @@ export async function sendResultMail(
     try {
       await deps.mail.send({
         to: first.email,
-        subject: `Decided: "${thread}"`,
+        subject: `Decided: ${busyOnly ? times : `"${thread}"`}`,
         cause: {
           kind: "from",
           senderId: access.personId,
