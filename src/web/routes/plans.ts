@@ -978,6 +978,17 @@ ${shareBox("Message to paste", pasteMessage(v, v.sharedUrl))}${SHARE_BUTTONS}
 }
 
 /**
+ * Once nothing is left to answer, the shared link still shows what was decided, as it is now
+ * (rc62), for as long as it works: so the organizer can still turn it off here.
+ */
+function sharedStill(v: View): Html | string {
+  if (v.shareUntil === null) return "";
+  return html`<section class="share" id="share"><h3 class="group-h">Shared in a group chat</h3>
+<p class="muted small">Until ${dayLabel(v.shareUntil.slice(0, 10))}, anyone with the link sees what was decided here, with its time and place as they are now.</p>
+<form method="post" action="${threadPath(v.access.thread.id)}/share/off"><input type="hidden" name="csrf" value="${v.csrf}" /><button class="link" type="submit">Turn the link off</button></form></section>`;
+}
+
+/**
  * Who answered from the shared link and hasn't confirmed (rc30), for the organizer: each
  * can be removed, and the name is then free again.
  */
@@ -1239,7 +1250,7 @@ ${
 ${notice === null ? "" : html`<p class="notice">${notice}</p>`}
 ${heldSection(v)}${heldWait({ held: v.held, now: v.now, href: threadPath(t.id), posted: v.posted })}
 ${threadVerifiedLine(t)}
-${t.verifiedAt === null && onTable.length > 0 && t.organizerId === v.access.personId ? shareSection(v) : ""}
+${t.verifiedAt !== null || t.organizerId !== v.access.personId ? "" : onTable.length > 0 ? shareSection(v) : sharedStill(v)}
 ${guestsSection(v)}
 ${t.verifiedAt === null ? ownLinksSection(v) : ""}
 ${t.verifiedAt === null && deciders(v.access).includes(v.access.personId) ? verifyThreadForm(v) : ""}
@@ -1248,7 +1259,7 @@ ${groups.map(([title, ps]) =>
   ps.length === 0 ? "" : html`<h3 class="group-h">${title}</h3>${ps.map((p) => planRow(v, p))}`,
 )}
 <h3 class="group-h">What is agreed</h3>
-${v.agreed.length === 0 ? html`<p class="muted small">Nothing yet. What is decided shows here, and in everyone's events.</p>` : ""}
+${v.agreed.length > 0 ? "" : html`<p class="muted small">${v.plans.some((p) => p.status === "accepted") ? "Nothing now that you're part of." : "Nothing yet. What is decided shows here, and in everyone's events."}</p>`}
 ${
   v.agreed.length === 0
     ? ""

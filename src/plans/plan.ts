@@ -423,7 +423,9 @@ const agreedRowSchema = z.object({
 
 /**
  * What is agreed in the thread, read from the canonical events themselves — so an edit
- * or a cancellation made on an event's own page is what the thread shows.
+ * or a cancellation made on an event's own page is what the thread shows. Not an event this
+ * member left or was removed from: they stay in the question, but what becomes of it since is
+ * for the people on it.
  */
 export async function agreedEvents(
   storage: StoragePort,
@@ -435,8 +437,13 @@ export async function agreedEvents(
           JOIN plan p ON p.id = pe.plan_id AND p.status = 'accepted'
           JOIN canonical_event e ON e.id = pe.canonical_event_id AND e.status = 'scheduled'
             AND e.deleted_at IS NULL
-          WHERE p.thread_id = ?`,
-    params: [access.thread.id],
+          WHERE p.thread_id = ?
+            AND (EXISTS (SELECT 1 FROM event_participation ep
+                         WHERE ep.canonical_event_id = e.id AND ep.person_id = ?)
+              OR NOT EXISTS (SELECT 1 FROM event_participant_change c
+                             WHERE c.canonical_event_id = e.id AND c.person_id = ?
+                               AND c.action = 'removed'))`,
+    params: [access.thread.id, access.personId, access.personId],
   });
   return rows
     .map((row) => {
