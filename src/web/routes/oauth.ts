@@ -53,6 +53,7 @@ import {
   UNAVAILABLE,
 } from "../../people/capability.js";
 import { findOrCreatePerson, findPersonByEmail, normalizeEmail } from "../../people/person.js";
+import { findOrMakeNamed } from "../../people/sign-up.js";
 // What disconnecting does with the copies (rc40); `calendar` only for one WhenDoWe made.
 import { copiesSchema } from "../../privacy/erasure.js";
 import { copiesOn, forgetConnection } from "../../reconcile/tick.js";
@@ -76,6 +77,8 @@ import {
   type AuthDeps,
   backTo,
   GOOGLE_SIGN_IN_PATH,
+  INVITED_INSTANCE,
+  invitedOnlyOf,
   SIGN_IN_PATH,
   tooManyAccounts,
 } from "./auth.js";
@@ -1104,7 +1107,22 @@ ${offerEmailLink(email, backTo(flow.next))}`,
     // anyone is created.
     const known = await findPersonByEmail(auth.storage, email);
     if (!roomFor(c, known?.id ?? null)) return tooManyAccounts(c);
-    const person = await findOrCreatePerson(auth.storage, email, { now: auth.now() });
+    // rc80: Google vouches for the address, so whoever it is may be told plainly.
+    const invitedOnly = invitedOnlyOf(auth);
+    const person =
+      invitedOnly === undefined
+        ? await findOrCreatePerson(auth.storage, email, { now: auth.now() })
+        : await findOrMakeNamed(auth.storage, email, { now: auth.now(), invitedOnly });
+    if (person === null)
+      return c.html(
+        result(
+          c,
+          "Not signed in",
+          html`<p>${INVITED_INSTANCE}</p>
+<p>Nobody has added <strong>${email}</strong> yet. Ask whoever you plan with to add it, then sign in again.</p>`,
+        ),
+        403,
+      );
     if (!(await signInAs(c, auth, person.id, "google"))) return tooManyAccounts(c);
     return c.redirect(backTo(flow.next), 303);
   }

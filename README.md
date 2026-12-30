@@ -151,6 +151,17 @@ still stopped, so that nobody is signed in by what the backup brought back. On C
 Don't restore a backup older than 35 days, since the list goes back no further, and delete
 backups when they get that old: until then they hold what people deleted.
 
+### Who can make an account
+
+Anyone who opens the sign-in page can, unless the instance is started with `SIGN_UP=invited`. Then
+only someone it already knows: an address that somebody with an account put on an event or a
+question, or invited to a group, and those in `OPERATOR_EMAILS`. Nobody has to approve them, and
+they can add others the same way. The sign-in page says the same whoever asks, so it never tells
+who is on the instance; if a link that should have gone out didn't, the log says
+`sign_in_link_not_sent`. People can still answer without an account, by a link they were sent.
+
+The first account needs naming too: put your address in `OPERATOR_EMAILS`, or use `setup-link`.
+
 ### The phone app's test builds
 
 A test build of the phone app can only be connected to an instance started with

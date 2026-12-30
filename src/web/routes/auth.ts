@@ -2,6 +2,7 @@
 
 import type { Context, Hono } from "hono";
 import { z } from "zod";
+import { failureKind } from "../../apart.js";
 import { dropWaitingSignIns } from "../../app-api/sign-in.js";
 import type { TokenCipher } from "../../crypto/tokens.js";
 import type { StoragePort } from "../../db/port.js";
@@ -17,6 +18,7 @@ import {
 } from "../../people/login.js";
 import { findOrCreatePerson, findPersonByEmail, normalizeEmail } from "../../people/person.js";
 import { revokeSession } from "../../people/session.js";
+import type { InvitedOnly } from "../../people/sign-up.js";
 import { moveGuest } from "../../plans/share.js";
 import {
   type Html,
@@ -92,6 +94,8 @@ export interface AuthDeps {
   readonly feedCipher?: TokenCipher;
   /** Capabilities (rc43): absent means everyone has everything, and no operators. */
   readonly capabilities?: CapabilityConfig;
+  /** rc80: SIGN_UP, who can make an account; absent, anyone. */
+  readonly signUp?: "open" | "invited";
   /** rc68: how many pictures an account keeps, its own and its groups'; absent: the default. */
   readonly picturesPerAccount?: number;
   /** rc71: INSTANCE_CONTACT, an email address or an https link; absent, none is named. */
@@ -108,6 +112,16 @@ export interface AuthDeps {
    * absent, nothing else happens.
    */
   readonly onClaimed?: () => Promise<void>;
+}
+
+/** Said on every way in to an instance where only invited people make accounts (rc80). */
+export const INVITED_INSTANCE = "This instance is for people someone here has added.";
+
+/** Whether only named addresses may sign in, and who the operators are (rc80); else undefined. */
+export function invitedOnlyOf(
+  deps: Pick<AuthDeps, "signUp" | "capabilities">,
+): InvitedOnly | undefined {
+  return deps.signUp === "invited" ? { operators: deps.capabilities?.operators ?? [] } : undefined;
 }
 
 const tokenSchema = z.string().min(1).max(256);
@@ -145,7 +159,7 @@ function signInForm(
   email: string,
   error: string | null,
   signedInAs: string | null,
-  options: SignInOptions & { readonly noMail: boolean },
+  options: SignInOptions & { readonly noMail: boolean; readonly invited: boolean },
   next: string,
 ) {
   // Home is where every sign-in lands anyway: no field for it.
@@ -161,7 +175,7 @@ function signInForm(
   return html`${
     signedInAs === null
       ? html`<h1>Sign in</h1>
-<p class="muted">We'll email you a link. No password, and no account to create first.</p>`
+<p class="muted">${options.invited ? `${INVITED_INSTANCE} If that's you, we'll email you a link. No password.` : "We'll email you a link. No password, and no account to create first."}</p>`
       : html`<h1>Add another account</h1>
 <p class="muted">You stay signed in as ${signedInAs}. Once you open the link we email, you can switch between the two from the menu at the top.</p>`
   }
@@ -206,13 +220,32 @@ function expiredPage(c: Context<AppEnv>) {
 /** `no_mail` (rc60): the instance sends no email, so no link was made. */
 export type SendResult = "sent" | "rate_limited" | "capped" | "failed" | "no_mail";
 
+/** Start it once the answer is on its way, so that how long the answer took says nothing of it. */
+function afterAnswering(c: Context<AppEnv>, work: () => Promise<void>): void {
+  const done = new Promise<void>((begin) => setTimeout(begin, 0)).then(work).catch((error) => {
+    console.error(JSON.stringify({ reason: "sign_in_link_failed", error: failureKind(error) }));
+  });
+  try {
+    c.executionCtx.waitUntil(done);
+  } catch {
+    // Node has no execution context, and finishes it by itself.
+  }
+}
+
 /**
  * Issue a sign-in link for an address and email it. With a guest (rc30), using the link
  * also moves that guest's answers to the address: Confirm with email on a shared link.
  * With `next` (rc51), using it lands there; the caller has checked it with backTo.
+ *
+ * Where only invited people make accounts (rc80), an address nobody named gets nothing, and the
+ * answer is as for too many links. A guest's address needs no naming: whoever shared the link
+ * they answered by did that.
  */
 export async function sendSignInLink(
-  deps: Pick<AuthDeps, "storage" | "mail" | "publicBaseUrl" | "now" | "noMail">,
+  deps: Pick<
+    AuthDeps,
+    "storage" | "mail" | "publicBaseUrl" | "now" | "noMail" | "signUp" | "capabilities"
+  >,
   email: string,
   carries: { readonly guestId?: string; readonly next?: string } = {},
 ): Promise<SendResult> {
@@ -222,6 +255,7 @@ export async function sendSignInLink(
     now: deps.now(),
     guestId: carries.guestId,
     next: carries.next === "/" ? undefined : carries.next,
+    invitedOnly: carries.guestId === undefined ? invitedOnlyOf(deps) : undefined,
   });
   if (!issued.ok) return "rate_limited";
   // From the configured origin — never c.req.url / Host (see the header comment).
@@ -248,6 +282,23 @@ export async function sendSignInLink(
     return error instanceof MailCapReachedError ? "capped" : "failed";
   }
   return "sent";
+}
+
+/**
+ * sendSignInLink where only invited people make accounts (rc80): the page can't say how it went,
+ * since that would tell who is here, so it isn't waited for and only the log says.
+ */
+export function sendUnsaid(
+  c: Context<AppEnv>,
+  deps: Parameters<typeof sendSignInLink>[0],
+  email: string,
+  carries: Parameters<typeof sendSignInLink>[2],
+): void {
+  afterAnswering(c, async () => {
+    const sent = await sendSignInLink(deps, email, carries);
+    if (sent === "capped" || sent === "failed")
+      console.error(JSON.stringify({ reason: "sign_in_link_not_sent", why: sent }));
+  });
 }
 
 /** The page for a link that wasn't sent, and why. */
@@ -289,7 +340,8 @@ export function registerAuthRoutes(
   given: SignInOptions = { google: false },
 ): void {
   // rc60: with no email, the page lists the ways in instead of the form.
-  const options = { ...given, noMail: deps.noMail === true };
+  const invited = invitedOnlyOf(deps) !== undefined;
+  const options = { ...given, noMail: deps.noMail === true, invited };
   app.get(SIGN_IN_PATH, async (c) => {
     if (!roomFor(c, null)) return tooManyAccounts(c);
     const next = backTo(c.req.query("next"));
@@ -325,6 +377,22 @@ export function registerAuthRoutes(
           ),
         ),
         400,
+      );
+    }
+
+    // rc80: the same for everyone, or the page would tell who is on this instance: whether the
+    // address was named, had too many links, or met the mail cap. So nothing about it is looked
+    // up before the answer, and what goes wrong is only in the log.
+    if (invited && deps.noMail !== true) {
+      sendUnsaid(c, deps, email, { next });
+      return c.html(
+        page(
+          c,
+          "Check your email",
+          html`<h1>Check your email</h1>
+<p>If someone here has added this address, a sign-in link is on its way.</p>
+<p class="muted">It goes to <strong>${email}</strong>, works once and expires in ${LOGIN_TOKEN_TTL_MS / 60_000} minutes. If none comes, ask whoever you plan with to add that address, or try again in an hour.</p>`,
+        ),
       );
     }
 

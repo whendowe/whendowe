@@ -113,6 +113,8 @@ const auth: AuthDeps = {
       : await tokenCipherFor(config.TOKEN_ENCRYPTION_KEY),
   // Capabilities (rc43): who may use what, and the operators who decide.
   capabilities: capabilityConfigOf(config),
+  // rc80: whether anyone makes an account here, or only whom someone here named.
+  signUp: config.SIGN_UP,
   // rc60: an instance with no mail provider sends no email; its links are copied instead.
   noMail: config.MAIL_PROVIDER === "disabled",
   picturesPerAccount: config.PICTURES_PER_ACCOUNT,

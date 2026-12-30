@@ -23,6 +23,7 @@ import {
   grantCapability,
   revokeCapability,
 } from "../../src/people/capability.js";
+import { findOrCreatePerson } from "../../src/people/person.js";
 import { exportPerson } from "../../src/privacy/export.js";
 import { createApp } from "../../src/web/app.js";
 import { ACCOUNT_PATH, BUSY_PATH as PICKER_BUSY_PATH } from "../../src/web/layout.js";
@@ -50,6 +51,8 @@ interface Session {
 
 interface Harness {
   app: ReturnType<typeof createApp>;
+  /** The same instance where only invited people make accounts (rc80). */
+  invited: ReturnType<typeof createApp>;
   cipher: TokenCipher;
   storage: ReturnType<typeof sqliteStoragePort>;
   now: { value: string };
@@ -174,39 +177,51 @@ async function harness(
   const now = { value: NOW };
   const sent: MailMessage[] = [];
   let counter = 0;
-  const app = createApp({
-    auth: {
-      storage,
-      mail: {
-        send: (m) => {
-          sent.push(m);
-          return Promise.resolve();
+  const make = (signUp: "open" | "invited") =>
+    createApp({
+      auth: {
+        storage,
+        mail: {
+          send: (m) => {
+            sent.push(m);
+            return Promise.resolve();
+          },
         },
+        publicBaseUrl: "http://localhost:8080",
+        secureCookies: false,
+        // Sessions must outlive the scenario clock jumps below, so they use real time.
+        now: () => new Date().toISOString(),
+        ...(capabilities === undefined ? {} : { capabilities }),
+        signUp,
       },
-      publicBaseUrl: "http://localhost:8080",
-      secureCookies: false,
-      // Sessions must outlive the scenario clock jumps below, so they use real time.
-      now: () => new Date().toISOString(),
-      ...(capabilities === undefined ? {} : { capabilities }),
-    },
-    oauth: {
-      storage,
-      cipher,
-      clientId: "cid.apps.googleusercontent.com",
-      clientSecret: "client-secret",
-      redirectUri: REDIRECT_URI,
-      now: () => now.value,
-      newId: () => `conn-${++counter}`,
-      fetchImpl,
-      secureCookies: false,
-    },
-  });
+      oauth: {
+        storage,
+        cipher,
+        clientId: "cid.apps.googleusercontent.com",
+        clientSecret: "client-secret",
+        redirectUri: REDIRECT_URI,
+        now: () => now.value,
+        newId: () => `conn-${++counter}`,
+        fetchImpl,
+        secureCookies: false,
+      },
+    });
+  const app = make("open");
   const session = await signIn({ app, sent }, OWNER_EMAIL);
   const rows = await storage.query({
     sql: "SELECT id FROM person WHERE email = ?",
     params: [OWNER_EMAIL],
   });
-  return { app, cipher, storage, now, sent, session, personId: String(rows[0]?.id) };
+  return {
+    app,
+    invited: make("invited"),
+    cipher,
+    storage,
+    now,
+    sent,
+    session,
+    personId: String(rows[0]?.id),
+  };
 }
 
 /** Run the connect leg as the harness owner; returns the flow cookie and state. */
@@ -1486,6 +1501,22 @@ it("offers the email link for an address Google doesn't host, and signs no one i
   expect(text).toContain('name="email" value="ann@old-job.example"');
   expect(sessionCookie(res)).toBeNull();
   expect(await people(h)).toEqual([OWNER_EMAIL]);
+});
+
+it("where only invited people make accounts, Google signs in whom someone named and tells anyone else (rc80)", async () => {
+  const open = await harness(signInFake(idTokenFor("ann@gmail.com")));
+  const h = { ...open, app: open.invited };
+  const refused = await finishSignIn(h);
+  expect(refused.status).toBe(403);
+  const text = await refused.text();
+  expect(text).toContain("This instance is for people someone here has added.");
+  expect(text).toContain("ann@gmail.com");
+  expect(sessionCookie(refused)).toBeNull();
+  expect(await people(h)).toEqual([OWNER_EMAIL]);
+  await findOrCreatePerson(h.storage, "ann@gmail.com", { now: NOW });
+  const res = await finishSignIn(h);
+  expect(res.status).toBe(303);
+  expect(sessionCookie(res)).not.toBeNull();
 });
 
 it("comes back to the page that asked for sign-in (rc51), and only to a page on this site", async () => {
