@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { Context, MiddlewareHandler } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
+import { samePhoneStatement } from "../app-api/device.js";
 import type { StoragePort } from "../db/port.js";
 import { type Account, addAccount, canAdd, cookieTokens, cookieValue } from "../people/accounts.js";
 import { type CapabilityConfig, EVERYTHING, hasCapability } from "../people/capability.js";
@@ -167,7 +168,10 @@ export async function signInAs(
   if (fresh === undefined) throw new Error("a new session did not resolve");
   const added = addAccount(accounts, fresh);
   if (added.kind === "full") throw new Error("checked above: there was room");
-  if (added.replaced !== null) await revokeSession(deps.storage, added.replaced.token, now);
+  if (added.replaced !== null) {
+    await revokeSession(deps.storage, added.replaced.token, now);
+    await deps.storage.batch([samePhoneStatement(added.replaced.sessionId, session.sessionId)]);
+  }
   writeAccountsCookie(c, added.accounts, deps.secureCookies);
   await setAccounts(c, added.accounts, deps);
   return true;

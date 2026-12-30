@@ -3,6 +3,7 @@
 import type { Context, Hono } from "hono";
 import { z } from "zod";
 import { failureKind } from "../../apart.js";
+import { disconnectSignedOut } from "../../app-api/device.js";
 import { dropWaitingSignIns } from "../../app-api/sign-in.js";
 import type { TokenCipher } from "../../crypto/tokens.js";
 import type { StoragePort } from "../../db/port.js";
@@ -495,6 +496,7 @@ export function registerAuthRoutes(
     if (signedOut !== null) {
       await revokeSession(deps.storage, signedOut.token, deps.now());
       await dropWaitingSignIns(deps.storage, [signedOut.personId], deps.now());
+      await disconnectSignedOut(deps.storage, { ...signedOut, now: deps.now() });
     }
     writeAccountsCookie(c, accounts, deps.secureCookies);
     // rc66: nothing the app kept on this device outlives signing out of it.
@@ -508,7 +510,10 @@ export function registerAuthRoutes(
     const form = await c.req.parseBody();
     if (!(await verifyFormCsrf(signedIn, form))) return rejectedPage(c, form);
     const now = deps.now();
-    for (const a of c.get("accounts")) await revokeSession(deps.storage, a.token, now);
+    for (const a of c.get("accounts")) {
+      await revokeSession(deps.storage, a.token, now);
+      await disconnectSignedOut(deps.storage, { ...a, now });
+    }
     await dropWaitingSignIns(
       deps.storage,
       c.get("accounts").map((a) => a.personId),

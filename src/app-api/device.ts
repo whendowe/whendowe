@@ -45,6 +45,8 @@ export async function issueCode(
     readonly name: string;
     readonly challenge: string;
     readonly now: string;
+    /** Where Connect was pressed: signing out there disconnects the phone (disconnectSignedOut). */
+    readonly sessionId?: string;
     readonly randomBytes?: RandomBytes;
   },
 ): Promise<string | null> {
@@ -52,8 +54,9 @@ export async function issueCode(
   await storage.batch([
     stmt("DELETE FROM app_device WHERE person_id = ? AND key_hash IS NULL", input.personId),
     stmt(
-      `INSERT INTO app_device (id, person_id, name, code_hash, challenge, code_until, created_at)
-       SELECT ?, ?, ?, ?, ?, ?, ?
+      `INSERT INTO app_device
+         (id, person_id, name, code_hash, challenge, code_until, created_at, session_id)
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?
        WHERE (SELECT count(*) FROM app_device WHERE person_id = ?) < ?`,
       uuidv7(),
       input.personId,
@@ -62,6 +65,7 @@ export async function issueCode(
       input.challenge,
       until,
       input.now,
+      input.sessionId ?? null,
       input.personId,
       MAX_PHONES,
     ),
@@ -205,6 +209,36 @@ export async function disconnectPhone(
     stmt("DELETE FROM app_device WHERE id = ? AND person_id = ?", id, personId),
   ]);
 }
+
+/**
+ * Signing a phone out disconnects its calendar: the phone Connect was pressed on in that sign-in.
+ * A sign-in ends by itself after 30 days and the calendar goes on, so signing the app out also
+ * takes the account's phones that no sign-in stands for any more: one of them may be this one.
+ * Signing out anywhere else leaves phones as they are.
+ */
+export async function disconnectSignedOut(
+  storage: StoragePort,
+  signedOut: { readonly personId: string; readonly sessionId: string; readonly now: string },
+): Promise<void> {
+  const { personId, sessionId, now } = signedOut;
+  await storage.batch([
+    stmt(
+      `DELETE FROM app_device WHERE person_id = ? AND (session_id = ? OR (
+         EXISTS (SELECT 1 FROM session o WHERE o.id = ? AND o.person_id = ? AND o.via = 'app')
+         AND NOT EXISTS (SELECT 1 FROM session s WHERE s.id = app_device.session_id
+                           AND s.revoked_at IS NULL AND s.expires_at > ?)))`,
+      personId,
+      sessionId,
+      sessionId,
+      personId,
+      now,
+    ),
+  ]);
+}
+
+/** Signed in again as the same account in the same place: its phone goes with the new sign-in. */
+export const samePhoneStatement = (from: string, to: string): SqlStatement =>
+  stmt("UPDATE app_device SET session_id = ? WHERE session_id = ?", to, from);
 
 /** Disconnect every phone of an account: when its deletion is asked for, and with it. */
 export const disconnectAllStatement = (personId: string): SqlStatement =>
