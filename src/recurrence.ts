@@ -320,3 +320,23 @@ export function upcomingOccurrences(
   else toRRule(input, input.rrule)?.all((d, i) => i < MAX_SCAN && consider(d));
   return found;
 }
+
+/**
+ * Which of these times, wall clock in the series' own zone, the series starts at, less its
+ * exdates. One walk for all of them, however many, as far as the last and at most MAX_SCAN starts.
+ */
+export function startsAmong(input: ExpandInput, times: ReadonlySet<string>): Set<string> {
+  const found = new Set<string>();
+  if (input.rrule === null || times.size === 0) return found;
+  const wanted = new Map([...times].map((t) => [toNaive(t).getTime(), t]));
+  let last = Number.NEGATIVE_INFINITY;
+  for (const ms of wanted.keys()) last = Math.max(last, ms);
+  const exdates = new Set(input.exdates);
+  toRRule(input, input.rrule)?.all((d, i) => {
+    if (i >= MAX_SCAN || d.getTime() > last) return false;
+    const time = wanted.get(d.getTime());
+    if (time !== undefined && !exdates.has(time)) found.add(time);
+    return true;
+  });
+  return found;
+}
