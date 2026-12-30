@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from "vitest";
 import { type StoragePort, stmt } from "../../src/db/port.js";
-import { deleteEvent, findEventForParticipant, setCancelled } from "../../src/events/event.js";
+import {
+  deleteEvent,
+  editEvent,
+  findEventForParticipant,
+  setCancelled,
+} from "../../src/events/event.js";
 import { hideTold, tellOn } from "../../src/events/tell.js";
 import { ownBusy } from "../../src/feeds/busy.js";
 import { go, goingTo, undoGoing } from "../../src/following/going.js";
@@ -298,7 +303,8 @@ export function runSavedContract(makePort: () => Promise<StoragePort>): void {
       expect(told).toMatchObject({
         uid: id,
         title: "Gig",
-        description: "Doors at seven\n\nhttps://www.venue.example/gig?id=1",
+        description: null,
+        url: "https://www.venue.example/gig?id=1",
         calendarName: "From a page",
         calendarUrl: null,
         toldOnly: true,
@@ -314,8 +320,21 @@ export function runSavedContract(makePort: () => Promise<StoragePort>): void {
       expect(await undoGoing(port, { personId: bea, event: told, now: T0 })).toBe("undone");
       expect(await count(port, bea)).toBe(0);
       expect(await whatsOn(port, bea, T0)).toHaveLength(1);
+      // What Ann writes on hers since is not told, a link on its last line included.
+      const edited = await editEvent(port, access, {
+        fields: { ...access.event, description: "Owe Cid\n\nhttps://notes.example/mine" },
+        actorId: ann,
+        now: T0,
+      });
+      expect(edited.kind).toBe("updated");
+      expect((await whatsOn(port, bea, T0))[0]).toMatchObject({
+        description: null,
+        url: "https://www.venue.example/gig?id=1",
+      });
       // Ann cancels: it is told to nobody.
-      await setCancelled(port, access, { cancelled: true, now: T0 });
+      const now = await findEventForParticipant(port, went.eventId, ann);
+      if (now === null) throw new Error("hers");
+      await setCancelled(port, now, { cancelled: true, now: T0 });
       expect(await whatsOn(port, bea, T0)).toEqual([]);
     });
   });
