@@ -182,3 +182,57 @@ it("a page showing a brought person's link is kept out of caches and Referer hea
   expect(res.headers.get("cache-control")).toBe("no-store");
   expect(res.headers.get("referrer-policy")).toBe("no-referrer");
 });
+
+it("a guest who is going gets a link for nobody already on it, and the links they have still work", async () => {
+  for (const noMail of [false, true]) {
+    const { b, ann, eventId } = await setUp({ noMail });
+    const copy = async (who: Browser, person: string) =>
+      who.request(
+        `${EVENTS_PATH}/${eventId}/people/link`,
+        post({ csrf: (await home(who)).csrf, person }),
+      );
+    const idOf = async (name: string) =>
+      (await findOrCreatePerson(ann.storage, `${name}@example.org`, { now: NOW })).id;
+    const tokens = () =>
+      ann.storage.query({
+        sql: "SELECT person_id, token_hash, issued_by FROM response_token ORDER BY person_id",
+        params: [],
+      });
+    // Cid has a link from Ann, who may copy one.
+    const cids = /\/respond\?t=[A-Za-z0-9_-]+/.exec(
+      await (await copy(ann, await idOf("cid"))).text(),
+    )?.[0];
+    if (cids === undefined) throw new Error("Ann got no link for Cid");
+    // Bea may bring someone, and brings Tom, whom she may not get a second link for either.
+    await say(b("bea"), eventId, "going");
+    await bring(b("bea"), eventId, "tom@example.org");
+    const before = await tokens();
+    expect(before).toHaveLength(2);
+
+    for (const name of ["ann", "cid", "tom"]) {
+      const refused = await copy(b("bea"), await idOf(name));
+      expect(refused.status, name).toBe(403);
+      expect(await refused.text(), name).not.toContain("/respond?t=");
+    }
+    expect(await tokens()).toEqual(before);
+    expect((await ann.request(cids)).status).toBe(200);
+  }
+});
+
+it("a refused guest isn't told whether someone takes answers only from their own email", async () => {
+  const { b, ann, eventId } = await setUp();
+  await say(b("bea"), eventId, "going");
+  const cid = (await findOrCreatePerson(ann.storage, "cid@example.org", { now: NOW })).id;
+  await ann.storage.batch([
+    {
+      sql: "UPDATE event_participation SET own_answers_only = 1 WHERE person_id = ?",
+      params: [cid],
+    },
+  ]);
+  const refused = await b("bea").request(
+    `${EVENTS_PATH}/${eventId}/people/link`,
+    post({ csrf: (await home(b("bea"))).csrf, person: cid }),
+  );
+  expect(refused.status).toBe(403);
+  expect(await refused.text()).not.toContain("own email");
+});

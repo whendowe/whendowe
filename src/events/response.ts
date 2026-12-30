@@ -308,6 +308,11 @@ export async function issueResponseLinks(
     /** Just this person — someone an editor has added (DESIGN rc15). */
     readonly only?: string;
     /**
+     * rc69: `only` was added by whoever is asking, in this same request. The one case where a
+     * guest is handed a link: it answers as that person, so never for anyone else on the event.
+     */
+    readonly brought?: boolean;
+    /**
      * To copy, not to email (rc36): replace their link even if one went out within the
      * hour. The resend throttle limits mail; a link handed over by the organizer isn't mail.
      */
@@ -320,7 +325,10 @@ export async function issueResponseLinks(
   },
 ): Promise<IssueLinksResult> {
   // rc69: a guest who brought someone sends that one person their link, as an editor would.
-  const bringing = input.only !== undefined && mayBring(access.event, access.participation);
+  const bringing =
+    input.brought === true &&
+    input.only !== undefined &&
+    mayBring(access.event, access.participation);
   if (access.participation.editTier !== "edit" && !bringing) return { kind: "forbidden" };
   const action = actionFor(access);
   if (action === null) return { kind: "closed" };
