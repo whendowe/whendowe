@@ -199,7 +199,16 @@ export function runOptOutContract(makePort: () => Promise<StoragePort>): void {
         cause: { kind: "from", senderId: dm.id, groupId: null, why: "w" },
       });
       expect(sent).toHaveLength(1);
-      // An address no person has: its invites and sign-in links go.
+      // An address no person has: its invites, sign-in links and suggestions go.
+      const picnic = await port.query({
+        sql: "SELECT id FROM canonical_event WHERE owner_id = ?",
+        params: [dm.id],
+      });
+      await port.query({
+        sql: `INSERT INTO guest_suggestion (id, canonical_event_id, email, name, suggested_by, created_at)
+              VALUES (?, ?, ?, ?, ?, ?)`,
+        params: ["bo-c-suggested", String(picnic[0]?.id), "bo-c@example.org", "Bo", dm.id, T0],
+      });
       await createInvite(port, membership, {
         email: "bo-c@example.org",
         invitedBy: dm.id,

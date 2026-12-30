@@ -347,6 +347,18 @@ const theirsAlone = {
   }),
 };
 
+/**
+ * What is kept by an address alone, whoever typed it: sign-in links, invites, the opt-out links of
+ * mail others caused (rc24), and suggestions to add it to an event (rc69). All of it goes with an
+ * account, and when an address nobody has an account for asks for everything to go.
+ */
+export const addressStatements = (email: string): SqlStatement[] => [
+  { sql: "DELETE FROM login_token WHERE email = ?", params: [email] },
+  { sql: "DELETE FROM group_invite WHERE email = ?", params: [email] },
+  { sql: "DELETE FROM opt_out_token WHERE email = ?", params: [email] },
+  { sql: "DELETE FROM guest_suggestion WHERE email = ?", params: [email] },
+];
+
 /** A calendar connection to revoke at the provider before its tokens are deleted. */
 export interface ConnectionToRevoke {
   readonly id: string;
@@ -370,7 +382,7 @@ export async function connectionsOf(
 
 /**
  * Erase a person (§10 rc21). Their email must be read before: it goes with the person
- * row, and is what sign-in links and invites to them are found by.
+ * row, and is what everything in addressStatements is found by.
  */
 export async function eraseAccount(
   storage: StoragePort,
@@ -424,8 +436,7 @@ export async function eraseAccount(
     // rc46: their unsent questions, which nobody else ever saw.
     { sql: "DELETE FROM ask_draft WHERE author_id = ?", params: [p] },
     { sql: "DELETE FROM feed_token WHERE person_id = ?", params: [p] },
-    { sql: "DELETE FROM login_token WHERE email = ?", params: [email] },
-    { sql: "DELETE FROM group_invite WHERE email = ?", params: [email] },
+    ...addressStatements(email),
     {
       sql: "DELETE FROM projection WHERE calendar_connection_id IN (SELECT id FROM calendar_connection WHERE owner_id = ?)",
       params: [p],

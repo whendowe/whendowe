@@ -11,7 +11,7 @@ import {
   type UnsentWhat,
 } from "../mail/port.js";
 import { hashToken, issueToken } from "../people/tokens.js";
-import { eraseAccount } from "./erasure.js";
+import { addressStatements, eraseAccount } from "./erasure.js";
 
 // Opt-outs (DESIGN §10 *People who never signed up*, rc24). An address someone else gave us
 // can stop that person's mail, a group's, or everyone's. Only a hash of the address is
@@ -196,8 +196,8 @@ export async function suppress(
  * Delete everything about an address that has never signed in, at once (rc24): nobody
  * signed in to be warned, so there's no 7-day wait. It opts out from everyone first, or
  * the next invite would bring the address back. The person, if there is one, is erased as
- * an account is (tombstones, the ledger), which takes its invites and sign-in links with
- * it; with no person, those are deleted here. Refused — false, nothing written — once the
+ * an account is (tombstones, the ledger), which takes what is kept by the address with
+ * it; with no person, that is deleted here. Refused — false, nothing written — once the
  * address has signed in: an account is deleted by signing in.
  */
 export async function deleteEverything(
@@ -219,10 +219,7 @@ export async function deleteEverything(
     await eraseAccount(storage, person.id, { now });
     return true;
   }
-  await storage.batch([
-    { sql: "DELETE FROM login_token WHERE email = ?", params: [email] },
-    { sql: "DELETE FROM group_invite WHERE email = ?", params: [email] },
-  ]);
+  await storage.batch(addressStatements(email));
   return true;
 }
 
