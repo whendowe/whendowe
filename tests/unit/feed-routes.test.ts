@@ -8,7 +8,14 @@ import { acceptInvite, createInvite } from "../../src/people/invite.js";
 import { findOrCreatePerson } from "../../src/people/person.js";
 import { ACCOUNT_FEED_PATH, feedPath, sharedPath } from "../../src/web/routes/feeds.js";
 import { GROUPS_PATH } from "../../src/web/routes/groups.js";
-import { addAccount, browser, home, nameActive, post } from "../property/one-browser.js";
+import {
+  addAccount,
+  type Browser,
+  browser,
+  home,
+  nameActive,
+  post,
+} from "../property/one-browser.js";
 
 // GET /feed/<token>.ics (DESIGN §10 rc34): the link is the key, so it works with no
 // cookie at all, never sets one and writes nothing; an unchanged feed answers 304.
@@ -527,6 +534,28 @@ it("when the organizer leaves, the page says who made a link and who keeps it no
   // Ann has left: the group page names only its members, so she is a former member (rc21).
   expect(page).toContain("made by a former member, now kept by bob");
   expect(sharedLinkIn(page)).not.toBeNull(); // Bob is the organizer now: he sees it
+});
+
+it("an organizer is told a link's maker who left may still have it, until it's made anew", async () => {
+  const cipher = await createTokenCipher([{ id: 1, material: KEY }], 1);
+  const { b, bob, group } = await groupWithMember(cipher);
+  await b.request(
+    `${group}/shared`,
+    post({ csrf: (await home(b)).csrf, label: "Grandparents", tier: "DETAILS" }),
+  );
+  const told = "Whoever made it is no longer in the group and may still have it.";
+  const settings = async (who: Browser) => (await who.request(`${group}/settings`)).text();
+  expect(await settings(b)).not.toContain(told);
+  expect(await settings(bob)).not.toContain(told);
+  await b.request(`${group}/leave`, post({ csrf: (await home(b)).csrf }));
+  const before = await settings(bob);
+  expect(before).toContain(told);
+  const link = /name="link" value="([^"]+)"/.exec(before)?.[1] ?? "";
+  await bob.request(`${group}/shared/replace`, post({ csrf: (await home(bob)).csrf, link }));
+  const after = await settings(bob);
+  expect(sharedLinkIn(after)).not.toBeNull();
+  expect(sharedLinkIn(after)).not.toBe(sharedLinkIn(before));
+  expect(after).not.toContain(told);
 });
 
 it("without a key: organizers are told links aren't set up; members see nothing", async () => {

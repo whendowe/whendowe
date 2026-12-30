@@ -144,6 +144,7 @@ export async function sharedLinksSection(
       token === undefined
         ? ""
         : html`${shareBox(`Link for ${l.label}`, new URL(sharedPath(token), deps.publicBaseUrl).toString(), 2)}
+${l.madeBy !== null && names.has(l.madeBy) ? "" : html`<p class="muted">Whoever made it is no longer in the group and may still have it. A new link stops this one, and everyone who uses it has to get the new one.</p>`}
 <p>${rowForm("/replace", l.hash, "New link")} ${rowForm("/stop", l.hash, "Stop sharing")}</p>`
     }</li>`;
   };
