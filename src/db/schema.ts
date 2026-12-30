@@ -468,6 +468,9 @@ export const eventParticipation = sqliteTable(
     // busy; null takes the group's default — and their own line for it. A person sets these.
     calendarAs: text("calendar_as"),
     ownLine: text("own_line"),
+    // rc68: 1 = shown without a picture here. Set when they leave the event's group, having
+    // shown themselves there without their account's picture; while in it, the membership says.
+    noPicture: integer("no_picture").notNull().default(0),
   },
   (t) => [
     unique("event_participation_uq").on(t.canonicalEventId, t.personId),
@@ -684,6 +687,9 @@ export const planThreadMember = sqliteTable(
     addedBy: text("added_by").references(() => person.id, { onDelete: "set null" }),
     // rc42: "only my own email answers for me" in this thread; the person sets it.
     ownAnswersOnly: integer("own_answers_only").notNull().default(0),
+    // rc68: as on an event's participation: 1 once they left the thread's group, where they were
+    // shown without their account's picture.
+    noPicture: integer("no_picture").notNull().default(0),
   },
   (t) => [
     primaryKey({ columns: [t.threadId, t.personId] }),
