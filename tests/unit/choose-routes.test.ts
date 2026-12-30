@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { expect, it } from "vitest";
+import { stmt } from "../../src/db/port.js";
 import { SIGNED_IN } from "../../src/events/response.js";
 import { MailCapReachedError } from "../../src/mail/capped.js";
+import type { MailMessage } from "../../src/mail/port.js";
 import { findOrCreatePerson } from "../../src/people/person.js";
 import {
   acceptPlan,
@@ -113,6 +115,41 @@ it("the organizer's main button chooses the leader; it waits with Undo, then eve
   const mara = result(b).find((m) => m.to === "mara@example.org");
   expect(mara?.text).toMatch(/^You chose Sat 17 Dec, 19:00–21:00 for "Pizza"\./);
   expect(mara?.text).toMatch(/\nSee it: https:\/\/whendowe\.example\/events\/[0-9a-f-]+\n/);
+});
+
+it("someone who sees only busy time is told when, never what it is", async () => {
+  const b = await browser({ now: () => NOW });
+  const f = await poll(b);
+  const [, cat = ""] = f.people;
+  const planId = f.planIds[0] ?? "";
+  expect((await acceptPlan(b.storage, await f.as(f.mara), { planId, now: NOW })).kind).toBe(
+    "accepted",
+  );
+  await b.storage.batch([
+    stmt("UPDATE event_participation SET visibility = 'BUSY' WHERE person_id = ?", cat),
+  ]);
+  for (const how of ["chose", "agreed"] as const) {
+    const sent: MailMessage[] = [];
+    await sendResultMail(
+      {
+        storage: b.storage,
+        mail: {
+          send: async (m) => {
+            sent.push(m);
+          },
+        },
+        publicBaseUrl: "https://whendowe.example",
+        now: () => NOW,
+      },
+      await f.as(f.mara),
+      { planId, how },
+    );
+    const [toCat, toLea] = ["cat", "lea"].map((n) => sent.find((m) => m.to === `${n}@example.org`));
+    expect(toCat?.subject).toBe("Decided: Sat 17 Dec, 19:00–21:00");
+    expect(JSON.stringify(toCat)).not.toMatch(/Pizza|flat/);
+    expect(toCat?.text).toContain("- Busy, Sat 17 Dec, 19:00–21:00");
+    expect(toLea?.subject).toBe('Decided: "Pizza"');
+  }
 });
 
 it("one time asked by email names its zone once (rc73)", async () => {
