@@ -3,6 +3,7 @@
 import { Hono } from "hono";
 import type { PublicGet } from "../following/fetch.js";
 import type { HeldRunners } from "../held.js";
+import { grantPlace } from "../oauth/grant-place.js";
 import { revokeGoogleGrant } from "../oauth/token-exchange.js";
 import { findPersonById } from "../people/person.js";
 import type { CalendarGrants } from "../privacy/erasure.js";
@@ -94,7 +95,10 @@ export function calendarGrants(oauth: OAuthRouteDeps | undefined): CalendarGrant
   return {
     revoke: async (connections) => {
       for (const conn of connections) {
-        const token = await oauth.cipher.decrypt(conn.refreshTokenEnc);
+        const token = await oauth.cipher.decrypt(
+          conn.refreshTokenEnc,
+          grantPlace(conn.ownerId, "refresh"),
+        );
         await revokeGoogleGrant(token, oauth.fetchImpl);
       }
     },

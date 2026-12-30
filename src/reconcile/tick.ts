@@ -17,6 +17,7 @@ import { proposeChange } from "../events/proposal.js";
 import { feedEntries } from "../feeds/feed.js";
 import { noticeStatement } from "../held.js";
 import type { MailPort } from "../mail/port.js";
+import { grantPlace } from "../oauth/grant-place.js";
 import { HttpError } from "../oauth/http.js";
 import { type CapabilityConfig, hasCapability } from "../people/capability.js";
 import type {
@@ -394,7 +395,9 @@ async function keepHealth(
     if (conn.status === "disconnected") {
       // Its key may be what can't be read. Whatever can't be given back is left at Google.
       try {
-        await ports.revoke(await ports.cipher.decrypt(conn.refresh_token_enc));
+        await ports.revoke(
+          await ports.cipher.decrypt(conn.refresh_token_enc, grantPlace(conn.owner_id, "refresh")),
+        );
       } catch {}
       await storage.batch(forgetConnection(connectionId));
       return "disconnected";
@@ -451,9 +454,11 @@ async function converge(
         conn.token_expiry !== null &&
         Date.parse(conn.token_expiry) - Date.parse(now) > TOKEN_MARGIN_MS
       ) {
-        return ports.cipher.decrypt(conn.access_token_enc);
+        return ports.cipher.decrypt(conn.access_token_enc, grantPlace(conn.owner_id, "access"));
       }
-      const fresh = await ports.refresh(await ports.cipher.decrypt(conn.refresh_token_enc));
+      const fresh = await ports.refresh(
+        await ports.cipher.decrypt(conn.refresh_token_enc, grantPlace(conn.owner_id, "refresh")),
+      );
       await storage.batch([
         stmt(
           `UPDATE calendar_connection SET access_token_enc = ?, token_expiry = ?, updated_at = ?
@@ -573,7 +578,9 @@ async function converge(
   };
   if (leaving && (await copiesOn(storage, connectionId)) === 0) {
     await stopChannel(provider, state);
-    await ports.revoke(await ports.cipher.decrypt(conn.refresh_token_enc));
+    await ports.revoke(
+      await ports.cipher.decrypt(conn.refresh_token_enc, grantPlace(conn.owner_id, "refresh")),
+    );
     await storage.batch(forgetConnection(connectionId));
     return { outcome: "disconnected", decisions };
   }

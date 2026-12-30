@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+
 import type { Context, Hono } from "hono";
 import { z } from "zod";
 import type { TokenCipher } from "../../crypto/tokens.js";
@@ -21,6 +22,7 @@ import {
   unsealFlow,
   unsealPending,
 } from "../../oauth/flow-cookie.js";
+import { grantPlace } from "../../oauth/grant-place.js";
 import type { FetchLike } from "../../oauth/http.js";
 import {
   GOOGLE_SIGN_IN_SCOPES,
@@ -331,10 +333,13 @@ async function liveConnection(
     conn.token_expiry !== null &&
     new Date(conn.token_expiry).getTime() - new Date(now).getTime() > 60_000;
   const accessToken = fresh
-    ? await deps.cipher.decrypt(conn.access_token_enc)
+    ? await deps.cipher.decrypt(conn.access_token_enc, grantPlace(personId, "access"))
     : (
         await refreshAccessToken({
-          refreshToken: await deps.cipher.decrypt(conn.refresh_token_enc),
+          refreshToken: await deps.cipher.decrypt(
+            conn.refresh_token_enc,
+            grantPlace(personId, "refresh"),
+          ),
           clientId: deps.clientId,
           clientSecret: deps.clientSecret,
           now,
@@ -844,10 +849,10 @@ ${EMAIL_LINK}`,
    * Give a grant back before its connection is forgotten. One that can't be, since its key can't
    * be read, is left at Google: it is no reason never to be able to disconnect (rc79).
    */
-  async function giveBack(refreshTokenEnc: string): Promise<void> {
+  async function giveBack(personId: string, refreshTokenEnc: string): Promise<void> {
     let token: string;
     try {
-      token = await deps.cipher.decrypt(refreshTokenEnc);
+      token = await deps.cipher.decrypt(refreshTokenEnc, grantPlace(personId, "refresh"));
     } catch {
       return;
     }
@@ -914,7 +919,7 @@ ${EMAIL_LINK}`,
     const chosen = copies.data;
     switch (chosen) {
       case "keep":
-        await giveBack(conn.refreshTokenEnc);
+        await giveBack(me.personId, conn.refreshTokenEnc);
         await deps.storage.batch(forgetConnection(conn.id));
         return c.html(
           result(
@@ -946,7 +951,7 @@ ${EMAIL_LINK}`,
           // Neither Google's answer nor the reason is shown or logged: either could carry a token.
           return c.html(result(c, "Disconnect", UNREACHABLE), 502);
         }
-        await giveBack(conn.refreshTokenEnc);
+        await giveBack(me.personId, conn.refreshTokenEnc);
         await deps.storage.batch(forgetConnection(conn.id));
         return c.html(
           result(

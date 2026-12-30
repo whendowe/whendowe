@@ -14,6 +14,7 @@ import {
 } from "../../src/events/event.js";
 import { addParticipant, setInCalendar } from "../../src/events/participation.js";
 import { PROPOSAL_CEILING } from "../../src/events/proposal.js";
+import { grantPlace } from "../../src/oauth/grant-place.js";
 import { HttpError } from "../../src/oauth/http.js";
 import { type CapabilityConfig, EVERYTHING, grantCapability } from "../../src/people/capability.js";
 import { findOrCreatePerson } from "../../src/people/person.js";
@@ -314,6 +315,26 @@ export function runPushTickContract(makePort: () => Promise<StoragePort>): void 
       expect(await t.google().fake.findByMetadata(dinner)).not.toBeNull();
     });
 
+    it("reads a grant bound to its person, and not one bound to somebody else", async () => {
+      const t = await setUp(makePort, "bound", { expiry: null });
+      await t.event();
+      const hold = async (ownerId: string) =>
+        t.inner.query(
+          stmt(
+            "UPDATE calendar_connection SET refresh_token_enc = ? WHERE id = ?",
+            await t.ports.cipher.encrypt("refresh-bound", grantPlace(ownerId, "refresh")),
+            t.connectionId,
+          ),
+        );
+      await hold("somebody-else");
+      await t.tick();
+      expect(t.refreshes).toEqual([]);
+      await hold(t.ann);
+      t.setClock(at(COPIES_WAIT_MS));
+      await t.tick();
+      expect(t.refreshes).toEqual(["refresh-bound"]);
+    });
+
     it("deleting in one step (rc79 E2) takes its copy out; Undo puts it back; then both are purged", async () => {
       const t = await setUp(makePort, "delete");
       const dinner = await t.event();
@@ -554,7 +575,9 @@ export function runPushTickContract(makePort: () => Promise<StoragePort>): void 
         ),
       );
       expect(conn?.token_expiry).toBe(FAR);
-      expect(await t.ports.cipher.decrypt(String(conn?.access_token_enc))).toBe("access-2");
+      expect(
+        await t.ports.cipher.decrypt(String(conn?.access_token_enc), grantPlace(t.ann, "access")),
+      ).toBe("access-2");
       expect(JSON.stringify(conn)).not.toContain("access-2"); // stored encrypted
     });
 

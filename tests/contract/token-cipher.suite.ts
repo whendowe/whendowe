@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from "vitest";
-import { createTokenCipher, type TokenKey } from "../../src/crypto/tokens.js";
+import { createTokenCipher, isBound, type TokenKey } from "../../src/crypto/tokens.js";
 
 // The token-cipher contract suite (DESIGN.md §9/§13): MUST pass on BOTH runtimes.
 // tests/contract/token-cipher.contract.test.ts runs it under Node;
@@ -51,6 +51,27 @@ export function runTokenCipherContract(): void {
       for (const plaintext of ["", "réunion 会議 🗓️", "x".repeat(4096)]) {
         expect(await cipher.decrypt(await cipher.encrypt(plaintext))).toBe(plaintext);
       }
+    });
+
+    it("a value bound to a place opens there and nowhere else", async () => {
+      const cipher = await createTokenCipher([KEY_1], 1);
+      const sealed = await cipher.encrypt(REFRESH_TOKEN, "google-refresh:ann");
+      expect(isBound(sealed)).toBe(true);
+      expect(await cipher.decrypt(sealed, "google-refresh:ann")).toBe(REFRESH_TOKEN);
+      for (const place of ["google-refresh:bob", "google-access:ann", ""])
+        await expect(cipher.decrypt(sealed, place)).rejects.toThrow(/decryption failed/);
+      await expect(cipher.decrypt(sealed)).rejects.toThrow(/bound/);
+      // Nor as one that isn't bound, with its mark taken off.
+      await expect(cipher.decrypt(sealed.slice(2), "google-refresh:ann")).rejects.toThrow(
+        /decryption failed/,
+      );
+    });
+
+    it("a value from before places opens wherever it is read", async () => {
+      const cipher = await createTokenCipher([KEY_1], 1);
+      const sealed = await cipher.encrypt(REFRESH_TOKEN);
+      expect(isBound(sealed)).toBe(false);
+      expect(await cipher.decrypt(sealed, "google-refresh:ann")).toBe(REFRESH_TOKEN);
     });
 
     it("uses a fresh IV per encryption", async () => {

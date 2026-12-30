@@ -141,9 +141,9 @@ export async function sharedLinksSection(
         ? `made by ${nameOf(l.madeBy)}`
         : `made by ${nameOf(l.madeBy)}, now kept by ${nameOf(l.keeperId)}`;
     return html`<li><strong>${l.label}</strong> · ${TIER_WORDS[l.tier]} <span class="muted">· ${l.createdAt.slice(0, 10)}, ${by}</span>${
-      token === undefined
+      shown === null
         ? ""
-        : html`${shareBox(`Link for ${l.label}`, new URL(sharedPath(token), deps.publicBaseUrl).toString(), 2)}
+        : html`${token === undefined ? html`<p class="muted">This link can't be shown again. It still works; make a new one to copy it.</p>` : shareBox(`Link for ${l.label}`, new URL(sharedPath(token), deps.publicBaseUrl).toString(), 2)}
 <p>${rowForm("/replace", l.hash, "New link")} ${rowForm("/stop", l.hash, "Stop sharing")}</p>`
     }</li>`;
   };
