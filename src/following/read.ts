@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { Temporal } from "temporal-polyfill";
 import { isTimeZone, LAST_YEAR, readable } from "../events/range.js";
-import { MAX_OCCURRENCES, parseRRule, startsAmong, upcomingOccurrences } from "../recurrence.js";
+import {
+  MAX_OCCURRENCES,
+  MAX_SCAN,
+  parseRRule,
+  startsAmong,
+  upcomingOccurrences,
+} from "../recurrence.js";
 
 // Reading a followed calendar (DESIGN §10 rc56/rc57). Pure: RFC 5545 text -> the events in the
 // window kept, today to KEEP_DAYS ahead, one row per occurrence. What comes back is data (§13):
@@ -18,6 +24,19 @@ export const KEEP_DAYS = 366;
 
 /** At most this many occurrences are kept per calendar; the rest count as left out. */
 export const MAX_KEPT = 2000;
+
+// What one calendar may cost to read, on the thread that answers everyone. Far above any real
+// calendar; what is past them is left out and counted, the furthest dates and longest series first.
+/** Events that don't repeat, read in full: more than are kept, as some turn out to be over. */
+const MAX_SINGLES = 2 * MAX_KEPT;
+/** Series, and dates moved or cancelled in one, read in full. */
+const MAX_SERIES = 4000;
+/** Deleted dates of series (EXDATE), all together. */
+const MAX_EXDATES = 10_000;
+/** Dates walked through in all series together (stepsTo). */
+const MAX_STEPS = 120_000;
+/** What starting on a series costs, in the same steps. */
+const SERIES_STEPS = 30;
 
 const MAX_TITLE = 300;
 const MAX_LOCATION = 300;
@@ -395,6 +414,8 @@ export function feedRule(
   const weekly = freq === "WEEKLY";
   const interval = get("INTERVAL");
   const days = get("BYDAY")?.split(",").length ?? 0;
+  // Seven weekdays, each every week or as one of the first or last four: more say a day twice.
+  if (days > 7 * 9) throw new Unreadable("a day named twice");
   const wkstHarmless = !weekly || interval === undefined || interval === "1" || days <= 1;
   // With BYDAY they pick among the days it gives (Friday the 13th, November's 4th Thursday); and a
   // yearly rule's day with no month is that day of every month.
@@ -439,7 +460,8 @@ interface Read {
   readonly uid: string;
   readonly recurrenceId: Moment | null;
   readonly rrule: string | null;
-  readonly exdates: readonly Moment[];
+  /** Its deleted dates that could matter, in its rule's wall clock. */
+  readonly exdates: readonly string[];
   /** The zone its rows are kept in: its own, or the feed's for a UTC time. */
   readonly zone: string | null;
   /**
@@ -450,8 +472,6 @@ interface Read {
   readonly ruleStart: Temporal.PlainDateTime;
   readonly ruleEnd: Temporal.PlainDateTime;
   readonly allDay: boolean;
-  /** Its own times as they are kept; a series' dates are placed one by one. */
-  readonly placed: Placed;
   readonly fields: Omit<FollowedEventRow, "uid" | "startLocal" | "endLocal" | "tzid" | "allDay">;
 }
 
@@ -459,7 +479,18 @@ function one(props: Props, name: string): Line | undefined {
   return props.get(name)?.[0];
 }
 
-function readEvent(props: Props, feedZone: string): Read {
+/** The day a time is written with, whatever its zone (YYYYMMDD); null for what isn't a time. */
+function dayOf(value: string | undefined): string | null {
+  return value !== undefined && /^\d{8}(?:T\d{6}Z?)?$/.test(value) ? value.slice(0, 8) : null;
+}
+
+/** An event to read. `exdatesFrom`: the day before which its deleted dates don't matter. */
+function readEvent(
+  props: Props,
+  feedZone: string,
+  exdatesFrom: string,
+  spent: { exdates: number },
+): Read {
   const uid = one(props, "UID")?.value.trim();
   if (uid === undefined || uid === "" || uid.length > 500) throw new Unreadable("no UID");
   if (props.has("RDATE")) throw new Unreadable("RDATE");
@@ -493,9 +524,15 @@ function readEvent(props: Props, feedZone: string): Read {
   const recurrence = one(props, "RECURRENCE-ID");
   if (recurrence?.params.get("RANGE") !== undefined) throw new Unreadable("RANGE");
   const rule = one(props, "RRULE");
-  const exdates = (props.get("EXDATE") ?? []).flatMap((line) =>
-    line.value.split(",").map((v) => moment(v.trim(), line.params)),
-  );
+  const exdates: string[] = [];
+  for (const line of props.get("EXDATE") ?? []) {
+    for (const v of line.value.split(",")) {
+      const value = v.trim();
+      if ((dayOf(value) ?? exdatesFrom) < exdatesFrom) continue;
+      if (++spent.exdates > MAX_EXDATES) throw new Unreadable("too many deleted dates");
+      exdates.push(wallClock(moment(value, line.params), ruleZone).toString());
+    }
+  }
 
   return {
     uid,
@@ -507,7 +544,6 @@ function readEvent(props: Props, feedZone: string): Read {
     ruleStart,
     ruleEnd,
     allDay,
-    placed: place(ruleStart.toString(), ruleEnd.toString(), ruleZone, zone, new Map()),
     fields: {
       title: capped(one(props, "SUMMARY")?.value, MAX_TITLE) ?? "",
       location: capped(one(props, "LOCATION")?.value, MAX_LOCATION),
@@ -526,6 +562,47 @@ interface Window {
   readonly before: Temporal.Instant;
   /** Wall clocks already moved between zones in this read (rezoneText). */
   readonly rezoned: Map<string, string>;
+  /** `from` and `before` as wall clock, and a zone's offset at `from`, worked out once a zone. */
+  readonly zones: Map<string, ZoneWindow>;
+}
+
+interface ZoneWindow {
+  readonly from: string;
+  /** `from` for a series whose dates have no length (occurrences). */
+  readonly justBefore: string;
+  readonly before: string;
+  readonly offsetMs: number;
+}
+
+function windowIn(zone: string, w: Window): ZoneWindow {
+  let found = w.zones.get(zone);
+  if (found === undefined) {
+    const local = (i: Temporal.Instant) => i.toZonedDateTimeISO(zone).toPlainDateTime().toString();
+    const from = local(w.from);
+    found = {
+      from,
+      justBefore: local(w.from.subtract({ milliseconds: 1 })),
+      before: local(w.before),
+      offsetMs: naiveMs(from) - w.from.epochMilliseconds,
+    };
+    w.zones.set(zone, found);
+  }
+  return found;
+}
+
+const DAY_MS = 86_400_000;
+
+/** Wall clock as a number, as if it were UTC: for telling far from near without a zone's rules. */
+function naiveMs(local: string): number {
+  return Date.parse(`${local}Z`);
+}
+
+/** The day `days` from an instant, as a feed writes it. */
+function dayFrom(at: Temporal.Instant, days: number): string {
+  return new Date(at.epochMilliseconds + days * DAY_MS)
+    .toISOString()
+    .slice(0, 10)
+    .replaceAll("-", "");
 }
 
 function inWindow(p: Placed, feedZone: string, w: Window): boolean {
@@ -548,6 +625,40 @@ function row(e: Read, uid: string, placed: Placed): FollowedEventRow {
   };
 }
 
+/** A date found, its times in its rule's zone: placed only once it is known to be wanted. */
+interface Found {
+  readonly uid: string;
+  readonly e: Read;
+  readonly start: string;
+  readonly end: string;
+  /** When it starts, to within a change of clocks: as an instant, and as the wall clock it is kept in. */
+  readonly startsAt: number;
+  readonly sortsAt: number;
+  /** In the window for certain, or to be checked once placed. */
+  readonly sure: boolean;
+}
+
+/** One date of an event, or null when it is well outside the window. */
+function dateFound(
+  e: Read,
+  uid: string,
+  start: string,
+  end: string,
+  inSeries: boolean,
+  feedZone: string,
+  w: Window,
+): Found | null {
+  const offset = windowIn(e.ruleZone ?? feedZone, w).offsetMs;
+  const startsAt = naiveMs(start) - offset;
+  const endsAt = naiveMs(end) - offset;
+  const [from, before] = [w.from.epochMilliseconds, w.before.epochMilliseconds];
+  // A day either way is more than any change of clocks since the offset was looked up.
+  if (!inSeries && (startsAt >= before + DAY_MS || endsAt < from - DAY_MS)) return null;
+  const sortsAt = startsAt + windowIn(e.zone ?? feedZone, w).offsetMs;
+  const sure = inSeries || (startsAt >= from + DAY_MS && startsAt < before - DAY_MS);
+  return { uid, e, start, end, startsAt, sortsAt, sure };
+}
+
 /** A series' occurrences in the window, less its EXDATEs and the dates overridden. */
 function occurrences(
   master: Read,
@@ -555,36 +666,29 @@ function occurrences(
   overridden: ReadonlySet<string>,
   feedZone: string,
   w: Window,
-): FollowedEventRow[] {
-  const zone = master.ruleZone ?? feedZone;
-  const local = (i: Temporal.Instant) => i.toZonedDateTimeISO(zone).toPlainDateTime().toString();
+): Found[] {
+  const zone = windowIn(master.ruleZone ?? feedZone, w);
   // The scan keeps what ends after `from`. A date with no length is kept until the moment it
   // starts, as inWindow has it: a millisecond earlier, the one starting now ends after it.
-  const from = master.ruleStart.equals(master.ruleEnd)
-    ? w.from.subtract({ milliseconds: 1 })
-    : w.from;
-  const exdates = master.exdates.map((m) => wallClock(m, master.ruleZone).toString());
+  const from = master.ruleStart.equals(master.ruleEnd) ? zone.justBefore : zone.from;
   const found = upcomingOccurrences(
     {
       startLocal: master.ruleStart.toString(),
       endLocal: master.ruleEnd.toString(),
       tzid: master.ruleZone,
       rrule,
-      exdates,
+      exdates: master.exdates,
     },
-    local(from),
+    from,
     MAX_OCCURRENCES,
-    local(w.before),
+    zone.before,
   );
   return found
     .filter((o) => !overridden.has(o.startLocal))
-    .map((o) =>
-      row(
-        master,
-        `${master.uid}/${o.startLocal}`,
-        place(o.startLocal, o.endLocal, master.ruleZone, master.zone, w.rezoned),
-      ),
-    );
+    .flatMap((o) => {
+      const uid = `${master.uid}/${o.startLocal}`;
+      return dateFound(master, uid, o.startLocal, o.endLocal, true, feedZone, w) ?? [];
+    });
 }
 
 /** Which of these starts (its rule's wall clock) a series has, not deleted. */
@@ -595,10 +699,43 @@ function datesOf(master: Read, starts: ReadonlySet<string>): Set<string> {
       endLocal: master.ruleEnd.toString(),
       tzid: master.ruleZone,
       rrule: master.rrule,
-      exdates: master.exdates.map((m) => wallClock(m, master.ruleZone).toString()),
+      exdates: master.exdates,
     },
     starts,
   );
+}
+
+const PERIOD_DAYS = { DAILY: 1, WEEKLY: 7, MONTHLY: 30, YEARLY: 365 } as const;
+
+/**
+ * About how many steps walking a series from its start to `to` (wall clock) takes, before any is
+ * taken: a daily rule with weekdays looks at every day, a monthly or yearly one at every such
+ * weekday, and a year is three steps by itself.
+ */
+function stepsTo(master: Read, rrule: string, to: number): number {
+  const rule = parseRRule(rrule);
+  const start = naiveMs(master.ruleStart.toString());
+  const end = Math.min(to, rule.until === undefined ? to : naiveMs(rule.until));
+  if (end < start) return 0;
+  const periods = 1 + (end - start) / DAY_MS / (PERIOD_DAYS[rule.freq] * (rule.interval ?? 1));
+  const days = rule.byday?.length ?? 0;
+  const each = {
+    DAILY: 1,
+    WEEKLY: Math.max(1, days),
+    MONTHLY: Math.max(1, days * 5),
+    YEARLY: 3 + days * 53,
+  }[rule.freq];
+  const looks = Math.min(rule.count ?? MAX_SCAN, MAX_SCAN) * 7;
+  return Math.ceil(Math.min(periods * each, looks));
+}
+
+/** Whether a series ended, or starts, well outside the window, so there is nothing to walk for. */
+function outsideWindow(master: Read, rrule: string, w: Window): boolean {
+  const start = naiveMs(master.ruleStart.toString());
+  if (start >= w.before.epochMilliseconds + DAY_MS) return true;
+  const { until } = parseRRule(rrule);
+  const length = naiveMs(master.ruleEnd.toString()) - start;
+  return until !== undefined && naiveMs(until) + length < w.from.epochMilliseconds - DAY_MS;
 }
 
 // ---------------------------------------------------------------------------
@@ -639,10 +776,100 @@ function feedZoneOf(value: string | undefined): string {
   return zone !== undefined && isTimeZone(zone) ? zone : "UTC";
 }
 
+/** The day before one written YYYYMMDD; one that isn't a day stays as it is. */
+function dayBefore(day: string): string {
+  const at = Date.UTC(Number(day.slice(0, 4)), Number(day.slice(4, 6)) - 1, Number(day.slice(6)));
+  return new Date(at - DAY_MS).toISOString().slice(0, 10).replaceAll("-", "");
+}
+
+/** An event read, or one passed by: long over or far ahead, by the days it is written with. */
+interface ReadOne {
+  /** Its place in the feed. */
+  readonly at: number;
+  readonly uid: string;
+  readonly e: Read | null;
+}
+
+/**
+ * The feed's events read, in its order. What the text alone shows is long over or far ahead isn't
+ * read at all: a calendar can hold years of it, and one event costs a millisecond or two.
+ */
+function readEvents(
+  events: readonly Props[],
+  feedZone: string,
+  w: Window,
+): { readonly read: ReadOne[]; readonly unreadable: number; readonly tooMany: number } {
+  // Two days either way cover any zone the days are written in.
+  const [over, today, ahead] = [dayFrom(w.from, -2), dayFrom(w.from, 0), dayFrom(w.before, 2)];
+  // A date of a series may be long itself and still be on, so its own start says less.
+  const longOver = dayFrom(w.from, -62);
+  const read: ReadOne[] = [];
+  const series: { readonly at: number; readonly props: Props }[] = [];
+  const moved: { readonly at: number; readonly props: Props }[] = [];
+  const singles: { readonly at: number; readonly props: Props; readonly day: string }[] = [];
+  /** By UID, the first day a date of the series was moved from: its deleted dates matter from there. */
+  const movedFrom = new Map<string, string>();
+  for (const [at, props] of events.entries()) {
+    const uid = one(props, "UID")?.value.trim() ?? "";
+    const start = dayOf(one(props, "DTSTART")?.value);
+    const end = props.has("DURATION")
+      ? null
+      : dayOf((one(props, "DTEND") ?? one(props, "DTSTART"))?.value);
+    const isOver = start !== null && end !== null && end < over;
+    if (props.has("RECURRENCE-ID")) {
+      const from = dayOf(one(props, "RECURRENCE-ID")?.value);
+      if (isOver && from !== null && from < longOver) {
+        read.push({ at, uid, e: null });
+        continue;
+      }
+      moved.push({ at, props });
+      if (from !== null && from < (movedFrom.get(uid) ?? longOver)) movedFrom.set(uid, from);
+    } else if (props.has("RRULE")) {
+      series.push({ at, props });
+    } else if (uid !== "" && !props.has("RDATE") && (isOver || (start ?? "") > ahead)) {
+      read.push({ at, uid, e: null });
+    } else {
+      // Soonest first. One with only a DURATION may be long over: after those that aren't.
+      const day = start === null || (end === null && start < over) ? "99999999" : start;
+      singles.push({ at, props, day: day < today ? today : day });
+    }
+  }
+  singles.sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : a.at - b.at));
+
+  const repeating = [...series, ...moved];
+  const spent = { exdates: 0 };
+  let unreadable = 0;
+  for (const { at, props } of [
+    ...repeating.slice(0, MAX_SERIES),
+    ...singles.slice(0, MAX_SINGLES),
+  ]) {
+    // Whatever one event of untrusted text does wrong — a refusal here, or a value Temporal or
+    // the rule reader won't take — it is that event that is left out, never the feed.
+    try {
+      // A day before, as the two may be written in different zones.
+      const from = movedFrom.get(one(props, "UID")?.value.trim() ?? "");
+      const e = readEvent(props, feedZone, from === undefined ? longOver : dayBefore(from), spent);
+      read.push({ at, uid: e.uid, e });
+    } catch {
+      unreadable++;
+    }
+  }
+  read.sort((a, b) => a.at - b.at);
+  const tooMany =
+    Math.max(0, repeating.length - MAX_SERIES) + Math.max(0, singles.length - MAX_SINGLES);
+  return { read, unreadable, tooMany };
+}
+
+/** Whether the text is a calendar to its end: one cut off on the way would lose the rest of its events. */
+function isWhole(lines: readonly string[]): boolean {
+  const last = lines.findLastIndex((l) => /^BEGIN:/i.test(l));
+  return lines.slice(last + 1).some((l) => /^END:VCALENDAR\s*$/i.test(l));
+}
+
 /** RFC 5545 text -> the events kept, now to KEEP_DAYS ahead (`now` an ISO instant). */
 export function readFeed(text: string, now: string): ReadFeed {
   const lines = unfold(text);
-  if (lines[0]?.toUpperCase() !== "BEGIN:VCALENDAR") return { ok: false };
+  if (lines[0]?.toUpperCase() !== "BEGIN:VCALENDAR" || !isWhole(lines)) return { ok: false };
 
   const stack: string[] = [];
   const events: Map<string, Line[]>[] = [];
@@ -671,26 +898,24 @@ export function readFeed(text: string, now: string): ReadFeed {
 
   const feedZone = feedZoneOf(calendar.get("X-WR-TIMEZONE"));
   const from = Temporal.Instant.from(now);
-  const w: Window = { from, before: from.add({ hours: 24 * KEEP_DAYS }), rezoned: new Map() };
+  const w: Window = {
+    from,
+    before: from.add({ hours: 24 * KEEP_DAYS }),
+    rezoned: new Map(),
+    zones: new Map(),
+  };
 
-  let leftOut = 0;
-  const masters = new Map<string, Read>();
+  const { read, unreadable, tooMany } = readEvents(events, feedZone, w);
+  if (events.length > 0 && read.length === 0) return { ok: false };
+  let leftOut = unreadable + tooMany;
+
+  const masters = new Map<string, Read | null>();
   const overrides: { readonly e: Read; readonly recurrenceId: Moment }[] = [];
-  for (const props of events) {
-    // Whatever one event of untrusted text does wrong — a refusal here, or a value Temporal or
-    // the rule reader won't take — it is that event that is left out, never the feed.
-    try {
-      const e = readEvent(props, feedZone);
-      if (e.recurrenceId !== null) overrides.push({ e, recurrenceId: e.recurrenceId });
-      else if (!masters.has(e.uid)) masters.set(e.uid, e);
-    } catch {
-      leftOut++;
-    }
+  for (const { at, uid, e } of read) {
+    if (e?.recurrenceId != null) overrides.push({ e, recurrenceId: e.recurrenceId });
+    else if (events[at]?.has("RECURRENCE-ID") !== true && !masters.has(uid)) masters.set(uid, e);
   }
-  if (events.length > 0 && leftOut === events.length) return { ok: false };
 
-  const kept: FollowedEventRow[] = [];
-  const overriddenBy = new Map<string, Set<string>>();
   // The date each replaces, in its series' zone: that is the key its own occurrence had.
   const replacing = overrides.map(({ e, recurrenceId }) => ({
     e,
@@ -699,41 +924,85 @@ export function readFeed(text: string, now: string): ReadFeed {
   // Asked of each series once, for all of its overrides: one may have thousands.
   const asked = new Map<string, Set<string>>();
   for (const { e, key } of replacing) asked.set(e.uid, (asked.get(e.uid) ?? new Set()).add(key));
+
+  // The series there is time to walk, the cheapest first; the rest are left out whole.
+  const walks: { readonly uid: string; readonly steps: number }[] = [];
+  for (const [uid, master] of masters) {
+    if (master === null || master.rrule === null) continue;
+    let steps = 0;
+    if (!outsideWindow(master, master.rrule, w)) {
+      steps += SERIES_STEPS + stepsTo(master, master.rrule, w.before.epochMilliseconds);
+    }
+    const starts = asked.get(uid);
+    if (starts !== undefined) {
+      let last = Number.NEGATIVE_INFINITY;
+      for (const start of starts) last = Math.max(last, naiveMs(start));
+      steps += SERIES_STEPS + stepsTo(master, master.rrule, last);
+    }
+    walks.push({ uid, steps });
+  }
+  walks.sort((a, b) => a.steps - b.steps);
+  let steps = 0;
+  for (const walk of walks) {
+    steps += walk.steps;
+    if (steps <= MAX_STEPS) continue;
+    masters.delete(walk.uid);
+    leftOut++;
+  }
+
   const dates = new Map<string, Set<string>>();
   for (const [uid, starts] of asked) {
     const master = masters.get(uid);
-    if (master !== undefined) dates.set(uid, datesOf(master, starts));
+    // One passed by is a single event, which has no dates to replace.
+    if (master !== undefined) dates.set(uid, master === null ? new Set() : datesOf(master, starts));
   }
+  /** By key; a feed that names one date twice keeps the first it gave. */
+  const found = new Map<string, Found>();
+  const add = (f: Found | null) => {
+    if (f !== null && !found.has(f.uid)) found.set(f.uid, f);
+  };
+  const itself = (e: Read, uid: string) =>
+    dateFound(e, uid, e.ruleStart.toString(), e.ruleEnd.toString(), false, feedZone, w);
+  const overriddenBy = new Map<string, Set<string>>();
   for (const { e: o, key } of replacing) {
     // An override counts only for a date its series has: one it doesn't (or has deleted) names
     // nothing, as Thunderbird's reader has it. With no series in the feed at all, it stands alone.
     if (dates.get(o.uid)?.has(key) === false) continue;
     overriddenBy.set(o.uid, (overriddenBy.get(o.uid) ?? new Set()).add(key));
-    if (inWindow(o.placed, feedZone, w)) {
-      kept.push(row(o, `${o.uid}/${key}`, o.placed));
-    }
+    add(itself(o, `${o.uid}/${key}`));
   }
   for (const master of masters.values()) {
+    if (master === null) continue;
     if (master.rrule === null) {
-      if (inWindow(master.placed, feedZone, w)) {
-        kept.push(row(master, master.uid, master.placed));
-      }
-    } else {
+      add(itself(master, master.uid));
+    } else if (!outsideWindow(master, master.rrule, w)) {
       const overridden = overriddenBy.get(master.uid) ?? new Set();
-      kept.push(...occurrences(master, master.rrule, overridden, feedZone, w));
+      for (const f of occurrences(master, master.rrule, overridden, feedZone, w)) add(f);
     }
   }
 
-  // One row per key: a feed that names one date twice keeps the first it gave.
-  const unique = [...new Map(kept.reverse().map((r) => [r.uid, r])).values()];
-  unique.sort((a, b) =>
+  // Placed soonest first, and only as many as are kept: moving a time between zones is the slow
+  // part. A few turn out to be over; a feed of nothing but those is given up on.
+  const soonest = [...found.values()].sort(
+    (a, b) => a.sortsAt - b.sortsAt || (a.uid < b.uid ? -1 : 1),
+  );
+  const kept: FollowedEventRow[] = [];
+  let next = 0;
+  for (; next < soonest.length && next < 2 * MAX_KEPT && kept.length < MAX_KEPT; next++) {
+    const f = soonest[next];
+    if (f === undefined) break;
+    const placed = place(f.start, f.end, f.e.ruleZone, f.e.zone, w.rezoned);
+    if (f.sure || inWindow(placed, feedZone, w)) kept.push(row(f.e, f.uid, placed));
+  }
+  leftOut += soonest.slice(next).filter((f) => f.startsAt < w.before.epochMilliseconds).length;
+  kept.sort((a, b) =>
     a.startLocal < b.startLocal ? -1 : a.startLocal > b.startLocal ? 1 : a.uid < b.uid ? -1 : 1,
   );
   const name = capped(calendar.get("X-WR-CALNAME"), MAX_NAME);
   return {
     ok: true,
     name,
-    events: unique.slice(0, MAX_KEPT),
-    leftOut: leftOut + Math.max(0, unique.length - MAX_KEPT),
+    events: kept,
+    leftOut,
   };
 }
