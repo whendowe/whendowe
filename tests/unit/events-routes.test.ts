@@ -1101,6 +1101,8 @@ it("refuses an unsupported rule and a series that ends before it starts", async 
     return res.text();
   };
   expect(await bad({ repeat: "FREQ=HOURLY" })).toContain("isn&#39;t supported");
+  // Every 7th day from a Thursday, on a Tuesday: no dates, and refused without looking for one.
+  expect(await bad({ repeat: "FREQ=DAILY;INTERVAL=7;BYDAY=TU" })).toContain("has no dates");
   expect(await bad({ repeat: "FREQ=WEEKLY", until: "2101-10-01" })).toContain(
     "must end after its first date",
   );

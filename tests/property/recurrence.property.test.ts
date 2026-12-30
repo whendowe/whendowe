@@ -6,6 +6,7 @@ import { test } from "vitest";
 import {
   expandOccurrences,
   formatRRule,
+  neverHappens,
   parseRRule,
   type RRuleSubset,
 } from "../../src/recurrence.js";
@@ -134,4 +135,38 @@ test("wall-clock stability: every occurrence keeps the local time-of-day, across
       }
       previousInstant = instant;
     }
+  }, propertySettings));
+
+// A rule with no dates costs seconds to walk, so it is recognised instead (neverHappens). Checked
+// against a week's worth of steps by hand: a daily step comes round to the same weekdays after 7.
+test("neverHappens: exactly the rules none of whose dates fall on a weekday they name", () =>
+  hegel.test((tc) => {
+    const startLocal = drawStartLocal(tc);
+    const interval = drawInt(tc, 1, 366);
+    const byday = WEEKDAYS.filter(() => drawInt(tc, 0, 3) === 0);
+    const freq = drawFrom(tc, ["DAILY", "WEEKLY", "MONTHLY", "YEARLY"] as const);
+    const rule: RRuleSubset = byday.length === 0 ? { freq, interval } : { freq, interval, byday };
+    const start = Temporal.PlainDateTime.from(startLocal);
+    const reached = Array.from(
+      { length: 7 },
+      (_, i) => WEEKDAYS[start.add({ days: i * interval }).dayOfWeek - 1],
+    );
+    const none =
+      freq === "DAILY" &&
+      byday.length > 0 &&
+      !reached.some((d) => d !== undefined && byday.includes(d));
+    if (neverHappens(rule, startLocal) !== none)
+      throw new Error(`${formatRRule(rule)} from ${startLocal}: expected never=${none}`);
+    const [first] = expandOccurrences(
+      {
+        startLocal,
+        endLocal: start.add({ hours: 1 }).toString(),
+        tzid: null,
+        rrule: formatRRule(rule),
+        exdates: [],
+      },
+      1,
+    );
+    if ((first === undefined) !== none)
+      throw new Error(`${formatRRule(rule)} from ${startLocal}: first date ${first?.startLocal}`);
   }, propertySettings));
