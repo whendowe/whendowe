@@ -270,14 +270,20 @@ interface Guard {
 /**
  * What ends when someone stops being in a group, leaving or removed: their link to its feed
  * (rc34), and the membership, whose row holds their nickname and carries their picture there with
- * it. The membership goes last, so a guard that reads it holds for both.
+ * it. How its events show in their own calendar is kept first. The membership goes last, so a
+ * guard that reads it holds for all of them.
  */
 function endMembership(
   groupId: string,
   personId: string,
   guard: Guard = { sql: "1 = 1", params: [] },
 ): SqlStatement[] {
+  const kept = keepCalendarAs(groupId, personId);
   return [
+    {
+      sql: `${kept.sql} AND ${guard.sql}`,
+      params: [...(kept.params ?? []), ...guard.params],
+    },
     {
       sql: `DELETE FROM feed_token WHERE kind = 'feed' AND group_id = ? AND person_id = ?
               AND ${guard.sql}`,
@@ -327,6 +333,25 @@ export async function removeMember(
   ]);
   // On its own for what it returns. Failing between the two leaves a member, to remove again.
   return (await storage.query(last)).length > 0;
+}
+
+/**
+ * How a group's events show in someone's own calendar (rc69) is a default on their membership,
+ * read for each event with no choice of its own. When the membership ends, its events so far
+ * stay with them, so each takes the default as its own choice: what a calendar says of them, to
+ * whoever sees it, is unchanged. Run it before the membership goes.
+ */
+function keepCalendarAs(groupId: string, personId: string): SqlStatement {
+  return {
+    sql: `UPDATE event_participation AS ep
+          SET calendar_as = coalesce(ep.calendar_as, gm.calendar_as),
+              own_line = coalesce(ep.own_line, gm.own_line)
+          FROM group_member gm
+          WHERE gm.group_id = ? AND gm.person_id = ? AND ep.person_id = gm.person_id
+            AND (gm.calendar_as IS NOT NULL OR gm.own_line IS NOT NULL)
+            AND ep.canonical_event_id IN (SELECT e.id FROM canonical_event e WHERE e.group_id = gm.group_id)`,
+    params: [groupId, personId],
+  };
 }
 
 /**
