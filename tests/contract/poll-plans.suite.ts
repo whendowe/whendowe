@@ -4,10 +4,11 @@ import { describe, expect, it } from "vitest";
 import { ZodError } from "zod";
 import type { StoragePort } from "../../src/db/port.js";
 import { findEventForParticipant } from "../../src/events/event.js";
+import { listParticipants } from "../../src/events/participation.js";
 import { PollInputError } from "../../src/events/poll.js";
 import { SIGNED_IN } from "../../src/events/response.js";
 import { createGroup, findGroupForMember, leaveGroup } from "../../src/people/group.js";
-import { findOrCreatePerson } from "../../src/people/person.js";
+import { findOrCreatePerson, setAccountHandle, setAppearance } from "../../src/people/person.js";
 import {
   acceptPlan,
   addDraftEvent,
@@ -20,7 +21,8 @@ import {
   suggestTime,
   withdrawPlan,
 } from "../../src/plans/plan.js";
-import { decidesByConsensus, findThreadForMember } from "../../src/plans/thread.js";
+import { issueShareLink, joinByShareLink, resolveShareLink } from "../../src/plans/share.js";
+import { createThread, decidesByConsensus, findThreadForMember } from "../../src/plans/thread.js";
 
 // Polls as one-event plans (DESIGN §10 rc26–27) on BOTH drivers: the poll is one batch,
 // accepting writes the place, notes and group, and the group's BUSY members get the
@@ -229,6 +231,86 @@ export function runPollPlansContract(makePort: () => Promise<StoragePort>): void
         params: [eventId],
       });
       expect(row).toEqual({ group_id: f.group.id, retain_days: 90 });
+    });
+
+    it("a question from a group, and what it decides, name each member as the group does (rc21)", async () => {
+      const port = await makePort();
+      const f = await family(port, "names");
+      for (const [who, handle] of [
+        [f.mara, "Magpie"],
+        [f.petra, "Raven"],
+        [f.grandma, "Owl"],
+        [f.hidden, "Wren"],
+      ] as const) {
+        await setAccountHandle(port, who.id, `${handle}'s own name`);
+        await setAppearance(port, { kind: "group", id: f.group.id }, who.id, {
+          handle,
+          showEmail: false,
+        });
+      }
+      const ana = await person(port, "ana", "names");
+      const start = {
+        creatorId: f.mara.id,
+        // Petra's address was typed too, with a name for her: hers in the group wins (rc62).
+        typed: new Map([
+          [ana.id, "Annie"],
+          [f.petra.id, "Peta"],
+        ]),
+        now: T0,
+      };
+      const poll = await createPollThread(port, {
+        ...start,
+        group: f.membership,
+        fields: FIELDS,
+        candidates: TIMES,
+        people: [ana.id, f.petra.id],
+      });
+      const plan = await createThread(port, {
+        ...start,
+        name: "Holidays",
+        tzid: "Europe/Prague",
+        memberIds: [f.petra.id, ana.id],
+        groupId: f.group.id,
+      });
+      const names = async (threadId: string) =>
+        new Map(
+          (await gate(port, threadId, f.mara.id)).members.map((m) => [m.personId, m.shown.name]),
+        );
+      for (const id of [poll.threadId, plan.id]) {
+        const shown = await names(id);
+        expect([f.mara, f.petra, ana].map((p) => shown.get(p.id))).toEqual([
+          "Magpie",
+          "Raven",
+          "Annie",
+        ]);
+      }
+
+      // Signed in, a member of the group joins by the shared link under the same name.
+      const link = await issueShareLink(port, await gate(port, poll.threadId, f.mara.id), {
+        now: T0,
+      });
+      if (link.kind !== "issued") throw new Error(link.kind);
+      const question = await resolveShareLink(port, link.token, T1);
+      if (question === null) throw new Error("expected the question");
+      expect((await joinByShareLink(port, question, f.hidden.id, T1)).kind).toBe("joined");
+      expect((await names(poll.threadId)).get(f.hidden.id)).toBe("Wren");
+
+      const mara = await gate(port, poll.threadId, f.mara.id);
+      const planId = poll.planIds[0] ?? "";
+      expect((await acceptPlan(port, mara, { planId, now: T2 })).kind).toBe("accepted");
+      const eventId =
+        (await listPlans(port, mara)).find((p) => p.id === planId)?.events[0]?.canonicalEventId ??
+        "";
+      const onEvent = new Map(
+        (await listParticipants(port, eventId, f.mara.id)).map((p) => [p.personId, p.shown.name]),
+      );
+      expect([f.mara, f.petra, f.grandma, f.hidden, ana].map((p) => onEvent.get(p.id))).toEqual([
+        "Magpie",
+        "Raven",
+        "Owl",
+        "Wren",
+        "Annie",
+      ]);
     });
 
     it("a refused poll writes nothing", async () => {

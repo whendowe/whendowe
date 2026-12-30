@@ -1067,13 +1067,13 @@ async function accept(
         params: [eventId, editors, input.now, plan.id, who, who, access.thread.id, ...g],
       },
       // The group's members who see only busy time weren't asked; they get the result,
-      // at their usual terms — those in it when the thread started, never later (rc27).
+      // at their usual terms and by their name there (rc21) — those in it when the thread started, never later (rc27).
       {
         sql: `INSERT INTO event_participation
                 (canonical_event_id, person_id, edit_tier, visibility, response_kind, created_at,
-                 own_answers_only)
+                 own_answers_only, handle, show_email)
               SELECT ?, gm.person_id, gm.default_edit_tier, gm.default_visibility, 'none', ?,
-                gm.default_own_answers_only
+                gm.default_own_answers_only, gm.handle, gm.show_email
               FROM group_member gm
               WHERE gm.group_id = ? AND gm.default_visibility = 'BUSY' AND gm.joined_at <= ?
                 AND gm.person_id NOT IN (SELECT person_id FROM plan_thread_member WHERE thread_id = ?)
