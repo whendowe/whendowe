@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { Hono } from "hono";
-import { dropSignInCodes } from "../../app-api/sign-in.js";
+import { dropWaitingSignIns } from "../../app-api/sign-in.js";
 import {
   listSessions,
   revokeSessionById,
@@ -63,7 +63,7 @@ export function registerSessionRoutes(app: Hono<AppEnv>, deps: SessionDeps): voi
     // else's, changes nothing, and the list says so.
     if (typeof form.session === "string" && form.session !== me.sessionId) {
       await revokeSessionById(deps.storage, me.personId, form.session, deps.now());
-      await dropSignInCodes(deps.storage, [me.personId]);
+      await dropWaitingSignIns(deps.storage, [me.personId], deps.now());
     }
     return c.redirect(`${ACCOUNT_PATH}#signed-in`, 303);
   });
