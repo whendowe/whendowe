@@ -1534,6 +1534,9 @@ export const appDevice = sqliteTable(
     createdAt: text("created_at").notNull(),
     // The day it was last used, so that using it writes at most once a day.
     usedOn: text("used_on"),
+    // The session Connect was pressed in: signing it out disconnects the phone. No foreign key:
+    // the session ends long before the phone does, and its id then names nothing.
+    sessionId: text("session_id"),
   },
   (t) => [index("app_device_person_idx").on(t.personId)],
 );
