@@ -36,6 +36,7 @@ import { decidedEntries } from "../../feeds/feed.js";
 import { type FeedEntry, serializeFeed } from "../../feeds/ics.js";
 import { MailCapReachedError } from "../../mail/capped.js";
 import { type MailPort, mailText } from "../../mail/port.js";
+import type { AccountLimits, LimitReachedError } from "../../people/limits.js";
 import { findPersonById } from "../../people/person.js";
 import { addVoteNote, listNotes, type PlanNote } from "../../plans/note.js";
 import {
@@ -164,6 +165,8 @@ export interface RespondRouteDeps {
   readonly publicBaseUrl: string;
   /** rc60: this instance sends no email (AuthDeps.noMail), so its pages promise none. */
   readonly noMail?: boolean;
+  /** rc80: what one account can make (AuthDeps.limits). */
+  readonly limits?: AccountLimits;
 }
 
 const tokenSchema = z.string().min(1).max(256);
@@ -1159,6 +1162,14 @@ export function readAnswers(form: Record<string, unknown>): Answers | null {
   return votes.size === 0 && note.trim() === "" ? null : { votes, note };
 }
 
+/** rc80: a yes that would have decided it, and couldn't yet: whoever organizes it made too much. */
+export function undecided(why: LimitReachedError): string {
+  const { when } = why;
+  return when === null
+    ? "Your answer is saved. It can't be decided, as it has more events than one account can make in a day."
+    : `Your answer is saved. It isn't decided yet, as its organizer has made as many events as one account can in a day. Answer yes again after ${when}.`;
+}
+
 /**
  * Record a vote form's note and votes as this member: null when all went in, else why
  * not, for the page to say. The note first: a yes below may agree a time and leave
@@ -1171,6 +1182,8 @@ export async function applyAnswers(
   now: string,
   /** How these votes arrive (rc42). */
   arrival: Arrival | null,
+  /** rc80: AuthDeps.limits, for the events a yes that decides makes. */
+  limits: AccountLimits | undefined,
 ): Promise<{
   readonly refused: { readonly message: string; readonly status: 400 | 409 } | null;
   /** What went in, for a receipt (rc42). */
@@ -1179,6 +1192,7 @@ export async function applyAnswers(
   readonly agreed: string | null;
 }> {
   let closed = false;
+  let full: LimitReachedError | null = null;
   let agreed: string | null = null;
   const recorded: VoteReceiptLine[] = [];
   if (answers.note.trim() !== "") {
@@ -1200,13 +1214,16 @@ export async function applyAnswers(
       if (back.kind === "closed" || back.kind === "forbidden") closed = true;
       continue;
     }
-    const result = await castVote(storage, access, { planId, answer, now, arrival });
-    if (result.kind === "accepted" || result.kind === "recorded")
+    const result = await castVote(storage, access, { planId, answer, now, arrival, limits });
+    if (result.kind === "full") full = result.why;
+    if (result.kind === "accepted" || result.kind === "recorded" || result.kind === "full")
       recorded.push({ kind: "vote", planId, answer, previous: null });
     if (result.kind === "accepted") agreed = planId;
     if (result.kind === "closed" || result.kind === "invalid" || result.kind === "forbidden")
       closed = true;
   }
+  if (full !== null && agreed === null)
+    return { refused: { message: undecided(full), status: 409 }, recorded, agreed };
   // A yes here that agreed a time replaced the rest of its question: not a refusal.
   return {
     refused:
@@ -1633,6 +1650,7 @@ export function registerRespondRoutes(app: Hono<AppEnv>, deps: RespondRouteDeps)
       answers,
       now,
       link.arrival,
+      deps.limits,
     );
     await sendThreadReceipt(deps, access, { recorded, arrival: link.arrival, now });
     // rc46: two people just agreed it — both are told, one more layer of paper trail.

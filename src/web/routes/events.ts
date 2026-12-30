@@ -125,6 +125,7 @@ import {
   peopleShownSchema,
 } from "../../people/group.js";
 import { knownAddresses, listKnownPeople } from "../../people/known.js";
+import { type AccountLimits, LimitReachedError, refuseWhenFull } from "../../people/limits.js";
 import { appearanceIn, findPersonById, normalizeEmail, type Shown } from "../../people/person.js";
 import { createPollThread } from "../../plans/plan.js";
 import { findThreadForMember, ThreadInputError } from "../../plans/thread.js";
@@ -243,6 +244,8 @@ export interface EventRouteDeps {
   readonly capabilities?: CapabilityConfig;
   /** rc60: this instance sends no email (AuthDeps.noMail): links are copied, never mailed. */
   readonly noMail?: boolean;
+  /** rc80: what one account can make (AuthDeps.limits). */
+  readonly limits?: AccountLimits;
 }
 
 /**
@@ -636,6 +639,7 @@ function errorMessage(error: unknown): string {
   if (error instanceof PollInputError) return error.message;
   if (error instanceof ThreadInputError) return error.message;
   if (error instanceof UnreachableAddressError) return error.message;
+  if (error instanceof LimitReachedError) return error.message;
   return "Please check the form.";
 }
 
@@ -2035,6 +2039,8 @@ ${eventForm(`/groups/${membership.group.id}/events`, csrf, form.values, "", erro
       const fields = toFields(values);
       // Fully valid BEFORE anyone is created for an address: a refused form creates no one.
       eventFieldsSchema.parse(fields);
+      const making = { personId: me.personId, now: deps.now(), limits: deps.limits };
+      await refuseWhenFull(deps.storage, { ...making, kind: "events" });
       const { people, asked } = await invitees(deps, me.personId, chips, {
         senderId: me.personId,
         groupId: membership?.group.id ?? null,
@@ -2044,6 +2050,7 @@ ${eventForm(`/groups/${membership.group.id}/events`, csrf, form.values, "", erro
         group: membership,
         fields,
         now: deps.now(),
+        limits: deps.limits,
         requests: new Map([...asks, ...asked]),
         people,
         verified,
@@ -2106,10 +2113,11 @@ ${eventForm(`/groups/${membership.group.id}/events`, csrf, form.values, "", erro
           group: null,
           fields: toFields(values),
           now: deps.now(),
+          limits: deps.limits,
         });
         return c.redirect(calendarOn(day, str(form, "m"), form.show === "mine"), 303);
       } catch (e) {
-        if (!(e instanceof ZodError)) throw e;
+        if (!(e instanceof ZodError || e instanceof LimitReachedError)) throw e;
         error = errorMessage(e);
       }
     }
@@ -2318,6 +2326,8 @@ ${pollForm(`/groups/${membership.group.id}/polls`, csrf, values, error, html`${a
     try {
       const input = toPollInput(values);
       validateCandidates(input.fields, input.candidates); // as above: valid before anyone is created
+      const making = { personId: me.personId, now: deps.now(), limits: deps.limits };
+      await refuseWhenFull(deps.storage, { ...making, kind: "questions" });
       const { people } = await invitees(deps, me.personId, chips, {
         senderId: me.personId,
         groupId: membership?.group.id ?? null,
@@ -2332,6 +2342,7 @@ ${pollForm(`/groups/${membership.group.id}/polls`, csrf, values, error, html`${a
         typed: typedOf(people),
         verified: values.verified,
         now: deps.now(),
+        limits: deps.limits,
       });
       // Nobody else in it yet: it was made to be shared, so it opens on that step (rc29).
       const made = await findThreadForMember(deps.storage, threadId, me.personId);

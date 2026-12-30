@@ -7,12 +7,14 @@ import { PollInputError } from "../events/poll.js";
 import { uuidv7 } from "../ids.js";
 import { findGroupForMember, type GroupMembership, listMembers } from "../people/group.js";
 import { knownAddresses } from "../people/known.js";
+import { type AccountLimits, counted, refuseWhenFull } from "../people/limits.js";
 import { normalizeEmail } from "../people/person.js";
 import { ASK_DRAFT_KEEP_DAYS } from "../privacy/retention.js";
 
 export { ASK_DRAFT_KEEP_DAYS };
 
 import { MAX_OPTION_EVENTS, MAX_OPTIONS, questionThreadStatements } from "./plan.js";
+import { questionBy } from "./thread.js";
 
 // An unsent Ask when question (DESIGN §10 *Asking when*, rc46, slice A2). The page saves the
 // whole question on every change; nobody but its author can see it. Asking turns it into a
@@ -209,6 +211,8 @@ export async function askDraft(
     readonly authorId: string;
     readonly now: string;
     readonly newId?: () => string;
+    /** rc80: how many a day; absent, it isn't counted. */
+    readonly limits?: AccountLimits | undefined;
   },
 ): Promise<{ readonly threadId: string; readonly planIds: readonly string[] } | null> {
   const draft = await findAskDraft(storage, input);
@@ -219,7 +223,11 @@ export async function askDraft(
       : await findGroupForMember(storage, draft.groupId, input.authorId);
   if (draft.groupId !== null && group === null) return null;
   const q = await question(storage, { ...input, group, body: draft.body });
-  const done = await claimed(storage, draft, input.authorId, () => storage.batch(q.statements));
+  const done = await claimed(storage, draft, input.authorId, () =>
+    counted(storage, questionBy(input.authorId, input), (count) =>
+      storage.batch([...count, ...q.statements]),
+    ),
+  );
   return done === null ? null : { threadId: q.threadId, planIds: q.planIds };
 }
 
@@ -234,6 +242,8 @@ export async function askNow(
     readonly body: AskBody;
     readonly now: string;
     readonly newId?: () => string;
+    /** rc80: how many a day; absent, it isn't counted. */
+    readonly limits?: AccountLimits | undefined;
   },
 ): Promise<{ readonly threadId: string; readonly planIds: readonly string[] }> {
   const q = await question(storage, {
@@ -241,7 +251,9 @@ export async function askNow(
     group: null,
     body: askBodySchema.parse(input.body),
   });
-  await storage.batch(q.statements);
+  await counted(storage, questionBy(input.authorId, input), (count) =>
+    storage.batch([...count, ...q.statements]),
+  );
   return { threadId: q.threadId, planIds: q.planIds };
 }
 
@@ -254,9 +266,12 @@ async function question(
     readonly body: AskBody;
     readonly now: string;
     readonly newId?: () => string;
+    readonly limits?: AccountLimits | undefined;
   },
 ): ReturnType<typeof questionThreadStatements> {
   const { body, group } = input;
+  // rc80: ahead of the people below, since a refused question creates no one.
+  await refuseWhenFull(storage, questionBy(input.authorId, input));
   const bad = body.emails.filter((e) => {
     try {
       normalizeEmail(e);
@@ -378,6 +393,8 @@ export async function askAsEvent(
     readonly authorId: string;
     readonly now: string;
     readonly newId?: () => string;
+    /** rc80: how many a day; absent, it isn't counted. */
+    readonly limits?: AccountLimits | undefined;
   },
 ): Promise<{ readonly eventId: string } | null> {
   const draft = await findAskDraft(storage, input);
@@ -405,6 +422,7 @@ export async function askAsEvent(
       group,
       fields,
       now: input.now,
+      limits: input.limits,
       ...(input.newId === undefined ? {} : { newId: input.newId }),
     }),
   );

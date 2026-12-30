@@ -37,7 +37,8 @@ export type FollowResult =
       /** Never fetched yet: following a link fetches it at once (rc56). */
       readonly fetchNow: boolean;
     }
-  | { readonly ok: false; readonly reason: "not-organizer" };
+  /** `full` (rc80): this follower follows as many as one can already. */
+  | { readonly ok: false; readonly reason: "not-organizer" | "full" };
 
 const followRowSchema = z.object({
   id: z.string(),
@@ -82,21 +83,29 @@ export async function follow(
   follower: Follower,
   url: string,
   now: string,
+  /** rc80: the most one person, or one group, follows at once; null: any number. */
+  most: number | null = null,
   newId: () => string = uuidv7,
 ): Promise<FollowResult> {
   if (!(await mayFollowFor(storage, follower))) return { ok: false, reason: "not-organizer" };
   const [personId, groupId] = owner(follower);
   const colour = await nextColour(storage, follower);
+  // Counted where it is written, so that two at once can't both be the last.
+  const room = `(? IS NULL OR (SELECT count(*) FROM calendar_follow
+                             WHERE person_id IS ? AND group_id IS ?) < ?)`;
+  const roomFor = [most, personId, groupId, most];
   await storage.batch([
     stmt(
-      "INSERT INTO followed_calendar (id, url, created_at) VALUES (?, ?, ?) ON CONFLICT (url) DO NOTHING",
+      `INSERT INTO followed_calendar (id, url, created_at) SELECT ?, ?, ? WHERE ${room}
+       ON CONFLICT (url) DO NOTHING`,
       newId(),
       url,
       now,
+      ...roomFor,
     ),
     stmt(
       `INSERT INTO calendar_follow (id, calendar_id, person_id, group_id, colour, created_at)
-       SELECT ?, id, ?, ?, ?, ? FROM followed_calendar WHERE url = ?
+       SELECT ?, id, ?, ?, ?, ? FROM followed_calendar WHERE url = ? AND ${room}
        ON CONFLICT DO NOTHING`,
       newId(),
       personId,
@@ -104,6 +113,7 @@ export async function follow(
       colour,
       now,
       url,
+      ...roomFor,
     ),
   ]);
   const [row] = await storage.query(
@@ -116,6 +126,8 @@ export async function follow(
       groupId,
     ),
   );
+  // One followed already is still followed, however many there are.
+  if (row === undefined) return { ok: false, reason: "full" };
   const r = followRowSchema.parse(row);
   return { ok: true, followId: r.id, calendarId: r.calendar_id, fetchNow: r.fetched_at === null };
 }

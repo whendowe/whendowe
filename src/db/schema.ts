@@ -305,6 +305,27 @@ export const mailSend = sqliteTable(
   ],
 );
 
+// --- What one account made (DESIGN §10 rc80) ----------------------------------------
+// One row per thing made, or per few made at once (src/people/limits.ts): who, what kind, how many
+// and when, never which. It outlives the thing, so making and deleting is still making; it goes
+// after a day (privacy/purge.ts), and with the account.
+export const accountMade = sqliteTable(
+  "account_made",
+  {
+    id: text("id").primaryKey(),
+    personId: text("person_id")
+      .notNull()
+      .references(() => person.id, { onDelete: "cascade" }),
+    kind: text("kind", { enum: ["events", "questions", "groups"] }).notNull(),
+    n: integer("n").notNull(),
+    createdAt: text("created_at").notNull(),
+  },
+  (t) => [
+    index("account_made_person_idx").on(t.personId, t.kind, t.createdAt),
+    check("account_made_kind_chk", sql`${t.kind} IN ('events', 'questions', 'groups')`),
+  ],
+);
+
 // --- Groups (MVP-1 slice D, DESIGN §10 rc7 sketch, refined) -------------------------
 // Refinement over the sketch: group_member gains `role`. The sketch could not say who
 // may invite people or change the group; `organizer` can, `member` cannot.

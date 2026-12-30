@@ -99,6 +99,7 @@ export type ShareRouteDeps = Pick<
   | "noMail"
   | "signUp"
   | "capabilities"
+  | "limits"
 >;
 
 // --- The claim cookie: pure ---------------------------------------------------------------
@@ -573,6 +574,7 @@ export function registerShareRoutes(app: Hono<AppEnv>, deps: ShareRouteDeps): vo
       answers satisfies Answers,
       now,
       arrivalFor(who),
+      deps.limits,
     );
     if (refused !== null) {
       // Joined or claimed even so: the page now answers as that person.

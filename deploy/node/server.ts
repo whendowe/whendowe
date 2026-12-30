@@ -2,6 +2,7 @@
 import { serve } from "@hono/node-server";
 import { createClient } from "@libsql/client";
 import {
+  accountLimitsOf,
   anyGoogleOAuthConfigured,
   type Config,
   capabilityConfigOf,
@@ -115,6 +116,8 @@ const auth: AuthDeps = {
   capabilities: capabilityConfigOf(config),
   // rc80: whether anyone makes an account here, or only whom someone here named.
   signUp: config.SIGN_UP,
+  // rc80: what one account can make in a day, and follow at once.
+  limits: accountLimitsOf(config),
   // rc60: an instance with no mail provider sends no email; its links are copied instead.
   noMail: config.MAIL_PROVIDER === "disabled",
   picturesPerAccount: config.PICTURES_PER_ACCOUNT,

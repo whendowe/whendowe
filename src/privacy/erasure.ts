@@ -8,6 +8,7 @@ import type { SqlStatement, StoragePort } from "../db/port.js";
 import { transitionStatements } from "../events/event.js";
 import { uuidv7 } from "../ids.js";
 import { moveSharedLinks } from "../people/group.js";
+import { forgetMadeStatement } from "../people/limits.js";
 import { eraseReportsStatement } from "../people/problem.js";
 import { hashToken, issueToken } from "../people/tokens.js";
 import { copiesOn } from "../reconcile/tick.js";
@@ -456,6 +457,8 @@ export async function eraseAccount(
     dropSignInStatement(p),
     // rc61: what they saved from pages, theirs alone.
     { sql: "DELETE FROM saved_event WHERE person_id = ?", params: [p] },
+    // rc80: the count of what they made.
+    forgetMadeStatement(p),
     // rc77: the problems they reported; the links answer 404 now.
     eraseReportsStatement(p),
     // rc68: their pictures, the account's and every group's; their addresses answer 404 now.

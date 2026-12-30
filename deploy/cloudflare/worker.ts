@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { Hono } from "hono";
 import {
+  accountLimitsOf,
   anyGoogleOAuthConfigured,
   type Config,
   capabilityConfigOf,
@@ -60,6 +61,11 @@ export interface Env {
   PICTURES_PER_ACCOUNT?: string;
   // rc80: who can make an account.
   SIGN_UP?: string;
+  // rc80: what one account can make in a day, and follow at once.
+  EVENTS_PER_ACCOUNT_PER_DAY?: string;
+  QUESTIONS_PER_ACCOUNT_PER_DAY?: string;
+  GROUPS_PER_ACCOUNT_PER_DAY?: string;
+  FOLLOWS_PER_OWNER?: string;
   INSTANCE_CONTACT?: string;
   APP_TEST_BUILDS?: string;
   APP_VERSION?: string;
@@ -166,6 +172,10 @@ async function build(env: Env): Promise<Built> {
     OPERATOR_EMAILS: env.OPERATOR_EMAILS,
     PICTURES_PER_ACCOUNT: env.PICTURES_PER_ACCOUNT,
     SIGN_UP: env.SIGN_UP,
+    EVENTS_PER_ACCOUNT_PER_DAY: env.EVENTS_PER_ACCOUNT_PER_DAY,
+    QUESTIONS_PER_ACCOUNT_PER_DAY: env.QUESTIONS_PER_ACCOUNT_PER_DAY,
+    GROUPS_PER_ACCOUNT_PER_DAY: env.GROUPS_PER_ACCOUNT_PER_DAY,
+    FOLLOWS_PER_OWNER: env.FOLLOWS_PER_OWNER,
     INSTANCE_CONTACT: env.INSTANCE_CONTACT,
     APP_TEST_BUILDS: env.APP_TEST_BUILDS,
     APP_VERSION:
@@ -195,6 +205,8 @@ async function build(env: Env): Promise<Built> {
     capabilities: capabilityConfigOf(config),
     // rc80: whether anyone makes an account here, or only whom someone here named.
     signUp: config.SIGN_UP,
+    // rc80: what one account can make in a day, and follow at once.
+    limits: accountLimitsOf(config),
     // rc60: an instance with no mail provider sends no email; its links are copied instead.
     noMail: config.MAIL_PROVIDER === "disabled",
     picturesPerAccount: config.PICTURES_PER_ACCOUNT,
