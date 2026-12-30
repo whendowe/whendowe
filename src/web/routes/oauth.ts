@@ -986,8 +986,8 @@ ${EMAIL_LINK}`,
     first?: { readonly busy: readonly string[] },
   ): Promise<void> {
     const [accessTokenEnc, refreshTokenEnc] = await Promise.all([
-      deps.cipher.encrypt(tokens.accessToken),
-      deps.cipher.encrypt(tokens.refreshToken),
+      deps.cipher.encrypt(tokens.accessToken, grantPlace(personId, "access")),
+      deps.cipher.encrypt(tokens.refreshToken, grantPlace(personId, "refresh")),
     ]);
     const timestamp = deps.now();
     // Upsert, not insert: (owner_id, provider, calendar_id) is UNIQUE (§10), and

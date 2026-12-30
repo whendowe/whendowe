@@ -4,7 +4,7 @@ import { createClient } from "@libsql/client";
 import { expect, it } from "vitest";
 import { z } from "zod";
 import { base64ToBytes, bytesToBase64, bytesToBase64Url } from "../../src/crypto/base64.js";
-import { createTokenCipher, type TokenCipher } from "../../src/crypto/tokens.js";
+import { createTokenCipher, isBound, type TokenCipher } from "../../src/crypto/tokens.js";
 import { sqliteStoragePort } from "../../src/db/sqlite.js";
 import { createEvent } from "../../src/events/event.js";
 import { UUIDV7_PATTERN } from "../../src/ids.js";
@@ -488,6 +488,10 @@ it("completes the flow and stores an encrypted connection to a new WhenDoWe cale
   // Tokens at rest are ciphertext, and decrypt back to the originals (§13).
   expect(row?.access_token_enc).not.toBe(ACCESS_TOKEN);
   expect(row?.refresh_token_enc).not.toBe(REFRESH_TOKEN);
+  // Each is bound to whose it is, so it opens on nobody else's connection.
+  expect(isBound(String(row?.access_token_enc)) && isBound(String(row?.refresh_token_enc))).toBe(
+    true,
+  );
   expect(String(row?.access_token_enc)).not.toContain(ACCESS_TOKEN);
   expect(
     await h.cipher.decrypt(

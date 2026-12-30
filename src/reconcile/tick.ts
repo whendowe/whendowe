@@ -3,7 +3,7 @@ import { Temporal } from "temporal-polyfill";
 import { z } from "zod";
 import { failureKind } from "../apart.js";
 import { diff } from "../changelog.js";
-import type { TokenCipher } from "../crypto/tokens.js";
+import { isBound, type TokenCipher } from "../crypto/tokens.js";
 import { type SqlStatement, type StoragePort, stmt } from "../db/port.js";
 import type { ProjectionRow } from "../db/schema.js";
 import {
@@ -456,16 +456,23 @@ async function converge(
       ) {
         return ports.cipher.decrypt(conn.access_token_enc, grantPlace(conn.owner_id, "access"));
       }
-      const fresh = await ports.refresh(
-        await ports.cipher.decrypt(conn.refresh_token_enc, grantPlace(conn.owner_id, "refresh")),
-      );
+      const place = grantPlace(conn.owner_id, "refresh");
+      const held = conn.refresh_token_enc;
+      const refreshToken = await ports.cipher.decrypt(held, place);
+      const fresh = await ports.refresh(refreshToken);
+      // One kept from before tokens were bound to their person is bound now, unless reconnecting
+      // has just replaced it.
+      const kept = isBound(held) ? held : await ports.cipher.encrypt(refreshToken, place);
       await storage.batch([
         stmt(
-          `UPDATE calendar_connection SET access_token_enc = ?, token_expiry = ?, updated_at = ?
+          `UPDATE calendar_connection SET access_token_enc = ?, token_expiry = ?, updated_at = ?,
+             refresh_token_enc = CASE refresh_token_enc WHEN ? THEN ? ELSE refresh_token_enc END
              WHERE id = ?`,
-          await ports.cipher.encrypt(fresh.accessToken),
+          await ports.cipher.encrypt(fresh.accessToken, grantPlace(conn.owner_id, "access")),
           fresh.expiresAt,
           now,
+          held,
+          kept,
           connectionId,
         ),
       ]);
