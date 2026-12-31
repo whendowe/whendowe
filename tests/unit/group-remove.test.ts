@@ -310,7 +310,7 @@ it("a message goes out as one email, as the organizer's words and under their na
   const t = await table();
   const asked = await page(t.ann, t.removal(t.bob.id));
   expect(asked).toContain(
-    '<textarea name="message" rows="3" maxlength="1000" class="wide"></textarea>',
+    '<textarea name="message" rows="3" maxlength="1000" style="width:100%"></textarea>',
   );
   const res = await t.remove(t.ann, t.bob.id, [
     ["message", "Sorry, we play online now.\r\nYou're no longer <welcome>."],
