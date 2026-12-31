@@ -22,10 +22,13 @@ export default defineConfig({
       ],
       reporter: ["text", "lcov"],
       thresholds: {
-        statements: 55,
-        branches: 65,
-        functions: 55,
-        lines: 55,
+        // Fourteen CI runs on 2026-12-31 measured statements 96.58-96.59, branches
+        // 91.51-91.54, functions 98.17-98.18 and lines 98.22-98.23: the floors sit just
+        // under them, as the page scripts' do (tests/browser/coverage.ts).
+        statements: 96,
+        branches: 91,
+        functions: 97.5,
+        lines: 97.5,
       },
     },
     projects: [
