@@ -130,7 +130,7 @@ function messageSection(name: string, chosen: Chosen, noMail: boolean): Html {
     return html`<p>This instance doesn't send email, so if you want ${name} to know, tell them yourself.</p>`;
   return html`<h2>Tell them</h2>
 <p><label>A message to ${name}, if you want to send one<br />
-<textarea name="message" rows="3" maxlength="${MAX_WORDS}" class="wide">${chosen.message}</textarea></label><br />
+<textarea name="message" rows="3" maxlength="${MAX_WORDS}" style="width:100%">${chosen.message}</textarea></label><br />
 <span class="muted">Left empty, nothing is sent: the group is just no longer among theirs. With something written, they get one email saying they are no longer in the group, with this as your words, under your name. It isn't kept here.</span></p>`;
 }
 
