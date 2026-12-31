@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { type RandomBytes, UUIDV7_PATTERN, uuidv7, uuidv7Timestamp } from "../../src/ids.js";
+
+afterEach(() => vi.useRealTimers());
 
 function bytes(...values: number[]): RandomBytes {
   return () => new Uint8Array(values);
@@ -38,6 +40,28 @@ it("round-trips the embedded millisecond timestamp, including high bits", () => 
 it("sorts by creation time as plain strings", () => {
   const ids = [1_700_000_000_000, 1_700_000_000_001, 1_800_000_000_000].map((ms) => uuidv7(ms));
   expect([...ids].sort()).toEqual(ids);
+});
+
+it("ids made one after another sort in that order, however many a millisecond holds", () => {
+  // The clock stands still, as a Worker's does while it runs.
+  vi.useFakeTimers({ now: 1_900_000_000_000, toFake: ["Date"] });
+  const ids = Array.from({ length: 10_000 }, () => uuidv7());
+  for (const id of ids) expect(id).toMatch(UUIDV7_PATTERN);
+  expect([...ids].sort()).toEqual(ids);
+  expect(new Set(ids).size).toBe(ids.length);
+  // More than it can count go on in the next milliseconds, never far from the clock.
+  expect(uuidv7Timestamp(ids.at(-1) ?? "") - 1_900_000_000_000).toBeLessThan(10);
+  // The random part is new each time.
+  expect(new Set(ids.map((id) => id.slice(19))).size).toBe(ids.length);
+});
+
+it("a clock set back a little keeps the order; set back a lot, ids follow it", () => {
+  vi.useFakeTimers({ now: 1_950_000_000_000, toFake: ["Date"] });
+  const before = uuidv7();
+  vi.setSystemTime(1_950_000_000_000 - 500);
+  expect(uuidv7() > before).toBe(true);
+  vi.setSystemTime(1_950_000_000_000 - 60_000);
+  expect(uuidv7Timestamp(uuidv7())).toBe(1_950_000_000_000 - 60_000);
 });
 
 it("produces distinct ids from the default CSPRNG", () => {
