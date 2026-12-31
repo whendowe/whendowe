@@ -13,7 +13,7 @@ import { BUSY_PATH, type Html, html } from "./layout.js";
 
 export const PLAN_STYLE = html`<style>
   /* rc64: the colours are the page's own (layout.ts :root), the option hues included. */
-  .pl { display: grid; gap: 8px; font-size: 1rem; line-height: 1.45; }
+  .pl { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; font-size: 1rem; line-height: 1.45; }
   .pl p { margin: 0; }
   .pl h1 { margin: 0; font-size: 1.3rem; }
   .pl h2 { margin: 0; font-size: 1.1rem; }
@@ -288,7 +288,8 @@ export const PLAN_STYLE = html`<style>
 
   /* rc46: where it stands. Fill says the answer: solid forest yes (rc64, as everywhere), grey if
      need be, empty no, dashed nothing yet; the leading option has the strongest outline. */
-  .pl .stands .scroll { overflow-x: auto; }
+  /* positioned, so that the words for screen readers in its cells scroll with it, not the page. */
+  .pl .stands .scroll { overflow-x: auto; position: relative; }
   .pl .answers { border-collapse: separate; border-spacing: 4px; font-size: .85rem; }
   .pl .answers th { font-weight: 400; text-align: left; white-space: nowrap; padding: 0 4px; }
   .pl .answers thead th + th { vertical-align: bottom; border: 1px solid var(--line); border-radius: 8px; padding: 4px 6px; white-space: normal; min-width: 5.5rem; }
