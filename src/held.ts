@@ -226,15 +226,25 @@ export async function heldOn(
   storage: StoragePort,
   input: { readonly actorId: string; readonly threadId: string; readonly now: string },
 ): Promise<HeldAction[]> {
+  return heldOnAny(storage, { ...input, threadIds: [input.threadId] });
+}
+
+/** heldOn of several threads, read together; each action says its thread. */
+export async function heldOnAny(
+  storage: StoragePort,
+  input: { readonly actorId: string; readonly threadIds: readonly string[]; readonly now: string },
+): Promise<HeldAction[]> {
+  if (input.threadIds.length === 0) return [];
   const since = new Date(Date.parse(input.now) - SHOWN_MS).toISOString();
   return (
     await storage.query(
       stmt(
         `SELECT ${COLUMNS} FROM held_action
-          WHERE actor_id = ? AND thread_id = ? AND (taken_at IS NULL OR taken_at >= ?)
+          WHERE actor_id = ? AND thread_id IN (SELECT value FROM json_each(?))
+            AND (taken_at IS NULL OR taken_at >= ?)
           ORDER BY created_at, id`,
         input.actorId,
-        input.threadId,
+        JSON.stringify(input.threadIds),
         since,
       ),
     )

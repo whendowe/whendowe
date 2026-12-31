@@ -43,11 +43,11 @@ import {
   whatsOnLater,
   whatsOnUntil,
 } from "../../following/whats-on.js";
-import { type HeldAction, heldOn } from "../../held.js";
+import { type HeldAction, heldOnAny } from "../../held.js";
 import { listGroupsFor } from "../../people/group.js";
 import { type AskDraft, listAskDrafts } from "../../plans/ask.js";
-import { listPlans, type Plan, timesWord } from "../../plans/plan.js";
-import { decidesByConsensus, findThreadForMember, listThreadsFor } from "../../plans/thread.js";
+import { listPlansOf, type Plan, timesWord } from "../../plans/plan.js";
+import { decidesByConsensus, findThreadsForMember, listThreadsFor } from "../../plans/thread.js";
 import { dayLabel } from "../../plans/weeks.js";
 import { justDeleted } from "../../privacy/deleting.js";
 import { ADD_STYLE, addTypedAssets, startForm } from "../add-typed.js";
@@ -1152,10 +1152,25 @@ export async function homeList(deps: HomeDeps, me: SignedIn, view: HomeView): Pr
   const needs: Html[] = [];
   const others: Html[] = [];
   const options: OptionRow[] = [];
-  for (const t of threads.filter((t) => t.onTable > 0)) {
-    const access = await findThreadForMember(deps.storage, t.id, me.personId);
-    if (access === null) continue;
-    const onTable = (await listPlans(deps.storage, access)).filter((p) => p.status === "on_table");
+  // Every open question at once: one by one, each more made the page wait longer.
+  const asking = threads.filter((t) => t.onTable > 0);
+  const [accesses, held] = await Promise.all([
+    findThreadsForMember(
+      deps.storage,
+      asking.map((t) => t.id),
+      me.personId,
+    ),
+    heldOnAny(deps.storage, {
+      actorId: me.personId,
+      threadIds: asking.filter((t) => t.organizerId === me.personId).map((t) => t.id),
+      now,
+    }),
+  ]);
+  const plans = await listPlansOf(deps.storage, accesses);
+  for (const t of asking) {
+    const access = accesses.find((a) => a.thread.id === t.id);
+    if (access === undefined) continue;
+    const onTable = (plans.get(t.id) ?? []).filter((p) => p.status === "on_table");
     const need = threadNeed({
       personId: me.personId,
       organizerId: t.organizerId,
@@ -1167,9 +1182,7 @@ export async function homeList(deps: HomeDeps, me: SignedIn, view: HomeView): Pr
     const link = html`<a href="${PLANS_PATH}/${t.id}">${t.name}</a>`;
     const choosing =
       t.organizerId === me.personId
-        ? (await heldOn(deps.storage, { actorId: me.personId, threadId: t.id, now })).find(
-            (h) => h.kind === "choose" && h.outcome === null,
-          )
+        ? held.find((h) => h.threadId === t.id && h.kind === "choose" && h.outcome === null)
         : undefined;
     if (choosing !== undefined)
       needs.push(html`${link} <span class="muted">· ${choosingText(choosing, onTable)}</span>`);

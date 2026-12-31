@@ -342,63 +342,80 @@ function toPlanEvent(row: z.infer<typeof eventRowSchema>): PlanEvent {
  * Nobody else's draft, ever.
  */
 export async function listPlans(storage: StoragePort, access: ThreadAccess): Promise<Plan[]> {
-  const scope = `p.thread_id = ? AND (p.status <> 'draft' OR p.author_id = ?)`;
-  const params = [access.thread.id, access.personId];
-  const plans = (
-    await storage.query({
+  return (await listPlansOf(storage, [access])).get(access.thread.id) ?? [];
+}
+
+/** listPlans of several threads one person is in, by the thread's id, read together. */
+export async function listPlansOf(
+  storage: StoragePort,
+  accesses: readonly ThreadAccess[],
+): Promise<Map<string, Plan[]>> {
+  const by = new Map<string, Plan[]>(accesses.map((a) => [a.thread.id, []]));
+  const viewer = accesses[0]?.personId;
+  if (viewer === undefined) return by;
+  const scope = `p.thread_id IN (SELECT value FROM json_each(?)) AND (p.status <> 'draft' OR p.author_id = ?)`;
+  const params = [JSON.stringify([...by.keys()]), viewer];
+  const [plans, events, votes] = await Promise.all([
+    storage.query({
       sql: `SELECT ${PLAN_COLUMNS} FROM plan p WHERE ${scope}
             ORDER BY p.status = 'draft', p.sent_at, p.id`,
       params,
-    })
-  ).map((row) => planRowSchema.parse(row));
-  const events = (
-    await storage.query({
+    }),
+    storage.query({
       sql: `SELECT e.plan_id, e.sid, e.title, e.all_day, e.start_local, e.end_local, e.who,
               e.location, e.description, e.canonical_event_id
             FROM plan_event e JOIN plan p ON p.id = e.plan_id WHERE ${scope}`,
       params,
-    })
-  ).map((row) => eventRowSchema.parse(row));
-  const votes = (
-    await storage.query({
+    }),
+    storage.query({
       sql: `SELECT v.plan_id, v.person_id, v.answer, v.responded_at, v.answered_via, v.answered_via_by
             FROM plan_vote v JOIN plan p ON p.id = v.plan_id WHERE ${scope}`,
       params,
-    })
-  ).map((row) => voteRowSchema.parse(row));
-
-  let sent = 0;
-  return plans.map((p) => ({
-    id: p.id,
-    threadId: p.thread_id,
-    authorId: p.author_id,
-    name: p.name,
-    message: p.message,
-    answersId: p.answers_id,
-    restOf: p.rest_of === 1,
-    questionId: p.question_id,
-    status: p.status,
-    replacedBy: p.replaced_by,
-    decidedBy: p.decided_by,
-    decidedAt: p.decided_at,
-    sentAt: p.sent_at,
-    createdAt: p.created_at,
-    updatedAt: p.updated_at,
-    events: events
-      .filter((e) => e.plan_id === p.id)
-      .map(toPlanEvent)
-      .filter(drawable)
-      .sort(byTime),
-    votes: votes
-      .filter((v) => v.plan_id === p.id)
-      .map((v) => ({
+    }),
+  ]);
+  const eventsOf = byPlan(events.map((row) => eventRowSchema.parse(row)));
+  const votesOf = byPlan(votes.map((row) => voteRowSchema.parse(row)));
+  for (const row of plans) {
+    const p = planRowSchema.parse(row);
+    const before = by.get(p.thread_id);
+    before?.push({
+      id: p.id,
+      threadId: p.thread_id,
+      authorId: p.author_id,
+      name: p.name,
+      message: p.message,
+      answersId: p.answers_id,
+      restOf: p.rest_of === 1,
+      questionId: p.question_id,
+      status: p.status,
+      replacedBy: p.replaced_by,
+      decidedBy: p.decided_by,
+      decidedAt: p.decided_at,
+      sentAt: p.sent_at,
+      createdAt: p.created_at,
+      updatedAt: p.updated_at,
+      events: (eventsOf.get(p.id) ?? []).map(toPlanEvent).filter(drawable).sort(byTime),
+      votes: (votesOf.get(p.id) ?? []).map((v) => ({
         personId: v.person_id,
         answer: v.answer,
         respondedAt: v.responded_at,
         arrival: arrivalOf(v.answered_via, v.answered_via_by),
       })),
-    letter: p.status === "draft" ? null : letterFor(sent++),
-  }));
+      // Drafts come last, so every plan before this one was sent.
+      letter: p.status === "draft" ? null : letterFor(before.length),
+    });
+  }
+  return by;
+}
+
+function byPlan<R extends { readonly plan_id: string }>(rows: readonly R[]): Map<string, R[]> {
+  const by = new Map<string, R[]>();
+  for (const r of rows) {
+    const of = by.get(r.plan_id);
+    if (of === undefined) by.set(r.plan_id, [r]);
+    else of.push(r);
+  }
+  return by;
 }
 
 /** An event that is agreed: a scheduled event an accepted plan of this thread wrote. */
