@@ -19,7 +19,7 @@ import { VOTE_PATH } from "../../src/web/routes/respond.js";
 import { loadMigrationSql } from "../conftest.js";
 
 // A busy person's account behind the app itself, for what only shows with a lot on the page
-// (fits.spec.ts): someone who organizes three groups and most of their evenings, and follows a
+// (fits.spec.ts, page-speed.spec.ts): someone who organizes three groups and most of their evenings, and follows a
 // dance school's calendar. More than nearly anyone has, so a page that is fine here is fine.
 
 const PEOPLE = 24;
@@ -37,7 +37,37 @@ export interface Busy {
   readonly cookie: { readonly name: string; readonly value: string };
   /** The pages to open, by what they are. */
   readonly pages: Readonly<Record<string, string>>;
+  /** How often the app has waited for storage since this was last asked; overlapping calls once. */
+  waits(): number;
   close(): Promise<void>;
+}
+
+/** Storage that takes a while to answer, as a database over a network does, and how often. */
+function slowed(inner: StoragePort, ms: number) {
+  let waits = 0;
+  let open = 0;
+  const wait = async <T>(work: () => Promise<T>): Promise<T> => {
+    if (open === 0) waits += 1;
+    open += 1;
+    try {
+      if (ms > 0) await new Promise((done) => setTimeout(done, ms));
+      return await work();
+    } finally {
+      open -= 1;
+    }
+  };
+  const storage: StoragePort = {
+    query: (s) => wait(() => inner.query(s)),
+    batch: (all) => wait(() => inner.batch(all)),
+  };
+  return {
+    storage,
+    waits: () => {
+      const was = waits;
+      waits = 0;
+      return was;
+    },
+  };
 }
 
 async function seed(storage: StoragePort, now: string) {
@@ -161,16 +191,18 @@ async function seed(storage: StoragePort, now: string) {
   return { me, groups, events, questions, vote };
 }
 
-export async function busyAccount(): Promise<Busy> {
+/** `storageMs`: how long each storage call waits for its answer. */
+export async function busyAccount(storageMs = 0): Promise<Busy> {
   const client = createClient({ url: ":memory:" });
   for (const sql of await loadMigrationSql()) await client.executeMultiple(sql);
   const storage = sqliteStoragePort(client);
   const now = () => new Date().toISOString();
   const s = await seed(storage, now());
 
+  const slow = slowed(storage, storageMs);
   const app = createApp({
     auth: {
-      storage,
+      storage: slow.storage,
       mail: { send: () => Promise.resolve() },
       publicBaseUrl: "http://localhost",
       secureCookies: false,
@@ -208,6 +240,7 @@ export async function busyAccount(): Promise<Busy> {
       "new event": "/events/new",
       "a guest's question": `${VOTE_PATH}?t=${encodeURIComponent(s.vote)}`,
     },
+    waits: slow.waits,
     close: () => new Promise<void>((closed) => server.close(() => closed())),
   };
 }
