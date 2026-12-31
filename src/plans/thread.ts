@@ -268,6 +268,7 @@ const threadRowSchema = z.object({
 });
 
 const memberRowSchema = shownRowSchema.extend({
+  thread_id: z.string(),
   person_id: z.string(),
   guest_at: z.string().nullable(),
   own_answers_only: z.number(),
@@ -293,18 +294,31 @@ export async function findThreadForMember(
   threadId: string,
   personId: string,
 ): Promise<ThreadAccess | null> {
-  const rows = await storage.query({
-    sql: `SELECT t.id, t.name, t.organizer_id, t.tzid, t.created_at, t.group_id, t.shared_at, t.verified_at
-          FROM plan_thread t JOIN plan_thread_member m ON m.thread_id = t.id
-          WHERE t.id = ? AND m.person_id = ?`,
-    params: [threadId, personId],
-  });
-  if (rows[0] === undefined) return null;
-  return {
-    thread: toThread(rows[0]),
+  return (await findThreadsForMember(storage, [threadId], personId))[0] ?? null;
+}
+
+/** Those of these threads the person is a member of, read together however many there are. */
+export async function findThreadsForMember(
+  storage: StoragePort,
+  threadIds: readonly string[],
+  personId: string,
+): Promise<ThreadAccess[]> {
+  if (threadIds.length === 0) return [];
+  const threads = (
+    await storage.query({
+      sql: `SELECT t.id, t.name, t.organizer_id, t.tzid, t.created_at, t.group_id, t.shared_at, t.verified_at
+            FROM plan_thread t JOIN plan_thread_member m ON m.thread_id = t.id
+            WHERE t.id IN (SELECT value FROM json_each(?)) AND m.person_id = ?`,
+      params: [JSON.stringify(threadIds), personId],
+    })
+  ).map(toThread);
+  if (threads.length === 0) return [];
+  const members = await membersOf(
+    storage,
+    threads.map((t) => t.id),
     personId,
-    members: await threadMembers(storage, threadId, personId),
-  };
+  );
+  return threads.map((thread) => ({ thread, personId, members: members.get(thread.id) ?? [] }));
 }
 
 /**
@@ -316,26 +330,35 @@ export async function threadMembers(
   threadId: string,
   viewerId: string | null,
 ): Promise<ThreadMember[]> {
-  return (
-    await storage.query({
-      // rc42: in a verified thread everyone in it sees each member's address.
-      sql: `SELECT m.person_id, p.email, p.display_name, m.handle,
+  return (await membersOf(storage, [threadId], viewerId)).get(threadId) ?? [];
+}
+
+/** threadMembers of several threads, by the thread's id. */
+async function membersOf(
+  storage: StoragePort,
+  threadIds: readonly string[],
+  viewerId: string | null,
+): Promise<Map<string, ThreadMember[]>> {
+  const by = new Map<string, ThreadMember[]>(threadIds.map((id) => [id, []]));
+  for (const row of await storage.query({
+    // rc42: in a verified thread everyone in it sees each member's address.
+    sql: `SELECT m.thread_id, m.person_id, p.email, p.display_name, m.handle,
               CASE WHEN (SELECT t.verified_at FROM plan_thread t WHERE t.id = m.thread_id) IS NULL
                 THEN m.show_email ELSE 1 END AS show_email,
               m.added_by, p.guest_at, m.own_answers_only, ${THREAD_MEMBER_PICTURE_ID} AS picture_id
             FROM plan_thread_member m JOIN person p ON p.id = m.person_id
-            WHERE m.thread_id = ? ORDER BY m.created_at, m.person_id`,
-      params: [threadId],
-    })
-  ).map((row) => {
+            WHERE m.thread_id IN (SELECT value FROM json_each(?)) ORDER BY m.created_at, m.person_id`,
+    params: [JSON.stringify(threadIds)],
+  })) {
     const r = memberRowSchema.parse(row);
-    return {
+    by.get(r.thread_id)?.push({
       personId: r.person_id,
-      shown: shownAs(r.person_id, r, threadId, viewerId),
+      shown: shownAs(r.person_id, r, r.thread_id, viewerId),
       guest: r.guest_at !== null,
       ownAnswersOnly: r.own_answers_only === 1,
-    };
-  });
+    });
+  }
+  return by;
 }
 
 /** The thread by id, for a caller that has proven a right to it some other way (a shared link). */
