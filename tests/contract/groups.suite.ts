@@ -235,7 +235,9 @@ export function runGroupsContract(makePort: () => Promise<StoragePort>): void {
       ]);
       expect((await seen(ann.id)).members).toHaveLength(3);
       expect(await removeThreadMember(port, asAnn, bob.id, T0)).toBe(true);
-      expect((await seen(ann.id)).members.map((m) => m.personId)).toEqual([ann.id, cid.id]);
+      // By id: two people made in the same millisecond are listed in either order.
+      const left = (await seen(ann.id)).members.map((m) => m.personId);
+      expect(left.sort()).toEqual([ann.id, cid.id].sort());
       const votes = await port.query({
         sql: "SELECT 1 FROM plan_vote WHERE person_id = ?",
         params: [bob.id],
