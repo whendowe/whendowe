@@ -319,7 +319,7 @@ export function runFeedsContract(makePort: () => Promise<StoragePort>): void {
       "being removed",
     ])("whatever was chosen for an event and for its group, %s changes nothing in the calendar", async (how) => {
       const port = await makePort();
-      const { ann, group, membership, join } = await table(port, "as");
+      const { ann, group, membership, join } = await table(port, how.replace(" ", "-"));
       const choices = [null, "as_is", "line", "busy"] as const;
       for (const [i, groupAs] of choices.entries())
         for (const groupLine of [null, "Rehearsal"]) {
