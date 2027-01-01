@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { z } from "zod";
 import type { SqlStatement, StoragePort } from "../db/port.js";
+import { type AnsweringShows, answeringShowsFrom } from "../events/participation.js";
 import { isTimeZone } from "../events/range.js";
 import { uuidv7 } from "../ids.js";
 import { type AccountLimits, counted, type Making } from "../people/limits.js";
@@ -181,9 +182,9 @@ export function threadStatements(input: {
       // event made from the group.
       const given = personId === input.creatorId ? undefined : input.typed?.get(personId);
       return {
-        sql: `INSERT INTO plan_thread_member (thread_id, person_id, created_at, own_answers_only, handle, added_by)
+        sql: `INSERT INTO plan_thread_member (thread_id, person_id, created_at, own_answers_only, handle, added_by, show_email)
               VALUES (?, ?, ?, ${OWN_ANSWERS_DEFAULT}, coalesce(${GROUP_NAME}, ?),
-                CASE WHEN ${GROUP_NAME} IS NULL THEN ? END)`,
+                CASE WHEN ${GROUP_NAME} IS NULL THEN ? END, ?)`,
         params: [
           id,
           personId,
@@ -196,6 +197,8 @@ export function threadStatements(input: {
           id,
           personId,
           given === undefined ? null : input.creatorId,
+          // rc82: whoever makes it verified shows their own address by doing so, and is told.
+          input.verified && personId === input.creatorId ? 1 : 0,
         ],
       };
     }),
@@ -229,6 +232,36 @@ export async function verifiedAtBirth(
 }
 
 /**
+ * Whether a member's address is shown in their thread, as a SQL expression over their row
+ * `alias`, as shownEmailSql is for an event: their own choice, or, in a verified question, once
+ * they have answered there by their own email or signed in (rc42, rc82).
+ */
+export function memberEmailSql(alias: string): string {
+  return `CASE WHEN ${alias}.show_email = 1 THEN 1
+            WHEN EXISTS (SELECT 1 FROM plan_vote av JOIN plan ap ON ap.id = av.plan_id
+                JOIN plan_thread vt ON vt.id = ap.thread_id
+              WHERE ap.thread_id = ${alias}.thread_id AND av.person_id = ${alias}.person_id
+                AND av.answered_via IN ('session', 'mailed') AND av.responded_at >= vt.verified_at) THEN 1
+            ELSE 0 END`;
+}
+
+/** What answering in this thread shows, for the person whose access it is (rc82). */
+export async function answeringThreadShows(
+  storage: StoragePort,
+  access: ThreadAccess,
+): Promise<AnsweringShows> {
+  if (access.thread.verifiedAt === null) return null;
+  const rows = await storage.query({
+    sql: `SELECT ${memberEmailSql("m")} AS shown,
+            EXISTS (SELECT 1 FROM plan_vote v JOIN plan p ON p.id = v.plan_id
+                    WHERE p.thread_id = m.thread_id AND v.person_id = m.person_id) AS answered
+          FROM plan_thread_member m WHERE m.thread_id = ? AND m.person_id = ?`,
+    params: [access.thread.id, access.personId],
+  });
+  return rows[0] === undefined ? null : answeringShowsFrom(rows[0]);
+}
+
+/**
  * Make a thread verified (DESIGN §10 rc42): votes count only from a link mailed to the
  * person or signed in, and nobody joins by its shared link. Whoever decides it may. Its
  * copied vote links (and those from before rc42 recorded how they were made) and its shared
@@ -245,6 +278,12 @@ export async function setThreadVerified(
     {
       sql: "UPDATE plan_thread SET verified_at = ? WHERE id = ? AND verified_at IS NULL",
       params: [now, threadId],
+    },
+    // rc82: whoever verifies it shows their own address by doing so, and is told.
+    {
+      sql: `UPDATE plan_thread_member SET show_email = 1
+            WHERE thread_id = ? AND person_id = ? AND changes() = 1`,
+      params: [threadId, access.personId],
     },
     {
       sql: `DELETE FROM plan_vote_token
@@ -341,10 +380,9 @@ async function membersOf(
 ): Promise<Map<string, ThreadMember[]>> {
   const by = new Map<string, ThreadMember[]>(threadIds.map((id) => [id, []]));
   for (const row of await storage.query({
-    // rc42: in a verified thread everyone in it sees each member's address.
+    // rc42, rc82: in a verified thread everyone in it sees the address of who has answered.
     sql: `SELECT m.thread_id, m.person_id, p.email, p.display_name, m.handle,
-              CASE WHEN (SELECT t.verified_at FROM plan_thread t WHERE t.id = m.thread_id) IS NULL
-                THEN m.show_email ELSE 1 END AS show_email,
+              ${memberEmailSql("m")} AS show_email,
               m.added_by, p.guest_at, m.own_answers_only, ${THREAD_MEMBER_PICTURE_ID} AS picture_id
             FROM plan_thread_member m JOIN person p ON p.id = m.person_id
             WHERE m.thread_id IN (SELECT value FROM json_each(?)) ORDER BY m.created_at, m.person_id`,

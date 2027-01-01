@@ -281,6 +281,12 @@ function copyAppearance(eventId: string, groupId: string): SqlStatement {
   };
 }
 
+/** rc82: making an event verified shows the address of whoever does. */
+const showOwnEmail = (eventId: string, personId: string): SqlStatement => ({
+  sql: `UPDATE event_participation SET show_email = 1 WHERE canonical_event_id = ? AND person_id = ?`,
+  params: [eventId, personId],
+});
+
 async function takingPart(
   storage: StoragePort,
   input: {
@@ -415,6 +421,8 @@ export async function createEvent(
         };
       }),
       ...(input.group === null ? [] : [copyAppearance(id, input.group.group.id)]),
+      // rc82: whoever makes it verified shows their own address by doing so, and is told.
+      ...(verified ? [showOwnEmail(id, input.creatorId)] : []),
       logRow(
         id,
         1,
@@ -518,6 +526,12 @@ export async function setVerified(
         JSON.stringify(diff({ verified: 0 }, { verified: 1 })),
         now,
       ],
+    },
+    // Only if it was this that verified it: the row just logged is theirs.
+    {
+      sql: `UPDATE event_participation SET show_email = 1
+            WHERE canonical_event_id = ? AND person_id = ? AND changes() = 1`,
+      params: [eventId, access.participation.personId],
     },
     {
       sql: `DELETE FROM response_token

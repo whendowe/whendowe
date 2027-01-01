@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import type { StoragePort } from "../../src/db/port.js";
 import { findEventForParticipant, listHistory } from "../../src/events/event.js";
+import { listParticipants } from "../../src/events/participation.js";
 import { SHARED_LINK, SIGNED_IN } from "../../src/events/response.js";
 import {
   createGroup,
@@ -10,6 +11,7 @@ import {
   setGroupDefaultVerified,
 } from "../../src/people/group.js";
 import { acceptInvite, createInvite } from "../../src/people/invite.js";
+import { listKnownPeople } from "../../src/people/known.js";
 import { findOrCreatePerson } from "../../src/people/person.js";
 import { hashToken } from "../../src/people/tokens.js";
 import {
@@ -31,6 +33,7 @@ import {
   resolveShareLink,
 } from "../../src/plans/share.js";
 import {
+  answeringThreadShows,
   answerThreadRequest,
   askThreadEveryone,
   createThread,
@@ -438,6 +441,70 @@ export function runVoteLinksContract(makePort: () => Promise<StoragePort>): void
           params: [f.threadId],
         }),
       ).toEqual([]);
+    });
+
+    it("a verified thread (rc82) shows an address once its owner has answered, and so does its event", async () => {
+      const port = await makePort();
+      const f = await poll(port, "shown");
+      const [plan = ""] = (await listPlans(port, await f.as(f.mara.id))).map((p) => p.id);
+      const vote = async (personId: string, now: string) =>
+        castVote(port, await f.as(personId), {
+          planId: plan,
+          answer: "yes",
+          now,
+          arrival: SIGNED_IN,
+        });
+      const shown = async () => {
+        const { members } = await f.as(f.mara.id);
+        return [f.mara, f.david, f.ana].map(
+          (p) => members.find((m) => m.personId === p.id)?.shown.email ?? null,
+        );
+      };
+      const shows = async (personId: string) => answeringThreadShows(port, await f.as(personId));
+      await vote(f.david.id, T0);
+      expect([await shown(), await shows(f.david.id)]).toEqual([[null, null, null], null]);
+
+      // Whoever verifies it shows theirs; an answer from before shows nothing.
+      await setThreadVerified(port, await f.as(f.mara.id), LATER);
+      expect(await shown()).toEqual([f.mara.email, null, null]);
+      expect(await shows(f.mara.id)).toBeNull();
+      expect(await shows(f.david.id)).toBe("again");
+      expect(await shows(f.ana.id)).toBe("first");
+      await vote(f.david.id, LATER);
+      expect(await shown()).toEqual([f.mara.email, f.david.email, null]);
+      expect(await shows(f.david.id)).toBeNull();
+      // The people picker too.
+      const known = await listKnownPeople(port, f.mara.id);
+      const inPicker = (id: string) => known.find((k) => k.personId === id)?.shown.email;
+      expect([inPicker(f.david.id), inPicker(f.ana.id)]).toEqual([f.david.email, null]);
+
+      // What it decides shows the same people's, and nobody's more.
+      await acceptPlan(port, await f.as(f.mara.id), { planId: plan, now: HOUR });
+      const [row] = await port.query({
+        sql: "SELECT canonical_event_id FROM plan_event WHERE plan_id = ?",
+        params: [plan],
+      });
+      const people = await listParticipants(port, String(row?.canonical_event_id), null);
+      const by = new Map(people.map((p) => [p.personId, p.shown.email]));
+      expect([f.mara, f.david, f.ana].map((p) => by.get(p.id))).toEqual([
+        f.mara.email,
+        f.david.email,
+        null,
+      ]);
+
+      // Made verified: its maker's from the start.
+      const made = await createPollThread(port, {
+        creatorId: f.ana.id,
+        group: null,
+        fields: { title: "Board", description: null, location: null, allDay: true, tzid: null },
+        candidates: [{ startLocal: "2101-11-21", endLocal: "2101-11-22" }],
+        people: [f.david.id],
+        now: T0,
+        verified: true,
+      });
+      const board = await findThreadForMember(port, made.threadId, f.ana.id);
+      const emailIn = (id: string) => board?.members.find((m) => m.personId === id)?.shown.email;
+      expect([emailIn(f.ana.id), emailIn(f.david.id)]).toEqual([f.ana.email, null]);
     });
 
     it("everyone agrees in a thread (rc42): members, not guests; all yes stops verifying; one no keeps it", async () => {

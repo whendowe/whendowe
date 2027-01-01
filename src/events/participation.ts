@@ -66,13 +66,50 @@ export interface Participation {
 }
 
 /**
- * rc42: whether a participant's address is shown, as a SQL expression over their
- * participation `alias`: their own choice (rc21), except on a verified event, where everyone
- * on it sees it — a display name alone proves nothing there (DESIGN §10).
+ * Whether a participant's address is shown, as a SQL expression over their participation
+ * `alias`: their own choice (rc21), or, on a verified event, once they have answered there by
+ * their own email or signed in (rc42, rc82): a display name alone proves nothing there, and
+ * nobody's address is shown before they did anything. An answer from before it was verified
+ * was given without knowing, so it doesn't count.
  */
 export function shownEmailSql(alias: string): string {
-  return `CASE WHEN (SELECT ve.verified_at FROM canonical_event ve WHERE ve.id = ${alias}.canonical_event_id) IS NULL
-            THEN ${alias}.show_email ELSE 1 END`;
+  return `CASE WHEN ${alias}.show_email = 1 THEN 1
+            WHEN EXISTS (SELECT 1 FROM canonical_event ve WHERE ve.id = ${alias}.canonical_event_id
+              AND ((${alias}.attendance_via IN ('session', 'mailed') AND ${alias}.responded_at >= ve.verified_at)
+                OR (${alias}.response_state_via IN ('session', 'mailed')
+                  AND ${alias}.response_state_at >= ve.verified_at))) THEN 1
+            ELSE 0 END`;
+}
+
+/**
+ * rc82: what answering does to someone's address in what is verified, for the page to say before
+ * they do: shows it (`first`), or shows it where an earlier answer didn't (`again`). Null where it
+ * is shown already, or answering doesn't show it.
+ */
+export type AnsweringShows = "first" | "again" | null;
+
+const answeringRowSchema = z.object({ shown: z.number(), answered: z.number() });
+
+/** Read by a query of one row: `shown`, and whether they have `answered`. */
+export function answeringShowsFrom(row: unknown): AnsweringShows {
+  const r = answeringRowSchema.parse(row);
+  if (r.shown === 1) return null;
+  return r.answered === 1 ? "again" : "first";
+}
+
+/** What answering this event shows, for the person whose access it is. */
+export async function answeringShows(
+  storage: StoragePort,
+  access: EventAccess,
+): Promise<AnsweringShows> {
+  if (access.event.verifiedAt === null) return null;
+  const rows = await storage.query({
+    sql: `SELECT ${shownEmailSql("ep")} AS shown,
+            (ep.responded_at IS NOT NULL OR ep.response_state_at IS NOT NULL) AS answered
+          FROM event_participation ep WHERE ep.canonical_event_id = ? AND ep.person_id = ?`,
+    params: [access.event.id, access.participation.personId],
+  });
+  return rows[0] === undefined ? null : answeringShowsFrom(rows[0]);
 }
 
 /** The SQL column list toParticipation reads, aliased `ep`. */

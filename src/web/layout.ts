@@ -303,6 +303,13 @@ export function who(shown: {
     : html`${pictured} <span class="muted">${shown.email}</span>`;
 }
 
+/** rc82: what answering shows in what is verified, beside the buttons that do it. */
+export function answeringShowsLine(shows: "first" | "again" | null): Html | string {
+  return shows === null
+    ? ""
+    : html`<p class="small">${shows === "again" ? "Answering again" : "Answering"} shows your email address to everyone here.</p>`;
+}
+
 /**
  * rc68 R4 (§10 *An account's picture*, "Where others see it"): a small round picture before a
  * listed name, or nothing without one. The circle is drawn by the page, not the server.

@@ -43,6 +43,7 @@ import {
 } from "../../events/event.js";
 import {
   addParticipant,
+  answeringShows,
   BUSY_LABEL,
   canSee,
   canSeeField,
@@ -162,6 +163,7 @@ import {
   withTimes,
 } from "../change-words.js";
 import {
+  answeringShowsLine,
   BUSY_PATH,
   type CopiedLinks,
   cappedText,
@@ -1017,13 +1019,14 @@ async function responsesSection(
   const scheduled = event.status === "scheduled";
   const open = scheduled || event.status === "proposed";
 
+  const shows = answeringShowsLine(await answeringShows(deps.storage, access));
   const attendanceForm = scheduled
     ? html`<form method="post" action="${EVENTS_PATH}/${event.id}/attendance">
   <input type="hidden" name="csrf" value="${csrf}" />
   <p>${attendanceSchema.options.map(
     (a) =>
       html`<label style="margin-right:.8em"><input type="radio" name="attendance" value="${a}" ${participation.attendance === a ? html`checked` : ""} /> ${ATTENDANCE_LABEL[a]}</label>`,
-  )} <button type="submit">Save</button></p>
+  )} <button type="submit">Save</button></p>${shows}
 </form>`
     : "";
   const tally = scheduled
@@ -1113,13 +1116,14 @@ async function requestsSection(
   const namesById = await namesOn(deps, event.id);
 
   const mine: Html[] = [];
+  const shows = answeringShowsLine(await answeringShows(deps.storage, access));
   if (event.status === "proposed" && participation.responseKind === "accept") {
-    mine.push(html`<p><strong>You're asked to agree to this.</strong></p>
+    mine.push(html`<p><strong>You're asked to agree to this.</strong></p>${shows}
 ${button(event.id, "answer", csrf, "Agree", { answer: "accept" })}${button(event.id, "answer", csrf, "Decline", { answer: "decline" })}`);
   }
   if (needsAcknowledgment(access)) {
     const again = participation.responseState === "reack";
-    mine.push(html`<p><strong>${again ? "This changed since you last saw it — please look again." : "You're asked to acknowledge this."}</strong></p>
+    mine.push(html`<p><strong>${again ? "This changed since you last saw it — please look again." : "You're asked to acknowledge this."}</strong></p>${shows}
 ${button(event.id, "acknowledge", csrf, again ? "I've seen the change" : "Seen it")}`);
   }
   const organizer: Html[] = [];
@@ -1433,12 +1437,12 @@ export function verifiedField(
 ): Html {
   const these = what === "event" ? "Events" : "Questions";
   if (groupDefault)
-    return html`<p class="muted">${these} from this group are verified: answers count only from each person's own email, or signed in.</p>`;
+    return html`<p class="muted">${these} from this group are verified: answers count only from each person's own email, or signed in. Everyone on it sees your email address from the start, and each other person's once they answer.</p>`;
   if (refusal !== null)
     return html`<p><label><input type="checkbox" name="verified" disabled /> Verified: answers count only from each person's own email, or signed in</label><br />
   <span class="muted">${refusal}</span></p>`;
   return html`<p><label><input type="checkbox" name="verified"${checked ? html` checked` : ""} /> Verified: answers count only from each person's own email, or signed in</label><br />
-  <span class="muted">Everyone on it then sees each other's email addresses, and nobody can remove anyone else.${what === "event" ? "" : " It can't be shared by a link."}</span></p>`;
+  <span class="muted">Everyone on it sees your email address from the start, and each other person's once they answer. Nobody can remove anyone else.${what === "event" ? "" : " It can't be shared by a link."}</span></p>`;
 }
 
 /** The page's one Add form (rc73) as it is drawn: what is in it, and what its POST did. */
