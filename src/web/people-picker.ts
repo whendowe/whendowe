@@ -6,7 +6,7 @@ import {
   type Visibility,
   visibilitySchema,
 } from "../people/invite.js";
-import type { KnownPerson } from "../people/known.js";
+import { type KnownPerson, lineOf } from "../people/known.js";
 import { handleSchema, normalizeEmail } from "../people/person.js";
 import { enterButton, type Html, html } from "./layout.js";
 
@@ -202,14 +202,18 @@ export function applyPick(input: {
     return { chips: chips.filter((_, j) => j !== i), filter };
   }
   const pick = /^pick:(.+)$/.exec(action)?.[1];
-  if (pick !== undefined)
+  if (pick !== undefined) {
+    const k = known.find((x) => x.personId === pick);
+    // rc82: picked from a group's people, by the name used there, the chip goes by it too.
+    const from = k !== undefined && filter !== null && inGroup(k, filter) ? filter : null;
     return {
       chips:
-        known.some((k) => k.personId === pick) && !exclude.has(pick)
-          ? uniqueChips([...chips, person(pick, null)]).slice(0, max)
+        k !== undefined && !exclude.has(pick)
+          ? uniqueChips([...chips, person(pick, from)]).slice(0, max)
           : [...chips],
       filter,
     };
+  }
   const group = /^group:(.+)$/.exec(action)?.[1];
   if (group !== undefined)
     return {
@@ -263,7 +267,9 @@ export function chipsRefusal(chips: readonly Chip[], known: readonly KnownPerson
 /** The address typed (and the name given it), or the person as the suggestions show them. */
 function chipName(chip: Chip, known: readonly KnownPerson[]): string {
   if (chip.kind === "email") return chip.name === "" ? chip.value : `${chip.name} · ${chip.value}`;
-  return known.find((k) => k.personId === chip.value)?.shown.name ?? "Someone";
+  // rc82: one who came with a group is named as there, as the chip says which group it was.
+  const k = known.find((x) => x.personId === chip.value);
+  return k === undefined ? "Someone" : lineOf(k, chip.from).shown.name;
 }
 
 function groupName(id: string, known: readonly KnownPerson[]): string | null {
@@ -395,12 +401,12 @@ ${
 }${
   shown.length === 0
     ? html`<p class="muted small">Everyone here is already in.</p>`
-    : html`<ul class="known">${shown.map(
-        (k) =>
-          html`<li><button type="submit" name="pp" value="pick:${k.personId}">+ ${k.shown.name}</button>${
-            k.shown.email === null ? "" : html` <span class="muted">${k.shown.email}</span>`
-          } <span class="muted small">· ${k.places.map((p) => p.name).join(", ")}</span></li>`,
-      )}</ul>`
+    : html`<ul class="known">${shown.map((k) => {
+        const line = lineOf(k, v.filter);
+        return html`<li><button type="submit" name="pp" value="pick:${k.personId}">+ ${line.shown.name}</button>${
+          line.shown.email === null ? "" : html` <span class="muted">${line.shown.email}</span>`
+        } <span class="muted small">· ${line.places.join(", ")}</span></li>`;
+      })}</ul>`
 }`;
   return html`${PICKER_STYLE}${enterButton()}<fieldset class="people"><legend>People</legend>
 <p class="muted">${v.lead}</p>
@@ -573,7 +579,7 @@ ${
         (k) =>
           html`<li><label><input type="checkbox" name="person" value="${k.personId}"${ticked.has(k.personId) ? html` checked` : ""} /> <span>${k.shown.name}${
             k.shown.email === null ? "" : html` <span class="muted">${k.shown.email}</span>`
-          } <span class="muted small">· ${k.places.map((p) => p.name).join(", ")}</span></span></label></li>`,
+          } <span class="muted small">· ${lineOf(k).places.join(", ")}</span></span></label></li>`,
       )}</ul></details>`
 }
 ${v.terms ? html`<p>${select("editTier", "Can change it", TIERS, adding.editTier)} ${select("visibility", "Sees", SEES, adding.visibility)}</p>` : ""}
