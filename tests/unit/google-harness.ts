@@ -45,7 +45,10 @@ const reply = (body: unknown, status = 200) =>
   Promise.resolve({ ok: status < 300, status, text: () => Promise.resolve(JSON.stringify(body)) });
 
 /** Google, as far as connecting and disconnecting reach it; `deleteStatus` for the calendar. */
-export function google(log: Call[], opts: { deleteStatus?: number } = {}): FetchLike {
+export function google(
+  log: Call[],
+  opts: { deleteStatus?: number; revokeStatus?: () => number } = {},
+): FetchLike {
   const calendars = [
     { id: OWN_ID, summary: "Family", accessRole: "writer" },
     { id: "ann@example.com", summary: "Ann", primary: true, accessRole: "owner" },
@@ -67,7 +70,7 @@ export function google(log: Call[], opts: { deleteStatus?: number } = {}): Fetch
         scope: "https://www.googleapis.com/auth/calendar.events",
       });
     }
-    if (url === GOOGLE_REVOKE_ENDPOINT) return reply({});
+    if (url === GOOGLE_REVOKE_ENDPOINT) return reply({}, opts.revokeStatus?.());
     if (url === GOOGLE_PRIMARY_CALENDAR_URL) {
       return reply({ id: "ann@example.com", timeZone: "Europe/Prague" });
     }
@@ -92,7 +95,11 @@ export const form = (fields: Record<string, string>, cookie: string): RequestIni
 });
 
 export async function harness(
-  opts: { deleteStatus?: number; capabilities?: CapabilityConfig } = {},
+  opts: {
+    deleteStatus?: number;
+    revokeStatus?: () => number;
+    capabilities?: CapabilityConfig;
+  } = {},
 ) {
   const client = createClient({ url: ":memory:" });
   for (const sql of await loadMigrationSql()) await client.executeMultiple(sql);

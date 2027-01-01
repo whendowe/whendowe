@@ -165,8 +165,9 @@ export const GOOGLE_REVOKE_ENDPOINT = "https://oauth2.googleapis.com/revoke";
 /**
  * Revoke a grant at Google (DESIGN §10 rc21: deleting an account revokes its calendar
  * connections before their tokens are deleted). Revoking the refresh token ends the whole
- * grant. Best effort by design: a token Google already forgot answers 400, and an
- * account is deleted whatever Google says — so this reports, and never throws.
+ * grant. True when Google no longer honours it: taken back now, or a token Google had already
+ * forgotten, which answers 400. False when it may still work, Google being down or refusing to
+ * say: the caller tries again, or tells its person. Never throws.
  */
 export async function revokeGoogleGrant(
   token: string,
@@ -178,7 +179,7 @@ export async function revokeGoogleGrant(
       headers: { "content-type": "application/x-www-form-urlencoded" },
       body: formEncode({ token }),
     });
-    return response.ok;
+    return response.ok || response.status === 400;
   } catch {
     return false;
   }

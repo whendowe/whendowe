@@ -9,6 +9,7 @@ import {
   requestDeletion,
 } from "../../src/privacy/erasure.js";
 import { forgetConnection } from "../../src/reconcile/tick.js";
+import { calendarGrants } from "../../src/web/app.js";
 import { DELETE_ACCOUNT_PATH, DELETION_LINK_PATH } from "../../src/web/routes/account.js";
 import { deleteMadeCalendar } from "../../src/web/routes/oauth.js";
 import { form, harness, MADE_ID, NOW, OWN_ID, REFRESH } from "./google-harness.js";
@@ -349,4 +350,32 @@ it("only a Google connection is asked about or waited for", async () => {
   const asked = await requestDeletion(h.storage, ann, NOW);
   expect(await eraseDue(h.storage, { now: asked.eraseAfter })).toBe(1);
   expect(await personCount(h)).toBe(0);
+});
+
+it("Google down on the day: the deletion waits and gives the access back when it can, a day at most", async () => {
+  for (const back of [true, false]) {
+    let status = 503;
+    const h = await harness({ revokeStatus: () => status });
+    await h.connect();
+    expect(await (await deleteNow(h, "keep")).text()).toContain(
+      "<h1>Your account is being deleted</h1>",
+    );
+    expect(await personCount(h)).toBe(1);
+    const [row] = await h.storage.query(stmt("SELECT erase_after FROM account_deletion"));
+    const due = Date.parse(String(row?.erase_after));
+    const told: unknown[] = [];
+    const pass = (after: number) =>
+      eraseDue(h.storage, {
+        now: new Date(due + after).toISOString(),
+        calendars: calendarGrants(h.oauth),
+        failed: (e) => told.push(e),
+      });
+    expect(await pass(60_000)).toBe(0);
+    expect(told).toHaveLength(1);
+    expect(String(told[0])).not.toContain(REFRESH);
+    if (back) status = 200;
+    expect(await pass(back ? 120_000 : COPIES_GRACE_MS)).toBe(1);
+    expect(await personCount(h)).toBe(0);
+    expect(h.revokes()).toHaveLength(3);
+  }
 });

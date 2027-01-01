@@ -271,3 +271,22 @@ it("signed out, without the form's token, or with no choice: nothing changes; ot
   expect(await h.count("calendar_connection")).toBe(2);
   expect(h.revokes()).toEqual([]);
 });
+
+it("Google not taking the access back, the page says to remove it there; already gone, it doesn't", async () => {
+  const connections = "https://myaccount.google.com/connections";
+  for (const choice of ["keep", "calendar"]) {
+    const down = await harness({ revokeStatus: () => 503 });
+    await down.connect();
+    const told = await (await down.leave(choice)).text();
+    expect(told).toContain(title("Disconnected"));
+    expect(told).toContain(connections);
+    expect(await down.count("calendar_connection")).toBe(0);
+    for (const status of [200, 400]) {
+      const h = await harness({ revokeStatus: () => status });
+      await h.connect();
+      const text = await (await h.leave(choice)).text();
+      expect(text).toContain(title("Disconnected"));
+      expect(text).not.toContain(connections);
+    }
+  }
+});
