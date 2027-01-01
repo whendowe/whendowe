@@ -160,6 +160,12 @@ it("its own picture in one group, none in another; the account's everywhere else
     const e = made.headers.get("location")?.split("/").at(-1) ?? "";
     await f.mara.storage.batch([
       stmt("UPDATE canonical_event SET group_id = ? WHERE id = ?", group, e),
+      // Typed here, so her picture comes with her answer (rc82).
+      stmt(
+        "UPDATE event_participation SET attendance = 'going', attendance_via = 'mailed' WHERE canonical_event_id = ? AND person_id = ?",
+        e,
+        f.ids.lea,
+      ),
     ]);
     return (await listParticipants(f.mara.storage, e, f.ids.mara)).find(
       (p) => p.personId === f.ids.lea,
@@ -189,6 +195,16 @@ it("its own picture in one group, none in another; the account's everywhere else
     }),
   );
   const thread = asked.headers.get("location")?.split("/").at(-1) ?? "";
+  // Typed there, so her picture comes with her answer (rc82).
+  await f.mara.storage.batch([
+    stmt(
+      `INSERT INTO plan_vote (plan_id, person_id, answer, responded_at, answered_via)
+       SELECT id, ?, 'yes', ?, 'mailed' FROM plan WHERE thread_id = ?`,
+      f.ids.lea,
+      NOW,
+      thread,
+    ),
+  ]);
   const inThread = async (group: string | null) => {
     await f.mara.storage.batch([
       stmt("UPDATE plan_thread SET group_id = ? WHERE id = ?", group, thread),

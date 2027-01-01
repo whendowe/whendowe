@@ -3,7 +3,7 @@ import { expect, it } from "vitest";
 import { stmt } from "../../src/db/port.js";
 import { createEvent, findEventForParticipant } from "../../src/events/event.js";
 import { knownAddresses, listKnownPeople } from "../../src/people/known.js";
-import { findOrCreatePerson } from "../../src/people/person.js";
+import { findOrCreatePerson, guestName } from "../../src/people/person.js";
 import { exportPerson } from "../../src/privacy/export.js";
 import { ASK_PATH } from "../../src/web/routes/ask.js";
 import { EVENTS_PATH } from "../../src/web/routes/events.js";
@@ -89,7 +89,13 @@ it("counts events and threads, newest place first; never a hidden participant, a
       places: [
         // Each with the name she has there (rc82): the picker puts no two of hers together.
         { kind: "thread", id: thread, name: "Pizza", shown: { name: "Lea P", email: null } },
-        { kind: "event", id: event, name: "Board games", shown: { name: "lea", email: null } },
+        // Typed there, and not answered: as she was typed (rc82).
+        {
+          kind: "event",
+          id: event,
+          name: "Board games",
+          shown: { name: guestName(event, lea), email: "lea@example.org" },
+        },
       ],
     },
   ]);
@@ -117,7 +123,7 @@ it("counts events and threads, newest place first; never a hidden participant, a
   expect(await knownAddresses(b.storage, mara, [])).toEqual(new Map());
   expect(await knownAddresses(b.storage, mara, [hid])).toEqual(new Map());
   expect(await knownAddresses(b.storage, mara, [lea, hid, gus, "nobody"])).toEqual(
-    new Map([[lea, "lea@example.org"]]),
+    new Map([[lea, { email: "lea@example.org" }]]),
   );
   // Lea knows Mara the same way back.
   expect((await listKnownPeople(b.storage, lea)).map((k) => k.personId)).toEqual([mara]);

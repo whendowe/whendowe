@@ -253,8 +253,8 @@ export function runPollPlansContract(makePort: () => Promise<StoragePort>): void
         creatorId: f.mara.id,
         // Petra's address was typed too, with a name for her: hers in the group wins (rc62).
         typed: new Map([
-          [ana.id, "Annie"],
-          [f.petra.id, "Peta"],
+          [ana.id, { name: "Annie" }],
+          [f.petra.id, { name: "Peta" }],
         ]),
         now: T0,
       };

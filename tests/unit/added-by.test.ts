@@ -92,8 +92,16 @@ it("the person's own name replaces the adder's: an account name, or a handle set
     showEmail: false,
   });
   expect(await f.as(f.mara.id)).toEqual({ name: "Ann", email: "ann@example.org" });
-  // An account name of their own comes first, and the address goes from the adder's view.
+  // An account name of their own comes first once they have answered (rc82), and the address goes
+  // from the adder's view.
   await setAccountHandle(b.storage, f.ann.id, "Annika");
+  expect(await f.as(f.mara.id)).toEqual({ name: "Ann", email: "ann@example.org" });
+  await b.storage.batch([
+    stmt(
+      "UPDATE event_participation SET attendance = 'going', attendance_via = 'mailed' WHERE person_id = ?",
+      f.ann.id,
+    ),
+  ]);
   expect(await f.as(f.mara.id)).toEqual({ name: "Annika", email: null });
   expect(await f.as(f.bo.id)).toEqual({ name: "Annika", email: null });
 
@@ -184,8 +192,8 @@ it("a question's typed people: the adder sees them, and the event it becomes kee
     people: [ann.id, bo.id],
     // Both typed; Bo with no name given.
     typed: new Map([
-      [ann.id, "Ann"],
-      [bo.id, null],
+      [ann.id, { name: "Ann" }],
+      [bo.id, { name: null }],
     ]),
     now: NOW,
   });
@@ -242,9 +250,14 @@ it("when the adder's account goes, nobody sees the address; the name given stays
   await eraseAccount(b.storage, f.mara.id, { now: NOW });
   expect(await f.as(f.bo.id)).toEqual({ name: "Ann", email: null });
   const rows = await b.storage.query(
-    stmt("SELECT count(*) AS n FROM event_participation WHERE added_by IS NOT NULL"),
+    // rc82: it stays a name given, with their own id for who typed it: shown to nobody else.
+    stmt("SELECT person_id FROM event_participation WHERE added_by IS NOT NULL"),
   );
-  expect(rows[0]?.n).toBe(0);
+  expect(rows).toEqual([{ person_id: f.ann.id }]);
+  const [ann] = await b.storage.query(
+    stmt("SELECT added_by FROM event_participation WHERE person_id = ?", f.ann.id),
+  );
+  expect(ann?.added_by).toBe(f.ann.id);
 });
 
 it("the picker reads a name beside each address, and beside the field for one address alone", () => {
@@ -340,7 +353,7 @@ it("their own settings form shows only a handle of their own, never the name giv
   expect((await appearanceIn(b.storage, here, f.ann.id))?.handle).toBe("Kestrel");
 });
 
-it("by the pages: a name typed is kept, and someone picked is not shown by address", async () => {
+it("by the pages: a name typed is kept, and someone picked is shown by address only to who typed it", async () => {
   const b = await browser({ now: () => NOW });
   await addAccount(b, "mara@example.org");
   const f = await event(b, null); // so Mara knows Bo
@@ -368,13 +381,13 @@ it("by the pages: a name typed is kept, and someone picked is not shown by addre
   expect(await shown(games, cat.id)).toEqual({ name: "Cat", email: "cat@example.org" });
   expect((await shown(games, f.bo.id))?.email).toBeNull();
 
-  // Add people on an event: someone picked is not typed either.
+  // Add people on an event: someone picked, whom Mara knows only as she typed them, stays so (rc82).
   const dan = await findOrCreatePerson(b.storage, "dan@example.org", { now: NOW });
   await b.request(
     `${EVENTS_PATH}/${f.id}/people`,
     post({ csrf: await csrf(), person: cat.id, email: "dan@example.org" }),
   );
-  expect((await shown(f.id, cat.id))?.email).toBeNull();
+  expect(await shown(f.id, cat.id)).toEqual({ name: "Cat", email: "cat@example.org" });
   expect((await shown(f.id, dan.id))?.email).toBe("dan@example.org");
 
   // A question from the plain form: every address there was typed.

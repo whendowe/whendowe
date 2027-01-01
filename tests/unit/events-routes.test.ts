@@ -1193,8 +1193,8 @@ it("removing someone ends their access and their emailed link", async () => {
   expect((await get(h, event, guest)).status).toBe(404);
   expect((await h.app.request(new URL(link).pathname + new URL(link).search)).status).not.toBe(200);
   const after = await text(h, event, dm);
-  // They signed in (and so chose a name) before being removed.
-  expect(after).toContain("dm removed guest");
+  // They signed in, but hadn't answered: the history names them as the page did (rc82).
+  expect(after).toMatch(/dm removed Guest \d{4}/);
   expect(after).not.toContain("guest@example.org");
 });
 

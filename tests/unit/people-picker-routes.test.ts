@@ -2,7 +2,7 @@
 import { expect, it } from "vitest";
 import { acceptInvite } from "../../src/people/invite.js";
 import { listKnownPeople } from "../../src/people/known.js";
-import { findOrCreatePerson, findPersonByEmail } from "../../src/people/person.js";
+import { findOrCreatePerson, findPersonByEmail, guestName } from "../../src/people/person.js";
 import { findAskDraft } from "../../src/plans/ask.js";
 import { ASK_PATH } from "../../src/web/routes/ask.js";
 import { EVENTS_PATH } from "../../src/web/routes/events.js";
@@ -100,20 +100,11 @@ it("an event you see only as busy doesn't make its people known; one you see in 
   );
   expect(made.status).toBe(303);
   expect((await listKnownPeople(b.storage, zed)).map((k) => k.personId)).toEqual([]);
-  // Mara sees the event in full, so she knows Zed from it.
+  // Mara sees the event in full, so she knows Zed from it: as she typed them (rc82).
+  const id = made.headers.get("location")?.split("/").at(-1) ?? "";
+  const shown = { name: guestName(id, zed), email: "zed@example.org" };
   expect(await listKnownPeople(b.storage, mara)).toEqual([
-    {
-      personId: zed,
-      shown: { name: "zed", email: null },
-      places: [
-        {
-          kind: "event",
-          id: made.headers.get("location")?.split("/").at(-1),
-          name: "Board games",
-          shown: { name: "zed", email: null },
-        },
-      ],
-    },
+    { personId: zed, shown, places: [{ kind: "event", id, name: "Board games", shown }] },
   ]);
   await b.request(
     EVENTS_PATH,
