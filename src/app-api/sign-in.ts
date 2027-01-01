@@ -5,6 +5,7 @@ import type { RandomBytes } from "../ids.js";
 import { withdrawDeviceLinkStatement } from "../people/setup.js";
 import { hashToken } from "../people/tokens.js";
 import { newCode, provesChallenge } from "./code.js";
+import { disconnectOthersStatement } from "./device.js";
 
 // Continue in the app (DESIGN §10 rc74 *Everything the website does, the app does*): a one-time
 // code that signs the app in to the whole account. It works as a phone's code does (code.ts), and
@@ -88,6 +89,28 @@ export const dropWaitingSignInStatements = (personId: string, now: string): SqlS
   dropSignInStatement(personId),
   withdrawDeviceLinkStatement(personId, now),
 ];
+
+/**
+ * Sign out everywhere else: every session of the account but the one it is asked from, every phone
+ * but the one connected in that session, and what would still sign someone in. For someone who
+ * thinks another person is signed in as them, so nothing is left to end one by one.
+ */
+export async function signOutElsewhere(
+  storage: StoragePort,
+  from: { readonly personId: string; readonly sessionId: string; readonly now: string },
+): Promise<void> {
+  const { personId, sessionId, now } = from;
+  await storage.batch([
+    stmt(
+      "UPDATE session SET revoked_at = ? WHERE person_id = ? AND id <> ? AND revoked_at IS NULL",
+      now,
+      personId,
+      sessionId,
+    ),
+    disconnectOthersStatement(personId, sessionId),
+    ...dropWaitingSignInStatements(personId, now),
+  ]);
+}
 
 /** A person's code that is still waiting goes: with their account, or its asked-for deletion. */
 export const dropSignInStatement = (personId: string): SqlStatement =>

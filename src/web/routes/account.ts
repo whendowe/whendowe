@@ -678,10 +678,12 @@ ${button("delete", "Delete everything about this address")}`
     return c.redirect(ACCOUNT_PATH, 303);
   });
 
-  const signedInSections = async (me: SignedIn) =>
-    html`${deviceSection(me.csrfToken)}
-${await sessionsSection(deps, me)}
-${phonesSection(me.csrfToken, await listPhones(deps.storage, me.personId, deps.now()))}`;
+  const signedInSections = async (me: SignedIn) => {
+    const phones = await listPhones(deps.storage, me.personId, deps.now());
+    return html`${deviceSection(me.csrfToken)}
+${await sessionsSection(deps, me, phones)}
+${phonesSection(me.csrfToken, phones)}`;
+  };
 
   /** The account page, with what went wrong in the name or the picture, if anything. */
   const accountPage = async (
