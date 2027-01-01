@@ -11,6 +11,7 @@ it("answers nothing while a limit is no number, naming each", async () => {
     "EVENTS_PER_ACCOUNT_PER_DAY",
     "QUESTIONS_PER_ACCOUNT_PER_DAY",
     "GROUPS_PER_ACCOUNT_PER_DAY",
+    "NEW_ADDRESSES_PER_ACCOUNT_PER_DAY",
     "FOLLOWS_PER_OWNER",
   ];
   const settings = { ...env, ...Object.fromEntries(names.map((n) => [n, "many"])) };
