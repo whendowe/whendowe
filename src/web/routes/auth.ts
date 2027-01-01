@@ -463,7 +463,8 @@ export function registerAuthRoutes(
     sensitive(c);
     const form = await c.req.parseBody();
     const token = tokenSchema.safeParse(form.t);
-    if (token.success && !fromOurPage(c, form)) return askHere(c, CONFIRM_PATH, token.data);
+    if (token.success && !fromOurPage(c, form, deps.secureCookies))
+      return askHere(c, CONFIRM_PATH, token.data);
     const now = deps.now();
     // A full browser refuses before the link is used, so it still works after signing
     // out of one account.
