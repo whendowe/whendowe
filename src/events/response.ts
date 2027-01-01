@@ -3,7 +3,13 @@ import { z } from "zod";
 import type { StoragePort } from "../db/port.js";
 import { uuidv7 } from "../ids.js";
 import { type Visibility, visibilitySchema } from "../people/invite.js";
-import { type Shown, shownAs, shownRowSchema } from "../people/person.js";
+import {
+  handleOnceOnEvent,
+  nameOnEvent,
+  type Shown,
+  shownAs,
+  shownRowSchema,
+} from "../people/person.js";
 import { hashToken, issueToken } from "../people/tokens.js";
 import {
   type EventAccess,
@@ -199,7 +205,7 @@ const feedbackRowSchema = shownRowSchema.extend({
  */
 export async function listResponses(storage: StoragePort, access: EventAccess): Promise<Responses> {
   const attendance = await storage.query({
-    sql: `SELECT ep.person_id, p.email, p.display_name, ep.handle, ${shownEmailSql("ep")} AS show_email, ep.added_by,
+    sql: `SELECT ep.person_id, p.email, ${nameOnEvent("ep", "p")} AS display_name, ep.handle, ${shownEmailSql("ep")} AS show_email, ep.added_by,
                  ep.attendance, ep.responded_at, ep.attendance_via, ep.attendance_via_by
           FROM event_participation ep JOIN person p ON p.id = ep.person_id
           WHERE ep.canonical_event_id = ? AND ep.attendance IS NOT NULL
@@ -207,7 +213,8 @@ export async function listResponses(storage: StoragePort, access: EventAccess): 
     params: [access.event.id],
   });
   const feedback = await storage.query({
-    sql: `SELECT f.person_id, p.email, p.display_name, ep.handle, ${shownEmailSql("ep")} AS show_email, ep.added_by, f.body,
+    sql: `SELECT f.person_id, p.email, ${nameOnEvent("ep", "p")} AS display_name,
+                 ${handleOnceOnEvent("ep", "f.canonical_event_id", "f.person_id")} AS handle, ${shownEmailSql("ep")} AS show_email, ep.added_by, f.body,
                  f.created_at, f.answered_via, f.answered_via_by
           FROM event_feedback f JOIN person p ON p.id = f.person_id
             LEFT JOIN event_participation ep
@@ -642,7 +649,7 @@ export async function listRequests(
   access: EventAccess,
 ): Promise<RequestEntry[]> {
   const rows = await storage.query({
-    sql: `SELECT ep.person_id, p.email, p.display_name, ep.handle, ${shownEmailSql("ep")} AS show_email, ep.added_by,
+    sql: `SELECT ep.person_id, p.email, ${nameOnEvent("ep", "p")} AS display_name, ep.handle, ${shownEmailSql("ep")} AS show_email, ep.added_by,
                  ep.response_kind, ep.response_state, ep.response_state_at,
                  ep.response_state_via, ep.response_state_via_by
           FROM event_participation ep JOIN person p ON p.id = ep.person_id
@@ -716,7 +723,8 @@ export async function listUnsentReceipts(
 ): Promise<UnsentReceiptEntry[]> {
   if (access.participation.visibility === "HIDDEN") return [];
   const rows = await storage.query({
-    sql: `SELECT r.person_id, r.reason, r.created_at, p.email, p.display_name, ep.handle,
+    sql: `SELECT r.person_id, r.reason, r.created_at, p.email, ${nameOnEvent("ep", "p")} AS display_name,
+                 ${handleOnceOnEvent("ep", "r.canonical_event_id", "r.person_id")} AS handle,
             ${shownEmailSql("ep")} AS show_email, ep.added_by
           FROM receipt_unsent r JOIN person p ON p.id = r.person_id
             LEFT JOIN event_participation ep

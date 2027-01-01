@@ -3,7 +3,7 @@ import { z } from "zod";
 import { type Diff, diff } from "../changelog.js";
 import type { StoragePort } from "../db/port.js";
 import { uuidv7 } from "../ids.js";
-import { type Shown, shownAs } from "../people/person.js";
+import { handleOnceOnEvent, nameOnEvent, type Shown, shownAs } from "../people/person.js";
 import {
   type EventAccess,
   type EventFields,
@@ -112,9 +112,11 @@ function toProposal(row: unknown, access: EventAccess): ChangeProposal | null {
 }
 
 const PROPOSAL_COLUMNS = `ecp.id, ecp.proposed_by, pp.email AS proposer_email,
-  pp.display_name AS proposer_name, px.handle AS proposer_handle, ${shownEmailSql("px")} AS proposer_show_email,
+  ${nameOnEvent("px", "pp")} AS proposer_name,
+  ${handleOnceOnEvent("px", "ecp.canonical_event_id", "ecp.proposed_by")} AS proposer_handle, ${shownEmailSql("px")} AS proposer_show_email,
   px.added_by AS proposer_added_by, ecp.base_revision, ecp.fields, ecp.status, ecp.decided_by, dp.email AS decided_by_email,
-  dp.display_name AS decided_by_name, dx.handle AS decided_by_handle,
+  ${nameOnEvent("dx", "dp")} AS decided_by_name,
+  ${handleOnceOnEvent("dx", "ecp.canonical_event_id", "ecp.decided_by")} AS decided_by_handle,
   ${shownEmailSql("dx")} AS decided_by_show_email,
   dx.added_by AS decided_by_added_by, ecp.decided_at, ecp.created_at`;
 const PROPOSAL_FROM = `event_change_proposal ecp

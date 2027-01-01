@@ -130,7 +130,7 @@ function eventStatements(e: string, p: string, t: string, now: string): SqlState
       params: [t, e, p],
     },
     {
-      sql: "UPDATE event_participant_change SET person_id = ? WHERE canonical_event_id = ? AND person_id = ?",
+      sql: "UPDATE event_participant_change SET person_id = ?, shown_as = NULL WHERE canonical_event_id = ? AND person_id = ?",
       params: [t, e, p],
     },
     {
@@ -457,10 +457,10 @@ export async function eraseAccount(
     { sql: "DELETE FROM calendar_connection WHERE owner_id = ?", params: [p] },
     // Opt-outs from this person: nobody is left for them to stop (rc24).
     { sql: "DELETE FROM mail_suppression WHERE scope = 'person' AND scope_id = ?", params: [p] },
-    // rc62: the addresses they typed are shown to nobody now; the names they gave stay. The
-    // foreign key would; said here, as the others are.
-    { sql: "UPDATE event_participation SET added_by = NULL WHERE added_by = ?", params: [p] },
-    { sql: "UPDATE plan_thread_member SET added_by = NULL WHERE added_by = ?", params: [p] },
+    // rc62, rc82: the addresses they typed are shown to nobody now; the names they gave stay, as
+    // names given, until each person answers there or chooses one.
+    { sql: "UPDATE event_participation SET added_by = person_id WHERE added_by = ?", params: [p] },
+    { sql: "UPDATE plan_thread_member SET added_by = person_id WHERE added_by = ?", params: [p] },
     // rc82: a calendar they pasted for a group stays, its address shown to nobody for having done so.
     { sql: "UPDATE calendar_follow SET pasted_by = NULL WHERE pasted_by = ?", params: [p] },
     // rc71: the directory. What they asked for and hid goes, and their curator's place; a

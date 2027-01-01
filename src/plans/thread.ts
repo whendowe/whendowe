@@ -5,7 +5,14 @@ import { type AnsweringShows, answeringShowsFrom } from "../events/participation
 import { isTimeZone } from "../events/range.js";
 import { uuidv7 } from "../ids.js";
 import { type AccountLimits, counted, type Making } from "../people/limits.js";
-import { type Shown, shownAs, shownRowSchema, type Typed } from "../people/person.js";
+import {
+  addedBy,
+  nameInThread,
+  type Shown,
+  shownAs,
+  shownRowSchema,
+  type Typed,
+} from "../people/person.js";
 import { THREAD_MEMBER_PICTURE_ID } from "../people/picture.js";
 import { hashToken, issueToken } from "../people/tokens.js";
 import { collect } from "../privacy/purge.js";
@@ -193,10 +200,10 @@ export function threadStatements(input: {
           personId,
           id,
           personId,
-          given ?? null,
+          given?.name ?? null,
           id,
           personId,
-          given === undefined ? null : input.creatorId,
+          given === undefined ? null : addedBy(given, input.creatorId, personId),
           // rc82: whoever makes it verified shows their own address by doing so, and is told.
           input.verified && personId === input.creatorId ? 1 : 0,
         ],
@@ -381,7 +388,7 @@ async function membersOf(
   const by = new Map<string, ThreadMember[]>(threadIds.map((id) => [id, []]));
   for (const row of await storage.query({
     // rc42, rc82: in a verified thread everyone in it sees the address of who has answered.
-    sql: `SELECT m.thread_id, m.person_id, p.email, p.display_name, m.handle,
+    sql: `SELECT m.thread_id, m.person_id, p.email, ${nameInThread("m", "p")} AS display_name, m.handle,
               ${memberEmailSql("m")} AS show_email,
               m.added_by, p.guest_at, m.own_answers_only, ${THREAD_MEMBER_PICTURE_ID} AS picture_id
             FROM plan_thread_member m JOIN person p ON p.id = m.person_id

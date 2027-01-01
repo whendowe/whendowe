@@ -297,8 +297,9 @@ async function question(
         visibility: "FULL" as const,
         typed: { name: body.names?.[email] ?? null },
       })),
-      ...[...addresses.values()].map((email) => ({
-        email,
+      // rc82: with the name given, where they are known only by that.
+      ...[...addresses.values()].map((known) => ({
+        ...known,
         editTier: "view" as const,
         visibility: "FULL" as const,
       })),

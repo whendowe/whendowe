@@ -867,7 +867,7 @@ ${inviteForm(
         chip.kind === "email"
           ? normalizeEmail(chip.value)
           : (known.find((k) => k.personId === chip.value)?.shown.name ?? "Someone");
-      const email = chip.kind === "email" ? label : addresses.get(chip.value);
+      const email = chip.kind === "email" ? label : addresses.get(chip.value)?.email;
       if (email === undefined) {
         outcomes.push({ status: 422, notice: html`Couldn't add ${label}.` });
         continue;
