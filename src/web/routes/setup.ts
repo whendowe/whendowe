@@ -103,7 +103,7 @@ export function registerSetupRoutes(app: Hono<AppEnv>, deps: AuthDeps): void {
     const form = await c.req.parseBody();
     const token = tokenSchema.safeParse(form.t);
     if (!token.success) return c.html(usedPage(c), 400);
-    if (!fromOurPage(c, form)) return askHere(c, SETUP_PATH, token.data);
+    if (!fromOurPage(c, form, deps.secureCookies)) return askHere(c, SETUP_PATH, token.data);
     const values = {
       name: typeof form.name === "string" ? form.name.slice(0, 200) : "",
       email: typeof form.email === "string" ? form.email.slice(0, 200) : "",

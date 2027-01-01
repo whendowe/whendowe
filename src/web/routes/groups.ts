@@ -944,7 +944,8 @@ ${
     sensitive(c);
     const form = await c.req.parseBody();
     const token = typeof form.t === "string" && form.t.length <= 256 ? form.t : null;
-    if (token !== null && !fromOurPage(c, form)) return askHere(c, INVITE_PATH, token);
+    if (token !== null && !fromOurPage(c, form, deps.secureCookies))
+      return askHere(c, INVITE_PATH, token);
     const now = deps.now();
     const accepted = token === null ? null : await acceptInvite(deps.storage, token, now, copied);
     if (accepted === null) return c.html(inviteExpired(c), 400);

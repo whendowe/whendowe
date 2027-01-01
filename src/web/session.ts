@@ -3,6 +3,7 @@ import type { Context, MiddlewareHandler } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { samePhoneStatement } from "../app-api/device.js";
 import type { StoragePort } from "../db/port.js";
+import { hostCookie } from "../host-cookie.js";
 import { type Account, addAccount, canAdd, cookieTokens, cookieValue } from "../people/accounts.js";
 import { type CapabilityConfig, EVERYTHING, hasCapability } from "../people/capability.js";
 import {
@@ -30,10 +31,11 @@ import { aboutPath, pagePattern } from "./page-pattern.js";
 //
 // Cookie: HttpOnly (no script can read it), SameSite=Lax (not sent on cross-site
 // POSTs — a first line against CSRF; the per-session token below is the second),
-// Secure wherever the instance is served over https, Path=/. It holds up to four
+// Secure wherever the instance is served over https, and then only this host can set it
+// (host-cookie.ts), Path=/. It holds up to four
 // session tokens (src/people/accounts.ts); nothing on the server links them.
 
-export const SESSION_COOKIE = "wdw_session";
+export const sessionCookie = (secure: boolean): string => hostCookie("wdw_session", secure);
 
 export interface SignedIn {
   readonly personId: string;
@@ -72,15 +74,16 @@ export interface SessionDeps {
 }
 
 export function sessionMiddleware(deps: SessionDeps): MiddlewareHandler<AppEnv> {
+  const name = sessionCookie(deps.secureCookies);
   return async (c, next) => {
-    const tokens = cookieTokens(getCookie(c, SESSION_COOKIE));
+    const tokens = cookieTokens(getCookie(c, name));
     const accounts = await resolveAccounts(deps.storage, tokens, { now: deps.now() });
     await setAccounts(c, accounts, deps);
     await next();
     // A token that is unknown, expired or revoked leaves the cookie on this response,
     // unless the route has already written the cookie itself. A cookie rewrite only:
     // nothing is written to storage.
-    const written = (c.res.headers.get("set-cookie") ?? "").includes(`${SESSION_COOKIE}=`);
+    const written = (c.res.headers.get("set-cookie") ?? "").includes(`${name}=`);
     if (accounts.length !== tokens.length && !written) {
       writeAccountsCookie(c, accounts, deps.secureCookies);
     }
@@ -129,11 +132,12 @@ export function writeAccountsCookie(
   accounts: readonly Account[],
   secure: boolean,
 ): void {
+  const name = sessionCookie(secure);
   if (accounts.length === 0) {
-    deleteCookie(c, SESSION_COOKIE, { path: "/", secure, httpOnly: true, sameSite: "Lax" });
+    deleteCookie(c, name, { path: "/", secure, httpOnly: true, sameSite: "Lax" });
     return;
   }
-  setCookie(c, SESSION_COOKIE, cookieValue(accounts), {
+  setCookie(c, name, cookieValue(accounts), {
     httpOnly: true,
     secure,
     sameSite: "Lax",

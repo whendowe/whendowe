@@ -2,6 +2,7 @@
 import type { Context } from "hono";
 import { getCookie, setCookie } from "hono/cookie";
 import { bytesToBase64Url } from "../crypto/base64.js";
+import { hostCookie } from "../host-cookie.js";
 import { timingSafeEqual } from "../oauth/pkce.js";
 import { type Html, html } from "./layout.js";
 
@@ -15,12 +16,12 @@ import { type Html, html } from "./layout.js";
 // Every browser says where a form came from (`Origin`, "null" from these pages, which send no
 // referrer). A request without it isn't a browser's, has nobody's cookies, and needs no mark.
 
-export const PAGE_MARK_COOKIE = "wdw_page";
+export const pageMarkCookie = (secure: boolean): string => hostCookie("wdw_page", secure);
 const FIELD = "page";
 const MARK = /^[A-Za-z0-9_-]{43}$/;
 
-const markOf = (c: Context): string | null => {
-  const mark = getCookie(c, PAGE_MARK_COOKIE) ?? "";
+const markOf = (c: Context, secure: boolean): string | null => {
+  const mark = getCookie(c, pageMarkCookie(secure)) ?? "";
   return MARK.test(mark) ? mark : null;
 };
 
@@ -29,19 +30,28 @@ const markOf = (c: Context): string | null => {
  * made by the GET that shows the first.
  */
 export function pageMark(c: Context, secure: boolean): Html {
-  let mark = markOf(c);
+  let mark = markOf(c, secure);
   if (mark === null && c.req.method === "GET") {
     mark = bytesToBase64Url(crypto.getRandomValues(new Uint8Array(32)));
-    setCookie(c, PAGE_MARK_COOKIE, mark, { httpOnly: true, secure, sameSite: "Lax", path: "/" });
+    setCookie(c, pageMarkCookie(secure), mark, {
+      httpOnly: true,
+      secure,
+      sameSite: "Lax",
+      path: "/",
+    });
   }
   if (mark === null) return html``;
   return html`<input type="hidden" name="${FIELD}" value="${mark}" />`;
 }
 
 /** Whether the form was sent from this instance's own page, open in this browser. */
-export function fromOurPage(c: Context, form: Readonly<Record<string, unknown>>): boolean {
+export function fromOurPage(
+  c: Context,
+  form: Readonly<Record<string, unknown>>,
+  secure: boolean,
+): boolean {
   if (c.req.header("Origin") === undefined) return true;
-  const mark = markOf(c);
+  const mark = markOf(c, secure);
   const given = form[FIELD];
   return mark !== null && typeof given === "string" && timingSafeEqual(mark, given);
 }

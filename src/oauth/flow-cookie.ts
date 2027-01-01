@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { z } from "zod";
 import type { TokenCipher } from "../crypto/tokens.js";
+import { hostCookie } from "../host-cookie.js";
 import { assertValidVerifier } from "./pkce.js";
 
 // Where the in-flight OAuth flow lives between the authorize redirect and the
@@ -27,12 +28,17 @@ import { assertValidVerifier } from "./pkce.js";
 // one callback, and the sealed purpose is what tells them apart. It can't be changed
 // without the key, so neither flow's callback can be replayed as the other's.
 
-export const FLOW_COOKIE_NAME = "wdw_oauth_flow";
+// Over https only this host can set it (host-cookie.ts): a sign-in flow names nobody, so one begun
+// in another browser and planted here would end signed in as whoever began it. Such a cookie goes to
+// every path; its ten minutes bound that.
+
+export const flowCookieName = (options: CookieOptions = {}): string =>
+  hostCookie("wdw_oauth_flow", options.secure !== false);
 
 /** Ten minutes: long enough to read a consent screen, short enough to matter. */
 export const FLOW_TTL_SECONDS = 600;
 
-/** Scoped to the OAuth routes — the cookie has no business on any other path. */
+/** Scoped to the OAuth routes, unless its name needs every path (flowCookieName). */
 const COOKIE_PATH = "/oauth";
 
 /** Tolerance for a client whose clock runs slightly ahead of the server's. */
@@ -74,9 +80,9 @@ export interface CookieOptions {
   readonly secure?: boolean;
 }
 
-function attributes(maxAgeSeconds: number, options: CookieOptions): string {
+function attributes(maxAgeSeconds: number, options: CookieOptions, path = COOKIE_PATH): string {
   const parts = [
-    `Path=${COOKIE_PATH}`,
+    `Path=${path}`,
     `Max-Age=${maxAgeSeconds}`,
     "HttpOnly",
     // Lax, not Strict: Google returns the user via a top-level GET navigation,
@@ -147,7 +153,7 @@ export async function unsealFlow(
 
 /** `Set-Cookie` value that installs the flow cookie. */
 export function buildFlowSetCookie(sealedValue: string, options: CookieOptions = {}): string {
-  return `${FLOW_COOKIE_NAME}=${sealedValue}; ${attributes(FLOW_TTL_SECONDS, options)}`;
+  return flowCookie(sealedValue, FLOW_TTL_SECONDS, options);
 }
 
 /**
@@ -159,12 +165,20 @@ export function buildFlowSetCookie(sealedValue: string, options: CookieOptions =
  * authorization code itself being single-use.)
  */
 export function buildFlowClearCookie(options: CookieOptions = {}): string {
-  return `${FLOW_COOKIE_NAME}=; ${attributes(0, options)}`;
+  return flowCookie("", 0, options);
+}
+
+function flowCookie(value: string, maxAgeSeconds: number, options: CookieOptions): string {
+  const path = options.secure !== false ? "/" : COOKIE_PATH;
+  return `${flowCookieName(options)}=${value}; ${attributes(maxAgeSeconds, options, path)}`;
 }
 
 /** Extract the raw flow cookie from a `Cookie` request header, if present. */
-export function readFlowCookie(cookieHeader: string | null | undefined): string | null {
-  return readCookie(cookieHeader, FLOW_COOKIE_NAME);
+export function readFlowCookie(
+  cookieHeader: string | null | undefined,
+  options: CookieOptions = {},
+): string | null {
+  return readCookie(cookieHeader, flowCookieName(options));
 }
 
 function readCookie(cookieHeader: string | null | undefined, name: string): string | null {

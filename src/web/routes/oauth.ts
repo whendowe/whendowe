@@ -285,7 +285,9 @@ function offerEmailLink(email: string, next: string): Html {
 
 /** The flow this browser started, or null for one that is missing, expired or forged. */
 async function flowOf(c: Context<AppEnv>, deps: OAuthRouteDeps): Promise<OAuthFlow | null> {
-  const cookie = readFlowCookie(c.req.header("cookie"));
+  const cookie = readFlowCookie(c.req.header("cookie"), {
+    secure: deps.secureCookies !== false,
+  });
   if (cookie === null) return null;
   try {
     return await unsealFlow(deps.cipher, cookie, secondsSinceEpoch(deps.now()));
