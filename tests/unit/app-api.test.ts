@@ -15,6 +15,7 @@ import { createPkcePair } from "../../src/oauth/pkce.js";
 import { requestDeletion } from "../../src/privacy/erasure.js";
 import { DISCONNECT_PHONE_PATH } from "../../src/web/routes/app-connect.js";
 import { WHATS_ON_VIEW } from "../../src/web/routes/whats-on.js";
+import { sessionCookie } from "../../src/web/session.js";
 import { addAccount, browser, home, post } from "../property/one-browser.js";
 
 // The phone app's own part (DESIGN §10 rc74): a key and never a cookie, plain refusals, a list
@@ -110,9 +111,9 @@ it("needs a key: a cookie alone, a wrong key or another scheme is 401, and says 
 it("a key in the query or a cookie is no key", async () => {
   const { app, key } = await phone();
   expect((await app.request(`${EVENTS}?access_token=${key}`)).status).toBe(401);
-  expect((await app.request(EVENTS, { headers: { cookie: `wdw_session=${key}` } })).status).toBe(
-    401,
-  );
+  expect(
+    (await app.request(EVENTS, { headers: { cookie: `${sessionCookie(true)}=${key}` } })).status,
+  ).toBe(401);
 });
 
 it("ends with Disconnect, and when the account's deletion is asked for", async () => {

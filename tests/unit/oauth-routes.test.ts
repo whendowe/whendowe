@@ -10,7 +10,7 @@ import { createEvent } from "../../src/events/event.js";
 import { UUIDV7_PATTERN } from "../../src/ids.js";
 import type { MailMessage } from "../../src/mail/port.js";
 import { GOOGLE_AUTHORIZE_ENDPOINT } from "../../src/oauth/authorize.js";
-import { FLOW_COOKIE_NAME, PENDING_COOKIE_NAME } from "../../src/oauth/flow-cookie.js";
+import { flowCookieName, PENDING_COOKIE_NAME } from "../../src/oauth/flow-cookie.js";
 import { grantPlace } from "../../src/oauth/grant-place.js";
 import type { FetchLike } from "../../src/oauth/http.js";
 import {
@@ -238,7 +238,7 @@ async function startFlow(
   const cookie = setCookie.split(";")[0] ?? "";
   const location = response.headers.get("location") ?? "";
   const state = new URL(location).searchParams.get("state") ?? "";
-  expect(cookie).toContain(FLOW_COOKIE_NAME);
+  expect(cookie).toContain(flowCookieName({ secure: false }));
   expect(state).not.toBe("");
   return { cookie, state };
 }
@@ -381,7 +381,7 @@ it("requires sign-in to start connecting a calendar", async () => {
   const res = await h.app.request(CONNECT_PATH, form({}));
   expect(res.status).toBe(303);
   expect(res.headers.get("location")).toBe(SIGN_IN_PATH);
-  expect(res.headers.get("set-cookie") ?? "").not.toContain(FLOW_COOKIE_NAME);
+  expect(res.headers.get("set-cookie") ?? "").not.toContain(flowCookieName({ secure: false }));
 });
 
 it("refuses to start a flow without this session's CSRF token", async () => {
@@ -389,7 +389,7 @@ it("refuses to start a flow without this session's CSRF token", async () => {
   const h = await harness();
   const res = await h.app.request(CONNECT_PATH, form({}, h.session.cookie));
   expect(res.status).toBe(403);
-  expect(res.headers.get("set-cookie") ?? "").not.toContain(FLOW_COOKIE_NAME);
+  expect(res.headers.get("set-cookie") ?? "").not.toContain(flowCookieName({ secure: false }));
 });
 
 it("stores the connection under the person who connected it, with a UUIDv7 id by default", async () => {
@@ -1166,7 +1166,7 @@ it("without calendar_sync, connect shows disabled with its line and its POST is 
   const refusal = await res.text();
   expect(refusal).toContain("<h1>Not connected</h1>");
   expect(refusal).toContain(OFF);
-  expect(res.headers.get("set-cookie") ?? "").not.toContain(FLOW_COOKIE_NAME);
+  expect(res.headers.get("set-cookie") ?? "").not.toContain(flowCookieName({ secure: false }));
   // Granted, the same account connects as anyone does where everyone has everything.
   await grant(h);
   const now = await (
@@ -1255,11 +1255,11 @@ it("rejects a tampered flow cookie", async () => {
   const h = await harness();
   const { cookie, state } = await startFlow(h);
 
-  const value = cookie.slice(`${FLOW_COOKIE_NAME}=`.length);
+  const value = cookie.slice(`${flowCookieName({ secure: false })}=`.length);
   const bytes = base64ToBytes(decodeURIComponent(value));
   const last = bytes.length - 1;
   bytes[last] = (bytes[last] ?? 0) ^ 0x01;
-  const tampered = `${FLOW_COOKIE_NAME}=${encodeURIComponent(bytesToBase64(bytes))}`;
+  const tampered = `${flowCookieName({ secure: false })}=${encodeURIComponent(bytesToBase64(bytes))}`;
 
   const response = await callback(h, `code=auth-code&state=${encodeURIComponent(state)}`, tampered);
   expect(response.status).toBe(400);
@@ -1394,7 +1394,9 @@ async function startSignIn(h: Harness, cookie?: string, fields: Record<string, s
 
 /** The session cookie a response installs, if any (the flow cookie is cleared beside it). */
 function sessionCookie(res: Response): string | null {
-  const set = res.headers.getSetCookie().find((c) => !c.startsWith(`${FLOW_COOKIE_NAME}=`));
+  const set = res.headers
+    .getSetCookie()
+    .find((c) => !c.startsWith(`${flowCookieName({ secure: false })}=`));
   return set === undefined ? null : (set.split(";")[0] ?? null);
 }
 
@@ -1473,7 +1475,7 @@ it("asks Google for openid email only, signed out, and seals a sign-in flow", as
   expect(location.searchParams.get("access_type")).toBeNull();
   // The same callback as the calendar: one redirect URI on the OAuth client.
   expect(location.searchParams.get("redirect_uri")).toBe(REDIRECT_URI);
-  expect(cookie).toContain(FLOW_COOKIE_NAME);
+  expect(cookie).toContain(flowCookieName({ secure: false }));
   expect((await h.app.request(GOOGLE_SIGN_IN_PATH)).status).toBe(404); // GET never mutates
 });
 
@@ -1489,7 +1491,9 @@ it("lands on the person a magic link to the same address gives, and stores nothi
   expect(home).toContain(OWNER_EMAIL);
   expect(await people(h)).toEqual([OWNER_EMAIL]);
   expect(await connections(h)).toHaveLength(0);
-  expect(res.headers.getSetCookie().some((c) => c.startsWith(`${FLOW_COOKIE_NAME}=;`))).toBe(true);
+  expect(
+    res.headers.getSetCookie().some((c) => c.startsWith(`${flowCookieName({ secure: false })}=;`)),
+  ).toBe(true);
 });
 
 it("signs a new Gmail address up, and while signed in adds it as another account", async () => {

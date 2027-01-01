@@ -8,7 +8,7 @@ import { CONTENT_SECURITY_POLICY } from "../../src/web/csp.js";
 import { SPACE_GROTESK_BASE64, SPACE_GROTESK_FILE } from "../../src/web/fonts/space-grotesk.js";
 import { html, renderPage } from "../../src/web/layout.js";
 import { SPACE_GROTESK_URL } from "../../src/web/routes/fonts.js";
-import { SESSION_COOKIE } from "../../src/web/session.js";
+import { sessionCookie } from "../../src/web/session.js";
 
 // The self-hosted font (DESIGN §10 *One look*, rc64 L2).
 
@@ -85,7 +85,7 @@ it("serving the font reads no session and touches no storage", async () => {
       now: () => "2026-12-05T08:00:00.000Z",
     },
   });
-  const cookie = { headers: { cookie: `${SESSION_COOKIE}=not-a-real-session` } };
+  const cookie = { headers: { cookie: `${sessionCookie(true)}=not-a-real-session` } };
   const res = await app.request(SPACE_GROTESK_URL, cookie);
   expect(res.status).toBe(200);
   expect(res.headers.get("set-cookie")).toBeNull();
