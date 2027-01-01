@@ -76,6 +76,8 @@ const SUGGEST_REFUSED: Readonly<Record<Extract<SuggestResult, { ok: false }>["re
   listed: "That calendar is in the directory already.",
   waiting: "Someone has suggested that calendar already; it waits for a curator.",
   "too-many": `You have ${MAX_WAITING} suggestions waiting, the most there can be. Withdraw one, or wait for a curator.`,
+  private:
+    "That calendar is private: its address is a key to all of it, or you follow it just for yourself. The directory is for public ones.",
 };
 
 /** What the suggest form was sent, to show it again beside what was wrong with it. */

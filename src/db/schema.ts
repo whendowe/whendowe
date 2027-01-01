@@ -1238,6 +1238,9 @@ export const calendarFollow = sqliteTable(
     name: text("name"),
     colour: text("colour").notNull(),
     createdAt: text("created_at").notNull(),
+    // rc82: 1 = followed just for themselves: nobody else is shown the calendar's name, address
+    // or text. Only ever a person's own follow.
+    private: integer("private").notNull().default(0),
   },
   (t) => [
     check("calendar_follow_one_chk", sql`(${t.personId} IS NULL) <> (${t.groupId} IS NULL)`),

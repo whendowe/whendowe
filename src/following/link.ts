@@ -51,6 +51,23 @@ function googleCalendarId(url: URL): string | null {
   return googleCid(url.searchParams.get("cid") ?? "");
 }
 
+/**
+ * rc82: whether an address is known to be a key to its calendar: whoever has it reads everything.
+ * Google's *Secret address in iCal format* is the one recognised, with `private-…` where a public
+ * calendar's address says `public`. Any other can't be told from a public one by looking.
+ */
+export function isPrivateAddress(address: string): boolean {
+  let path: string;
+  try {
+    const url = new URL(address);
+    if (url.hostname !== GOOGLE_HOST && url.hostname !== "www.google.com") return false;
+    path = decodeURIComponent(url.pathname);
+  } catch {
+    return false;
+  }
+  return path.startsWith("/calendar/ical/") && /\/private-[^/]*\/[^/]*$/i.test(path);
+}
+
 /** A pasted link -> the https: address to fetch. The fragment is dropped; the query kept. */
 export function followableLink(pasted: string): FollowableLink {
   const text = pasted.trim();

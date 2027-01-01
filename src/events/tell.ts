@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { z } from "zod";
 import type { StoragePort } from "../db/port.js";
+import { isPrivateAddress } from "../following/link.js";
 import { linkUnder } from "../following/saved.js";
 import { uuidv7 } from "../ids.js";
 import { listKnownPeople } from "../people/known.js";
@@ -235,7 +236,11 @@ export interface ToldOpenEvent {
   readonly key: string;
   readonly calendarId: string;
   readonly calendarName: string | null;
-  /** Null for one its teller saved from a page (rc61): there is no calendar to follow. */
+  /**
+   * Null for one its teller saved from a page (rc61): there is no calendar to follow. And, with its
+   * name and text, where the teller follows it just for themselves (rc82), or no more, and the
+   * directory hasn't it: then only the title, time and place are told.
+   */
   readonly calendarUrl: string | null;
   readonly title: string;
   readonly location: string | null;
@@ -253,6 +258,7 @@ const toldOpenRowSchema = z.object({
   followed_from: z.string(),
   calendar_name: z.string().nullable(),
   calendar_url: z.string().nullable(),
+  open: z.number(),
   title: z.string(),
   location: z.string().nullable(),
   description: z.string().nullable(),
@@ -281,7 +287,13 @@ export async function toldOpenEvents(
                  fc.url AS calendar_url, e.title, e.location, s.description, s.url,
                  CASE WHEN fc.id IS NULL THEN json_extract(made.diff, '$.description.after') END
                    AS made_with,
-                 e.start_local, e.end_local, e.tzid, e.all_day
+                 e.start_local, e.end_local, e.tzid, e.all_day,
+                 (EXISTS (SELECT 1 FROM directory_listing l WHERE l.calendar_id = fc.id)
+                  OR EXISTS (SELECT 1 FROM calendar_follow f
+                             LEFT JOIN group_member m
+                               ON m.group_id = f.group_id AND m.person_id = r.person_id
+                             WHERE f.calendar_id = fc.id AND f.private = 0
+                               AND (f.person_id = r.person_id OR m.person_id IS NOT NULL))) AS open
           FROM answer_reader r
             JOIN canonical_event e ON e.id = r.canonical_event_id
             LEFT JOIN followed_calendar fc
@@ -294,22 +306,24 @@ export async function toldOpenEvents(
             AND e.owner_id = r.person_id AND r.person_id <> ?
             AND (${READS_OPEN})
             AND ${NOT_HIDDEN}
-          ORDER BY r.created_at, r.id`,
+          ORDER BY open DESC, r.created_at, r.id`,
     params: [viewerId, viewerId, viewerId, viewerId],
   });
   const seen = new Map<string, ToldOpenEvent>();
   for (const raw of rows) {
     const r = toldOpenRowSchema.parse(raw);
     if (seen.has(r.followed_from)) continue;
+    const saved = r.followed_from.startsWith("saved/");
+    const open = r.calendar_url !== null && r.open === 1 && !isPrivateAddress(r.calendar_url);
     seen.set(r.followed_from, {
       key: r.followed_from,
       calendarId: r.followed_from.slice(0, r.followed_from.indexOf("/")),
-      calendarName: r.calendar_name,
-      calendarUrl: r.calendar_url,
+      calendarName: open ? r.calendar_name : null,
+      calendarUrl: open ? r.calendar_url : null,
       title: r.title,
       location: r.location,
-      description: r.description,
-      url: r.url ?? linkUnder(r.made_with),
+      description: open ? r.description : null,
+      url: saved ? linkUnder(r.made_with) : open ? r.url : null,
       startLocal: r.start_local,
       endLocal: r.end_local,
       tzid: r.tzid,

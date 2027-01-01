@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from "vitest";
 import type { StoragePort } from "../../src/db/port.js";
+import { suggest } from "../../src/following/directory.js";
 import type { PublicGet, PublicResponse } from "../../src/following/fetch.js";
 import {
   calendarsDue,
   FETCH_EVERY_MINUTES,
   FOLLOW_COLOURS,
+  type Follower,
   follow,
   followingPass,
   followLog,
@@ -14,8 +16,10 @@ import {
   recolourFollow,
   refreshCalendar,
   renameFollow,
+  setPrivate,
   stopFollowing,
 } from "../../src/following/follow.js";
+import { claim } from "../../src/following/organizer.js";
 import { readFeed } from "../../src/following/read.js";
 import { createGroup, findGroupForMember } from "../../src/people/group.js";
 import { acceptInvite, createInvite } from "../../src/people/invite.js";
@@ -805,6 +809,66 @@ export function runFollowingContract(makePort: () => Promise<StoragePort>): void
       // Nobody follows it now: the retention pass takes it, with what it held.
       await retentionPass(port, T1);
       expect(await calendar(port, mine.calendarId)).toBeUndefined();
+    });
+
+    it("just for yourself (rc82): never for a group, nor in the directory; a private address stays so", async () => {
+      const port = await makePort();
+      const { ann, bob, group } = await people(port, "private");
+      const me = { kind: "person", personId: ann } as const;
+      const url = "https://club.example/private.ics";
+      const secret =
+        "https://calendar.google.com/calendar/ical/ann-private%40example.org/private-0123/basic.ics";
+      const now = (who: Follower, to: string, privately?: boolean) =>
+        follow(port, who, to, T0, null, undefined, privately);
+      const own = async () =>
+        (await followsFor(port, ann))
+          .filter((f) => f.group === null)
+          .map((f) => [f.url, f.private, f.privateAddress]);
+
+      const made = await now(me, url, true);
+      if (!made.ok) throw new Error(made.reason);
+      expect(await own()).toEqual([[url, true, false]]);
+      // Following it again without asking leaves it private; so does someone else's follow.
+      await now(me, url);
+      await now({ kind: "person", personId: bob }, url);
+      expect(await own()).toEqual([[url, true, false]]);
+      expect((await followsFor(port, bob)).map((f) => f.private)).toEqual([false]);
+      // Only its owner changes it; asked for again, one followed openly becomes private.
+      expect(await setPrivate(port, bob, made.followId, false)).toBe(false);
+      expect(await setPrivate(port, ann, made.followId, false)).toBe(true);
+      expect(await own()).toEqual([[url, false, false]]);
+      await now(me, url, true);
+      expect(await own()).toEqual([[url, true, false]]);
+
+      // A private address is, asked for or not, and can't be made anything else.
+      const key = await now(me, secret);
+      if (!key.ok) throw new Error(key.reason);
+      expect(await own()).toContainEqual([secret, true, true]);
+      expect(await setPrivate(port, ann, key.followId, false)).toBe(false);
+      expect(await own()).toContainEqual([secret, true, true]);
+
+      const asGroup = { kind: "group", groupId: group, actorId: ann } as const;
+      for (const refused of [await now(asGroup, url, true), await now(asGroup, secret)])
+        expect(refused).toEqual({ ok: false, reason: "private" });
+      expect((await followsFor(port, bob)).filter((f) => f.group !== null)).toEqual([]);
+
+      const fields = { name: "Ann's", area: null, topics: [] };
+      for (const at of [url, secret]) {
+        const input = { personId: ann, url: at, fields, now: T0 };
+        expect(await suggest(port, input)).toEqual({ ok: false, reason: "private" });
+        expect(await claim(port, input)).toEqual({ ok: false, reason: "private" });
+      }
+      // Bob follows the first openly, and isn't told that somebody doesn't.
+      expect((await suggest(port, { personId: bob, url, fields, now: T0 })).ok).toBe(true);
+      expect(
+        (await exportPerson(port, ann, T1)).calendars_you_follow.map((f) => [
+          f.link,
+          f.just_for_you,
+        ]),
+      ).toEqual([
+        [url, true],
+        [secret, true],
+      ]);
     });
 
     it("a refresh of a calendar that's gone is a no-op", async () => {

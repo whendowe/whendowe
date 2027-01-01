@@ -8,6 +8,7 @@ import { unfollowedSweep, WANTED_CALENDARS } from "../privacy/purge.js";
 import { PULL_EVERY_MINUTES, pullTurn } from "../reconcile/tick.js";
 import { type FetchOutcome, fetchFeed, type PublicGet } from "./fetch.js";
 import { followSource } from "./going.js";
+import { isPrivateAddress } from "./link.js";
 import { claimFound } from "./organizer.js";
 import { codesIn, type FollowedEventRow, readFeed } from "./read.js";
 
@@ -37,8 +38,11 @@ export type FollowResult =
       /** Never fetched yet: following a link fetches it at once (rc56). */
       readonly fetchNow: boolean;
     }
-  /** `full` (rc80): this follower follows as many as one can already. */
-  | { readonly ok: false; readonly reason: "not-organizer" | "full" };
+  /**
+   * `full` (rc80): this follower follows as many as one can already. `private` (rc82): it would be
+   * followed privately for a group, which has to be for oneself.
+   */
+  | { readonly ok: false; readonly reason: "not-organizer" | "full" | "private" };
 
 const followRowSchema = z.object({
   id: z.string(),
@@ -55,6 +59,22 @@ function owner(f: Follower): readonly [string | null, string | null] {
 async function mayFollowFor(storage: StoragePort, f: Follower): Promise<boolean> {
   if (f.kind === "person") return true;
   return (await findGroupForMember(storage, f.groupId, f.actorId))?.role === "organizer";
+}
+
+/** rc82: whether `personId` follows this calendar just for themselves. */
+export async function followsPrivately(
+  storage: StoragePort,
+  personId: string,
+  calendarId: string,
+): Promise<boolean> {
+  const rows = await storage.query(
+    stmt(
+      "SELECT 1 FROM calendar_follow WHERE person_id = ? AND calendar_id = ? AND private = 1",
+      personId,
+      calendarId,
+    ),
+  );
+  return rows.length > 0;
 }
 
 /** The first colour this follower isn't using yet; past them all, round again. */
@@ -77,6 +97,10 @@ async function nextColour(storage: StoragePort, f: Follower): Promise<FollowColo
  * Follow `url` (already a followable https: address, link.ts) — as many times as asked, one
  * follow per follower. The link's row is made with the first follow; one batch, so a calendar
  * never exists with nobody following it.
+ *
+ * rc82: `privately`, or an address known to be private, is followed just for the person: never
+ * for a group. Asked for of a calendar they follow already, it becomes private; following it again
+ * without asking leaves it as it is.
  */
 export async function follow(
   storage: StoragePort,
@@ -86,8 +110,11 @@ export async function follow(
   /** rc80: the most one person, or one group, follows at once; null: any number. */
   most: number | null = null,
   newId: () => string = uuidv7,
+  privately = false,
 ): Promise<FollowResult> {
   if (!(await mayFollowFor(storage, follower))) return { ok: false, reason: "not-organizer" };
+  const hidden = privately || isPrivateAddress(url);
+  if (hidden && follower.kind === "group") return { ok: false, reason: "private" };
   const [personId, groupId] = owner(follower);
   const colour = await nextColour(storage, follower);
   // Counted where it is written, so that two at once can't both be the last.
@@ -104,17 +131,28 @@ export async function follow(
       ...roomFor,
     ),
     stmt(
-      `INSERT INTO calendar_follow (id, calendar_id, person_id, group_id, colour, created_at)
-       SELECT ?, id, ?, ?, ?, ? FROM followed_calendar WHERE url = ? AND ${room}
+      `INSERT INTO calendar_follow (id, calendar_id, person_id, group_id, colour, created_at, private)
+       SELECT ?, id, ?, ?, ?, ?, ? FROM followed_calendar WHERE url = ? AND ${room}
        ON CONFLICT DO NOTHING`,
       newId(),
       personId,
       groupId,
       colour,
       now,
+      hidden ? 1 : 0,
       url,
       ...roomFor,
     ),
+    ...(hidden
+      ? [
+          stmt(
+            `UPDATE calendar_follow SET private = 1
+             WHERE person_id = ? AND calendar_id IN (SELECT id FROM followed_calendar WHERE url = ?)`,
+            personId,
+            url,
+          ),
+        ]
+      : []),
   ]);
   const [row] = await storage.query(
     stmt(
@@ -210,6 +248,37 @@ export async function recolourFollow(
   return rows.length > 0;
 }
 
+/**
+ * rc82: follow a calendar of this person's just for themselves from now on, or not. False when
+ * there was no such follow of theirs, or its address is a private one, which stays so.
+ */
+export async function setPrivate(
+  storage: StoragePort,
+  personId: string,
+  followId: string,
+  on: boolean,
+): Promise<boolean> {
+  const [row] = await storage.query(
+    stmt(
+      `SELECT c.url FROM calendar_follow f JOIN followed_calendar c ON c.id = f.calendar_id
+       WHERE f.id = ? AND f.person_id = ?`,
+      followId,
+      personId,
+    ),
+  );
+  if (row === undefined) return false;
+  if (!on && isPrivateAddress(z.object({ url: z.string() }).parse(row).url)) return false;
+  await storage.batch([
+    stmt(
+      "UPDATE calendar_follow SET private = ? WHERE id = ? AND person_id = ?",
+      on ? 1 : 0,
+      followId,
+      personId,
+    ),
+  ]);
+  return true;
+}
+
 /** A calendar someone sees as followed: their own follow, or one of a group they're in. */
 export interface FollowShown {
   readonly followId: string;
@@ -220,6 +289,10 @@ export interface FollowShown {
   /** The name the follower gave it, which the rename form starts from. */
   readonly ownName: string | null;
   readonly colour: FollowColour;
+  /** rc82: followed just for themselves. Never a group's. */
+  readonly private: boolean;
+  /** rc82: its address is known to be a key to the whole calendar, so it isn't shown. */
+  readonly privateAddress: boolean;
   readonly status: "ok" | "unreadable" | "refused";
   readonly leftOut: number;
   /** When a fetch last changed what is kept; null before the first one. */
@@ -241,6 +314,7 @@ const shownRowSchema = z.object({
   own_name: z.string().nullable(),
   calendar_name: z.string().nullable(),
   colour: z.enum(FOLLOW_COLOURS),
+  private: z.number(),
   status: z.enum(["ok", "unreadable", "refused"]),
   left_out: z.number(),
   fetched_at: z.string().nullable(),
@@ -257,7 +331,7 @@ const shownRowSchema = z.object({
 export async function followsFor(storage: StoragePort, personId: string): Promise<FollowShown[]> {
   const rows = await storage.query(
     stmt(
-      `SELECT f.id, f.calendar_id, c.url, f.name AS own_name, c.name AS calendar_name, f.colour,
+      `SELECT f.id, f.calendar_id, c.url, f.name AS own_name, c.name AS calendar_name, f.colour, f.private,
               c.status, c.left_out, c.fetched_at,
               (SELECT count(*) FROM followed_event e WHERE e.calendar_id = c.id) AS kept,
               f.group_id, g.name AS group_name, m.role
@@ -281,6 +355,8 @@ export async function followsFor(storage: StoragePort, personId: string): Promis
       name: r.own_name ?? r.calendar_name,
       ownName: r.own_name,
       colour: r.colour,
+      private: r.private === 1,
+      privateAddress: isPrivateAddress(r.url),
       status: r.status,
       leftOut: r.left_out,
       fetchedAt: r.fetched_at,

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from "vitest";
-import { followableLink, MAX_LINK_LENGTH } from "../../src/following/link.js";
+import { followableLink, isPrivateAddress, MAX_LINK_LENGTH } from "../../src/following/link.js";
 
 // What can be followed (DESIGN §10 rc56): a pasted link -> the https: address to fetch.
 
@@ -108,4 +108,25 @@ describe("followableLink", () => {
       url: "https://club.example/cal.ics",
     });
   });
+});
+
+it("knows Google's secret address for what it is, however it is written (rc82)", () => {
+  const google = "https://calendar.google.com/calendar/ical/ann%40example.org";
+  for (const secret of [
+    `${google}/private-0123456789abcdef/basic.ics`,
+    `${google}/private-0123456789abcdef/full.ics?x=1`,
+    `${google}/%70rivate-0123456789abcdef/basic.ics`,
+    "https://www.google.com/calendar/ical/ann%40example.org/private-0123/basic.ics",
+  ]) {
+    const link = followableLink(secret);
+    expect(link.ok && isPrivateAddress(link.url), secret).toBe(true);
+  }
+  for (const other of [
+    `${google}/public/basic.ics`,
+    ICAL,
+    "https://club.example/calendar/ical/x/private-0123/basic.ics",
+    "https://calendar.google.com/calendar/private-0123/basic.ics",
+    "not a link",
+  ])
+    expect(isPrivateAddress(other), other).toBe(false);
 });

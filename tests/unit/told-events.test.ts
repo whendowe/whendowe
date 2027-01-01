@@ -2,7 +2,8 @@
 import { expect, it } from "vitest";
 import { stmt } from "../../src/db/port.js";
 import { editEvent, findEventForParticipant } from "../../src/events/event.js";
-import { go } from "../../src/following/going.js";
+import { setPrivate } from "../../src/following/follow.js";
+import { followSource, go } from "../../src/following/going.js";
 import { followedEvent, whatsOn } from "../../src/following/whats-on.js";
 import { createGroup } from "../../src/people/group.js";
 import { findOrCreatePerson } from "../../src/people/person.js";
@@ -164,4 +165,100 @@ it("what Ann writes on her own event stays hers: Bea reads the calendar's text a
   // The calendar dropped it since: still told, with no text at all rather than hers.
   await storage.batch([stmt("DELETE FROM followed_event WHERE uid = ?", UID)]);
   expect(await onFor(b("bea"), ids.bea)).toMatchObject({ description: null, toldGoing: ["ann"] });
+});
+
+it("of a calendar Ann follows just for herself, Bea reads the title, time and place, and no more (rc82)", async () => {
+  const { b, ids } = await setUp();
+  const { storage } = b("ann");
+  const source = { description: "Door code 4711", url: "https://dance.example/2" };
+  await storage.batch([
+    stmt(
+      "UPDATE followed_event SET description = ?, url = ? WHERE uid = ?",
+      source.description,
+      source.url,
+      UID,
+    ),
+  ]);
+  const reads = async () => {
+    const on = await onFor(b("bea"), ids.bea);
+    const { calendarName, calendarUrl, description, url } = on ?? {};
+    return { calendarName, calendarUrl, description, url };
+  };
+  const openly = { calendarName: "Dance school", calendarUrl: LINK, ...source };
+  const told = {
+    calendarName: "From a calendar",
+    calendarUrl: null,
+    description: null,
+    url: null,
+  };
+  expect(await reads()).toEqual(openly);
+
+  expect(await setPrivate(storage, ids.ann, "follow-ann", true)).toBe(true);
+  expect(await reads()).toEqual(told);
+  expect(await onFor(b("bea"), ids.bea)).toMatchObject({
+    title: "Blues social",
+    location: "The hall",
+    toldGoing: ["ann"],
+  });
+  const page = await (await sheet(b("bea"))).text();
+  for (const hers of ["Dance school", "dance.example/", "4711", "Follow this calendar"])
+    expect(page).not.toContain(hers);
+  expect(page).toContain("Not for me");
+  // Ann herself reads all of it.
+  expect(await (await sheet(b("ann"))).text()).toContain("Dance school");
+
+  // Stopping following it shows no more of it than before.
+  await storage.batch([
+    stmt(
+      `INSERT INTO calendar_follow (id, calendar_id, person_id, colour, created_at, private)
+       VALUES ('follow-cid', ?, ?, 'f1', ?, 1)`,
+      CAL,
+      ids.cid,
+      NOW,
+    ),
+    stmt("DELETE FROM calendar_follow WHERE id = 'follow-ann'"),
+  ]);
+  expect(await reads()).toEqual(told);
+  // The directory lists it: then it is everyone's to see.
+  await storage.batch([
+    stmt(
+      `INSERT INTO directory_listing (calendar_id, name, topics, added_by, listed_at)
+       VALUES (?, 'Dance school', '[]', 'member', ?)`,
+      CAL,
+      NOW,
+    ),
+  ]);
+  expect((await reads()).calendarUrl).toBe(LINK);
+});
+
+it("Bea's own event from it follows its time, and never takes its text (rc82)", async () => {
+  const { b, ids } = await setUp();
+  const { storage } = b("ann");
+  await setPrivate(storage, ids.ann, "follow-ann", true);
+  const went = await b("bea").request(
+    `${WHATS_ON_PATH}/${CAL}/going`,
+    post({ csrf: (await home(b("bea"))).csrf, e: UID }),
+  );
+  const beas = went.headers.get("location")?.split(/[/?#]/)[2] ?? "";
+  const source = {
+    uid: UID,
+    title: "Blues social",
+    location: "The attic",
+    description: "Door code 4711",
+    allDay: false,
+    startLocal: "2101-10-03T20:00:00",
+    endLocal: "2101-10-03T23:00:00",
+    tzid: "Europe/Prague",
+    status: "confirmed",
+  };
+  const fields = async () => {
+    const e = (await findEventForParticipant(storage, beas, ids.bea))?.event;
+    return [e?.location, e?.description];
+  };
+  await followSource(storage, { calendarId: CAL, source, now: NOW });
+  expect(await fields()).toEqual(["The attic", null]);
+  // Followed openly by someone, its text comes too.
+  await setPrivate(storage, ids.ann, "follow-ann", false);
+  await followSource(storage, { calendarId: CAL, source, now: NOW });
+  expect(await fields()).toEqual(["The attic", "Door code 4711"]);
 });

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { type StoragePort, stmt } from "../db/port.js";
 import { type RandomBytes, uuidv7 } from "../ids.js";
 import { CODE_DAYS, unfollowedSweep } from "../privacy/purge.js";
-import { type ListingFields, logRow, MAX_WAITING, readTopics } from "./directory.js";
+import { keptPrivate, type ListingFields, logRow, MAX_WAITING, readTopics } from "./directory.js";
 import { CODE_ALPHABET } from "./read.js";
 
 // An organizer adds their calendar to the instance's directory (DESIGN §10 rc71 *Around here*,
@@ -47,13 +47,13 @@ export type ClaimResult =
       /** Never fetched yet: worth reading at once, so the page can say what it found. */
       readonly fetchNow: boolean;
     }
-  | { readonly ok: false; readonly reason: "yours" | "too-many" };
+  | { readonly ok: false; readonly reason: "yours" | "too-many" | "private" };
 
 /**
  * Ask for a code for a calendar (`url`, already a followable https: address) you organize. One
  * code per calendar and person: asking again keeps the code, takes the new name, area and topics
  * and starts its days again. Refused when you added it already, and when you have MAX_WAITING
- * codes waiting for other calendars. A calendar listed by a member can be claimed: once the code
+ * codes waiting for other calendars, or where it is kept private (keptPrivate). A calendar listed by a member can be claimed: once the code
  * is found it is the organizer's. One listed by another organizer stays theirs (claimFound).
  */
 export async function claim(
@@ -78,6 +78,8 @@ export async function claim(
   );
   if (z.object({ n: z.number() }).parse(count).n >= MAX_WAITING)
     return { ok: false, reason: "too-many" };
+  if (await keptPrivate(storage, input.personId, input.url))
+    return { ok: false, reason: "private" };
   await storage.batch([
     stmt(
       "INSERT INTO followed_calendar (id, url, created_at) VALUES (?, ?, ?) ON CONFLICT (url) DO NOTHING",

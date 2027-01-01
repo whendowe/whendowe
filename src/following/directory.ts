@@ -6,6 +6,7 @@ import { type CapabilityConfig, isOperator } from "../people/capability.js";
 import { findOrCreatePerson } from "../people/person.js";
 import { isKeptOperator } from "../people/setup.js";
 import { unfollowedSweep } from "../privacy/purge.js";
+import { isPrivateAddress } from "./link.js";
 
 // The instance's directory of public calendars (DESIGN §10 rc71 *Around here*). It lists
 // calendars, never people and never anyone's answers. A calendar is listed by its organizer
@@ -191,7 +192,26 @@ export type SuggestResult =
       /** Never fetched yet: the curator should see what it holds, so it is fetched at once. */
       readonly fetchNow: boolean;
     }
-  | { readonly ok: false; readonly reason: "listed" | "waiting" | "too-many" };
+  /** `private` (rc82): a private address, or one this member follows just for themselves. */
+  | { readonly ok: false; readonly reason: "listed" | "waiting" | "too-many" | "private" };
+
+/** rc82: whether `url` isn't for the directory: a private address, or followed by them privately. */
+export async function keptPrivate(
+  storage: StoragePort,
+  personId: string,
+  url: string,
+): Promise<boolean> {
+  if (isPrivateAddress(url)) return true;
+  const rows = await storage.query(
+    stmt(
+      `SELECT 1 FROM calendar_follow f JOIN followed_calendar c ON c.id = f.calendar_id
+       WHERE c.url = ? AND f.person_id = ? AND f.private = 1`,
+      url,
+      personId,
+    ),
+  );
+  return rows.length > 0;
+}
 
 const calendarRowSchema = z.object({ id: z.string(), fetched_at: z.string().nullable() });
 
@@ -219,6 +239,8 @@ export async function suggest(
   );
   if (z.object({ n: z.number() }).parse(count).n >= MAX_WAITING)
     return { ok: false, reason: "too-many" };
+  if (await keptPrivate(storage, input.personId, input.url))
+    return { ok: false, reason: "private" };
   const requestId = newId();
   // One batch: the calendar's row and the suggestion together, so a refused suggestion leaves
   // at most a calendar nobody wants, which the next sweep takes (purge.ts unfollowedSweep).

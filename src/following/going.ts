@@ -13,7 +13,7 @@ import {
 import { tellBackOpen, toldOpenEvents } from "../events/tell.js";
 import type { AccountLimits } from "../people/limits.js";
 import { purge } from "../privacy/purge.js";
-import { followsFor } from "./follow.js";
+import { followsFor, followsPrivately } from "./follow.js";
 import { removeStatement, restoreStatement, SAVED, withLink } from "./saved.js";
 import type { OnEvent } from "./whats-on.js";
 
@@ -123,8 +123,15 @@ export async function go(
   if (before !== null) return { kind: "already", eventId: before.eventId };
   const { event } = input;
   const saved = event.calendarId === SAVED;
+  // rc82: of a calendar followed privately, an event of yours has the title, time and place, as
+  // others may be on it; the calendar's text stays where only you see it.
+  const bare = !saved && (await followsPrivately(storage, input.personId, event.calendarId));
   const fields = goingFields(
-    saved ? { ...event, description: withLink(event.description, event.url) } : event,
+    saved
+      ? { ...event, description: withLink(event.description, event.url) }
+      : bare
+        ? { ...event, description: null }
+        : event,
   );
   if (fields === null) return { kind: "moment" };
   // rc79 E2: one deleted, still waiting to be purged, lets go of it, or the index would refuse.
@@ -232,6 +239,7 @@ const followingRow = z.object({
   owner_id: z.string(),
   revision: z.number(),
   followed_until: z.string().nullable(),
+  bare: z.number(),
 });
 
 /**
@@ -253,12 +261,21 @@ export async function followSource(
   },
 ): Promise<number> {
   if (input.source.status !== "confirmed") return 0;
-  const fields = goingFields(input.source);
-  if (fields === null) return 0;
+  const whole = goingFields(input.source);
+  if (whole === null) return 0;
   const rows = await storage.query(
     stmt(
-      `SELECT id, owner_id, revision, followed_until FROM canonical_event
-       WHERE followed_from = ? ORDER BY id`,
+      // rc82: bare, without the calendar's text, for whoever follows it privately, and for who
+      // went because one of them told them: nobody follows it openly, and the directory hasn't it.
+      `SELECT e.id, e.owner_id, e.revision, e.followed_until,
+         (EXISTS (SELECT 1 FROM calendar_follow f
+                  WHERE f.calendar_id = ? AND f.person_id = e.owner_id AND f.private = 1)
+          OR NOT (EXISTS (SELECT 1 FROM calendar_follow f WHERE f.calendar_id = ? AND f.private = 0)
+                  OR EXISTS (SELECT 1 FROM directory_listing l WHERE l.calendar_id = ?))) AS bare
+       FROM canonical_event e WHERE e.followed_from = ? ORDER BY e.id`,
+      input.calendarId,
+      input.calendarId,
+      input.calendarId,
       followedKey({ calendarId: input.calendarId, uid: input.source.uid }),
     ),
   );
@@ -268,6 +285,7 @@ export async function followSource(
     if (r.followed_until !== String(r.revision)) continue;
     const access = await findEventForParticipant(storage, r.id, r.owner_id);
     if (access === null) continue;
+    const fields = r.bare === 1 ? { ...whole, description: null } : whole;
     const change = diff(flatten(access.event), flatten(fields));
     if (Object.keys(change).length === 0) continue;
     try {
