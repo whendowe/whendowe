@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { expect, it } from "vitest";
-import type { KnownPerson } from "../../src/people/known.js";
+import { type KnownPerson, lineOf } from "../../src/people/known.js";
 import {
+  ADDING_NOBODY,
   applyPick,
   type Chip,
   carriedFilter,
@@ -9,6 +10,7 @@ import {
   chipsRefusal,
   leversValid,
   NO_LEVERS,
+  oneAdd,
   peoplePicker,
   pickerAction,
   readChips,
@@ -23,19 +25,26 @@ const LEA: KnownPerson = {
   personId: "p-lea",
   shown: { name: "lea", email: null },
   places: [
-    { kind: "group", id: "g-table", name: "Table" },
-    { kind: "event", id: "e-pizza", name: "Pizza night" },
+    { kind: "group", id: "g-table", name: "Table", shown: { name: "lea", email: null } },
+    { kind: "event", id: "e-pizza", name: "Pizza night", shown: { name: "lea", email: null } },
   ],
 };
 const CAT: KnownPerson = {
   personId: "p-cat",
   shown: { name: "cat", email: "cat@example.org" },
-  places: [{ kind: "group", id: "g-band", name: "Band" }],
+  places: [
+    {
+      kind: "group",
+      id: "g-band",
+      name: "Band",
+      shown: { name: "cat", email: "cat@example.org" },
+    },
+  ],
 };
 const DAN: KnownPerson = {
   personId: "p-dan",
   shown: { name: "dan", email: null },
-  places: [{ kind: "group", id: "g-band", name: "Band" }],
+  places: [{ kind: "group", id: "g-band", name: "Band", shown: { name: "dan", email: null } }],
 };
 const KNOWN = [LEA, CAT, DAN];
 
@@ -346,4 +355,88 @@ it("draws a picker exactly: chips with their levers, the group, filters, and who
   expect(allIn).toContain("Everyone here is already in.");
   expect(allIn).not.toContain('value="group:');
   expect(allIn).toContain('· 2 people</span></summary><p class="small">cat, dan</p>');
+});
+
+// rc82 K1: someone who goes by one name in a group and another elsewhere.
+const ROBIN: KnownPerson = {
+  personId: "p-robin",
+  shown: { name: "Robin", email: null },
+  places: [
+    { kind: "event", id: "e-lunch", name: "Lunch", shown: { name: "Robin", email: null } },
+    {
+      kind: "group",
+      id: "g-night",
+      name: "Night club",
+      shown: { name: "Raven", email: "raven@example.org" },
+    },
+    { kind: "group", id: "g-office", name: "Office", shown: { name: "Robin", email: null } },
+  ],
+};
+
+it("a line names only the places where they use the name it shows; narrowed to a group, theirs there", () => {
+  expect(lineOf(ROBIN)).toEqual({
+    shown: { name: "Robin", email: null },
+    places: ["Lunch", "Office"],
+  });
+  expect(lineOf(ROBIN, "g-night")).toEqual({
+    shown: { name: "Raven", email: "raven@example.org" },
+    places: ["Night club"],
+  });
+  expect(lineOf(ROBIN, "g-office").places).toEqual(["Lunch", "Office"]);
+  expect(lineOf(ROBIN, "g-other")).toEqual(lineOf(ROBIN)); // not a group of theirs
+});
+
+it("neither the suggestions, a chip, nor the one Add form puts the two names together", () => {
+  const view = {
+    chips: [] as readonly Chip[],
+    known: [ROBIN],
+    exclude: new Set<string>(),
+    group: null,
+    levers: NO_LEVERS,
+    filter: null,
+    lead: "",
+  };
+  /** What is read about the person: the lines and chips, without the group buttons. */
+  const lines = (page: string) =>
+    [...page.matchAll(/<li[ >].*?<\/li>/gs)].map((m) => m[0]).join("\n");
+  const all = lines(peoplePicker(view).toString());
+  expect(all).toContain("+ Robin</button>");
+  expect(all).toContain("· Lunch, Office");
+  expect(all).not.toMatch(/Raven|Night club|raven@/);
+  const night = lines(peoplePicker({ ...view, filter: "g-night" }).toString());
+  expect(night).toContain("+ Raven</button>");
+  expect(night).toContain("· Night club");
+  expect(night).not.toMatch(/Robin|Lunch|Office/);
+
+  // Picked by either name, the chip goes by the same one.
+  const pick = (filter: string | null) =>
+    applyPick({
+      chips: [],
+      action: "pick:p-robin",
+      known: [ROBIN],
+      max: 20,
+      filter,
+      exclude: new Set(),
+    }).chips;
+  for (const [filter, name, other] of [
+    [null, "Robin", "Raven"],
+    ["g-night", "Raven", "Robin"],
+  ] as const) {
+    const chips = lines(peoplePicker({ ...view, filter, chips: pick(filter) }).toString());
+    expect(chips).toContain(name);
+    expect(chips).not.toContain(other);
+  }
+
+  const add = oneAdd({
+    adding: ADDING_NOBODY,
+    known: [ROBIN],
+    exclude: new Set(),
+    terms: false,
+    lead: "",
+    button: "Add",
+    note: "",
+    marked: false,
+  }).toString();
+  expect(add).toContain("· Lunch, Office");
+  expect(add).not.toMatch(/Raven|raven@/);
 });

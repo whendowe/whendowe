@@ -23,13 +23,15 @@ export interface Place {
   readonly kind: PlaceKind;
   readonly id: string;
   readonly name: string;
+  /** rc82: as they are shown there: someone may go by one name in a group and another elsewhere. */
+  readonly shown: Shown;
 }
 
 export interface KnownPerson {
   readonly personId: string;
-  /** As they are shown in the place you most recently shared. */
+  /** As they are shown in the place you most recently shared: where their line names them. */
   readonly shown: Shown;
-  /** Every place you share, most recent first. */
+  /** Every place you share, most recent first. What may be named together: lineOf. */
   readonly places: readonly Place[];
 }
 
@@ -102,17 +104,35 @@ export async function listKnownPeople(storage: StoragePort, me: string): Promise
   // each place holds a person once (its primary key), so no place repeats.
   const byPerson = new Map<string, KnownPerson & { places: Place[] }>();
   for (const r of rows) {
-    const place: Place = { kind: r.kind, id: r.place_id, name: r.place_name };
+    const shown = shownAs(r.person_id, r, r.place_id, me);
+    const place: Place = { kind: r.kind, id: r.place_id, name: r.place_name, shown };
     const known = byPerson.get(r.person_id);
     if (known === undefined)
       byPerson.set(r.person_id, {
         personId: r.person_id,
-        shown: shownAs(r.person_id, r, r.place_id, me),
+        shown,
         places: [place],
       });
     else known.places.push(place);
   }
   return [...byPerson.values()];
+}
+
+/**
+ * rc82: someone's line in the picker: how they are shown in the group it is narrowed to, or else in
+ * the place you most recently shared, and only the places where they use that same name. A person
+ * can keep two names apart, and a line that put both places beside one would join them.
+ */
+export function lineOf(
+  k: KnownPerson,
+  groupId: string | null = null,
+): { readonly shown: Shown; readonly places: readonly string[] } {
+  const there = k.places.find((p) => p.kind === "group" && p.id === groupId);
+  const shown = there?.shown ?? k.shown;
+  return {
+    shown,
+    places: k.places.filter((p) => p.shown.name === shown.name).map((p) => p.name),
+  };
 }
 
 /**
