@@ -3,6 +3,7 @@ import { type ServerType, serve } from "@hono/node-server";
 import { z } from "zod";
 import { createApp } from "../../src/web/app.js";
 import { MANIFEST_PATH, OFFLINE_PATH } from "../../src/web/offline.js";
+import { closed } from "./closed.js";
 import { expect, type Page, test } from "./fixtures.js";
 
 // Works offline (DESIGN §10 rc66), P1 installable. A service worker runs only on a page served
@@ -23,7 +24,7 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(async () => {
-  await new Promise<void>((closed) => server.close(() => closed()));
+  await closed(server);
 });
 
 /** Opens a page of the app online and waits until its service worker controls it. */

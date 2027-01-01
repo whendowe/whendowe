@@ -8,6 +8,7 @@ import { issueVoteLinks } from "../../src/plans/vote-link.js";
 import { PLANS_PATH } from "../../src/web/routes/plans.js";
 import { VOTE_PATH } from "../../src/web/routes/respond.js";
 import { addAccount, type Browser, browser } from "../property/one-browser.js";
+import { closed } from "./closed.js";
 import { expect, type Page, test } from "./fixtures.js";
 
 // A calendar of a question's options (DESIGN §10 rc72, C4), in a real browser: how it looks on
@@ -127,7 +128,7 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(async () => {
-  await new Promise<void>((closed) => server.close(() => closed()));
+  await closed(server);
 });
 
 /**

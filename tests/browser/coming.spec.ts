@@ -9,6 +9,7 @@ import { issueVoteLinks } from "../../src/plans/vote-link.js";
 import { OFFLINE_PATH } from "../../src/web/offline.js";
 import { VOTE_PATH } from "../../src/web/routes/respond.js";
 import { type Browser, browser } from "../property/one-browser.js";
+import { closed } from "./closed.js";
 import { expect, type Page, test } from "./fixtures.js";
 
 // A guest who said yes changes their mind from the link they have (DESIGN §10 rc73), on a phone.
@@ -67,7 +68,7 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(async () => {
-  await new Promise<void>((closed) => server.close(() => closed()));
+  await closed(server);
 });
 
 test.beforeEach(async () => {

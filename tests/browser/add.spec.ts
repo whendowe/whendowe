@@ -2,6 +2,7 @@
 import { type ServerType, serve } from "@hono/node-server";
 import { z } from "zod";
 import { addAccount, browser } from "../property/one-browser.js";
+import { closed } from "./closed.js";
 import { expect, type Page, test } from "./fixtures.js";
 
 // One field, two buttons (DESIGN §10 rc79, E1), against the app itself: a day tapped, a name with
@@ -25,7 +26,7 @@ async function app(): Promise<{ readonly origin: string; readonly close: () => P
   const { port } = z.object({ port: z.number() }).parse(server.address());
   return {
     origin: `http://localhost:${port}`,
-    close: () => new Promise<void>((closed) => server.close(() => closed())),
+    close: () => closed(server),
   };
 }
 

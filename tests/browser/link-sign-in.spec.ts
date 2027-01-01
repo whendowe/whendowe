@@ -4,6 +4,7 @@ import { z } from "zod";
 import { issueLoginToken } from "../../src/people/login.js";
 import { CONFIRM_PATH } from "../../src/web/routes/auth.js";
 import { browser } from "../property/one-browser.js";
+import { closed } from "./closed.js";
 import { expect, type Page, test } from "./fixtures.js";
 
 // Signing in by a link (DESIGN §13) in a real browser, whose own cookies and headers decide
@@ -37,7 +38,7 @@ test.beforeEach(async () => {
   token = issued.token;
   link = `${origin}${CONFIRM_PATH}?t=${encodeURIComponent(token)}`;
 });
-test.afterEach(() => new Promise<void>((closed) => server.close(() => closed())));
+test.afterEach(() => closed(server));
 
 const HTML = { headers: { "content-type": "text/html" } };
 /** Another site's page (127.0.0.1 is not localhost), with the same form and token. */
