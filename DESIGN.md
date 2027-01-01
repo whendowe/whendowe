@@ -163,6 +163,8 @@ whendowe/
   src/
     config.ts                  # zod-parsed env
     ids.ts                     # UUIDv7 for text primary keys, generated in app code (schema.ts convention)
+    apart.ts                   # (rc78) a pass over many accounts, calendars or events: one that throws is logged by its kind, and the rest go on
+    minute.ts                  # (rc78) the scheduled pass, each minute, the same for the Worker's cron and the Node server's timer
     app-api/                   # (rc74) the phone app's part: what it may ask, and with what
       contract.ts              # the zod schemas of what the app and an instance say to each other, and nothing else; the app has a copy
       code.ts                  # one-time codes for the app: hashed, two minutes, tied to the app that asked by PKCE
@@ -188,6 +190,8 @@ whendowe/
       group.ts                 # groups: an address book of people with default tiers (§10 rc15)
       invite.ts                # email invites into a group
       capability.ts            # what an account may use where the instance limits it (rc43): grants, the instance default, the operator list
+      limits.ts                # (rc80) what one account can make in a day: counted in the batch that makes it
+      sign-up.ts               # (rc80) who can make an account: anyone, or whoever someone already here named
       setup.ts                 # (rc60) the setup link and claiming an instance with no operator; sign-in links made from a shell or another device
       known.ts                 # (rc48) who you already know: people you share a group, event or thread with now, as they are shown there
       picture-file.ts          # (rc68) pure: an uploaded file's bytes -> a JPEG, PNG or WebP with its metadata removed, or why not; never decodes the image
@@ -205,6 +209,7 @@ whendowe/
       response.ts              # accept / acknowledge / attendance / feedback, incl. account-less token links
       suggestion.ts            # (rc69) people a guest suggests bringing, waiting for an editor; the person suggested hears nothing until invited
       tell.ts                  # (rc70) who else may read someone's answer: tells, Take back, the reply back, and the one read check
+      typed.ts                 # (rc79) pure: what is typed beside Add -> a title, a time and a length, or not sure
       day-list.ts              # (rc62) pure: your events, open options and what's on -> Needs you, 14 days by day, by month for a year, Later; (rc76) which days of the year have something
       range.ts                 # the years and time zones an event may have, and which stored times a list can hold
     plans/                     # Plans (§10 rc19): several events proposed and accepted as one
@@ -220,6 +225,7 @@ whendowe/
       retention.ts             # pure: which rows are due — past events, expired tokens, containers nobody can edit
       purge.ts                 # the purge pipeline: chunked hard deletes + the erasure ledger (the only DELETE path)
       erasure.ts               # deleting an account: own rows removed, attribution moved to per-container tombstones
+      deleting.ts              # (rc79) deleting an event in one step, with Undo: marked and hidden at once, purged once Undo is over
       export.ts                # a person's data as one JSON document (Art. 15/20)
       list-copy.ts             # (rc79) the deletion list, copied each hour outside the database: a new file each time, a week of them kept
       restore.ts               # (rc78) the deletion list taken out before a restore and given back after: what was deleted since goes again, and (rc79) opt-outs stand
@@ -246,6 +252,7 @@ whendowe/
       token-exchange.ts        # authorization code -> tokens (connect) or an ID token (sign-in); revoking a grant (rc21 R3)
       primary-calendar.ts      # account/calendar identity for a new connection (§10); (rc41) the calendars that can count as busy, and Google's free/busy lookup
       identity.ts              # sign-in: the ID token's claims -> an address Google is authoritative for (§13 rc20)
+      grant-place.ts           # the place a person's Google tokens can be bound to: whose they are, and which of the two (§13)
     providers/
       base.ts                  # CalendarProvider port
       google.ts                # REST via fetch
@@ -269,6 +276,7 @@ whendowe/
       picker.ts                # the date/time picker: a script over the plain form fields (rc15)
       plan-editor.ts           # the week-row editor: tap to pick up / put down, drag; writes the plain fields (rc19)
       ask-drag.ts              # (rc47) the Ask page's drag: turns a finished drag into the form's own POST; no state of its own
+      add-typed.ts             # (rc79) one field, Add and Ask when: the script that says what Add will save, by the rules of events/typed.ts
       whats-on-busy.ts         # (rc58) the What's on page's script: asks GET /busy and takes out, or marks, what overlaps Google's busy times; no state of its own
       bookmarklet.ts           # (rc61) Add to WhenDoWe: reads the page it is pressed on (schema.org Event, Facebook's page data, Open Graph) and opens GET /save; never fetches
       views.ts                 # (rc65, rc72) the toggle of icons between a page's views, and the calendar beside a list of days; (rc76) the year of small months
@@ -291,6 +299,7 @@ whendowe/
       offline.ts               # (rc66) the service worker's source and its registration script: copies of pages that opt in, the answer queue
       icons/                   # (rc66) the app icon: its two SVGs and the PNGs drawn from them
       session.ts               # session middleware: cookie -> this browser's accounts, the active one on the request context; CSRF check (rc18)
+      page-mark.ts             # the mark that a form signing someone in was sent from its own page (§13)
       routes/                  # OAuth, events UI (HTMX)
         oauth.ts               # POST connect + POST sign-in (GET never mutates); one GET callback for both: state, PKCE, purpose; (rc41) choosing whose busy times count, and Google's busy times for GET /busy
         oauth-deps.ts          # config + storage port -> route dependencies
@@ -298,6 +307,7 @@ whendowe/
         auth.ts                # magic-link request + confirm (GET renders, POST acts — §13), sign-out
         groups.ts              # create group, invite, accept invite
         group-settings.ts      # (rc73) a group's settings: yours, then what its organizers set for everyone; the POSTs are in groups.ts and feeds.ts
+        group-remove.ts        # (rc80) removing someone from a group: the page that says what happens, and the POST that does what was ticked
         home.ts                # (rc62) home: the one list and its filters; the old Plans and What's on pages redirect here
         events.ts              # create/view/edit; the people on an event; polls; history
         event-settings.ts      # (rc73) an event's settings: yours, then what its editors set for everyone; the POSTs are in events.ts
@@ -1285,6 +1295,10 @@ a claim both end in one move, with the same rules.
   signs in as that address, making the person if there is none, and moves the guest's answers
   in the same step, on whatever device opens the mail. Asking for the link was the guest's say,
   so there's no second tap. *Signed in over a claim*, the move is one POST on the shared page.
+  *(Amended, as built: the link's page names the guest and the question, and has a button to make
+  the answers yours and another that only signs in. A guest's votes don't move to someone who takes
+  answers only from their own email (rc42); what the guest wrote does. In a verified question the
+  account's own answer stands.)*
 - **The later answer wins (rc32; rc30 had the guest's always win).** Where the guest and the
   account both answered a time, whichever answered it last is kept (`plan_vote.responded_at`;
   a tie goes to the guest, since moving is choosing), and every other answer of both is kept.
@@ -1342,6 +1356,8 @@ made available to others without the person acting.
 - Every account has a **handle** (`person.display_name`), asked for at first sign-in and changeable
   any time. A person may use a **different handle in each group, event and thread**; the most
   specific one wins: the container's own, else the account's.
+- **A question started from a group names its people as the group does**, and so does the event it
+  becomes: the handle each uses in the group is copied in, as it is for the group's events.
 - **An email address is shown only to its owner**, unless they turn on *show my email to these
   people* for one group, event or thread. Off by default, including for every existing member when
   this ships. Organizers and editors get no exception: they typed an address to invite someone, and
@@ -1419,7 +1435,13 @@ of the deletion model above).
 - **Expired rows go a day after they expire:** sign-in links (they hold every address ever
   typed into the form, including ones typed by someone else), sessions, answer links, invites,
   and `mail_send` rows older than the month the cap needs. The day is kept on purpose: the
-  hourly sign-in cap counts recent links, expired or not.
+  hourly sign-in cap counts recent links, expired or not. Past that cap, one more link goes out
+  whenever no emailed one still works, so nobody waits longer than a link lasts.
+- **A copy in Google Calendar stays there** (owner, 2026-12-30). An event whose period is over, or that
+  nobody can edit any more, is deleted here whatever calendars hold a copy. The copies are then the
+  person's own: WhenDoWe forgets them and never touches them again, so disconnecting or deleting the
+  account later leaves them too. Whoever *left* the event has their copy taken out first, as
+  leaving always does.
 - **When it runs** (rc23): on the every-minute cron, once an hour, after the deletions that are
   due. A pass removes at most 50 events and 50 plans, so a backlog drains over hours rather than
   in one long run, and when nothing is due it only reads (§11's zero-write rule). Each piece of the
@@ -1470,7 +1492,8 @@ of the deletion model above).
   - **Deleting everything also opts out from everyone**: without it, the next invite would
     bring the address back. It erases at once, with no 7-day wait, since nobody signed in to be
     warned: the person, if one exists, as an account is erased (tombstones, the ledger); then
-    the invites, sign-in links and opt-out tokens for the address.
+    the invites, sign-in links, opt-out tokens and waiting suggestions (rc69) for the address. An
+    account's erasure deletes the same.
   - **Who has signed in** is `person.signed_in_at`, set by the first session. People added by
     address and answering by link have none. The migration fills it from existing sessions.
   - An opt-out from a person goes when that person's account is erased; one from a group goes
@@ -1643,6 +1666,9 @@ invite-only (specific people by email)". Owner decisions, 2026-11-07:
     signs anyone in (§13), which is what keeps that bounded.
   - Copying is not mail, so it isn't capped, and the person's opt-outs (rc24) don't stop it. An
     opt-out stops *email*, and the organizer is handing the link over themselves.
+  - A copied link ends when whoever copied it leaves the event or question, is removed from it, or
+    deletes their account: whoever holds it reads and answers by it. One that was mailed is its
+    reader's own, and goes on working, as does one copied by somebody still there.
   - Someone still needs an email address to be added, because that is what a person is here
     (rc7). People with no address, like a grandparent who only looks, are what the group calendar
     link below is for.
@@ -2934,7 +2960,7 @@ the next step up (rc42 *What it does not do*). Owner decisions, 2026-11-27.
   - **The compose file runs the image** and keeps the data in a volume; building from source moves
     to a second file for development (`compose.dev.yml`). `PUBLIC_BASE_URL` is in it, set to
     `http://localhost:8080`, with a comment on when to change it.
-  - **The encryption key makes itself.** Calendar feeds and followed links need
+  - **The encryption key makes itself.** Calendar feeds need
     `TOKEN_ENCRYPTION_KEY` (rc34). Unset on Node, the server generates one on first start into
     `KEY_FILE` (default `/keys/token-key`, mode 600) and reads it on every start after. It is a
     **separate volume** from the database's, so a copy of the database — a backup, or litestream
@@ -3142,7 +3168,9 @@ view of plans, events and what's-on into a single list"), with the proposals as 
   the result. Once decided, its page leads with it: "Decided: Fri 4 Dec, 19:00–21:00 · Café
   Lisboa", at the tier that link sees, and **Add to your calendar**, a `.ics` of that one event
   (`<link>/event.ics`, rc34's serializer). It is a GET and changes nothing; it works as long as
-  the link does, and is never logged (§13/§14). Withdrawn: "This question was withdrawn".
+  the link does, and is never logged (§13/§14). Withdrawn: "This question was withdrawn". The
+  organizer can turn a shared link off after deciding too. On the question's page, a change to the
+  decided event is told only to those still on that event.
 - **The person who added someone sees the address they typed.** An amendment to rc21 *Other
   people see a handle, not an address*. Today an organizer who invites `ann@example.org` sees
   "Guest 4821" from then on, and can't tell their own invitees apart. Now:
@@ -3623,7 +3651,10 @@ The group's choice holds wherever you are shown as that group's: its members, an
 questions that belong to it (their `group_id`). Everywhere else the account's picture is shown.
 The header and the account menu show the account's picture always: they say which account is in
 use, not how a group sees you. Leaving a group, or being removed, deletes its picture with the
-membership; deleting the group deletes them all.
+membership; deleting the group deletes them all. On the events and questions of the group they are
+still on, someone who was shown there without their account's picture then has none (`no_picture` on
+`event_participation` and `plan_thread_member`), so the account's picture never appears beside the
+name they used in the group.
 - *Why per group and not per event or thread:* a group is where people keep seeing each other,
   so it is where a different face matters; events and questions of a group follow it. Per event
   can follow if people ask.
@@ -3782,6 +3813,13 @@ organizer. *Who brought whom is not kept* (owner, 2026-12-17: when bringing is o
 need to track it): the addition is attributed in the history as any other, under the rule above,
 and `added_by` keeps its rc62 meaning only. A suggestion records who suggested it until it is
 decided, and is deleted then.
+- *As built.* Someone suggested by name, from the people the guest knows, is shown to the editors by
+  name only, before and after Invite (`guest_suggestion.picked`): nobody there typed the address. An
+  invited suggestion has the view of the guest who made it, and an editor gives nobody more than
+  their own. Where a guest doesn't see who is on the event, suggesting someone who already is
+  answers as it does for anyone.
+- *When a membership ends*, how the group's events show in the person's own calendar stays as it was:
+  the group's default becomes the choice on each of its events they are still on.
 
 **A line instead of Busy.** Wherever an event shows as only busy time, it can show a line of its
 own instead — "Dancing out of town", "Rehearsal" — never the title, place or notes.
@@ -3825,10 +3863,11 @@ ALTER TABLE group_member ADD own_line text;
 CREATE TABLE guest_suggestion (           -- waits for an editor; deleted when decided
     id                 text PRIMARY KEY,
     canonical_event_id text NOT NULL REFERENCES canonical_event(id) ON DELETE CASCADE,
-    email              text NOT NULL,      -- never mailed, never shown to anyone but editors
+    email              text NOT NULL,      -- never mailed while it waits; shown to editors only if the guest typed it
     name               text,               -- the name the guest gave, as the picker asks
     suggested_by       text NOT NULL REFERENCES person(id) ON DELETE CASCADE,
     created_at         text NOT NULL,
+    picked             integer NOT NULL DEFAULT 0,  -- 1: chosen by name, so its address is shown to nobody
     UNIQUE (canonical_event_id, email)
 );
 ```
@@ -3894,7 +3933,8 @@ must already be able to see the event, or the event must be public.
 - *In What's on:* "Lea and Tom are going, Ana maybe" on the event's row — on a followed event
   they see anyway, on their own event if they're going too, and otherwise as **a told event**:
   - a row on its day from the teller's own copy (title, time, place, the link it came from),
-    since an open invitation says where anyway;
+    since an open invitation says where anyway. Never the teller's own description: a followed
+    event shows its calendar's text, and one saved from a page the page's link;
   - **Going**, which makes it an event of theirs as Going on a followed event does (rc59), and
     tells the teller back; **Not for me**, which hides it for them only, untold;
   - **Follow this calendar**, where it came from a calendar they don't follow: calendars travel
@@ -3971,7 +4011,8 @@ answers.
     description, or in any event's description, for a while. When a fetch finds the code, the
     calendar is listed at once as **added by its organizer**, and no curator is asked. They can
     take the code out again afterwards. A code goes after 7 days unfound. The organizer can
-    change the listing's name, area and topics, and remove it, at any time.
+    change the listing's name, area and topics, and remove it, at any time. A calendar that another
+    organizer has already listed stays theirs, until a curator removes the listing.
   - *A member suggests it.* The suggestion waits for a curator, who approves or declines it.
     It is listed as **suggested by a member**, never with the member's name. A member has at most
     10 suggestions waiting, and a link already listed or waiting can't be suggested again.
@@ -4952,6 +4993,22 @@ settings.
 
 - Reaching one refuses that one thing and says when it lifts. What was typed stays in the form.
 - Events a phone adds (rc74) keep the limit they have.
+- *As built.* What was made is counted, not what is there: something deleted, left or handed over
+  still counts for its day. A question's events count when it is decided, for its organizer. Of
+  invitations to a group, only one still open names its address. The count is rows of its own,
+  which go after a day and with the account:
+
+```sql
+-- rc80, additive (§16)
+CREATE TABLE account_made (                -- what an account made in the last day: never which
+    id          text PRIMARY KEY,
+    person_id   text NOT NULL REFERENCES person(id) ON DELETE CASCADE,
+    kind        text NOT NULL CHECK (kind IN ('events','questions','groups')),
+    n           integer NOT NULL,          -- how many at once
+    created_at  text NOT NULL
+);
+CREATE INDEX account_made_person_idx ON account_made (person_id, kind, created_at);
+```
 
 **Removing someone from a group.** Until now only leaving ended a membership, though rc68 speaks of
 being removed.
@@ -4978,7 +5035,7 @@ being removed.
 invite over its life.
 
 **Slices, one PR each:** L1 events, questions, groups and followed calendars per account · I1
-`SIGN_UP=invited` · G1 removing someone from a group.
+`SIGN_UP=invited` · G1 removing someone from a group. *All three built, 2026-12-30.*
 
 ### The first lines of a long list (rc81 — before production)
 
@@ -5187,8 +5244,9 @@ In every case the inbound change is a change_log fact (actor = the connection's 
 
 ## 13. Security & privacy
 
-- **Encrypt OAuth tokens at rest** (the `*_enc` columns) with WebCrypto AES-GCM — key from env/wrangler secret, never committed, and **never stored in D1** (Time Travel keeps 30 days of DB history; the backups must not contain the safe *and* its combination). Version-prefix ciphertexts (key id byte) so key rotation needs no migration. The refresh tokens are the crown jewels: whoever can read prod secrets can read every user's calendar — which is why the deployments repo (§18) is **credential-human-only**, 2FA-enforced, minimal-membership. The boundary that matters is *credential access*, not repository write access: secrets, API tokens and Environment approvals are the owner's alone, and no agent ever holds a provider credential. Instance *configuration* may be authored by an agent as a PR and merged by the owner, reviewed exactly as product changes are — CI reads credentials from Environment secrets the agent cannot see. An agent that can propose a config diff but never read a token does not widen the blast radius this rule exists to contain.
+- **Encrypt OAuth tokens at rest** (the `*_enc` columns) with WebCrypto AES-GCM — key from env/wrangler secret, never committed, and **never stored in D1** (Time Travel keeps 30 days of DB history; the backups must not contain the safe *and* its combination). Version-prefix ciphertexts (key id byte) so key rotation needs no migration. The refresh tokens are the crown jewels: whoever can read prod secrets can read every user's calendar — which is why the deployments repo (§18) is **credential-human-only**, 2FA-enforced, minimal-membership. The boundary that matters is *credential access*, not repository write access: secrets, API tokens and Environment approvals are the owner's alone, and no agent ever holds a provider credential. Instance *configuration* may be authored by an agent as a PR and merged by the owner, reviewed exactly as product changes are — CI reads credentials from Environment secrets the agent cannot see. An agent that can propose a config diff but never read a token does not widen the blast radius this rule exists to contain. A value may also be bound to its place, what it is for and whose it is, as GCM's additional data: it then opens only there. Both kinds are read; a version that reads them comes before one that writes them, so an instance can go back a version. A calendar link kept to be shown again is shown only if it is the one its row is found by.
 - **OAuth flow:** validate `state` on the callback (login-CSRF) and use PKCE. Agents reliably forget `state`; it is gate-worthy.
+- **A form that signs someone in comes from its own page.** Signed out there is no session for a CSRF token to come from, so the forms of a sign-in link, a group invite and the setup link carry a mark that their page also put in a cookie of the same browser. Without it nothing is used and nobody is signed in: the link's own page is shown, which names the account and asks.
 - **Token links (the account-less surface, WORKFLOWS §2/§9):** the link is the identity, so: single-purpose scope (one action × one event × one person), short expiry, invalidate-on-use for one-shot actions, rotate on resend. (rc12, as built in `response_token`: only the SHA-256 is stored; vote and attend links are *re-answerable* rather than one-shot — people change their minds — so they live until expiry (14 days) or until the action closes, e.g. a poll is confirmed; re-issuing replaces the row, killing the old link; a link never creates a session or an account; the person's tier is re-checked on every use, so removing someone from an event kills their links too.) (rc36: an organizer may also **copy** a person's link instead of emailing it — a POST that issues a fresh one and shows it once, replacing the old, with "this link answers as them" on the page; §10 *Group calendar links and copyable answer links*.) (rc42: a link records whether it was mailed or copied, and by whom; every answer records how it arrived; a person, or a verified event or thread, refuses copied links — §10 *Who really answered*.) **GET never mutates** — the link renders a page; the action is a POST button (email security scanners follow every link and would otherwise "respond" on the user's behalf). Never log URL query strings.
 - **All calendar content is untrusted input, both directions.** Inbound titles/descriptions are authored by arbitrary calendar-sharers: escape on HTML render (no raw HTML from event fields), and escape per **RFC 5545 TEXT rules when serializing ICS** — an unescaped newline in a title is a forged `ORGANIZER:`/`ATTENDEE:` line in the feed. Feeds are serializers with injection semantics.
 - **Visibility tiers are an authorization system**, not presentation: the §9 visibility-integrity property must hold at the web/view-model layer too. Every event/response route authorizes against the requester's participation row; view-models are built per-tier. `/event/{id}` returning FULL fields to any authenticated person is an IDOR, not a styling bug.
