@@ -5079,6 +5079,10 @@ read everything in that calendar. Google calls its own *Secret address in iCal f
 - **Any other told event keeps Follow this calendar**, while the teller still follows it and not
   privately, or it is in the directory. Following works by the calendar's id. The address itself is
   shown to whoever pasted it, and to everyone signed in when the directory lists it (rc71).
+  *(Amended before F2: so a follow keeps who pasted its address. Anyone else who has the calendar,
+  by its id or as a member of a group that follows it, sees the site it is on, in their export too.
+  Your own follows from before count as pasted by you. Who pasted a group's wasn't kept, so those
+  show the site alone until an organizer pastes the address again.)*
 - **Follows from before:** one of your own with a recognised private address becomes private. A group's
   stays, since its members use it: its address is no longer shown, and its organizers are told on the
   group's page why, with **Stop following**.
@@ -5110,6 +5114,7 @@ use in that group.
 ```sql
 -- rc82, additive (§16). Only a person's own follow is ever private.
 ALTER TABLE calendar_follow ADD private integer NOT NULL DEFAULT 0;
+ALTER TABLE calendar_follow ADD pasted_by text REFERENCES person(id) ON DELETE SET NULL;  -- who is shown the address
 ```
 
 **Not in rc82:** telling a private address by looking at the calendar; following a Google calendar you
