@@ -123,6 +123,7 @@ const auth: AuthDeps = {
   picturesPerAccount: config.PICTURES_PER_ACCOUNT,
   appTestBuilds: config.APP_TEST_BUILDS === "on",
   ...(config.INSTANCE_CONTACT === undefined ? {} : { contact: config.INSTANCE_CONTACT }),
+  ...(config.PRIVACY_URL === undefined ? {} : { privacyUrl: config.PRIVACY_URL }),
   // rc60: the setup link is used, so SETUP_LINK_FILE goes. Failing to remove it changes nothing:
   // a used link opens no door.
   onClaimed: async () => {

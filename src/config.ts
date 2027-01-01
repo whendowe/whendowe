@@ -118,6 +118,10 @@ export const configSchema = z.object({
   // unset, it says to ask whoever runs the instance.
   INSTANCE_CONTACT: z.union([z.email(), httpUrlSchema]).optional(),
 
+  // The page saying what this instance does with people's data and who runs it (DESIGN §13). Every
+  // page ends with a link to it, and every email someone else caused names it; unset, neither does.
+  PRIVACY_URL: httpUrlSchema.optional(),
+
   // rc74: whether test builds of the phone app (whendowe-dev:) may be connected and signed in.
   // Off by default: any app on a phone can claim that link, and only testers need it.
   APP_TEST_BUILDS: z.enum(["off", "on"]).default("off"),

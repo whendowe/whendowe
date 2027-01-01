@@ -68,6 +68,7 @@ export interface Env {
   NEW_ADDRESSES_PER_ACCOUNT_PER_DAY?: string;
   FOLLOWS_PER_OWNER?: string;
   INSTANCE_CONTACT?: string;
+  PRIVACY_URL?: string;
   APP_TEST_BUILDS?: string;
   APP_VERSION?: string;
   GOOGLE_PUSH_CHANNELS?: string;
@@ -179,6 +180,7 @@ async function build(env: Env): Promise<Built> {
     NEW_ADDRESSES_PER_ACCOUNT_PER_DAY: env.NEW_ADDRESSES_PER_ACCOUNT_PER_DAY,
     FOLLOWS_PER_OWNER: env.FOLLOWS_PER_OWNER,
     INSTANCE_CONTACT: env.INSTANCE_CONTACT,
+    PRIVACY_URL: env.PRIVACY_URL,
     APP_TEST_BUILDS: env.APP_TEST_BUILDS,
     APP_VERSION:
       env.APP_VERSION ?? (typeof BUILD_VERSION === "undefined" ? undefined : BUILD_VERSION),
@@ -214,6 +216,7 @@ async function build(env: Env): Promise<Built> {
     picturesPerAccount: config.PICTURES_PER_ACCOUNT,
     appTestBuilds: config.APP_TEST_BUILDS === "on",
     ...(config.INSTANCE_CONTACT === undefined ? {} : { contact: config.INSTANCE_CONTACT }),
+    ...(config.PRIVACY_URL === undefined ? {} : { privacyUrl: config.PRIVACY_URL }),
   };
   // rc53: a push notification asks the connection's Durable Object to read, which coalesces
   // pokes (connection-do.ts); the request is answered without waiting for the read.

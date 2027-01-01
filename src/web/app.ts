@@ -14,6 +14,7 @@ import { formLimit } from "./body-limit.js";
 import { securityHeaders } from "./csp.js";
 import { failedPage, missingPage } from "./failed-page.js";
 import { ACCOUNT_PATH, html, SWITCH_PATH } from "./layout.js";
+import { privacyLink } from "./privacy-link.js";
 import { DELETE_ACCOUNT_PATH, registerAccountRoutes } from "./routes/account.js";
 import { registerAppApiRoutes } from "./routes/app-api.js";
 import { registerAppConnectRoutes } from "./routes/app-connect.js";
@@ -121,6 +122,7 @@ function withOptOut(auth: AuthDeps): AuthDeps {
     mail: suppressingMailPort(auth.mail, auth.storage, {
       publicBaseUrl: auth.publicBaseUrl,
       now: auth.now,
+      privacyUrl: auth.privacyUrl,
     }),
   };
 }
@@ -168,6 +170,8 @@ export function createApp(options: AppOptions = {}): Hono<AppEnv> {
   app.use(securityHeaders());
   // rc77 B3: every page says which kind it is and how it was answered, for the steps in its tab.
   app.use(stepMarks());
+  // Every page ends with a link to what this instance does with people's data, if it says.
+  if (auth?.privacyUrl !== undefined) app.use(privacyLink(auth.privacyUrl));
   // How much a request may send, ahead of anything that reads one.
   app.use(formLimit());
   // rc64: the self-hosted font, ahead of the session — a font request reads no cookie or storage.
