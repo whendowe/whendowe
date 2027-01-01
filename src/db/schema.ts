@@ -316,14 +316,12 @@ export const accountMade = sqliteTable(
     personId: text("person_id")
       .notNull()
       .references(() => person.id, { onDelete: "cascade" }),
-    kind: text("kind", { enum: ["events", "questions", "groups"] }).notNull(),
+    // No CHECK, as held_action has none: a new kind then needs no rebuild (§16).
+    kind: text("kind", { enum: ["events", "questions", "groups", "addresses"] }).notNull(),
     n: integer("n").notNull(),
     createdAt: text("created_at").notNull(),
   },
-  (t) => [
-    index("account_made_person_idx").on(t.personId, t.kind, t.createdAt),
-    check("account_made_kind_chk", sql`${t.kind} IN ('events', 'questions', 'groups')`),
-  ],
+  (t) => [index("account_made_person_idx").on(t.personId, t.kind, t.createdAt)],
 );
 
 // --- Groups (MVP-1 slice D, DESIGN §10 rc7 sketch, refined) -------------------------

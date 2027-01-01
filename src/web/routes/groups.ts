@@ -32,8 +32,8 @@ import {
   setGroupRetention,
 } from "../../people/group.js";
 import { acceptInvite, createInvite, INVITE_TTL_MS, peekInvite } from "../../people/invite.js";
-import { type KnownPerson, knownAddresses, listKnownPeople } from "../../people/known.js";
-import type { AccountLimits } from "../../people/limits.js";
+import { type KnownPerson, knownAddresses, listKnownPeople, namingOf } from "../../people/known.js";
+import { type AccountLimits, LimitReachedError, refuseWhenFull } from "../../people/limits.js";
 import { appearanceIn, normalizeEmail } from "../../people/person.js";
 import {
   chooseGroupPicture,
@@ -796,6 +796,23 @@ ${inviteForm(
       me.personId,
       typed.filter((t) => t.kind === "person").map((t) => t.value),
     );
+    // rc82: all of them or none, told before the first is invited.
+    const naming = await namingOf(
+      deps.storage,
+      { personId: me.personId, now: deps.now(), limits: deps.limits },
+      typed.flatMap((t) => (t.kind === "email" ? t.value : (addresses.get(t.value)?.email ?? []))),
+    );
+    try {
+      await refuseWhenFull(deps.storage, naming.all);
+    } catch (error) {
+      if (!(error instanceof LimitReachedError)) throw error;
+      return reply(
+        429,
+        html`<p class="error">${error.message} Nobody was invited.</p>`,
+        typed,
+        carriedFilter(form),
+      );
+    }
     // Named as the group sees them, never by address (§10 rc21).
     const from =
       (await appearanceIn(deps.storage, { kind: "group", id: membership.group.id }, me.personId))
@@ -806,9 +823,11 @@ ${inviteForm(
         invitedBy: me.personId,
         editTier: chip.editTier,
         visibility: chip.visibility,
+        naming: naming.one(email),
         now: deps.now(),
       });
       if (!invite.ok) {
+        if (invite.reason === "full") return { status: 429, notice: html`${invite.why.message}` };
         if (invite.reason === "already_member")
           return { status: 409, notice: html`${label} is already in this group.` };
         if (invite.reason === "unreachable")

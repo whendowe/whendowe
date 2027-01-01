@@ -4,6 +4,7 @@ import { type StoragePort, stmt } from "../db/port.js";
 import { PARTY_RULE } from "../events/event.js";
 import { shownEmailSql } from "../events/participation.js";
 import { memberEmailSql } from "../plans/thread.js";
+import type { AccountLimits, Making } from "./limits.js";
 import {
   asTypedInThread,
   asTypedOnEvent,
@@ -11,6 +12,7 @@ import {
   type Given,
   nameInThread,
   nameOnEvent,
+  normalizeEmail,
   type Shown,
   shownAs,
   shownRowSchema,
@@ -203,4 +205,34 @@ export async function knownAddresses(
         : [[id, { email: rows[0].email, ...(typed === undefined ? {} : { typed }) }] as const];
     }),
   );
+}
+
+/** What naming some addresses counts toward the day's new ones (rc82), all together or one by one. */
+export interface Naming {
+  readonly all: Making | undefined;
+  readonly one: (email: string) => Making | undefined;
+}
+
+/**
+ * rc82: of addresses `by` is about to name, those that count: of people they share no group, event
+ * or question with now, and not their own. Nothing is said of whether an address has an account.
+ */
+export async function namingOf(
+  storage: StoragePort,
+  by: {
+    readonly personId: string;
+    readonly now: string;
+    readonly limits: AccountLimits | undefined;
+  },
+  emails: readonly string[],
+): Promise<Naming> {
+  const fresh = new Set(by.limits === undefined ? [] : emails.map(normalizeEmail));
+  if (fresh.size > 0) {
+    for (const r of await sharedRows(storage, by.personId)) fresh.delete(r.email);
+    const [me] = await storage.query(stmt("SELECT email FROM person WHERE id = ?", by.personId));
+    fresh.delete(String(me?.email));
+  }
+  const making = (n: number): Making | undefined =>
+    n === 0 ? undefined : { ...by, kind: "addresses", n };
+  return { all: making(fresh.size), one: (e) => making(fresh.has(normalizeEmail(e)) ? 1 : 0) };
 }

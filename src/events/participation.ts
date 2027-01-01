@@ -13,6 +13,7 @@ import {
   type Visibility,
   visibilitySchema,
 } from "../people/group.js";
+import { counted, LimitReachedError, type Making, refuseWhenFull } from "../people/limits.js";
 import {
   addedBy,
   asTypedOnEvent,
@@ -515,7 +516,9 @@ export const TAKES_PEOPLE: ReadonlySet<string> = new Set(["draft", "proposed", "
 
 export type AddResult =
   | { readonly kind: "added"; readonly personId: string; readonly email: string }
-  | { readonly kind: "forbidden" | "closed" | "already" | "rate_limited" | "unreachable" };
+  | { readonly kind: "forbidden" | "closed" | "already" | "rate_limited" | "unreachable" }
+  /** rc82: the adder named as many new addresses as they can in a day. */
+  | { readonly kind: "full"; readonly why: LimitReachedError };
 
 /**
  * Addresses that opted out of the person adding them, of the group, or of everyone (DESIGN
@@ -549,6 +552,8 @@ export async function addParticipant(
      * gave, if any: the adder sees the address until the person has a name of their own.
      */
     readonly typed?: Given;
+    /** rc82: what naming this address counts (people/known.ts); absent, it isn't counted. */
+    readonly naming?: Making | undefined;
     readonly now: string;
     readonly newId?: () => string;
   },
@@ -565,14 +570,32 @@ export async function addParticipant(
   const from = { senderId: access.participation.personId, groupId: access.event.groupId };
   if (await isSuppressed(storage, normalizeEmail(input.email), from))
     return { kind: "unreachable" };
+  try {
+    // Ahead of the person: a refused address creates no one.
+    await refuseWhenFull(storage, input.naming);
+    return await add(storage, access, { ...input, ...terms });
+  } catch (error) {
+    if (error instanceof LimitReachedError) return { kind: "full", why: error };
+    throw error;
+  }
+}
+
+/** addParticipant, once it may be done and on the terms it allows. */
+async function add(
+  storage: StoragePort,
+  access: EventAccess,
+  input: Omit<Parameters<typeof addParticipant>[2], "within">,
+): Promise<AddResult> {
   const newId = input.newId ?? (() => uuidv7());
   const person = await findOrCreatePerson(storage, input.email, { now: input.now, newId });
   const eventId = access.event.id;
   const changeId = newId();
   // The change row is the reservation: inserted only if this person isn't taking part
   // and the day's adds are under the bound, in ONE statement, so concurrent adds can't
-  // each see room. The participation follows only if the change row was written.
-  await storage.batch([
+  // each see room. The participation, and the count of a new address, follow only if the change
+  // row was written.
+  const written = "EXISTS (SELECT 1 FROM event_participant_change WHERE id = ?)";
+  const statements: SqlStatement[] = [
     {
       sql: `INSERT INTO event_participant_change (id, canonical_event_id, person_id, action, actor_id, created_at)
             SELECT ?, ?, ?, 'added', ?, ?
@@ -600,12 +623,12 @@ export async function addParticipant(
             SELECT ?, ?, ?, ?, 'none', ?,
               coalesce((SELECT default_own_answers_only FROM group_member WHERE group_id = ? AND person_id = ?), 0),
               ?, ?
-            WHERE EXISTS (SELECT 1 FROM event_participant_change WHERE id = ?)`,
+            WHERE ${written}`,
       params: [
         eventId,
         person.id,
-        terms.editTier,
-        terms.visibility,
+        input.editTier,
+        input.visibility,
         input.now,
         access.event.groupId,
         person.id,
@@ -616,12 +639,16 @@ export async function addParticipant(
         changeId,
       ],
     },
-  ]);
-  const written = await storage.query({
+  ];
+  await counted(storage, input.naming, (count) => storage.batch([...statements, ...count]), {
+    sql: written,
+    params: [changeId],
+  });
+  const added = await storage.query({
     sql: "SELECT 1 AS present FROM event_participant_change WHERE id = ?",
     params: [changeId],
   });
-  if (written.length === 1) return { kind: "added", personId: person.id, email: person.email };
+  if (added.length === 1) return { kind: "added", personId: person.id, email: person.email };
   const present = await storage.query({
     sql: "SELECT 1 AS present FROM event_participation WHERE canonical_event_id = ? AND person_id = ?",
     params: [eventId, person.id],
@@ -835,6 +862,8 @@ export async function resolveInvitees(
     readonly now: string;
     /** Who is adding them, and through which group: an opt-out from either refuses (rc24). */
     readonly from: { readonly senderId: string; readonly groupId: string | null };
+    /** rc82: what naming these counts (people/known.ts); absent, it isn't counted. */
+    readonly naming?: Making | undefined;
   },
 ): Promise<(GroupDefault & { readonly email: string })[]> {
   if (rows.length > MAX_INVITEES) throw new Error(`At most ${MAX_INVITEES} people at once.`);
@@ -846,6 +875,10 @@ export async function resolveInvitees(
       refused.push(email);
   }
   if (refused.length > 0) throw new UnreachableAddressError(refused);
+  // rc82: counted ahead of them, so a LimitReachedError creates no one.
+  await counted(storage, options.naming, async (count) => {
+    if (count.length > 0) await storage.batch(count);
+  });
   const byPerson = new Map<string, GroupDefault & { readonly email: string }>();
   for (const row of rows) {
     const person = await findOrCreatePerson(storage, row.email, { now: options.now });

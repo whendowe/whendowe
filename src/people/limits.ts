@@ -4,7 +4,7 @@ import type { SqlStatement, StoragePort } from "../db/port.js";
 import { uuidv7 } from "../ids.js";
 
 // What one account can make (DESIGN §10 rc80): so many events, questions and groups in any 24
-// hours, far above what a person does by hand. Counted by rows of their own (account_made), not by
+// hours, and so many new addresses named (rc82, people/known.ts namingOf), far above what a person does by hand. Counted by rows of their own (account_made), not by
 // the things: one deleted, left or handed over was still made, and events a phone added, which
 // have a limit of their own (app-api/saved.ts), aren't counted. A row says who, what kind, how
 // many and when, never which, and goes after a day (privacy/purge.ts).
@@ -16,6 +16,8 @@ export interface AccountLimits {
   readonly events: number;
   readonly questions: number;
   readonly groups: number;
+  /** rc82: addresses named of people you share nothing with yet. */
+  readonly addresses: number;
   /** Calendars followed at once, by a person or by a group (following/follow.ts). */
   readonly follows: number;
 }
@@ -25,13 +27,14 @@ export const DEFAULT_LIMITS: AccountLimits = {
   events: 100,
   questions: 50,
   groups: 10,
+  addresses: 100,
   follows: 20,
 };
 
 /** What an account is about to make. With no `limits`, nothing is counted. */
 export interface Making {
   readonly personId: string;
-  readonly kind: "events" | "questions" | "groups";
+  readonly kind: "events" | "questions" | "groups" | "addresses";
   /** How many at once; one by default. */
   readonly n?: number;
   readonly now: string;
@@ -43,6 +46,15 @@ const dayBefore = (now: string) => new Date(Date.parse(now) - DAY_MS).toISOStrin
 
 const at = (iso: string) => `${iso.slice(0, 10)} ${iso.slice(11, 16)} UTC`;
 
+function refusal(kind: Making["kind"], until: string | null): string {
+  // Several are named at once, so there may be room for some of them.
+  if (kind === "addresses")
+    return `That is more new people than one account can add in a day.${until === null ? "" : ` There is room for them from ${at(until)}.`}`;
+  return until === null
+    ? `That is more ${kind} than one account can make in a day.`
+    : `You've made as many ${kind} as one account can in a day. You can make more from ${at(until)}.`;
+}
+
 /** Past a limit: nothing was made. The message is for whoever asked. */
 export class LimitReachedError extends Error {
   constructor(
@@ -50,11 +62,7 @@ export class LimitReachedError extends Error {
     /** When there is room again; null when so many at once never fit. */
     readonly until: string | null,
   ) {
-    super(
-      until === null
-        ? `That is more ${kind} than one account can make in a day.`
-        : `You've made as many ${kind} as one account can in a day. You can make more from ${at(until)}.`,
-    );
+    super(refusal(kind, until));
     this.name = "LimitReachedError";
   }
 
@@ -90,8 +98,8 @@ function countStatement(m: Making, limit: number, only?: SqlStatement): SqlState
 }
 
 /** Throws when there is no room now, before anything is done on the way to making it. Reads only. */
-export async function refuseWhenFull(storage: StoragePort, m: Making): Promise<void> {
-  if (m.limits === undefined) return;
+export async function refuseWhenFull(storage: StoragePort, m: Making | undefined): Promise<void> {
+  if (m?.limits === undefined) return;
   const rows = (
     await storage.query({
       sql: `SELECT n, created_at FROM account_made
@@ -118,11 +126,11 @@ export async function refuseWhenFull(storage: StoragePort, m: Making): Promise<v
  */
 export async function counted<T>(
   storage: StoragePort,
-  m: Making,
+  m: Making | undefined,
   write: (count: readonly SqlStatement[]) => Promise<T>,
   only?: SqlStatement,
 ): Promise<T> {
-  if (m.limits === undefined) return write([]);
+  if (m?.limits === undefined) return write([]);
   try {
     return await write([countStatement(m, m.limits[m.kind], only)]);
   } catch (error) {
