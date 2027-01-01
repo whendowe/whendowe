@@ -5107,6 +5107,8 @@ everyone's address from the start.
 - *(Amended before A1, 2027-01-01, where the lines above left it open:)*
   - **Answered there** means from their own email or signed in, as for an address in what is verified.
     An answer by a copied link doesn't count: whoever copied it may have given it.
+  - **In a group you are both in**, its events and questions show them by their own name from the
+    start, also when you type their address: everyone in the group knows them by it.
   - **Picking them again changes nothing.** Someone you know only as they were typed is picked for
     another event or question under the same name, until they answer there. You see their address
     there only if you typed it. The same goes for someone a guest suggests (rc69).
