@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { describe, expect, it } from "vitest";
 import { saveFromPhone } from "../../src/app-api/saved.js";
-import type { StoragePort } from "../../src/db/port.js";
-import { createEvent, listEventsFor } from "../../src/events/event.js";
+import { type StoragePort, stmt } from "../../src/db/port.js";
+import { createEvent, findEventForParticipant, listEventsFor } from "../../src/events/event.js";
+import { addParticipant } from "../../src/events/participation.js";
 import { SIGNED_IN } from "../../src/events/response.js";
+import { suggestGuest } from "../../src/events/suggestion.js";
 import { follow, stopFollowing } from "../../src/following/follow.js";
-import { createGroup } from "../../src/people/group.js";
+import { createGroup, findGroupForMember } from "../../src/people/group.js";
+import { createInvite } from "../../src/people/invite.js";
 import { type AccountLimits, LimitReachedError, madeLately } from "../../src/people/limits.js";
 import { findOrCreatePerson } from "../../src/people/person.js";
 import { acceptPlan, castVote, createPollThread, listPlans } from "../../src/plans/plan.js";
@@ -20,7 +23,7 @@ import { purge, retentionPass } from "../../src/privacy/purge.js";
 const T0 = "2101-08-01T10:00:00.000Z";
 const LATER = "2101-08-01T20:00:00.000Z";
 const NEXT_DAY = "2101-08-02T10:00:00.000Z";
-const LIMITS: AccountLimits = { events: 2, questions: 2, groups: 2, follows: 2 };
+const LIMITS: AccountLimits = { events: 2, questions: 2, groups: 2, addresses: 2, follows: 2 };
 
 export function runLimitsContract(makePort: () => Promise<StoragePort>): void {
   describe("what one account can make", () => {
@@ -171,6 +174,71 @@ export function runLimitsContract(makePort: () => Promise<StoragePort>): void {
       expect(plan?.status).toBe("on_table");
       expect(plan?.votes.map((v) => v.personId).sort()).toEqual([ann, bo].sort());
       expect(await yes(NEXT_DAY)).toMatchObject({ kind: "accepted" });
+    });
+
+    it("new addresses named at once: of five, two, each counted with what it makes", async () => {
+      const port = await makePort();
+      const ann = await person(port, "adr-a");
+      const bea = await person(port, "adr-b");
+      const cid = await person(port, "adr-c");
+      const naming = (personId: string) =>
+        ({ personId, kind: "addresses", n: 1, now: T0, limits: LIMITS }) as const;
+      const address = (i: number) => `lim-adr-${i}@example.org`;
+      const counted = async (id: string) =>
+        (await madeLately(port, id)).filter((m) => m.what === "addresses").length;
+      const five = [1, 2, 3, 4, 5];
+
+      const party = await event(port, ann);
+      const mine = await findEventForParticipant(port, party.id, ann);
+      if (mine === null) throw new Error("not on it");
+      const terms = { editTier: "view", visibility: "FULL", now: T0 } as const;
+      const added = await Promise.all(
+        five.map((i) =>
+          addParticipant(port, mine, { ...terms, email: address(i), naming: naming(ann) }),
+        ),
+      );
+      expect(added.map((r) => r.kind).sort()).toEqual(["added", "added", "full", "full", "full"]);
+      expect(await counted(ann)).toBe(2);
+
+      const group = await createGroup(port, { name: "G", creatorId: bea, now: T0 });
+      const organizer = await findGroupForMember(port, group.id, bea);
+      if (organizer === null) throw new Error("not in it");
+      const invite = (i: number) =>
+        createInvite(port, organizer, {
+          ...terms,
+          email: address(i),
+          invitedBy: bea,
+          naming: naming(bea),
+        });
+      expect((await Promise.all(five.map(invite))).filter((r) => r.ok)).toHaveLength(2);
+      expect(await counted(bea)).toBe(2);
+
+      await port.batch([
+        stmt("UPDATE canonical_event SET bringing = 'suggest' WHERE id = ?", party.id),
+      ]);
+      await addParticipant(port, mine, { ...terms, email: "lim-adr-c@example.org" });
+      await port.batch([
+        stmt(
+          "UPDATE event_participation SET attendance = 'going' WHERE canonical_event_id = ? AND person_id = ?",
+          party.id,
+          cid,
+        ),
+      ]);
+      const guest = await findEventForParticipant(port, party.id, cid);
+      if (guest === null) throw new Error("not on it");
+      const suggested = await Promise.all(
+        [6, 7, 8, 9].map((i) =>
+          suggestGuest(port, guest, {
+            email: address(i),
+            name: null,
+            now: T0,
+            naming: naming(cid),
+          }),
+        ),
+      );
+      expect(suggested.filter((r) => r === "suggested")).toHaveLength(2);
+      expect(suggested.filter((r) => r instanceof LimitReachedError)).toHaveLength(2);
+      expect(await counted(cid)).toBe(2);
     });
 
     it("more at once than a day holds never fit, and it says so", async () => {

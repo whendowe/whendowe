@@ -26,7 +26,7 @@ import {
 // says when it lifts, and keeps what was typed. The counting itself is in the contract suite.
 
 const NOW = "2101-10-01T10:00:00.000Z";
-const LIMITS: AccountLimits = { events: 1, questions: 1, groups: 1, follows: 1 };
+const LIMITS: AccountLimits = { events: 1, questions: 1, groups: 1, addresses: 50, follows: 1 };
 const LIFTS = "You can make more from 2101-10-02 10:00 UTC.";
 
 const EVENT = {
@@ -62,12 +62,14 @@ it("the settings have the design's defaults; one that is no number, or none, sto
     events: 100,
     questions: 50,
     groups: 10,
+    addresses: 100,
     follows: 20,
   });
   const names = [
     "EVENTS_PER_ACCOUNT_PER_DAY",
     "QUESTIONS_PER_ACCOUNT_PER_DAY",
     "GROUPS_PER_ACCOUNT_PER_DAY",
+    "NEW_ADDRESSES_PER_ACCOUNT_PER_DAY",
     "FOLLOWS_PER_OWNER",
   ];
   for (const name of names) {
