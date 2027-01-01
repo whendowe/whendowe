@@ -87,9 +87,13 @@ it("two co-parents agree two weeks, with no JavaScript", async () => {
   expect(await page(b, t)).toContain("Suggest a plan");
 
   expect(location(await act(b, `${t}/drafts`))).toBe(`${t}/draft`);
+  // Adam typed Mara's address: a guest to everyone until she answers (rc82).
   const ids = await memberIds(b, `${t}/draft`);
   const adam = ids.get("adam") ?? "";
-  const mara = ids.get("mara") ?? "";
+  expect([...ids.keys()].filter((n) => n !== "adam")).toEqual([
+    expect.stringMatching(/^Guest \d{4}$/),
+  ]);
+  const [guest = "", mara = ""] = [...ids].find(([n]) => n !== "adam") ?? [];
   for (const [title, from, to, who] of [
     ["With Adam", "2101-11-07", "2101-11-13", adam],
     ["With Mara", "2101-11-14", "2101-11-20", mara],
@@ -156,7 +160,7 @@ it("two co-parents agree two weeks, with no JavaScript", async () => {
   });
   await act(b, `${t}/draft/events/${scout}/remove`);
   const changed = await page(b, `${t}/draft`);
-  expect(changed).toContain("now for <strong>adam</strong> (was mara)");
+  expect(changed).toContain(`now for <strong>adam</strong> (was ${guest})`);
   expect(changed).toContain("Left out: <strong>Scout trip</strong>");
   const sentB = await act(b, `${t}/draft/details`, { name: "", message: "", after: "send" });
   const planB = location(sentB).replace("?sent=1", "");

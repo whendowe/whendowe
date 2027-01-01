@@ -84,6 +84,14 @@ it("Lea's picture is beside her name in the group, on the event and on the answe
       .get("location")
       ?.split("/")
       .at(-1) ?? "";
+  // Typed there, so her name and picture come with her answer (rc82).
+  await b.storage.batch([
+    stmt(
+      "UPDATE event_participation SET attendance = 'going', attendance_via = 'mailed' WHERE canonical_event_id = ? AND person_id = ?",
+      event,
+      lea,
+    ),
+  ]);
   const people = await listParticipants(b.storage, event, mara);
   expect(people.find((p) => p.personId === lea)?.shown.pictureId).toBe(pic);
   const eventPage = await (await b.request(`${EVENTS_PATH}/${event}`)).text();
@@ -109,6 +117,16 @@ it("Lea's picture is beside her name in the group, on the event and on the answe
     }),
   );
   const thread = asked.headers.get("location")?.split("/").at(-1) ?? "";
+  // Typed there, so her name and picture come with her answer (rc82).
+  await b.storage.batch([
+    stmt(
+      `INSERT INTO plan_vote (plan_id, person_id, answer, responded_at, answered_via)
+       SELECT id, ?, 'yes', ?, 'mailed' FROM plan WHERE thread_id = ?`,
+      lea,
+      NOW,
+      thread,
+    ),
+  ]);
   expect(
     (await threadMembers(b.storage, thread, mara)).find((m) => m.personId === lea)?.shown,
   ).toEqual({ name: "lea", email: null, pictureId: pic });
@@ -121,7 +139,7 @@ it("Lea's picture is beside her name in the group, on the event and on the answe
   const answerPath = `${VOTE_PATH}?t=${encodeURIComponent(token)}`;
   const answerPage = await (await b.request(answerPath)).text();
   const stickers = answerPage.slice(answerPage.indexOf('class="said-people"'));
-  expect(stickers).toContain(`<li class="a-none">${faceBefore(pic, "you")}<span class="vh">`);
+  expect(stickers).toContain(`<li class="a-yes">${faceBefore(pic, "you")}<span class="vh">`);
   expect(stickers).toMatch(/<li class="a-[a-z]+">mara<span class="vh">/);
 
   // Removed: every list is back to the name alone, and the old address answers 404.

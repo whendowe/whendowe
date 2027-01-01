@@ -62,7 +62,7 @@ async function asked(
     fields: { title: "Climb <up>", location: null, description: null, tzid: "UTC", rrule: null },
     options: [events.map((e) => ({ ...e, allDay: false }))],
     people: [lea, cat],
-    typed: new Map([[lea, "Lea"]]),
+    typed: new Map([[lea, { name: "Lea" }]]),
     now: NOW,
   });
   await b.storage.batch(statements);
