@@ -5123,6 +5123,9 @@ everyone's address from the start.
   by default. People you already share something with don't count. It works as rc80's limits do.
   *(Before A2: an address counts wherever it is named: an event, a question, a suggestion or a group
   invite. Naming one again the same day counts again, so the count needs no list of addresses.)*
+  *(With A2: a form that names more than there is room for is refused whole, as typed, and nobody of
+  it is added. Someone a guest suggests counts for the guest, and not again for the editor who
+  invites them. `account_made.kind` loses its CHECK, by §16's second exception.)*
 
 **The people picker names places by the name used there.** This amends rc48. Someone may go by one name
 in a group and another elsewhere (rc21). Their line shows the name from the place you most recently
@@ -5134,7 +5137,7 @@ use in that group.
 ALTER TABLE calendar_follow ADD private integer NOT NULL DEFAULT 0;
 ALTER TABLE calendar_follow ADD pasted_by text REFERENCES person(id) ON DELETE SET NULL;  -- who is shown the address
 ALTER TABLE event_participant_change ADD shown_as text;  -- on a removal: the name of someone still shown as typed
--- and account_made.kind takes 'addresses' (A2)
+-- and account_made.kind takes 'addresses', and has no CHECK any more (A2)
 ```
 
 **Not in rc82:** telling a private address by looking at the calendar; following a Google calendar you
@@ -5410,7 +5413,7 @@ After the MVP, per-instance overrides are "start accepting rows into `event_over
 - **No business logic in views/templates.** Build a typed (zod) view-model; views only render its fields.
 - **Compute the push hash over the FILTERED fieldset**, per projection — not over raw canonical (matters once profiles exist).
 - **One recorded exception to expand/contract (rc11): migration 0005 rebuilds `canonical_event`** to widen its status CHECK, which SQLite cannot alter in place. It is safe for exactly one reason: **no instance has ever been deployed**, so no data and no running version depend on the old shape. The moment a first instance is deployed, the additive-first rule binds without exception — a later change of this kind ships as a new column plus a contract step, never as a rebuild.
-- **A second recorded exception (rc46, owner 2026-11-16): a table that holds only transient rows may be rebuilt** to change a CHECK, until the first real users. Today that is `held_action` alone (migration 0041): its rows live a minute while waiting and a day after they run, nothing else refers to them, and the rebuild copies every row. Nothing else qualifies: a table that holds anything a person would miss is rebuilt never. This is to be revisited before the first real user (owner: "we might need to revisit that before we have first real user"); it is on the launch checklist.
+- **A second recorded exception (rc46, owner 2026-11-16): a table that holds only transient rows may be rebuilt** to change a CHECK, until the first real users. That is `held_action` (migration 0041): its rows live a minute while waiting and a day after they run, nothing else refers to them, and the rebuild copies every row. And `account_made` (rc82, migration 0073): its rows are counts that live a day, nothing refers to them, and every row is copied. Both lose their CHECK, so neither needs it again. Nothing else qualifies: a table that holds anything a person would miss is rebuilt never. This is to be revisited before the first real user (owner: "we might need to revisit that before we have first real user"); it is on the launch checklist.
 - **Migrations are plain `.sql` files** — applied identically by `wrangler d1 migrations` and the Node runner; no programmatic migrations, ever.
 - **The storage port is async-only, SQLite-dialect-only, and uses no D1-exclusive features** in domain code; better-sqlite3's sync API never leaks past its driver.
 - **Durable Objects hold no domain data** — serialization + alarms only; all state lives in D1/SQLite.
