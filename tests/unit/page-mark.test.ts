@@ -5,7 +5,7 @@ import { createInvite } from "../../src/people/invite.js";
 import { issueLoginToken } from "../../src/people/login.js";
 import { findOrCreatePerson } from "../../src/people/person.js";
 import { makeSetupLink } from "../../src/people/setup.js";
-import { PAGE_MARK_COOKIE } from "../../src/web/page-mark.js";
+import { pageMarkCookie } from "../../src/web/page-mark.js";
 import { CONFIRM_PATH } from "../../src/web/routes/auth.js";
 import { INVITE_PATH } from "../../src/web/routes/groups.js";
 import { SETUP_PATH } from "../../src/web/routes/setup.js";
@@ -96,7 +96,7 @@ it.each(Object.entries(LINKS))("%s signs in from its own page and no other", asy
   // Open here, a form that doesn't carry this browser's mark still isn't that page's.
   const shown = await b.request(page);
   const cookie = shown.headers.get("set-cookie") ?? "";
-  expect(cookie).toContain(`${PAGE_MARK_COOKIE}=`);
+  expect(cookie).toContain(`${pageMarkCookie(true)}=`);
   for (const part of ["HttpOnly", "Secure", "SameSite=Lax"]) expect(cookie).toContain(part);
   const mark = markIn(await shown.text());
   const elsewhere = b.another();

@@ -7,8 +7,8 @@ import {
   buildFlowSetCookie,
   buildPendingClearCookie,
   buildPendingSetCookie,
-  FLOW_COOKIE_NAME,
   FLOW_TTL_SECONDS,
+  flowCookieName,
   type OAuthFlow,
   PENDING_COOKIE_NAME,
   type PendingConnection,
@@ -198,11 +198,11 @@ it("never puts the verifier into an error message (§13)", async () => {
 it("sets the cookie with the attributes §13 requires", async () => {
   const c = await cipher();
   const header = buildFlowSetCookie(await sealFlow(c, flow()));
-  expect(header).toContain(`${FLOW_COOKIE_NAME}=`);
+  expect(header).toContain(`${flowCookieName()}=`);
   expect(header).toContain("HttpOnly");
   expect(header).toContain("Secure");
   expect(header).toContain(`Max-Age=${FLOW_TTL_SECONDS}`);
-  expect(header).toContain("Path=/oauth");
+  expect(header).toContain("Path=/;");
   // Lax, not Strict: Google returns the user by top-level GET navigation, which
   // Strict would drop — breaking every callback.
   expect(header).toContain("SameSite=Lax");
@@ -217,18 +217,18 @@ it("can omit Secure for environments that reject it on localhost", () => {
 
 it("clears the cookie with an empty value and Max-Age=0", () => {
   const header = buildFlowClearCookie();
-  expect(header).toContain(`${FLOW_COOKIE_NAME}=;`);
+  expect(header).toContain(`${flowCookieName()}=;`);
   expect(header).toContain("Max-Age=0");
   expect(header).toContain("HttpOnly");
-  expect(header).toContain("Path=/oauth");
+  expect(header).toContain("Path=/;");
 });
 
 // --- reading the request header ---
 
 it("reads the cookie out of a Cookie header", () => {
-  expect(readFlowCookie(`${FLOW_COOKIE_NAME}=abc123`)).toBe("abc123");
-  expect(readFlowCookie(`other=1; ${FLOW_COOKIE_NAME}=abc123; another=2`)).toBe("abc123");
-  expect(readFlowCookie(` ${FLOW_COOKIE_NAME}=abc123 `)).toBe("abc123");
+  expect(readFlowCookie(`${flowCookieName()}=abc123`)).toBe("abc123");
+  expect(readFlowCookie(`other=1; ${flowCookieName()}=abc123; another=2`)).toBe("abc123");
+  expect(readFlowCookie(` ${flowCookieName()}=abc123 `)).toBe("abc123");
 });
 
 it("returns null when the cookie is absent or empty", () => {
@@ -236,19 +236,19 @@ it("returns null when the cookie is absent or empty", () => {
   expect(readFlowCookie(undefined)).toBeNull();
   expect(readFlowCookie("")).toBeNull();
   expect(readFlowCookie("other=1; another=2")).toBeNull();
-  expect(readFlowCookie(`${FLOW_COOKIE_NAME}=`)).toBeNull();
+  expect(readFlowCookie(`${flowCookieName()}=`)).toBeNull();
   expect(readFlowCookie("malformed")).toBeNull();
 });
 
 it("does not confuse a similarly-named cookie", () => {
   // A prefix match here would let an attacker-set cookie shadow the real one.
-  expect(readFlowCookie(`${FLOW_COOKIE_NAME}_extra=evil`)).toBeNull();
-  expect(readFlowCookie(`x${FLOW_COOKIE_NAME}=evil`)).toBeNull();
-  expect(readFlowCookie(`${FLOW_COOKIE_NAME}_extra=evil; ${FLOW_COOKIE_NAME}=good`)).toBe("good");
+  expect(readFlowCookie(`${flowCookieName()}_extra=evil`)).toBeNull();
+  expect(readFlowCookie(`x${flowCookieName()}=evil`)).toBeNull();
+  expect(readFlowCookie(`${flowCookieName()}_extra=evil; ${flowCookieName()}=good`)).toBe("good");
 });
 
 it("tolerates other cookies containing = in their values", () => {
-  expect(readFlowCookie(`session=YWJjPT09; ${FLOW_COOKIE_NAME}=abc123`)).toBe("abc123");
+  expect(readFlowCookie(`session=YWJjPT09; ${flowCookieName()}=abc123`)).toBe("abc123");
 });
 
 // --- the pending connection, waiting for its calendar (rc40) ---
@@ -313,6 +313,6 @@ it("sets and clears the pending cookie on /oauth, and reads it back by name", ()
   expect(buildPendingClearCookie({ secure: false })).toBe(
     "wdw_oauth_pending=; Path=/oauth; Max-Age=0; HttpOnly; SameSite=Lax",
   );
-  expect(readPendingCookie(`${FLOW_COOKIE_NAME}=f; wdw_oauth_pending=p`)).toBe("p");
-  expect(readPendingCookie(`${FLOW_COOKIE_NAME}=f`)).toBeNull();
+  expect(readPendingCookie(`${flowCookieName()}=f; wdw_oauth_pending=p`)).toBe("p");
+  expect(readPendingCookie(`${flowCookieName()}=f`)).toBeNull();
 });

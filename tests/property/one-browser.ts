@@ -12,7 +12,7 @@ import type { AccountLimits } from "../../src/people/limits.js";
 import { createApp, heldRunners } from "../../src/web/app.js";
 import type { AuthDeps } from "../../src/web/routes/auth.js";
 import { CONFIRM_PATH, SIGN_IN_PATH } from "../../src/web/routes/auth.js";
-import { SESSION_COOKIE } from "../../src/web/session.js";
+import { sessionCookie } from "../../src/web/session.js";
 import { loadMigrationSql } from "../conftest.js";
 
 // One browser against the whole app (DESIGN §13 rc18): it sends its cookie, keeps
@@ -20,7 +20,7 @@ import { loadMigrationSql } from "../conftest.js";
 // the route tests (tests/unit/accounts-routes.test.ts) and the accounts property.
 
 export interface Browser {
-  /** The session cookie, as `wdw_session=…`, or "" when none. */
+  /** The session cookie, as `__Host-wdw_session=…`, or "" when none. */
   cookie: string;
   /** Every other cookie a response set, by name (the claim cookie, rc29). Paths aren't modelled. */
   readonly jar: Map<string, string>;
@@ -132,7 +132,7 @@ export async function browser(
           const value = set.split(";")[0] ?? "";
           const [name = "", ...rest] = value.split("=");
           const v = rest.join("=");
-          if (name === SESSION_COOKIE) b.cookie = v === "" ? "" : value;
+          if (name === sessionCookie(true)) b.cookie = v === "" ? "" : value;
           else if (v === "" || /max-age=0\b/i.test(set)) b.jar.delete(name);
           else b.jar.set(name, v);
         }
@@ -188,6 +188,6 @@ export async function home(b: Browser) {
 
 export const tokensIn = (cookie: string) =>
   cookie
-    .slice(SESSION_COOKIE.length + 1)
+    .slice(sessionCookie(true).length + 1)
     .split(".")
     .filter(Boolean);

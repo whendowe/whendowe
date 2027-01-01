@@ -8,7 +8,7 @@ import type { MailMessage, MailPort } from "../../src/mail/port.js";
 import { LOGIN_REQUESTS_PER_WINDOW } from "../../src/people/login.js";
 import { createApp } from "../../src/web/app.js";
 import { CONFIRM_PATH, SIGN_IN_PATH, SIGN_OUT_PATH } from "../../src/web/routes/auth.js";
-import { SESSION_COOKIE } from "../../src/web/session.js";
+import { sessionCookie } from "../../src/web/session.js";
 import { loadMigrationSql } from "../conftest.js";
 
 // The whole sign-in flow, end to end, against in-memory SQLite and a recording mail
@@ -70,7 +70,8 @@ async function requestLink(
 function sessionCookieFrom(res: Response): string {
   const header = res.headers.get("set-cookie") ?? "";
   const cookie = header.split(";")[0] ?? "";
-  if (!cookie.startsWith(`${SESSION_COOKIE}=`)) throw new Error(`no session cookie in: ${header}`);
+  if (!cookie.startsWith(`${sessionCookie(true)}=`))
+    throw new Error(`no session cookie in: ${header}`);
   return cookie;
 }
 
@@ -218,7 +219,7 @@ it("sign-out requires this session's CSRF token", async () => {
   const init = form({ csrf });
   const res = await h.app.request(SIGN_OUT_PATH, { ...init, headers: { ...init.headers, cookie } });
   expect(res.status).toBe(303);
-  expect(res.headers.get("set-cookie")).toContain(`${SESSION_COOKIE}=;`);
+  expect(res.headers.get("set-cookie")).toContain(`${sessionCookie(true)}=;`);
   // The old cookie is dead server-side too, not merely cleared in this browser.
   expect(await (await h.app.request("/", { headers: { cookie } })).text()).not.toContain(
     "Signed in as",

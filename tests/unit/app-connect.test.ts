@@ -21,6 +21,7 @@ import {
   SIGN_OUT_PATH,
 } from "../../src/web/routes/auth.js";
 import { SIGN_OUT_ELSEWHERE_PATH } from "../../src/web/routes/sessions.js";
+import { sessionCookie } from "../../src/web/session.js";
 import { addAccount, type Browser, browser, home, post } from "../property/one-browser.js";
 
 // Connecting a phone (DESIGN §10 rc74): the page that says what it will be able to do, the code
@@ -263,7 +264,9 @@ it("a key opens no page and no other route", async () => {
   }
   const account = await phone.request(ACCOUNT_PATH, { headers: auth });
   expect(account.headers.get("location")).toContain(SIGN_IN_PATH);
-  const cookie = await phone.request(ACCOUNT_PATH, { headers: { cookie: `wdw_session=${key}` } });
+  const cookie = await phone.request(ACCOUNT_PATH, {
+    headers: { cookie: `${sessionCookie(true)}=${key}` },
+  });
   expect(cookie.headers.get("location")).toContain(SIGN_IN_PATH);
   expect(
     (await phone.request("/busy?from=2027-01-01&to=2027-01-02", { headers: auth })).status,

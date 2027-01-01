@@ -13,7 +13,7 @@ import { createApp } from "../../src/web/app.js";
 import { CONFIRM_PATH, SIGN_IN_PATH } from "../../src/web/routes/auth.js";
 import { OPERATOR_PATH } from "../../src/web/routes/operator.js";
 import { ownerNotice, SETUP_COMMAND, SETUP_PATH } from "../../src/web/routes/setup.js";
-import { SESSION_COOKIE } from "../../src/web/session.js";
+import { sessionCookie } from "../../src/web/session.js";
 import { loadMigrationSql } from "../conftest.js";
 
 // The first owner of an instance with no operator (DESIGN §10 rc60 *Running without email*):
@@ -254,7 +254,7 @@ it("a browser already holding four accounts is refused before the link is used",
       (await createSession(h.storage, p.id, { now: new Date().toISOString(), via: "magic" })).token,
     );
   }
-  const cookie = `${SESSION_COOKIE}=${tokens.join(".")}`;
+  const cookie = `${sessionCookie(false)}=${tokens.join(".")}`;
   await h.cli("setup-link");
   const t = h.lastLink().searchParams.get("t") ?? "";
   const full = await h.app.request(
