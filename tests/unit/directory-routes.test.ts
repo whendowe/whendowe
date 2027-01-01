@@ -146,13 +146,13 @@ it("a listed calendar shows with Follow, which follows it, and then says you do"
   // Never who suggested it (the header names who is signed in, so look at the list only).
   expect(/<ul class="listings">[\s\S]*?<\/ul>/.exec(text)?.[0]).not.toContain("ann@");
   expect(text).toContain('<a href="mailto:dsa@example.org">dsa@example.org</a>');
-  expect(text).toContain(`<input type="hidden" name="link" value="${URL_ICS}" />`);
+  expect(text).toMatch(/<input type="hidden" name="calendar" value="[^"]+" \/>/);
 
   const followed = await b.request(FOLLOWING_PATH, post({ csrf, for: "me", link: URL_ICS }));
   expect(followed.status).toBe(303);
   const after = await page(b);
   expect(after).toContain("You follow this.");
-  expect(after).not.toContain(`<input type="hidden" name="link" value="${URL_ICS}" />`);
+  expect(after).not.toMatch(/<input type="hidden" name="calendar" value="[^"]+" \/>/);
   // Listed already: it can't be suggested again.
   const again = await b.request(`${DIRECTORY_PATH}/suggest`, suggestion(csrf));
   expect(await again.text()).toContain("That calendar is in the directory already.");

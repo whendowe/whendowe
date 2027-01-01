@@ -797,7 +797,14 @@ export function runFollowingContract(makePort: () => Promise<StoragePort>): void
       await refreshCalendar(port, server(answer(200, CAL(SOCIAL))).get, mine.calendarId, T0);
       const doc = await exportPerson(port, ann, T1);
       expect(doc.calendars_you_follow).toEqual([
-        { link: url, name: "Swing school", colour: "f1", just_for_you: false, since: T0 },
+        {
+          link: url,
+          site: "club.example",
+          name: "Swing school",
+          colour: "f1",
+          just_for_you: false,
+          since: T0,
+        },
       ]);
       expect(JSON.stringify(doc)).not.toContain("Social");
       await eraseAccount(port, ann, { now: T1 });
@@ -819,7 +826,7 @@ export function runFollowingContract(makePort: () => Promise<StoragePort>): void
       const secret =
         "https://calendar.google.com/calendar/ical/ann-private%40example.org/private-0123/basic.ics";
       const now = (who: Follower, to: string, privately?: boolean) =>
-        follow(port, who, to, T0, null, undefined, privately);
+        follow(port, who, to, T0, null, undefined, { privately: privately === true });
       const own = async () =>
         (await followsFor(port, ann))
           .filter((f) => f.group === null)
@@ -966,6 +973,7 @@ export function runFollowingContract(makePort: () => Promise<StoragePort>): void
           colour: "f1",
           private: false,
           privateAddress: false,
+          addressShown: true,
           status: "ok",
           leftOut: 0,
           fetchedAt: T0,
@@ -981,6 +989,7 @@ export function runFollowingContract(makePort: () => Promise<StoragePort>): void
           colour: "f2",
           private: false,
           privateAddress: false,
+          addressShown: true,
           status: "ok",
           leftOut: 0,
           fetchedAt: null,
@@ -996,6 +1005,7 @@ export function runFollowingContract(makePort: () => Promise<StoragePort>): void
           colour: "f1",
           private: false,
           privateAddress: false,
+          addressShown: true,
           status: "unreadable",
           leftOut: 0,
           fetchedAt: T0, // the status it changed to is a write
