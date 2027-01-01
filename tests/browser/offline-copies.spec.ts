@@ -10,6 +10,7 @@ import { OFFLINE_PATH } from "../../src/web/offline.js";
 import { PLANS_PATH } from "../../src/web/routes/plans.js";
 import { VOTE_PATH } from "../../src/web/routes/respond.js";
 import { addAccount, type Browser, browser } from "../property/one-browser.js";
+import { closed } from "./closed.js";
 import { expect, type Page, test } from "./fixtures.js";
 
 // Works offline (DESIGN §10 rc66), P2 reading offline. The app is served from this machine, as
@@ -68,7 +69,7 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(async () => {
-  await new Promise<void>((closed) => server.close(() => closed()));
+  await closed(server);
 });
 
 /** Lea's mailed link and Mara's thread page, for this test. */

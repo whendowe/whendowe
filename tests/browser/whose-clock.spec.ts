@@ -9,6 +9,7 @@ import { issueVoteLinks } from "../../src/plans/vote-link.js";
 import { OFFLINE_PATH } from "../../src/web/offline.js";
 import { VOTE_PATH } from "../../src/web/routes/respond.js";
 import { addAccount, type Browser, browser } from "../property/one-browser.js";
+import { closed } from "./closed.js";
 import { expect, type Page, test } from "./fixtures.js";
 
 // Whose clock (DESIGN §10 rc73) in a real browser, whose zone the browser itself has: a friend in
@@ -66,7 +67,7 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(async () => {
-  await new Promise<void>((closed) => server.close(() => closed()));
+  await closed(server);
 });
 
 test.beforeEach(async () => {

@@ -4,6 +4,7 @@ import { z } from "zod";
 import { createEvent, findEventForParticipant, setCancelled } from "../../src/events/event.js";
 import { findOrCreatePerson } from "../../src/people/person.js";
 import { addAccount, type Browser, browser } from "../property/one-browser.js";
+import { closed } from "./closed.js";
 import { expect, type Page, test } from "./fixtures.js";
 
 // A day of a calendar, tapped (DESIGN §10 rc72), against the app itself: what is on it comes into
@@ -58,7 +59,7 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(async () => {
-  await new Promise<void>((closed) => server.close(() => closed()));
+  await closed(server);
 });
 
 // Whoever asks for less motion is moved at once: what is measured is where the page ends.

@@ -10,6 +10,7 @@ import { findThreadForMember } from "../../src/plans/thread.js";
 import { PLANS_PATH } from "../../src/web/routes/plans.js";
 import { SHARE_PATH } from "../../src/web/routes/share.js";
 import { addAccount, type Browser, browser } from "../property/one-browser.js";
+import { closed } from "./closed.js";
 import { expect, type Page, test } from "./fixtures.js";
 
 // After asking (DESIGN §10 rc73) in a real browser, against the app itself: the question's page
@@ -91,7 +92,7 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(async () => {
-  await new Promise<void>((closed) => server.close(() => closed()));
+  await closed(server);
 });
 
 /** Chooses A, and lets its minute pass and the pass run, with the page still open. */

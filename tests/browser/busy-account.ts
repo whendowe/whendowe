@@ -17,6 +17,7 @@ import { createApp } from "../../src/web/app.js";
 import { CONFIRM_PATH } from "../../src/web/routes/auth.js";
 import { VOTE_PATH } from "../../src/web/routes/respond.js";
 import { loadMigrationSql } from "../conftest.js";
+import { closed } from "./closed.js";
 
 // A busy person's account behind the app itself, for what only shows with a lot on the page
 // (fits.spec.ts, page-speed.spec.ts): someone who organizes three groups and most of their evenings, and follows a
@@ -241,6 +242,6 @@ export async function busyAccount(storageMs = 0): Promise<Busy> {
       "a guest's question": `${VOTE_PATH}?t=${encodeURIComponent(s.vote)}`,
     },
     waits: slow.waits,
-    close: () => new Promise<void>((closed) => server.close(() => closed())),
+    close: () => closed(server),
   };
 }
