@@ -77,7 +77,7 @@ export const FOLLOW_STYLE = html`<style>
   .follows input[type=text] { font: inherit; padding: .4rem; width: 100%; box-sizing: border-box; }
   .colours { display: flex; flex-wrap: wrap; gap: .5rem; border: 0; padding: 0; margin: 0 0 .5rem; }
   .colours label { display: inline-flex; align-items: center; gap: .25rem; }
-  .follow-new input { font: inherit; padding: .5rem; width: 100%; box-sizing: border-box; }
+  .follow-new input[type=text] { font: inherit; padding: .5rem; width: 100%; box-sizing: border-box; }
 </style>`;
 
 const REFUSED: Readonly<Record<LinkRefusal, string>> = {
@@ -240,7 +240,7 @@ ${
   ${forWhom}
   <p><label><input type="checkbox" name="private" value="1" /> Just for me</label><br /><span class="muted">Nobody else sees that you follow it, or its address. For a calendar whose address isn't public.</span></p>
   <p><button class="primary" type="submit">Follow</button></p>
-  <p class="muted">An iCal link, or a Google calendar's embed or share link. Only public calendars: nothing is signed in to read it. Each calendar is read again every six hours.</p>
+  <p class="muted">An iCal link, or a Google calendar's embed or share link. Nothing is signed in to read it. Each calendar is read again every six hours.</p>
 </form>
 <h2>Yours</h2>
 ${own.length === 0 ? html`<p class="muted">You don't follow any calendars yet.</p>` : list(own)}
