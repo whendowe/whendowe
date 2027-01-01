@@ -67,7 +67,8 @@ export interface TickPorts {
   ) => CalendarProvider;
   /** An event's page, the link each copy carries (rc40). */
   readonly eventUrl: (eventId: string) => string;
-  /** Give a grant back to Google (§10 rc40 disconnect): token-exchange's revokeGoogleGrant. */
+  /** Give a grant back to Google (§10 rc40 disconnect): token-exchange's revokeGoogleGrant; false
+   * when it may still work. */
   readonly revoke: (refreshToken: string) => Promise<boolean>;
   readonly now: () => string; // injected clock (ISO-8601 UTC) — simulator-friendly (§9)
   readonly newNonce: () => string; // injected nonce generator
@@ -578,9 +579,11 @@ async function converge(
   };
   if (leaving && (await copiesOn(storage, connectionId)) === 0) {
     await stopChannel(provider, state);
-    await ports.revoke(
+    const given = await ports.revoke(
       await ports.cipher.decrypt(conn.refresh_token_enc, grantPlace(conn.owner_id, "refresh")),
     );
+    // Google can't be asked now: kept, and tried again until keepHealth lets it go.
+    if (!given) throw new Error("google_grant_not_revoked");
     await storage.batch(forgetConnection(connectionId));
     return { outcome: "disconnected", decisions };
   }

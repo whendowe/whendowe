@@ -89,7 +89,7 @@ async function nameNudge(auth: AuthDeps, personId: string) {
 
 /**
  * A person's Google grants, for erasure: revoked before their tokens are deleted (§10 rc21),
- * best effort, and the calendar WhenDoWe made deleted if asked (rc40); undefined on an
+ * tried again for a day while Google can't be asked (rc79), and the calendar WhenDoWe made deleted if asked (rc40); undefined on an
  * instance with no Google credentials. Shared by the delete routes and the cron's purge pass.
  */
 export function calendarGrants(oauth: OAuthRouteDeps | undefined): CalendarGrants | undefined {
@@ -101,7 +101,9 @@ export function calendarGrants(oauth: OAuthRouteDeps | undefined): CalendarGrant
           conn.refreshTokenEnc,
           grantPlace(conn.ownerId, "refresh"),
         );
-        await revokeGoogleGrant(token, oauth.fetchImpl);
+        // Told and tried again by the erasure, which waits for it (erasure.ts).
+        if (!(await revokeGoogleGrant(token, oauth.fetchImpl)))
+          throw new Error("google_grant_not_revoked");
       }
     },
     deleteMadeCalendar: (personId) => deleteMadeCalendar(oauth, personId),

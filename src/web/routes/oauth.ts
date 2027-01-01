@@ -283,6 +283,9 @@ function offerEmailLink(email: string, next: string): Html {
 </form>`;
 }
 
+/** rc79: forgotten here, and perhaps not at Google. */
+const TAKE_BACK = html`<p>We've forgotten the access, but couldn't give it back to Google just now. To be sure, remove WhenDoWe in <a href="https://myaccount.google.com/connections">your Google account</a>.</p>`;
+
 /** The flow this browser started, or null for one that is missing, expired or forged. */
 async function flowOf(c: Context<AppEnv>, deps: OAuthRouteDeps): Promise<OAuthFlow | null> {
   const cookie = readFlowCookie(c.req.header("cookie"));
@@ -849,16 +852,17 @@ ${EMAIL_LINK}`,
 
   /**
    * Give a grant back before its connection is forgotten. One that can't be, since its key can't
-   * be read, is left at Google: it is no reason never to be able to disconnect (rc79).
+   * be read or Google can't be asked, is left there: it is no reason never to be able to disconnect
+   * (rc79). Their page then says how to take it back themselves; "" when there is no need.
    */
-  async function giveBack(personId: string, refreshTokenEnc: string): Promise<void> {
+  async function giveBack(personId: string, refreshTokenEnc: string): Promise<Html> {
     let token: string;
     try {
       token = await deps.cipher.decrypt(refreshTokenEnc, grantPlace(personId, "refresh"));
     } catch {
-      return;
+      return TAKE_BACK;
     }
-    await revokeGoogleGrant(token, deps.fetchImpl);
+    return (await revokeGoogleGrant(token, deps.fetchImpl)) ? html`` : TAKE_BACK;
   }
 
   const events = (n: number) => (n === 1 ? "1 WhenDoWe event" : `${n} WhenDoWe events`);
@@ -920,16 +924,17 @@ ${EMAIL_LINK}`,
     const stillAnswers = conn.status === "active";
     const chosen = copies.data;
     switch (chosen) {
-      case "keep":
-        await giveBack(me.personId, conn.refreshTokenEnc);
+      case "keep": {
+        const left = await giveBack(me.personId, conn.refreshTokenEnc);
         await deps.storage.batch(forgetConnection(conn.id));
         return c.html(
           result(
             c,
             "Disconnected",
-            html`<p>Google Calendar is disconnected.${conn.copies === 0 ? "" : html` The ${events(conn.copies)} there stay, and are no longer updated.`}</p>`,
+            html`<p>Google Calendar is disconnected.${conn.copies === 0 ? "" : html` The ${events(conn.copies)} there stay, and are no longer updated.`}</p>${left}`,
           ),
         );
+      }
       case "remove":
         if (!stillAnswers) break;
         // Busy times stop now; the copies go on the next ticks, and then the connection.
@@ -953,13 +958,13 @@ ${EMAIL_LINK}`,
           // Neither Google's answer nor the reason is shown or logged: either could carry a token.
           return c.html(result(c, "Disconnect", UNREACHABLE), 502);
         }
-        await giveBack(me.personId, conn.refreshTokenEnc);
+        const left = await giveBack(me.personId, conn.refreshTokenEnc);
         await deps.storage.batch(forgetConnection(conn.id));
         return c.html(
           result(
             c,
             "Disconnected",
-            html`<p>Google Calendar is disconnected, and the WhenDoWe calendar deleted.</p>`,
+            html`<p>Google Calendar is disconnected, and the WhenDoWe calendar deleted.</p>${left}`,
           ),
         );
       }

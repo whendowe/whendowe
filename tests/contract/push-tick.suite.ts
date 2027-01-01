@@ -824,6 +824,32 @@ export function runPushTickContract(makePort: () => Promise<StoragePort>): void 
       expect(await left(t)).not.toContain(t.connectionId);
     });
 
+    it("while Google can't take the grant back it is kept and tried again, for three days at most", async () => {
+      const until = async (tag: string, ok: boolean, days: number) => {
+        const t = await setUp(makePort, tag);
+        await leave(t);
+        let asked = 0;
+        const down = { ...t.ports, revoke: () => Promise.resolve(asked++ < 0) };
+        await expect(runTick(down, t.connectionId)).rejects.toThrow("google_grant_not_revoked");
+        expect(await left(t)).toContain(t.connectionId);
+        // Not each minute: it waits its turn.
+        expect((await runTick(down, t.connectionId)).outcome).toBe("skipped");
+        expect(asked).toBe(1);
+        for (let hour = 1; hour < days * 24; hour += 1) {
+          t.setClock(at(hour * 60 * 60_000));
+          await runTick(down, t.connectionId).catch(() => null);
+          expect(await left(t)).toContain(t.connectionId);
+        }
+        t.setClock(at(days * 24 * 60 * 60_000));
+        const last = ok ? t.ports : down;
+        expect((await runTick(last, t.connectionId)).outcome).toBe("disconnected");
+        expect(await left(t)).not.toContain(t.connectionId);
+        return t.revoked;
+      };
+      expect(await until("grant-back", true, 1)).toEqual(["refresh-1"]);
+      expect(await until("grant-never", false, 3)).toEqual([]);
+    });
+
     it.each([
       "refresh",
       "calendar",
