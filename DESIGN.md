@@ -162,6 +162,7 @@ whendowe/
     font-module.mjs, icons.mjs # (rc64, rc66) write the font and icon modules under src/web/ from their source files
   src/
     config.ts                  # zod-parsed env
+    host-cookie.ts             # the name of a cookie only this host can set, `__Host-…` over https (§13)
     ids.ts                     # UUIDv7 for text primary keys, generated in app code (schema.ts convention)
     apart.ts                   # (rc78) a pass over many accounts, calendars or events: one that throws is logged by its kind, and the rest go on
     minute.ts                  # (rc78) the scheduled pass, each minute, the same for the Worker's cron and the Node server's timer
@@ -5283,6 +5284,11 @@ In every case the inbound change is a change_log fact (actor = the connection's 
 - **All calendar content is untrusted input, both directions.** Inbound titles/descriptions are authored by arbitrary calendar-sharers: escape on HTML render (no raw HTML from event fields), and escape per **RFC 5545 TEXT rules when serializing ICS** — an unescaped newline in a title is a forged `ORGANIZER:`/`ATTENDEE:` line in the feed. Feeds are serializers with injection semantics.
 - **Visibility tiers are an authorization system**, not presentation: the §9 visibility-integrity property must hold at the web/view-model layer too. Every event/response route authorizes against the requester's participation row; view-models are built per-tier. `/event/{id}` returning FULL fields to any authenticated person is an IDOR, not a styling bug.
 - **Sessions & CSRF:** cookies HttpOnly + Secure + SameSite=Lax; CSRF tokens on all HTMX mutations.
+  Over https the cookies that decide who a browser signs in as (the session, the mark in the forms
+  that sign someone in, and the Google flow) are named `__Host-…`, which a browser takes only from
+  the host itself. Otherwise another host of the same domain, staging beside production for one,
+  could sign a visitor in to an account of its own. Their plain names are not read there. An
+  instance on http can't use the prefix and keeps the plain names.
 - **Several accounts on one browser (rc18, owner decision, whendowe#54).** A person is one verified address (§10), so someone with a work and a personal address, or a household sharing a laptop, holds several accounts. They stay **separate people**. A browser can be signed in to several of them at once, and every page says which one is in use.
   - *The cookie, not the database.* The session cookie carries up to **four** session tokens, the active one first. Each is an ordinary `session` row with its own fixed 30-day expiry. There is no new table and no migration, and **the server never records which accounts share a browser**: no row, no log line, nothing that links one address to another. The link exists only in that browser's cookie.
   - *Reading it.* The middleware resolves every token in the cookie with one parameterised read of fixed arity, and never writes. A token that is unknown, expired or revoked is dropped from the cookie on the next response. That is a cookie rewrite, not a storage write.
