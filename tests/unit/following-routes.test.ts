@@ -378,10 +378,14 @@ it("each follow's forms post to its own actions, as its follower, with its colou
     [theirs, groupId, "f1"],
   ] as const) {
     const li = item(id);
-    for (const what of ["name", "colour", "stop"]) {
+    // Just for me is offered on your own alone (rc82).
+    const forms = ["name", "colour", ...(forWhom === "me" ? ["private"] : []), "stop"];
+    for (const what of forms) {
       expect(li).toContain(`<form method="post" action="${FOLLOWING_PATH}/${id}/${what}">`);
     }
-    expect(li.split(`<input type="hidden" name="for" value="${forWhom}" />`)).toHaveLength(4);
+    expect(li.split(`<input type="hidden" name="for" value="${forWhom}" />`)).toHaveLength(
+      forms.length + 1,
+    );
     expect(li.match(/ checked/g)).toHaveLength(1);
     expect(li).toContain(`value="${colour}" checked`);
     expect(li).toContain('<span class="muted">4</span></label>');
