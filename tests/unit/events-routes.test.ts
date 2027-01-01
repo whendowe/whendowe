@@ -1885,14 +1885,30 @@ it("verified (rc42): addresses shown, nobody removed, not deleted or shortened; 
     )?.[1] ?? "";
   await h.app.request(`${event}/verify`, post({ csrf: dm.csrf }, dm.cookie));
 
-  // Her answer link's mail says her address is shown.
+  // Her answer link's mail says that answering shows her address, and so do the pages.
   await sendLinks(h, dm, event);
   expect([...h.sent].reverse().find((m) => m.to === "ann@example.org")?.text).toContain(
-    "your address is shown to the others on it",
+    "answering shows your email address to everyone asked",
   );
-  // Each sees the others' addresses beside their names.
-  expect(await text(h, event, ann)).toContain("dm@example.org");
-  expect(await text(h, event, dm)).toContain("ann@example.org");
+  const SHOWS = "Answering shows your email address to everyone here.";
+  const linked = /https:\/\/[^\s"<]+\/respond\?t=[A-Za-z0-9_-]+/.exec(
+    [...h.sent].reverse().find((m) => m.to === "ann@example.org")?.text ?? "",
+  )?.[0];
+  const link = new URL(linked ?? "");
+  expect(await text(h, `${link.pathname}${link.search}`, ann)).toContain(SHOWS);
+  // Whoever verified it is shown with their address; the others once they answer (rc82).
+  const asAnn = await text(h, event, ann);
+  expect(asAnn).toContain("dm@example.org");
+  expect(asAnn).toContain(SHOWS);
+  const unanswered = await text(h, event, dm);
+  expect(unanswered).not.toContain(SHOWS);
+  expect(unanswered).not.toContain('<span class="muted">ann@example.org</span>');
+  await h.app.request(
+    `${event}/attendance`,
+    post({ csrf: ann.csrf, attendance: "going" }, ann.cookie),
+  );
+  expect(await text(h, event, dm)).toContain('<span class="muted">ann@example.org</span>');
+  expect(await text(h, event, ann)).not.toContain(SHOWS);
 
   // No remove buttons, and a remove is refused; no delete link, and deleting is refused.
   const asDm = await text(h, event, dm);
@@ -1946,7 +1962,7 @@ it("verified (rc42): addresses shown, nobody removed, not deleted or shortened; 
   );
   const mail = [...h.sent].reverse().find((m) => m.to === "newcomer@example.org");
   expect(mail?.text).toContain(
-    "Answers here are verified: they count only from your own email or signed in, and your address is shown to the others on it.",
+    "Answers here are verified: they count only from your own email or signed in, and answering shows your email address to everyone asked.",
   );
 });
 

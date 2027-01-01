@@ -736,7 +736,7 @@ it("a verified thread (rc42): its decider verifies it; its pages say so; no shar
   expect(page).not.toContain(`action="${f.thread}/share"`);
   expect(page).not.toContain("Their own links");
   expect(page).not.toContain("Only my own email answers for me here");
-  expect(page).toContain("david@example.org"); // addresses beside names
+  expect(page).not.toContain("david@example.org"); // not before he answers (rc82)
   const share = await b.request(`${f.thread}/share`, post({ csrf: await csrf() }));
   expect(share.status).toBe(409);
   expect(await share.text()).toContain(
@@ -745,6 +745,7 @@ it("a verified thread (rc42): its decider verifies it; its pages say so; no shar
   const url = new URL(mailed);
   const vote = await (await b.request(`${url.pathname}${url.search}`)).text();
   expect(vote).toContain(LINE);
+  expect(vote).toContain("Answering shows your email address to everyone here.");
   expect(vote).not.toContain("Only my own email answers for me here");
 });
 

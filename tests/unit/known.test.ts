@@ -92,9 +92,20 @@ it("counts events and threads, newest place first; never a hidden participant, a
       ],
     },
   ]);
-  // In a verified thread everyone sees each member's address (rc42), so the picker may too.
+  // In a verified thread everyone sees the address of who has answered (rc42, rc82), so the
+  // picker may too, and no sooner.
   await b.storage.batch([
     stmt("UPDATE plan_thread SET verified_at = ? WHERE id = ?", clock, thread),
+  ]);
+  expect((await listKnownPeople(b.storage, mara))[0]?.shown.email).toBeNull();
+  await b.storage.batch([
+    stmt(
+      `INSERT INTO plan_vote (plan_id, person_id, answer, responded_at, answered_via)
+       SELECT id, ?, 'yes', ?, 'mailed' FROM plan WHERE thread_id = ?`,
+      lea,
+      clock,
+      thread,
+    ),
   ]);
   expect((await listKnownPeople(b.storage, mara))[0]?.shown).toEqual({
     name: "Lea P",

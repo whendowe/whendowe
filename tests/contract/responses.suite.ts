@@ -665,19 +665,17 @@ export function runResponsesContract(makePort: () => Promise<StoragePort>): void
       expect(await emails()).toEqual([null, null, null, null, null]);
       await setVerified(port, await asDm(), T0);
 
-      // Every participant's address is shown, in each place a name is: people, answers, history.
-      expect(await emails()).toEqual([
-        "resp-ann-ver-eq@example.org",
-        "resp-bob-ver-eq@example.org",
-        "resp-carl-ver-eq@example.org",
-        "resp-dm-ver-eq@example.org",
-        "resp-ghost-ver-eq@example.org",
-      ]);
+      // The address of whoever verified it and of who has answered (rc82) is shown, in each place
+      // a name is: people, answers, history.
       await setAttendance(port, await access(port, event.id, ann), {
         attendance: "going",
         now: T0,
         arrival: SIGNED_IN,
       });
+      expect((await emails()).filter((e) => e !== null)).toEqual([
+        "resp-ann-ver-eq@example.org",
+        "resp-dm-ver-eq@example.org",
+      ]);
       await addFeedback(port, await access(port, event.id, ann), {
         body: "hi",
         now: T0,
@@ -704,6 +702,11 @@ export function runResponsesContract(makePort: () => Promise<StoragePort>): void
         ).kind,
       ).toBe("added");
       const dora = await findOrCreatePerson(port, "resp-dora-ver-eq@example.org", { now: T0 });
+      await setAttendance(port, await access(port, event.id, dora.id), {
+        attendance: "going",
+        now: T0,
+        arrival: SIGNED_IN,
+      });
       const proposed = await proposeChange(port, await access(port, event.id, dora.id), {
         fields: {
           ...SESSION,
@@ -911,6 +914,13 @@ export function runResponsesContract(makePort: () => Promise<StoragePort>): void
         now: T0,
         verified: true,
       });
+      // A receipt is for an answer, which shows its giver's address (rc82).
+      for (const id of [ann, bob])
+        await setAttendance(port, await access(port, event.id, id), {
+          attendance: "going",
+          now: T0,
+          arrival: SIGNED_IN,
+        });
       await recordUnsentReceipt(port, {
         eventId: event.id,
         personId: ann,
