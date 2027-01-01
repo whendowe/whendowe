@@ -505,6 +505,13 @@
       "when": 1798798741473,
       "tag": "0071_follow_pasted_by",
       "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "6",
+      "when": 1798810020628,
+      "tag": "0072_removed_shown_as",
+      "breakpoints": true
     }
   ]
 }

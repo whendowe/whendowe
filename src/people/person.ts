@@ -100,6 +100,52 @@ export async function findOrCreatePerson(
 // otherwise). Queries return Shown, not raw addresses, so a view can't leak what it was
 // never given.
 
+/** SQL: an answer came from the person's own email or signed in, never by a copied link (rc42). */
+const byThemselves = (via: string) => `coalesce(${via}, '') IN ('session', 'mailed')`;
+
+/** SQL: they and whoever typed their address are both in the group of `of` (an event or a thread). */
+const bothIn = (of: string, alias: string) =>
+  `JOIN group_member tm ON tm.group_id = ${of}.group_id AND tm.person_id = ${alias}.person_id
+      JOIN group_member ta ON ta.group_id = ${of}.group_id AND ta.person_id = ${alias}.added_by
+        AND ta.person_id <> tm.person_id`;
+
+/**
+ * rc82 (§10 *Someone you add by typing an address*): whether someone is still shown on an event as
+ * they were typed, as a SQL expression over their participation `alias`: whoever added them typed
+ * their address, and they have neither answered there nor chosen a name there. Not where both are
+ * in the event's group, which knows them by their own name. False with no row.
+ */
+export const asTypedOnEvent = (alias: string): string =>
+  `(${alias}.added_by IS NOT NULL AND NOT ${byThemselves(`${alias}.attendance_via`)}
+    AND NOT ${byThemselves(`${alias}.response_state_via`)}
+    AND NOT EXISTS (SELECT 1 FROM canonical_event te ${bothIn("te", alias)}
+      WHERE te.id = ${alias}.canonical_event_id))`;
+
+/** The same of a question, over their plan_thread_member row `alias`. */
+export const asTypedInThread = (alias: string): string =>
+  `(${alias}.added_by IS NOT NULL AND NOT EXISTS (SELECT 1 FROM plan_vote tv
+      JOIN plan tp ON tp.id = tv.plan_id
+    WHERE tp.thread_id = ${alias}.thread_id AND tv.person_id = ${alias}.person_id
+      AND ${byThemselves("tv.answered_via")})
+    AND NOT EXISTS (SELECT 1 FROM plan_thread tt ${bothIn("tt", alias)}
+      WHERE tt.id = ${alias}.thread_id))`;
+
+/** Their account's name, for shownAs: nothing while they are shown as typed. */
+export const nameOnEvent = (alias: string, person: string): string =>
+  `CASE WHEN ${asTypedOnEvent(alias)} THEN NULL ELSE ${person}.display_name END`;
+export const nameInThread = (alias: string, person: string): string =>
+  `CASE WHEN ${asTypedInThread(alias)} THEN NULL ELSE ${person}.display_name END`;
+
+/**
+ * Their handle on an event, for what names people who may have gone since, where `alias` is a LEFT
+ * JOIN: with no row, the name they were removed under while still shown as typed (rc82).
+ */
+export const handleOnceOnEvent = (alias: string, eventId: string, personId: string): string =>
+  `CASE WHEN ${alias}.person_id IS NOT NULL THEN ${alias}.handle ELSE
+    (SELECT rc.shown_as FROM event_participant_change rc
+     WHERE rc.canonical_event_id = ${eventId} AND rc.person_id = ${personId} AND rc.action = 'removed'
+     ORDER BY rc.created_at DESC, rc.id DESC LIMIT 1) END`;
+
 /** A person as others see them in one container: a name, and an address only if shown. */
 export interface Shown {
   readonly name: string;
@@ -114,13 +160,15 @@ export interface Shown {
 /** The columns every "who" query reads alongside a person: theirs, and their row here. */
 export const shownRowSchema = z.object({
   email: z.string(),
+  /** Their account's; NULL too while they are shown as typed (rc82: nameOnEvent, nameInThread). */
   display_name: z.string().nullable(),
   /** NULL for someone with no row in this container (a removed participant in history). */
   handle: z.string().nullable(),
   show_email: z.number().nullable(),
   /**
    * rc62: who typed this person's address here, while the name here is still theirs to give;
-   * NULL where it never was (a group, someone who joined by themselves, a row from before).
+   * NULL where it never was (a group, someone who joined by themselves, a row from before). The
+   * person's own id where nobody is to be shown the address (rc82, Given).
    */
   added_by: z.string().nullable(),
   /** rc68: read only by the lists that draw pictures (picture.ts: MEMBER_PICTURE_ID and the like); absent elsewhere. */
@@ -134,6 +182,8 @@ export type ShownRow = z.infer<typeof shownRowSchema>;
  * come first: their handle here (or a group nickname copied in), then their account's. Then
  * the name the person who added them gave, then a guest name. Their address only if shown —
  * or, to whoever typed it, until the person has a name of their own: it shows them nothing new.
+ * rc82: someone whose address was typed has their account's name and picture here only once they
+ * have answered here themselves, so adding an address never says whether it has an account.
  */
 export function shownAs(
   personId: string,
@@ -165,8 +215,23 @@ export function guestName(containerId: string, personId: string): string {
   return `Guest ${1000 + (h % 9000)}`;
 }
 
-/** The people whose address was typed, by person id, with the name given each (rc62). */
-export type Typed = ReadonlyMap<string, string | null>;
+/** The name someone is added under, until they answer there or choose one (rc62, rc82). */
+export interface Given {
+  /** The name given, if any. */
+  readonly name: string | null;
+  /**
+   * rc82: picked, not typed, by someone who knows them only as another typed them: whoever adds
+   * them isn't shown the address.
+   */
+  readonly picked?: boolean;
+}
+
+/** What `added_by` holds for them: the adder, or the person's own id, so no one is shown it. */
+export const addedBy = (given: Given, adderId: string, personId: string): string =>
+  given.picked === true ? personId : adderId;
+
+/** The people added under a name given them, by person id. */
+export type Typed = ReadonlyMap<string, Given>;
 
 /** A handle: what others see. Trimmed, 1–40 characters, no control characters. */
 export const handleSchema = z
@@ -211,13 +276,15 @@ const APPEARANCE_UPDATE: Readonly<Record<Container["kind"], string>> = {
 };
 
 const APPEARANCE_READ: Readonly<Record<Container["kind"], string>> = {
-  group: `SELECT p.email, p.display_name, x.handle, x.show_email, NULL AS added_by
+  group: `SELECT p.email, p.display_name AS account_name, p.display_name, x.handle, x.show_email, NULL AS added_by
           FROM group_member x JOIN person p ON p.id = x.person_id
           WHERE x.group_id = ? AND x.person_id = ?`,
-  event: `SELECT p.email, p.display_name, x.handle, x.show_email, x.added_by
+  event: `SELECT p.email, p.display_name AS account_name, ${nameOnEvent("x", "p")} AS display_name,
+            x.handle, x.show_email, x.added_by
           FROM event_participation x JOIN person p ON p.id = x.person_id
           WHERE x.canonical_event_id = ? AND x.person_id = ?`,
-  thread: `SELECT p.email, p.display_name, x.handle, x.show_email, x.added_by
+  thread: `SELECT p.email, p.display_name AS account_name, ${nameInThread("x", "p")} AS display_name,
+             x.handle, x.show_email, x.added_by
            FROM plan_thread_member x JOIN person p ON p.id = x.person_id
            WHERE x.thread_id = ? AND x.person_id = ?`,
 };
@@ -242,10 +309,10 @@ export async function appearanceIn(
     params: [container.id, personId],
   });
   if (rows[0] === undefined) return null;
-  const r = shownRowSchema.parse(rows[0]);
+  const r = shownRowSchema.extend({ account_name: z.string().nullable() }).parse(rows[0]);
   return {
     handle: r.added_by === null ? r.handle : null,
-    accountHandle: r.display_name,
+    accountHandle: r.account_name,
     showEmail: r.show_email === 1,
     // As the others see them: nobody else typed their address here.
     shown: shownAs(personId, r, container.id, null),

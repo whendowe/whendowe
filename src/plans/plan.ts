@@ -18,13 +18,12 @@ import { type Arrival, arrivalOf } from "../events/response.js";
 import { uuidv7 } from "../ids.js";
 import type { GroupMembership } from "../people/group.js";
 import { type AccountLimits, counted, LimitReachedError, type Making } from "../people/limits.js";
-import type { Typed } from "../people/person.js";
+import { appearanceIn, asTypedInThread, type Typed } from "../people/person.js";
 import { type PlanEventLike, sameTime } from "./diff.js";
 import {
   deciders,
   decidesByConsensus,
   memberEmailSql,
-  memberName,
   questionBy,
   type ThreadAccess,
   threadStatements,
@@ -38,6 +37,9 @@ import {
 //
 // Votes are attributed rows of their own (plan_vote), guarded by the plan's status in
 // the same statement, exactly as poll votes are (§10 rc12).
+
+/** rc82: someone added by address who answered in the question, under a name of their account's. */
+const NAMED_THEMSELVES = `m.added_by IS NOT NULL AND p.display_name IS NOT NULL AND NOT ${asTypedInThread("m")}`;
 
 const statusSchema = z.enum(["draft", "on_table", "accepted", "replaced", "withdrawn"]);
 export type PlanStatus = z.infer<typeof statusSchema>;
@@ -790,15 +792,20 @@ function dropDraft(access: ThreadAccess): SqlStatement[] {
   ];
 }
 
-/** The name a plan gets when it is sent with none: "Mara's changes to A", or "Plan C". */
-export function defaultName(
+/**
+ * The name a plan gets when it is sent with none: "Mara's changes to A", or "Plan C". Sending it is
+ * an answer, so it says their own name even where they are still shown as typed (rc82).
+ */
+async function defaultName(
+  storage: StoragePort,
   access: ThreadAccess,
   answered: Pick<Plan, "letter"> | null,
   ownLetter: string,
-): string {
-  const me = access.members.find((m) => m.personId === access.personId);
-  const who = me === undefined ? "Someone" : memberName(me);
-  return answered?.letter == null ? `Plan ${ownLetter}` : `${who}'s changes to ${answered.letter}`;
+): Promise<string> {
+  if (answered?.letter == null) return `Plan ${ownLetter}`;
+  const me = await appearanceIn(storage, { kind: "thread", id: access.thread.id }, access.personId);
+  const who = me?.handle ?? me?.accountHandle ?? me?.shown.name ?? "Someone";
+  return `${who}'s changes to ${answered.letter}`;
 }
 
 export type SendResult =
@@ -823,7 +830,8 @@ export async function sendDraft(
   checkSpan(draft.events);
   const answered = plans.find((p) => p.id === draft.answersId) ?? null;
   const ownLetter = letterFor(plans.filter((p) => p.status !== "draft").length);
-  const name = draft.name === "" ? defaultName(access, answered, ownLetter) : draft.name;
+  const name =
+    draft.name === "" ? await defaultName(storage, access, answered, ownLetter) : draft.name;
   await storage.batch([
     {
       sql: `UPDATE plan SET status = 'on_table', name = ?, sent_at = ?, updated_at = ?
@@ -1097,7 +1105,10 @@ async function accept(
                  attendance, responded_at, attendance_via, attendance_via_by)
               SELECT ?, m.person_id,
                 CASE WHEN m.person_id IN (SELECT value FROM json_each(?)) THEN 'edit' ELSE 'view' END,
-                'FULL', 'none', ?, m.own_answers_only, m.handle, m.added_by,
+                'FULL', 'none', ?, m.own_answers_only,
+                -- rc82: once they answered in the question, a name given them gives way to their own.
+                CASE WHEN ${NAMED_THEMSELVES} THEN NULL ELSE m.handle END,
+                CASE WHEN ${NAMED_THEMSELVES} THEN NULL ELSE m.added_by END,
                 -- rc82: whose address the verified question showed, its event shows.
                 CASE WHEN (SELECT t.verified_at FROM plan_thread t WHERE t.id = m.thread_id) IS NULL
                   THEN 0 ELSE ${memberEmailSql("m")} END,
@@ -1105,7 +1116,7 @@ async function accept(
                 CASE v.answer WHEN 'yes' THEN 'going' WHEN 'ifneedbe' THEN 'maybe'
                   WHEN 'no' THEN 'not_going' END,
                 v.responded_at, v.answered_via, v.answered_via_by
-              FROM plan_thread_member m
+              FROM plan_thread_member m JOIN person p ON p.id = m.person_id
                 LEFT JOIN plan_vote v ON v.plan_id = ? AND v.person_id = m.person_id
                   AND (? = '[]' OR m.person_id IN (SELECT value FROM json_each(?)))
                   AND (v.answered_via IN ('session', 'mailed') OR (m.own_answers_only = 0

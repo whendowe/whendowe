@@ -2,6 +2,7 @@
 import { z } from "zod";
 import { bytesToBase64, bytesToBase64Url } from "../crypto/base64.js";
 import type { SqlStatement, StoragePort } from "../db/port.js";
+import { asTypedInThread, asTypedOnEvent } from "./person.js";
 import type { PictureType } from "./picture-file.js";
 
 // rc68 (DESIGN §10 *An account's picture*): an account's photo, kept in the database and
@@ -40,17 +41,20 @@ function pictureShownIn(group: string, kept = "0"): string {
 /** A group's members (`m` a group_member row): as each chose for that group. */
 export const MEMBER_PICTURE_ID = pictureShownIn("m.group_id");
 
-/** An event's people (`ep` an event_participation row): as each chose for the event's group. */
-export const PARTICIPANT_PICTURE_ID = pictureShownIn(
+/**
+ * An event's people (`ep` an event_participation row): as each chose for the event's group, and
+ * none while they are shown as typed (rc82).
+ */
+export const PARTICIPANT_PICTURE_ID = `CASE WHEN ${asTypedOnEvent("ep")} THEN NULL ELSE ${pictureShownIn(
   "(SELECT e.group_id FROM canonical_event e WHERE e.id = ep.canonical_event_id)",
   "ep.no_picture",
-);
+)} END`;
 
-/** A thread's members (`m` a plan_thread_member row): as each chose for the thread's group. */
-export const THREAD_MEMBER_PICTURE_ID = pictureShownIn(
+/** A thread's members (`m` a plan_thread_member row): the same, for the thread's group. */
+export const THREAD_MEMBER_PICTURE_ID = `CASE WHEN ${asTypedInThread("m")} THEN NULL ELSE ${pictureShownIn(
   "(SELECT t.group_id FROM plan_thread t WHERE t.id = m.thread_id)",
   "m.no_picture",
-);
+)} END`;
 
 /**
  * When a membership ends, its picture and "No picture here" end with it, and the group's events

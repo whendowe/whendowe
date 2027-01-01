@@ -14,7 +14,13 @@ import {
   visibilitySchema,
 } from "../people/group.js";
 import {
+  addedBy,
+  asTypedOnEvent,
   findOrCreatePerson,
+  type Given,
+  guestName,
+  handleOnceOnEvent,
+  nameOnEvent,
   normalizeEmail,
   type Shown,
   shownAs,
@@ -129,13 +135,13 @@ export interface GroupDefault {
    * rc62: their address was typed, not picked, with the name the adder gave (null: none). The
    * adder sees the address until the person has a name of their own.
    */
-  readonly typed?: { readonly name: string | null };
+  readonly typed?: Given;
 }
 
 /** The typed among resolved people (resolveInvitees), for a thread's members. */
 export function typedOf(people: readonly GroupDefault[]): Typed {
   return new Map(
-    people.flatMap((p) => (p.typed === undefined ? [] : [[p.personId, p.typed.name] as const])),
+    people.flatMap((p) => (p.typed === undefined ? [] : [[p.personId, p.typed] as const])),
   );
 }
 
@@ -259,7 +265,8 @@ export async function listParticipantsOn(
 ): Promise<ParticipantView[]> {
   const rows = await storage.query({
     sql: `SELECT ${PARTICIPATION_COLUMNS},
-                 p.email, p.display_name, ep.handle, ${shownEmailSql("ep")} AS show_email, ep.added_by,
+                 p.email, ${nameOnEvent("ep", "p")} AS display_name, ep.handle,
+                 ${shownEmailSql("ep")} AS show_email, ep.added_by,
                  ${PARTICIPANT_PICTURE_ID} AS picture_id
           FROM event_participation ep JOIN person p ON p.id = ep.person_id
           WHERE ep.canonical_event_id IN (SELECT value FROM json_each(?))
@@ -292,7 +299,7 @@ export async function ownersOn(
 ): Promise<Map<string, string>> {
   if (eventIds.length === 0) return new Map();
   const rows = await storage.query({
-    sql: `SELECT ep.canonical_event_id, ep.person_id, p.email, p.display_name, ep.handle,
+    sql: `SELECT ep.canonical_event_id, ep.person_id, p.email, ${nameOnEvent("ep", "p")} AS display_name, ep.handle,
                  ${shownEmailSql("ep")} AS show_email, ep.added_by
           FROM canonical_event e
             JOIN event_participation ep ON ep.canonical_event_id = e.id AND ep.person_id = e.owner_id
@@ -541,7 +548,7 @@ export async function addParticipant(
      * rc62: the address was typed (not picked from the suggestions), with the name the adder
      * gave, if any: the adder sees the address until the person has a name of their own.
      */
-    readonly typed?: { readonly name: string | null };
+    readonly typed?: Given;
     readonly now: string;
     readonly newId?: () => string;
   },
@@ -603,7 +610,9 @@ export async function addParticipant(
         access.event.groupId,
         person.id,
         input.typed?.name ?? null,
-        input.typed === undefined ? null : access.participation.personId,
+        input.typed === undefined
+          ? null
+          : addedBy(input.typed, access.participation.personId, person.id),
         changeId,
       ],
     },
@@ -645,6 +654,13 @@ const endLinks = (eventId: string, personId: string, changeId: string): SqlState
 });
 
 /**
+ * rc82: the name someone leaves an event under while still shown as typed, for its history; NULL
+ * for anyone else. Params: their guest name, then the event's id and theirs.
+ */
+const SHOWN_AS_TYPED = `(SELECT CASE WHEN ${asTypedOnEvent("ep")} THEN coalesce(ep.handle, ?) END
+  FROM event_participation ep WHERE ep.canonical_event_id = ? AND ep.person_id = ?)`;
+
+/**
  * Remove a person from an event: their participation, their response links, the links they
  * copied for others and their poll votes go — they are no longer asked, and no longer counted.
  * Their feedback stays, attributed: it was said. The creator cannot be removed, and an event
@@ -672,8 +688,8 @@ export async function removeParticipant(
   // part and someone else can still edit, and everything else follows it.
   await storage.batch([
     {
-      sql: `INSERT INTO event_participant_change (id, canonical_event_id, person_id, action, actor_id, created_at)
-            SELECT ?, ?, ?, 'removed', ?, ?
+      sql: `INSERT INTO event_participant_change (id, canonical_event_id, person_id, action, actor_id, created_at, shown_as)
+            SELECT ?, ?, ?, 'removed', ?, ?, ${SHOWN_AS_TYPED}
             WHERE EXISTS (${taking}) AND EXISTS (${anotherEditor}) AND NOT EXISTS (${awaited})`,
       params: [
         changeId,
@@ -681,6 +697,9 @@ export async function removeParticipant(
         input.personId,
         access.participation.personId,
         input.now,
+        guestName(eventId, input.personId),
+        eventId,
+        input.personId,
         eventId,
         input.personId,
         eventId,
@@ -746,10 +765,10 @@ export async function listParticipantChanges(
   access: EventAccess,
 ): Promise<ParticipantChange[]> {
   const rows = await storage.query({
-    sql: `SELECT c.action, c.person_id, p.email AS person_email, p.display_name AS person_name,
-                 px.handle AS person_handle, ${shownEmailSql("px")} AS person_show_email,
-                 px.added_by AS person_added_by, c.actor_id, a.email AS actor_email, a.display_name AS actor_name,
-                 ax.handle AS actor_handle, ${shownEmailSql("ax")} AS actor_show_email,
+    sql: `SELECT c.action, c.person_id, p.email AS person_email, ${nameOnEvent("px", "p")} AS person_name,
+                 ${handleOnceOnEvent("px", "c.canonical_event_id", "c.person_id")} AS person_handle, ${shownEmailSql("px")} AS person_show_email,
+                 px.added_by AS person_added_by, c.actor_id, a.email AS actor_email, ${nameOnEvent("ax", "a")} AS actor_name,
+                 ${handleOnceOnEvent("ax", "c.canonical_event_id", "c.actor_id")} AS actor_handle, ${shownEmailSql("ax")} AS actor_show_email,
                  ax.added_by AS actor_added_by, c.created_at
           FROM event_participant_change c JOIN person p ON p.id = c.person_id
             JOIN person a ON a.id = c.actor_id
@@ -810,7 +829,7 @@ export async function resolveInvitees(
     readonly email: string;
     readonly editTier: EditTier;
     readonly visibility: Visibility;
-    readonly typed?: { readonly name: string | null };
+    readonly typed?: Given;
   }[],
   options: {
     readonly now: string;
@@ -867,10 +886,23 @@ export async function leaveEvent(
   const recorded = "EXISTS (SELECT 1 FROM event_participant_change WHERE id = ?)";
   await storage.batch([
     {
-      sql: `INSERT INTO event_participant_change (id, canonical_event_id, person_id, action, actor_id, created_at)
-            SELECT ?, ?, ?, 'removed', ?, ?
+      sql: `INSERT INTO event_participant_change (id, canonical_event_id, person_id, action, actor_id, created_at, shown_as)
+            SELECT ?, ?, ?, 'removed', ?, ?, ${SHOWN_AS_TYPED}
             WHERE EXISTS (${taking}) AND NOT EXISTS (${awaited})`,
-      params: [changeId, eventId, me, me, input.now, eventId, me, eventId, me],
+      params: [
+        changeId,
+        eventId,
+        me,
+        me,
+        input.now,
+        guestName(eventId, me),
+        eventId,
+        me,
+        eventId,
+        me,
+        eventId,
+        me,
+      ],
     },
     endLinks(eventId, me, changeId),
     {

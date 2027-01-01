@@ -13,7 +13,14 @@ import {
 } from "../people/group.js";
 import { visibilitySchema } from "../people/invite.js";
 import { type AccountLimits, counted } from "../people/limits.js";
-import { type Shown, shownAs, shownRowSchema } from "../people/person.js";
+import {
+  addedBy,
+  handleOnceOnEvent,
+  nameOnEvent,
+  type Shown,
+  shownAs,
+  shownRowSchema,
+} from "../people/person.js";
 import { hashToken, issueToken } from "../people/tokens.js";
 import { markDeleted, markDeletedAlone, nobodyElseOn } from "../privacy/deleting.js";
 import { purge } from "../privacy/purge.js";
@@ -416,7 +423,7 @@ export async function createEvent(
             requested === undefined ? null : "pending",
             input.now,
             m.typed?.name ?? null,
-            m.typed === undefined ? null : input.creatorId,
+            m.typed === undefined ? null : addedBy(m.typed, input.creatorId, m.personId),
           ],
         };
       }),
@@ -998,9 +1005,11 @@ export async function listHistory(
   const rows = await storage.query({
     // An accepted proposal is applied only at its base revision, so it IS revision
     // base_revision + 1 — exactly one per revision, no extra column needed.
-    sql: `SELECT c.revision, c.actor, p.email, p.display_name, ap.handle, ${shownEmailSql("ap")} AS show_email,
+    sql: `SELECT c.revision, c.actor, p.email, ${nameOnEvent("ap", "p")} AS display_name,
+                 ${handleOnceOnEvent("ap", "c.canonical_event_id", "c.actor")} AS handle, ${shownEmailSql("ap")} AS show_email,
                  ap.added_by, ecp.proposed_by AS proposer_id, pp.email AS proposer_email,
-                 pp.display_name AS proposer_display_name, xp.handle AS proposer_handle,
+                 ${nameOnEvent("xp", "pp")} AS proposer_display_name,
+                 ${handleOnceOnEvent("xp", "c.canonical_event_id", "ecp.proposed_by")} AS proposer_handle,
                  ${shownEmailSql("xp")} AS proposer_show_email,
                  xp.added_by AS proposer_added_by, c.source, c.diff, c.created_at
           FROM change_log c LEFT JOIN person p ON p.id = c.actor
@@ -1616,7 +1625,8 @@ export async function listVerifiedRequests(
   const requests = (
     await storage.query({
       sql: `SELECT r.id, r.kind, r.retain_days, r.asked_by, r.asked_at, r.expires_at, r.closed_at,
-              r.outcome, p.email, p.display_name, ep.handle, ${shownEmailSql("ep")} AS show_email,
+              r.outcome, p.email, ${nameOnEvent("ep", "p")} AS display_name,
+                 ${handleOnceOnEvent("ep", "r.canonical_event_id", "r.asked_by")} AS handle, ${shownEmailSql("ep")} AS show_email,
               ep.added_by
             FROM verified_request r LEFT JOIN person p ON p.id = r.asked_by
               LEFT JOIN event_participation ep
@@ -1628,7 +1638,8 @@ export async function listVerifiedRequests(
   const answers = (
     await storage.query({
       sql: `SELECT a.request_id, a.person_id, a.answer, a.answered_via, a.answered_at,
-              p.email, p.display_name, ep.handle, ${shownEmailSql("ep")} AS show_email, ep.added_by
+              p.email, ${nameOnEvent("ep", "p")} AS display_name,
+                 ${handleOnceOnEvent("ep", "r.canonical_event_id", "a.person_id")} AS handle, ${shownEmailSql("ep")} AS show_email, ep.added_by
             FROM verified_request_answer a
               JOIN verified_request r ON r.id = a.request_id
               JOIN person p ON p.id = a.person_id
@@ -1640,7 +1651,7 @@ export async function listVerifiedRequests(
   ).map((row) => requestAnswerRowSchema.parse(row));
   const waiting = (
     await storage.query({
-      sql: `SELECT ep.person_id, p.email, p.display_name, ep.handle, ${shownEmailSql("ep")} AS show_email,
+      sql: `SELECT ep.person_id, p.email, ${nameOnEvent("ep", "p")} AS display_name, ep.handle, ${shownEmailSql("ep")} AS show_email,
               ep.added_by
             FROM event_participation ep JOIN person p ON p.id = ep.person_id
             WHERE ep.canonical_event_id = ? AND ep.visibility <> 'HIDDEN'

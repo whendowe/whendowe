@@ -637,6 +637,8 @@ export const eventParticipantChange = sqliteTable(
       .notNull()
       .references(() => person.id, { onDelete: "cascade" }),
     createdAt: text("created_at").notNull(),
+    // rc82: on a removal, the name of someone still shown as they were typed; null otherwise.
+    shownAs: text("shown_as"),
   },
   (t) => [
     index("event_participant_change_event_idx").on(t.canonicalEventId, t.createdAt),

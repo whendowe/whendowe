@@ -131,9 +131,20 @@ import {
   type PeopleShown,
   peopleShownSchema,
 } from "../../people/group.js";
-import { knownAddresses, listKnownPeople } from "../../people/known.js";
+import {
+  givenBySuggester,
+  type KnownAddress,
+  knownAddresses,
+  listKnownPeople,
+} from "../../people/known.js";
 import { type AccountLimits, LimitReachedError, refuseWhenFull } from "../../people/limits.js";
-import { appearanceIn, findPersonById, normalizeEmail, type Shown } from "../../people/person.js";
+import {
+  appearanceIn,
+  findPersonById,
+  type Given,
+  normalizeEmail,
+  type Shown,
+} from "../../people/person.js";
 import { createPollThread } from "../../plans/plan.js";
 import { findThreadForMember, ThreadInputError } from "../../plans/thread.js";
 import { dayLabel, shortDay, spanText, whenText } from "../../plans/weeks.js";
@@ -892,6 +903,12 @@ async function peopleRefusal(
   return chipsRefusal(chips, await listKnownPeople(deps.storage, meId));
 }
 
+/** How someone chosen is named until they answer: as typed, or as they are known (rc62, rc82). */
+function typedAs(chip: Chip, known: KnownAddress | undefined): { readonly typed?: Given } {
+  if (chip.kind === "email") return { typed: { name: chip.name === "" ? null : chip.name } };
+  return known?.typed === undefined ? {} : { typed: known.typed };
+}
+
 /**
  * The chips' people, created if new, and what each was asked. Call once the form is otherwise
  * valid. A person chosen from the suggestions is checked again here: only someone you still
@@ -909,7 +926,8 @@ async function invitees(
     chips.filter((c) => c.kind === "person").map((c) => c.value),
   );
   const rows = chips.map((c) => {
-    const email = c.kind === "email" ? c.value : addresses.get(c.value);
+    const known = addresses.get(c.value);
+    const email = c.kind === "email" ? c.value : known?.email;
     if (email === undefined)
       throw new PollInputError(
         "Someone chosen is no longer someone you share a group, event or question with: remove them first.",
@@ -919,8 +937,9 @@ async function invitees(
       editTier: c.editTier,
       visibility: c.visibility,
       ask: c.ask,
-      // rc62: a typed address, with the name given beside it; someone picked was not typed.
-      ...(c.kind === "email" ? { typed: { name: c.name === "" ? null : c.name } } : {}),
+      // rc62: a typed address, with the name given beside it; someone picked was not typed, and
+      // keeps the name given them where they are known only by that (rc82).
+      ...typedAs(c, known),
     };
   });
   const people = await resolveInvitees(deps.storage, rows, { now: deps.now(), from });
@@ -2687,7 +2706,7 @@ ${pollForm(`/groups/${membership.group.id}/polls`, csrf, values, error, html`${a
     for (const chip of chips) {
       const knownAs = known.find((k) => k.personId === chip.value)?.shown.name ?? "Someone";
       const label = chip.kind === "email" ? normalizeEmail(chip.value) : knownAs;
-      const email = chip.kind === "email" ? label : addresses.get(chip.value);
+      const email = chip.kind === "email" ? label : addresses.get(chip.value)?.email;
       if (email === undefined) {
         notices.push(`Couldn't suggest ${label}.`);
         status = 422;
@@ -2757,13 +2776,16 @@ ${pollForm(`/groups/${membership.group.id}/polls`, csrf, values, error, html`${a
       (p) => p.personId === decided.suggestedBy,
     );
     const label = suggestedName(decided);
+    const given = decided.picked
+      ? await givenBySuggester(deps.storage, decided.suggestedBy, decided.email)
+      : { name: decided.name };
     const added = await addParticipant(deps.storage, access, {
       email: decided.email,
       editTier: "view",
       visibility: suggester?.visibility ?? "FULL",
       within: suggester?.visibility ?? access.participation.visibility,
-      // Chosen by name, nobody typed their address, so no one is shown it (rc62).
-      ...(decided.picked ? {} : { typed: { name: decided.name } }),
+      // Chosen by name, nobody typed their address, so no one is shown it (rc62, rc82).
+      ...(given === undefined ? {} : { typed: given }),
       now: deps.now(),
     });
     if (added.kind !== "added")
@@ -3200,7 +3222,7 @@ ${pollForm(`/groups/${membership.group.id}/polls`, csrf, values, error, html`${a
         chip.kind === "email"
           ? normalizeEmail(chip.value)
           : (known.find((k) => k.personId === chip.value)?.shown.name ?? "Someone");
-      const email = chip.kind === "email" ? label : addresses.get(chip.value);
+      const email = chip.kind === "email" ? label : addresses.get(chip.value)?.email;
       if (email === undefined) {
         outcomes.push({ status: 422, notice: `Couldn't add ${label}.` });
         continue;
@@ -3209,7 +3231,7 @@ ${pollForm(`/groups/${membership.group.id}/polls`, csrf, values, error, html`${a
         email,
         editTier: chip.editTier,
         visibility: chip.visibility,
-        ...(chip.kind === "email" ? { typed: { name: chip.name === "" ? null : chip.name } } : {}),
+        ...typedAs(chip, addresses.get(chip.value)),
         now: deps.now(),
       });
       if (added.kind === "forbidden")
