@@ -3190,7 +3190,8 @@ view of plans, events and what's-on into a single list"), with the proposals as 
     `invited_by`; an event's participation and a thread's member get `added_by`. It is set only
     when the address was typed, and while it is set, that row's `handle` is the adder's name, not
     the person's. It becomes null when the person sets a handle there or their group nickname
-    is copied in (from then on the handle is theirs), and when the adder's account goes (below).
+    is copied in (from then on the handle is theirs). *(rc82: when the adder's account goes it
+    becomes the person's own id, so the name given is still a given one.)*
     Rows from before are null, and keep showing the handle they have. So `added_by` says who
     added an address only for as long as the name there is still the adder's (owner decision
     2026-12-03).
@@ -3227,7 +3228,7 @@ view of plans, events and what's-on into a single list"), with the proposals as 
 
 ```sql
 -- rc62, additive (§16): who typed a person's address, so the adder sees it; null once the
--- person names themselves there (their handle is then their own) or the adder's account goes.
+-- person names themselves there (their handle is then their own) or the adder's account goes (rc82: then it is their own id).
 ALTER TABLE event_participation ADD COLUMN added_by text REFERENCES person(id) ON DELETE SET NULL;
 ALTER TABLE plan_thread_member  ADD COLUMN added_by text REFERENCES person(id) ON DELETE SET NULL;
 ```
@@ -5103,8 +5104,23 @@ everyone's address from the start.
   gave. Everyone else sees the name you gave, or "Guest" and a number. Their account's name and picture
   come with their answer.
 - So adding an address says nothing about whether it has an account here.
+- *(Amended before A1, 2027-01-01, where the lines above left it open:)*
+  - **Answered there** means from their own email or signed in, as for an address in what is verified.
+    An answer by a copied link doesn't count: whoever copied it may have given it.
+  - **Picking them again changes nothing.** Someone you know only as they were typed is picked for
+    another event or question under the same name, until they answer there. You see their address
+    there only if you typed it. The same goes for someone a guest suggests (rc69).
+  - **What a question decides** keeps the name they had in it: their own if they answered there.
+  - **Removed before answering**, they keep the name they had in the event's history and beside what
+    was written in their name. It is kept with the line that says they were removed, and goes with the
+    event or with their account.
+  - **If the account of whoever typed the address goes**, the name given stays until they answer, and
+    nobody is shown the address. `added_by` then holds the person's own id, as it does where someone
+    who didn't type the address picked them.
 - **New addresses an account can name in a day** have a limit, `NEW_ADDRESSES_PER_ACCOUNT_PER_DAY`, 100
   by default. People you already share something with don't count. It works as rc80's limits do.
+  *(Before A2: an address counts wherever it is named: an event, a question, a suggestion or a group
+  invite. Naming one again the same day counts again, so the count needs no list of addresses.)*
 
 **The people picker names places by the name used there.** This amends rc48. Someone may go by one name
 in a group and another elsewhere (rc21). Their line shows the name from the place you most recently
@@ -5115,14 +5131,16 @@ use in that group.
 -- rc82, additive (§16). Only a person's own follow is ever private.
 ALTER TABLE calendar_follow ADD private integer NOT NULL DEFAULT 0;
 ALTER TABLE calendar_follow ADD pasted_by text REFERENCES person(id) ON DELETE SET NULL;  -- who is shown the address
+ALTER TABLE event_participant_change ADD shown_as text;  -- on a removal: the name of someone still shown as typed
+-- and account_made.kind takes 'addresses' (A2)
 ```
 
 **Not in rc82:** telling a private address by looking at the calendar; following a Google calendar you
 are signed in to, without its address.
 
 **Slices, one PR each:** F1 the migration and following privately · F2 told events, and where an address
-is shown · V1 addresses in what is verified · A1 someone added by address, and the limit · K1 the
-people picker.
+is shown · V1 addresses in what is verified · A1 someone added by address · A2 the limit on new
+addresses · K1 the people picker.
 
 ## 11. Core reconcile loop
 
