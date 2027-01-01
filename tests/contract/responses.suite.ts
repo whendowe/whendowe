@@ -793,6 +793,10 @@ export function runResponsesContract(makePort: () => Promise<StoragePort>): void
         removed: (asEd: EventAccess, asDm: EventAccess) =>
           removeParticipant(port, asDm, { personId: asEd.participation.personId, now: T0 }),
         left: (asEd: EventAccess) => leaveEvent(port, asEd, { now: T0 }),
+        erased: async (asEd: EventAccess) => {
+          await eraseAccount(port, asEd.participation.personId, { now: T0 });
+          return { kind: "erased" };
+        },
       };
       for (const [way, out] of Object.entries(ways)) {
         const { dm, membership, ann, bob } = await table(port, `copier-${way}`);
