@@ -106,7 +106,12 @@ it("an event you see only as busy doesn't make its people known; one you see in 
       personId: zed,
       shown: { name: "zed", email: null },
       places: [
-        { kind: "event", id: made.headers.get("location")?.split("/").at(-1), name: "Board games" },
+        {
+          kind: "event",
+          id: made.headers.get("location")?.split("/").at(-1),
+          name: "Board games",
+          shown: { name: "zed", email: null },
+        },
       ],
     },
   ]);
