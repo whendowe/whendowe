@@ -23,6 +23,7 @@ import { type PlanEventLike, sameTime } from "./diff.js";
 import {
   deciders,
   decidesByConsensus,
+  memberEmailSql,
   memberName,
   questionBy,
   type ThreadAccess,
@@ -1092,11 +1093,15 @@ async function accept(
         // (rc42), an answer that came another way isn't carried, and they stay unanswered.
         sql: `INSERT INTO event_participation
                 (canonical_event_id, person_id, edit_tier, visibility, response_kind, created_at,
-                 own_answers_only, handle, added_by, no_picture,
+                 own_answers_only, handle, added_by, show_email, no_picture,
                  attendance, responded_at, attendance_via, attendance_via_by)
               SELECT ?, m.person_id,
                 CASE WHEN m.person_id IN (SELECT value FROM json_each(?)) THEN 'edit' ELSE 'view' END,
-                'FULL', 'none', ?, m.own_answers_only, m.handle, m.added_by, m.no_picture,
+                'FULL', 'none', ?, m.own_answers_only, m.handle, m.added_by,
+                -- rc82: whose address the verified question showed, its event shows.
+                CASE WHEN (SELECT t.verified_at FROM plan_thread t WHERE t.id = m.thread_id) IS NULL
+                  THEN 0 ELSE ${memberEmailSql("m")} END,
+                m.no_picture,
                 CASE v.answer WHEN 'yes' THEN 'going' WHEN 'ifneedbe' THEN 'maybe'
                   WHEN 'no' THEN 'not_going' END,
                 v.responded_at, v.answered_via, v.answered_via_by

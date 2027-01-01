@@ -12,7 +12,14 @@ import {
   resolveRequestLink,
   type VerifiedRequest,
 } from "../../events/event.js";
-import { BUSY_LABEL, canSee, listParticipants, titleFor } from "../../events/participation.js";
+import {
+  type AnsweringShows,
+  answeringShows,
+  BUSY_LABEL,
+  canSee,
+  listParticipants,
+  titleFor,
+} from "../../events/participation.js";
 import { type Answer, answerSchema } from "../../events/poll.js";
 import {
   type Arrival,
@@ -52,6 +59,7 @@ import {
   retractVote,
 } from "../../plans/plan.js";
 import {
+  answeringThreadShows,
   answerThreadRequest,
   decidesByConsensus,
   listThreadRequests,
@@ -75,6 +83,7 @@ import { whatComesNext } from "../after-answer.js";
 import { stamp } from "../change-words.js";
 import { answerComing, comingPart } from "../coming.js";
 import {
+  answeringShowsLine,
   type Html,
   html,
   namePicture,
@@ -255,6 +264,8 @@ function respondPage(
   notice: Html | string,
   /** For a copied link (rc42): the name of whoever copied it, "someone" once they're gone. */
   givenBy: string | null,
+  /** rc82: what answering from here shows of them. */
+  shows: AnsweringShows,
 ): string {
   const { access, action } = link;
   const { event, participation } = access;
@@ -305,7 +316,7 @@ function respondPage(
   ${question}
   <p><label>Anything to add? <span class="muted">(optional — e.g. "might be late")</span><br />
   <textarea name="note" rows="2" maxlength="500" style="width:100%"></textarea></label></p>
-  <p><button type="submit">Send my answer</button></p>
+  <p><button type="submit">Send my answer</button></p>${answeringShowsLine(shows)}
 </form>`
     : question;
 
@@ -337,6 +348,10 @@ async function givenBy(storage: StoragePort, link: ResolvedLink): Promise<string
   const names = new Map(people.map((p) => [p.personId, p.shown.name]));
   return names.get(link.arrival.by ?? "") ?? "Someone";
 }
+
+/** rc42, rc82: what the mail that asks says of answering where answers are verified. */
+const VERIFIED_MAIL =
+  "Answers here are verified: they count only from your own email or signed in, and answering shows your email address to everyone asked.";
 
 /** rc42: the line a verified thread's pages carry. */
 export function threadVerifiedLine(t: Pick<ThreadAccess["thread"], "verifiedAt">): Html | string {
@@ -988,7 +1003,7 @@ async function votePage(
         }${coming}`
       : html`<form class="stack" method="post" action="${VOTE_PATH}">
   <input type="hidden" name="t" value="${token}" />
-  ${answerPart(
+  ${answeringShowsLine(await answeringThreadShows(storage, access))}${answerPart(
     { ...access, tzid: access.thread.tzid, consensus: decidesByConsensus(access), noMail, today },
     onTable,
     html`<p><label>Anything to add? <span class="muted">(optional — everyone asked sees it, e.g. "Thursday's bad next week")</span><br />
@@ -1334,7 +1349,8 @@ export function registerRespondRoutes(app: Hono<AppEnv>, deps: RespondRouteDeps)
       c.req.query("saved") === "1"
         ? html`<p><strong>Thanks — your answer is saved.</strong> You can change it any time with this link.</p>`
         : "";
-    return c.html(respondPage(link, token, notice, await givenBy(deps.storage, link)));
+    const shows = await answeringShows(deps.storage, link.access);
+    return c.html(respondPage(link, token, notice, await givenBy(deps.storage, link), shows));
   });
 
   app.post(RESPOND_PATH, async (c) => {
@@ -1348,8 +1364,12 @@ export function registerRespondRoutes(app: Hono<AppEnv>, deps: RespondRouteDeps)
     if (token === null || link === null) return c.html(deadLink(), 404);
     const { access, action, arrival } = link;
     const copier = await givenBy(deps.storage, link);
+    const shows = await answeringShows(deps.storage, access);
     const problem = (message: string, status: 400 | 409) =>
-      c.html(respondPage(link, token, html`<p class="error">${message}</p>`, copier), status);
+      c.html(
+        respondPage(link, token, html`<p class="error">${message}</p>`, copier, shows),
+        status,
+      );
 
     let answered = false;
     // What this POST recorded, for its receipt (rc42): one receipt per answering POST.
@@ -1424,6 +1444,7 @@ export function registerRespondRoutes(app: Hono<AppEnv>, deps: RespondRouteDeps)
           token,
           html`<p class="error">Only a link sent to your own address can change that.</p>`,
           await givenBy(deps.storage, link),
+          await answeringShows(deps.storage, link.access),
         ),
         403,
       );
@@ -1957,12 +1978,7 @@ export async function sendResponseLink(
       "",
       `This link is just for you and works for ${days} days; you can change your answer with it any time.`,
       // rc42: the stated exception to rc21, said in the mail that adds someone.
-      ...(access.event.verifiedAt === null
-        ? []
-        : [
-            "",
-            "Answers here are verified: they count only from your own email or signed in, and your address is shown to the others on it.",
-          ]),
+      ...(access.event.verifiedAt === null ? [] : ["", VERIFIED_MAIL]),
     ]),
   });
 }
@@ -2169,6 +2185,7 @@ export async function sendVoteLink(
       url.toString(),
       "",
       `This link is just for you and works for ${days} days; you can change your answer with it any time.${reminder ? " It takes the place of any you had before." : ""}`,
+      ...(access.thread.verifiedAt === null ? [] : ["", VERIFIED_MAIL]),
     ]),
   });
 }

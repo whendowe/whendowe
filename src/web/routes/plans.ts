@@ -5,6 +5,7 @@ import { Temporal } from "temporal-polyfill";
 import { ZodError, z } from "zod";
 import type { StoragePort } from "../../db/port.js";
 import {
+  type AnsweringShows,
   MAX_INVITEES,
   resolveInvitees,
   typedOf,
@@ -65,6 +66,7 @@ import {
   turnOffShareLink,
 } from "../../plans/share.js";
 import {
+  answeringThreadShows,
   answerThreadRequest,
   askThreadEveryone,
   createThread,
@@ -121,6 +123,7 @@ import {
 import { together } from "../change-words.js";
 import { heldWait } from "../held-reload.js";
 import {
+  answeringShowsLine,
   type CopiedLinks,
   cappedText,
   copiedLink,
@@ -251,6 +254,8 @@ interface View {
   readonly stopped: { readonly who: StoppedInPair; readonly url: string } | null;
   /** rc43/rc60: why the viewer may not turn verifying on, or null if they may. */
   readonly verifyRefusal: string | null;
+  /** rc82: what answering here shows of the viewer. */
+  readonly shows: AnsweringShows;
   /** rc43: whether the viewer sees history older than 90 days, and the moment it's counted from. */
   readonly longHistory: boolean;
   readonly now: string;
@@ -310,6 +315,7 @@ async function load(deps: PlanRouteDeps, access: ThreadAccess, me: SignedIn): Pr
             url: new URL(threadPath(access.thread.id), deps.publicBaseUrl).toString(),
           },
     verifyRefusal: await verifyRefusal(deps, access.personId),
+    shows: await answeringThreadShows(deps.storage, access),
     noMail: deps.noMail === true,
     longHistory: await mayLongHistory(deps, access.personId),
     now: deps.now(),
@@ -1000,7 +1006,7 @@ function verifyThreadForm(v: View): Html {
 <form method="post" action="${threadPath(v.access.thread.id)}/verify">
   <input type="hidden" name="csrf" value="${v.csrf}" />
   <p>From then on an answer counts only from a link sent to that person's own address, or signed in. Nobody can copy an answer link, links already copied stop working, and the shared link is turned off: anyone who joined by it stays listed and can't answer any more.</p>
-  <p>Everyone asked then sees each person's email address, not only their name, and nobody removes anyone else. What is decided here is verified too. Turning it off again will need everyone asked to agree.</p>
+  <p>Everyone asked then sees your email address, and each other person's once they answer, not only their name. Nobody removes anyone else. What is decided here is verified too. Turning it off again will need everyone asked to agree.</p>
   <p><button type="submit">Verify answers here</button></p>
 </form></details>`;
 }
@@ -1249,7 +1255,7 @@ ${
     }</div>
 ${notice === null ? "" : html`<p class="notice">${notice}</p>`}
 ${heldSection(v)}${heldWait({ held: v.held, now: v.now, href: threadPath(t.id), posted: v.posted })}
-${threadVerifiedLine(t)}
+${threadVerifiedLine(t)}${onTable.length > 0 ? answeringShowsLine(v.shows) : ""}
 ${t.verifiedAt !== null || t.organizerId !== v.access.personId ? "" : onTable.length > 0 ? shareSection(v) : sharedStill(v)}
 ${guestsSection(v)}
 ${t.verifiedAt === null ? ownLinksSection(v) : ""}
@@ -1451,7 +1457,7 @@ ${shareBox("Message to paste", html`${t.name}: I've suggested “${p.name}” ($
         ? html`<p class="small"><strong class="attn">Not answered</strong></p>`
         : html`<p class="small muted">Saved: ${ANSWER_WORD[mine]}. Tap it again to take it back.</p>`;
   return html`${sent}${about}${busyClash(p.events, true)}
-<form method="post" action="${here}/vote">${csrf}<div class="seg answer" role="group" aria-label="Your answer">${voteButton("yes", "Yes")}${voteButton("ifneedbe", "If need be")}${voteButton("no", "No")}</div>${state}${agreesLine}</form>
+<form method="post" action="${here}/vote">${csrf}<div class="seg answer" role="group" aria-label="Your answer">${voteButton("yes", "Yes")}${voteButton("ifneedbe", "If need be")}${voteButton("no", "No")}</div>${answeringShowsLine(v.shows)}${state}${agreesLine}</form>
 <details class="suggest"><summary>Add a note</summary><form method="post" action="${threadPath(t.id)}/notes">${csrf}<input type="hidden" name="back" value="${p.id}" />
 <p><textarea name="note" rows="2" maxlength="500" class="wide" aria-label="Note" placeholder="Thursday's bad next week"></textarea></p>
 <p><button type="submit">Add it</button> <span class="small muted">Everyone asked sees it, on the days asked about.</span></p></form></details>

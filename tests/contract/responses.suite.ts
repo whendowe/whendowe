@@ -20,6 +20,7 @@ import {
 } from "../../src/events/event.js";
 import {
   addParticipant,
+  answeringShows,
   leaveEvent,
   listParticipantChanges,
   listParticipants,
@@ -27,6 +28,7 @@ import {
 } from "../../src/events/participation.js";
 import { decideProposal, listProposals, proposeChange } from "../../src/events/proposal.js";
 import {
+  type Arrival,
   acknowledge,
   addFeedback,
   answerProposal,
@@ -759,6 +761,67 @@ export function runResponsesContract(makePort: () => Promise<StoragePort>): void
       expect(await setEventRetention(port, await access(port, event.id, ann), 730)).toBe(
         "forbidden",
       );
+    });
+
+    it("verified (rc82): an address is shown once its owner has answered there, knowing it", async () => {
+      const port = await makePort();
+      const { dm, membership, ann, bob } = await table(port, "ver-shown");
+      const make = (verified: boolean, requests = new Map<string, "accept">()) =>
+        createEvent(port, {
+          creatorId: dm.id,
+          group: membership,
+          fields: SESSION,
+          now: T0,
+          verified,
+          requests,
+        });
+      const address = async (eventId: string, personId: string) =>
+        (await listParticipants(port, eventId, null)).find((p) => p.personId === personId)?.shown
+          .email ?? null;
+      const shows = async (eventId: string, personId: string) =>
+        answeringShows(port, await access(port, eventId, personId));
+      const going = async (eventId: string, arrival: Arrival, now: string) =>
+        setAttendance(port, await access(port, eventId, ann), {
+          attendance: "going",
+          now,
+          arrival,
+        });
+      const ANN = "resp-ann-ver-shown@example.org";
+
+      // Made verified: its maker's from the start, in a group too; the others' when they answer.
+      const born = await make(true);
+      expect(await address(born.id, dm.id)).toBe("resp-dm-ver-shown@example.org");
+      expect(await shows(born.id, dm.id)).toBeNull();
+      expect([await address(born.id, ann), await address(born.id, bob)]).toEqual([null, null]);
+      expect([await shows(born.id, ann), await shows(born.id, bob)]).toEqual(["first", "first"]);
+      await going(born.id, { via: "mailed", by: null }, later(1));
+      expect([await address(born.id, ann), await shows(born.id, ann)]).toEqual([ANN, null]);
+      // Agreeing is answering too.
+      const asked = await make(true, new Map([[bob, "accept"]]));
+      expect([await address(asked.id, bob), await shows(asked.id, bob)]).toEqual([null, "first"]);
+      const asBob = await access(port, asked.id, bob);
+      await answerProposal(port, asBob, { answer: "accept", now: later(1), arrival: SIGNED_IN });
+      expect(await address(asked.id, bob)).toBe("resp-bob-ver-shown@example.org");
+
+      // Verified later: whoever does it shows theirs; an answer from before shows nothing.
+      const plain = await make(false);
+      await going(plain.id, SIGNED_IN, later(1));
+      expect([await address(plain.id, ann), await shows(plain.id, ann)]).toEqual([null, null]);
+      await setVerified(port, await access(port, plain.id, dm.id), later(2));
+      expect(await address(plain.id, dm.id)).toBe("resp-dm-ver-shown@example.org");
+      expect([await address(plain.id, ann), await shows(plain.id, ann)]).toEqual([null, "again"]);
+      // Pressing it on what is verified already shows nobody's.
+      await port.batch([
+        {
+          sql: "UPDATE event_participation SET edit_tier = 'edit' WHERE canonical_event_id = ? AND person_id = ?",
+          params: [plain.id, bob],
+        },
+      ]);
+      expect(await setVerified(port, await access(port, plain.id, bob), later(3))).toBe("already");
+      expect(await address(plain.id, bob)).toBeNull();
+      // The same answer, given again, is given knowing.
+      await going(plain.id, SIGNED_IN, later(4));
+      expect([await address(plain.id, ann), await shows(plain.id, ann)]).toEqual([ANN, null]);
     });
 
     it("unverified, an editor still removes, deletes and shortens as before (rc21, rc23)", async () => {

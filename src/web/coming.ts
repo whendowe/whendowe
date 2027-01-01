@@ -2,6 +2,8 @@
 import type { StoragePort } from "../db/port.js";
 import { type EventAccess, listAgreedEventsFor } from "../events/event.js";
 import {
+  type AnsweringShows,
+  answeringShows,
   canSee,
   listParticipantsOn,
   namesFor,
@@ -17,7 +19,7 @@ import {
   setAttendance,
 } from "../events/response.js";
 import type { ThreadAccess } from "../plans/thread.js";
-import { type Html, html, namePicture } from "./layout.js";
+import { answeringShowsLine, type Html, html, namePicture } from "./layout.js";
 import { whenTime } from "./whose-clock.js";
 
 // Once a question is decided, its answers are its events' attendance (DESIGN §10 rc73 *A yes to
@@ -84,11 +86,14 @@ export async function comingPart(
     open.map((e) => e.event.id),
     access.personId,
   );
+  const shows = new Map<string, AnsweringShows>();
+  for (const e of open) shows.set(e.event.id, await answeringShows(storage, e));
   const parts = open.map((e) =>
     eventPart(
       e,
       people.filter((p) => p.eventId === e.event.id),
       page,
+      shows.get(e.event.id) ?? null,
     ),
   );
   return html`${parts}<p class="muted small">Each tap is saved as you make it.</p>${refused}`;
@@ -109,6 +114,7 @@ function eventPart(
     readonly several: boolean;
     readonly zoned: boolean;
   },
+  shows: AnsweringShows,
 ): Html {
   const { event, participation } = access;
   const mine = participation.attendance;
@@ -122,7 +128,7 @@ function eventPart(
   <div class="seg answer" role="group" aria-label="Are you coming?">${attendanceSchema.options.map(
     (a) =>
       html`<button type="submit" data-answer="${LOOKS[a]}" name="attendance" value="${a}" aria-pressed="${String(mine === a)}">${BUTTON[a]}</button>`,
-  )}</div>
+  )}</div>${answeringShowsLine(shows)}
   ${whoIsComing(access, people)}
 </form>`;
 }
@@ -130,7 +136,7 @@ function eventPart(
 /**
  * How many are coming, for everyone, and who said what, as rc69 lets this person see: only those
  * who answered, so nobody is named here for merely being on it. On a verified event an answer
- * comes with its address (rc42).
+ * given there comes with its address (rc42, rc82).
  */
 function whoIsComing(access: EventAccess, people: readonly ParticipantView[]): Html {
   const { event, participation } = access;

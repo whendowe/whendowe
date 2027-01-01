@@ -3,6 +3,7 @@ import { z } from "zod";
 import { type StoragePort, stmt } from "../db/port.js";
 import { PARTY_RULE } from "../events/event.js";
 import { shownEmailSql } from "../events/participation.js";
+import { memberEmailSql } from "../plans/thread.js";
 import { type Shown, shownAs, shownRowSchema } from "./person.js";
 
 // Who you already know (DESIGN §10 *Asking when*, the people picker, rc48): everyone you share
@@ -56,7 +57,7 @@ const IN_GROUPS = `SELECT 'group' AS kind, g.id AS place_id, g.name AS place_nam
 const NAMED_ON_EVENT = `(o.edit_tier = 'edit' OR ep.edit_tier = 'edit' OR e.people_shown = 'everyone'
     OR (e.people_shown = 'answered' AND ep.attendance IN ('going', 'maybe')))`;
 
-// A function, so that it reads the rule when called, whichever module loads first.
+// Functions, so that they read the rules when called, whichever module loads first.
 const inEvents =
   () => `SELECT 'event' AS kind, e.id AS place_id, e.title AS place_name, o.person_id,
     p.email, p.display_name, o.handle, ${shownEmailSql("o")} AS show_email, o.added_by,
@@ -69,9 +70,10 @@ const inEvents =
   WHERE ep.person_id = ? AND ep.visibility = 'FULL' AND o.visibility <> 'HIDDEN' AND ${SENDABLE}
     AND ${PARTY_RULE} AND ${NAMED_ON_EVENT}`;
 
-const IN_THREADS = `SELECT 'thread' AS kind, t.id AS place_id, t.name AS place_name, o.person_id,
+const inThreads =
+  () => `SELECT 'thread' AS kind, t.id AS place_id, t.name AS place_name, o.person_id,
     p.email, p.display_name, o.handle,
-    CASE WHEN t.verified_at IS NULL THEN o.show_email ELSE 1 END AS show_email, o.added_by,
+    ${memberEmailSql("o")} AS show_email, o.added_by,
     MAX(o.created_at, mine.created_at) AS at
   FROM plan_thread_member mine
   JOIN plan_thread t ON t.id = mine.thread_id
@@ -83,7 +85,7 @@ type Row = z.infer<typeof rowSchema>;
 
 async function sharedRows(storage: StoragePort, me: string): Promise<Row[]> {
   const sets = await Promise.all(
-    [IN_GROUPS, inEvents(), IN_THREADS].map((sql) => storage.query(stmt(sql, me))),
+    [IN_GROUPS, inEvents(), inThreads()].map((sql) => storage.query(stmt(sql, me))),
   );
   return sets.flat().map((r) => rowSchema.parse(r));
 }

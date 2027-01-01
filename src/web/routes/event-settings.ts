@@ -192,7 +192,7 @@ function verifyForm(eventId: string, csrf: string, refusal: string | null): Html
 <form method="post" action="${EVENTS_PATH}/${eventId}/verify#verifying">
   <input type="hidden" name="csrf" value="${csrf}" />
   <p>From then on an answer counts only from a link sent to that person's own address, or signed in. Nobody can copy a link that answers for someone, and links already copied stop working.</p>
-  <p>Everyone on it then sees each person's email address, not only their name. Nobody removes anyone else, it can be kept longer but not shorter, and it can't be deleted. Turning it off, deleting it or keeping it shorter will need everyone on it to agree.</p>
+  <p>Everyone on it then sees your email address, and each other person's once they answer, not only their name. Nobody removes anyone else, it can be kept longer but not shorter, and it can't be deleted. Turning it off, deleting it or keeping it shorter will need everyone on it to agree.</p>
   <p><button type="submit">Verify answers here</button></p>
 </form></details>`;
 }
