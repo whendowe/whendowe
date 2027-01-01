@@ -240,6 +240,14 @@ export async function disconnectSignedOut(
 export const samePhoneStatement = (from: string, to: string): SqlStatement =>
   stmt("UPDATE app_device SET session_id = ? WHERE session_id = ?", to, from);
 
+/** Every phone of an account but the one connected in this session, and any code still waiting. */
+export const disconnectOthersStatement = (personId: string, sessionId: string): SqlStatement =>
+  stmt(
+    "DELETE FROM app_device WHERE person_id = ? AND (session_id IS NULL OR session_id <> ? OR key_hash IS NULL)",
+    personId,
+    sessionId,
+  );
+
 /** Disconnect every phone of an account: when its deletion is asked for, and with it. */
 export const disconnectAllStatement = (personId: string): SqlStatement =>
   stmt("DELETE FROM app_device WHERE person_id = ?", personId);
