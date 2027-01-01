@@ -87,8 +87,9 @@ it("counts events and threads, newest place first; never a hidden participant, a
       personId: lea,
       shown: { name: "Lea P", email: null },
       places: [
-        { kind: "thread", id: thread, name: "Pizza" },
-        { kind: "event", id: event, name: "Board games" },
+        // Each with the name she has there (rc82): the picker puts no two of hers together.
+        { kind: "thread", id: thread, name: "Pizza", shown: { name: "Lea P", email: null } },
+        { kind: "event", id: event, name: "Board games", shown: { name: "lea", email: null } },
       ],
     },
   ]);
