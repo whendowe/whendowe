@@ -105,6 +105,12 @@ export const configSchema = z.object({
   EVENTS_PER_ACCOUNT_PER_DAY: z.coerce.number().int().min(1).default(DEFAULT_LIMITS.events),
   QUESTIONS_PER_ACCOUNT_PER_DAY: z.coerce.number().int().min(1).default(DEFAULT_LIMITS.questions),
   GROUPS_PER_ACCOUNT_PER_DAY: z.coerce.number().int().min(1).default(DEFAULT_LIMITS.groups),
+  // rc82: addresses named of people one shares nothing with yet.
+  NEW_ADDRESSES_PER_ACCOUNT_PER_DAY: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .default(DEFAULT_LIMITS.addresses),
   FOLLOWS_PER_OWNER: z.coerce.number().int().min(1).default(DEFAULT_LIMITS.follows),
 
   // rc71: where to write about this instance (the DSA contact point, DESIGN §13), an email
@@ -271,6 +277,7 @@ export function accountLimitsOf(
     | "EVENTS_PER_ACCOUNT_PER_DAY"
     | "QUESTIONS_PER_ACCOUNT_PER_DAY"
     | "GROUPS_PER_ACCOUNT_PER_DAY"
+    | "NEW_ADDRESSES_PER_ACCOUNT_PER_DAY"
     | "FOLLOWS_PER_OWNER"
   >,
 ): AccountLimits {
@@ -278,6 +285,7 @@ export function accountLimitsOf(
     events: c.EVENTS_PER_ACCOUNT_PER_DAY,
     questions: c.QUESTIONS_PER_ACCOUNT_PER_DAY,
     groups: c.GROUPS_PER_ACCOUNT_PER_DAY,
+    addresses: c.NEW_ADDRESSES_PER_ACCOUNT_PER_DAY,
     follows: c.FOLLOWS_PER_OWNER,
   };
 }

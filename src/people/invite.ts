@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { z } from "zod";
-import type { StoragePort } from "../db/port.js";
+import type { SqlStatement, StoragePort } from "../db/port.js";
 import { uuidv7 } from "../ids.js";
 import { isSuppressed } from "../privacy/suppression.js";
 import {
@@ -10,6 +10,7 @@ import {
   type Visibility,
   visibilitySchema,
 } from "./group.js";
+import { counted, LimitReachedError, type Making } from "./limits.js";
 import { findOrCreatePerson, normalizeEmail, type Shown, shownAs } from "./person.js";
 import { hashToken, issueToken } from "./tokens.js";
 
@@ -41,7 +42,9 @@ export type CreateInviteResult =
   | {
       readonly ok: false;
       readonly reason: "not_organizer" | "already_member" | "rate_limited" | "unreachable";
-    };
+    }
+  /** rc82: the inviter named as many new addresses as they can in a day. */
+  | { readonly ok: false; readonly reason: "full"; readonly why: LimitReachedError };
 
 function shift(iso: string, ms: number): string {
   const t = new Date(iso).getTime();
@@ -62,6 +65,8 @@ export async function createInvite(
     readonly invitedBy: string;
     readonly editTier: EditTier;
     readonly visibility: Visibility;
+    /** rc82: what naming this address counts (./known.ts); absent, it isn't counted. */
+    readonly naming?: Making | undefined;
     readonly now: string;
     readonly newId?: () => string;
   },
@@ -87,14 +92,14 @@ export async function createInvite(
   const expiresAt = shift(input.now, INVITE_TTL_MS);
   // Rate limit and insert as ONE statement, the same reservation shape as the mail cap
   // and login requests: concurrent submissions cannot each see room.
-  const rows = await storage.query({
+  const id = (input.newId ?? (() => uuidv7()))();
+  const write: SqlStatement = {
     sql: `INSERT INTO group_invite
             (id, group_id, email, token_hash, invited_by, edit_tier, visibility, expires_at, created_at)
           SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?
-          WHERE (SELECT count(*) FROM group_invite WHERE group_id = ? AND created_at > ?) < ?
-          RETURNING id`,
+          WHERE (SELECT count(*) FROM group_invite WHERE group_id = ? AND created_at > ?) < ?`,
     params: [
-      (input.newId ?? (() => uuidv7()))(),
+      id,
       groupId,
       email,
       hash,
@@ -107,6 +112,19 @@ export async function createInvite(
       shift(input.now, -24 * 60 * 60 * 1000),
       INVITES_PER_GROUP_PER_DAY,
     ],
+  };
+  try {
+    await counted(storage, input.naming, (count) => storage.batch([write, ...count]), {
+      sql: "EXISTS (SELECT 1 FROM group_invite WHERE id = ?)",
+      params: [id],
+    });
+  } catch (error) {
+    if (error instanceof LimitReachedError) return { ok: false, reason: "full", why: error };
+    throw error;
+  }
+  const rows = await storage.query({
+    sql: "SELECT 1 AS present FROM group_invite WHERE id = ?",
+    params: [id],
   });
   return rows.length === 0
     ? { ok: false, reason: "rate_limited" }

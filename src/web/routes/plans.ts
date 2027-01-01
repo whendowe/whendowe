@@ -28,6 +28,7 @@ import { MailCapReachedError } from "../../mail/capped.js";
 import type { MailPort } from "../../mail/port.js";
 import type { CapabilityConfig } from "../../people/capability.js";
 import { findGroupForMember, listGroupsFor, listMembers } from "../../people/group.js";
+import { namingOf } from "../../people/known.js";
 import { type AccountLimits, LimitReachedError, refuseWhenFull } from "../../people/limits.js";
 import { normalizeEmail } from "../../people/person.js";
 import type { PlanEventLike } from "../../plans/diff.js";
@@ -1922,6 +1923,7 @@ export function registerPlanRoutes(app: Hono<AppEnv>, deps: PlanRouteDeps): void
     try {
       const making = { personId: me.personId, now: deps.now(), limits: deps.limits };
       await refuseWhenFull(deps.storage, { ...making, kind: "questions" });
+      const naming = await namingOf(deps.storage, making, values.emails);
       const people = await resolveInvitees(
         deps.storage,
         // rc62: every address here was typed (this form has no names: a guest name for now).
@@ -1934,6 +1936,7 @@ export function registerPlanRoutes(app: Hono<AppEnv>, deps: PlanRouteDeps): void
         {
           now: deps.now(),
           from: { senderId: me.personId, groupId: groupId === "" ? null : groupId },
+          naming: naming.all,
         },
       );
       memberIds.push(...people.map((p) => p.personId));

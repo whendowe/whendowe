@@ -6,7 +6,7 @@ import { resolveInvitees, typedOf } from "../events/participation.js";
 import { PollInputError } from "../events/poll.js";
 import { uuidv7 } from "../ids.js";
 import { findGroupForMember, type GroupMembership, listMembers } from "../people/group.js";
-import { knownAddresses } from "../people/known.js";
+import { knownAddresses, namingOf } from "../people/known.js";
 import { type AccountLimits, counted, refuseWhenFull } from "../people/limits.js";
 import { normalizeEmail } from "../people/person.js";
 import { ASK_DRAFT_KEEP_DAYS } from "../privacy/retention.js";
@@ -287,25 +287,32 @@ async function question(
     throw new PollInputError(
       "Someone chosen is no longer someone you share a group, event or question with: remove them first.",
     );
-  const people = await resolveInvitees(
+  const rows = [
+    // rc62: an address typed, with the name given beside it; someone picked was not typed.
+    ...body.emails.map((email) => ({
+      email,
+      editTier: "view" as const,
+      visibility: "FULL" as const,
+      typed: { name: body.names?.[email] ?? null },
+    })),
+    // rc82: with the name given, where they are known only by that.
+    ...[...addresses.values()].map((known) => ({
+      ...known,
+      editTier: "view" as const,
+      visibility: "FULL" as const,
+    })),
+  ];
+  const by = { personId: input.authorId, now: input.now, limits: input.limits };
+  const naming = await namingOf(
     storage,
-    [
-      // rc62: an address typed, with the name given beside it; someone picked was not typed.
-      ...body.emails.map((email) => ({
-        email,
-        editTier: "view" as const,
-        visibility: "FULL" as const,
-        typed: { name: body.names?.[email] ?? null },
-      })),
-      // rc82: with the name given, where they are known only by that.
-      ...[...addresses.values()].map((known) => ({
-        ...known,
-        editTier: "view" as const,
-        visibility: "FULL" as const,
-      })),
-    ],
-    { now: input.now, from: { senderId: input.authorId, groupId: group?.group.id ?? null } },
+    by,
+    rows.map((r) => r.email),
   );
+  const people = await resolveInvitees(storage, rows, {
+    now: input.now,
+    from: { senderId: input.authorId, groupId: group?.group.id ?? null },
+    naming: naming.all,
+  });
   return questionThreadStatements(storage, {
     creatorId: input.authorId,
     group,

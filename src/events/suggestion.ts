@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { z } from "zod";
-import type { StoragePort } from "../db/port.js";
+import type { SqlStatement, StoragePort } from "../db/port.js";
 import { uuidv7 } from "../ids.js";
+import { counted, LimitReachedError, type Making } from "../people/limits.js";
 import { normalizeEmail } from "../people/person.js";
 import type { EventAccess } from "./event.js";
 import { ADDS_PER_EVENT_PER_DAY, maySuggest } from "./participation.js";
@@ -30,7 +31,14 @@ export interface Suggestion {
   readonly createdAt: string;
 }
 
-export type SuggestResult = "suggested" | "forbidden" | "already" | "again" | "rate_limited";
+export type SuggestResult =
+  | "suggested"
+  | "forbidden"
+  | "already"
+  | "again"
+  | "rate_limited"
+  /** rc82: the guest named as many new addresses as they can in a day. */
+  | LimitReachedError;
 
 const rowSchema = z.object({
   id: z.string(),
@@ -56,6 +64,8 @@ export async function suggestGuest(
     readonly name: string | null;
     /** Chosen by name from the people they know, not typed. */
     readonly picked?: boolean;
+    /** rc82: what naming this address counts (people/known.ts); absent, it isn't counted. */
+    readonly naming?: Making | undefined;
     readonly now: string;
     readonly newId?: () => string;
   },
@@ -73,31 +83,38 @@ export async function suggestGuest(
   if (taking.length > 0) return "already";
   const id = (input.newId ?? (() => uuidv7()))();
   const since = new Date(Date.parse(input.now) - DAY_MS).toISOString();
-  await storage.batch([
-    {
-      sql: `INSERT INTO guest_suggestion (id, canonical_event_id, email, name, picked, suggested_by, created_at)
+  const write: SqlStatement = {
+    sql: `INSERT INTO guest_suggestion (id, canonical_event_id, email, name, picked, suggested_by, created_at)
             SELECT ?, ?, ?, ?, ?, ?, ?
             WHERE (SELECT count(*) FROM event_participant_change
                    WHERE canonical_event_id = ? AND action = 'added' AND created_at > ?)
                 + (SELECT count(*) FROM guest_suggestion
                    WHERE canonical_event_id = ? AND created_at > ?) < ?
             ON CONFLICT (canonical_event_id, email) DO NOTHING`,
-      params: [
-        id,
-        eventId,
-        email,
-        input.name,
-        input.picked === true ? 1 : 0,
-        access.participation.personId,
-        input.now,
-        eventId,
-        since,
-        eventId,
-        since,
-        ADDS_PER_EVENT_PER_DAY,
-      ],
-    },
-  ]);
+    params: [
+      id,
+      eventId,
+      email,
+      input.name,
+      input.picked === true ? 1 : 0,
+      access.participation.personId,
+      input.now,
+      eventId,
+      since,
+      eventId,
+      since,
+      ADDS_PER_EVENT_PER_DAY,
+    ],
+  };
+  try {
+    await counted(storage, input.naming, (count) => storage.batch([write, ...count]), {
+      sql: "EXISTS (SELECT 1 FROM guest_suggestion WHERE id = ?)",
+      params: [id],
+    });
+  } catch (error) {
+    if (error instanceof LimitReachedError) return error;
+    throw error;
+  }
   const made = await storage.query({
     sql: "SELECT 1 FROM guest_suggestion WHERE id = ?",
     params: [id],

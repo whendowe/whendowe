@@ -136,6 +136,8 @@ import {
   type KnownAddress,
   knownAddresses,
   listKnownPeople,
+  type Naming,
+  namingOf,
 } from "../../people/known.js";
 import { type AccountLimits, LimitReachedError, refuseWhenFull } from "../../people/limits.js";
 import {
@@ -910,6 +912,30 @@ function typedAs(chip: Chip, known: KnownAddress | undefined): { readonly typed?
 }
 
 /**
+ * rc82: what naming these people counts, and why they can't all be named today, if they can't:
+ * told before the first of them is, so the form comes back whole.
+ */
+async function namingFor(
+  deps: Pick<EventRouteDeps, "storage" | "now" | "limits">,
+  meId: string,
+  chips: readonly Chip[],
+  addresses: ReadonlyMap<string, KnownAddress>,
+): Promise<{ readonly one: Naming["one"]; readonly full: string | null }> {
+  const emails = chips.flatMap((c) =>
+    c.kind === "email" ? c.value : (addresses.get(c.value)?.email ?? []),
+  );
+  const by = { personId: meId, now: deps.now(), limits: deps.limits };
+  const naming = await namingOf(deps.storage, by, emails);
+  try {
+    await refuseWhenFull(deps.storage, naming.all);
+    return { one: naming.one, full: null };
+  } catch (error) {
+    if (!(error instanceof LimitReachedError)) throw error;
+    return { one: naming.one, full: error.message };
+  }
+}
+
+/**
  * The chips' people, created if new, and what each was asked. Call once the form is otherwise
  * valid. A person chosen from the suggestions is checked again here: only someone you still
  * share a group, event or thread with is found, and their address is used for mail alone.
@@ -942,7 +968,17 @@ async function invitees(
       ...typedAs(c, known),
     };
   });
-  const people = await resolveInvitees(deps.storage, rows, { now: deps.now(), from });
+  const by = { personId: meId, now: deps.now(), limits: deps.limits };
+  const naming = await namingOf(
+    deps.storage,
+    by,
+    rows.map((r) => r.email),
+  );
+  const people = await resolveInvitees(deps.storage, rows, {
+    now: deps.now(),
+    from,
+    naming: naming.all,
+  });
   const asked = new Map<string, Request>();
   for (const row of rows) {
     const person = people.find((p) => p.email === normalizeEmail(row.email));
@@ -2701,6 +2737,11 @@ ${pollForm(`/groups/${membership.group.id}/polls`, csrf, values, error, html`${a
       me.personId,
       chips.filter((t) => t.kind === "person").map((t) => t.value),
     );
+    const naming = await namingFor(deps, me.personId, chips, addresses);
+    if (naming.full !== null) {
+      const text = `${naming.full} Nobody was suggested.`;
+      return addAgain(c, me, access, { adding, said: { text, refused: true } }, 429);
+    }
     const notices: string[] = [];
     let status: 200 | 409 | 422 | 429 = 200;
     for (const chip of chips) {
@@ -2717,6 +2758,7 @@ ${pollForm(`/groups/${membership.group.id}/polls`, csrf, values, error, html`${a
         email,
         name,
         picked: chip.kind === "person",
+        naming: naming.one(email),
         now: deps.now(),
       });
       if (result === "forbidden")
@@ -2728,8 +2770,12 @@ ${pollForm(`/groups/${membership.group.id}/polls`, csrf, values, error, html`${a
           ),
           403,
         );
-      if (result === "rate_limited") {
-        notices.push("Too many people added or suggested today. Please try again tomorrow.");
+      if (result === "rate_limited" || result instanceof LimitReachedError) {
+        notices.push(
+          result === "rate_limited"
+            ? "Too many people added or suggested today. Please try again tomorrow."
+            : result.message,
+        );
         status = 429;
         break;
       }
@@ -2784,7 +2830,8 @@ ${pollForm(`/groups/${membership.group.id}/polls`, csrf, values, error, html`${a
       editTier: "view",
       visibility: suggester?.visibility ?? "FULL",
       within: suggester?.visibility ?? access.participation.visibility,
-      // Chosen by name, nobody typed their address, so no one is shown it (rc62, rc82).
+      // Chosen by name, nobody typed their address, so no one is shown it (rc62, rc82). A new
+      // address was counted for whoever suggested it, so it isn't again for who invites them.
       ...(given === undefined ? {} : { typed: given }),
       now: deps.now(),
     });
@@ -3212,6 +3259,12 @@ ${pollForm(`/groups/${membership.group.id}/polls`, csrf, values, error, html`${a
       chips.filter((t) => t.kind === "person").map((t) => t.value),
     );
 
+    const naming = await namingFor(deps, me.personId, chips, addresses);
+    if (naming.full !== null) {
+      const text = `${naming.full} Nobody was added.`;
+      return addAgain(c, me, access, { adding, said: { text, refused: true } }, 429);
+    }
+
     type Status = 200 | 409 | 422 | 429 | 503;
     const outcomes: { status: Status; notice: string | null }[] = [];
     const broughtLinks: Html[] = [];
@@ -3232,6 +3285,7 @@ ${pollForm(`/groups/${membership.group.id}/polls`, csrf, values, error, html`${a
         editTier: chip.editTier,
         visibility: chip.visibility,
         ...typedAs(chip, addresses.get(chip.value)),
+        naming: naming.one(email),
         now: deps.now(),
       });
       if (added.kind === "forbidden")
@@ -3263,6 +3317,10 @@ ${pollForm(`/groups/${membership.group.id}/polls`, csrf, values, error, html`${a
           status: 429,
           notice: "Too many people added to this event today. Please try again tomorrow.",
         });
+        break;
+      }
+      if (added.kind === "full") {
+        outcomes.push({ status: 429, notice: added.why.message });
         break;
       }
       if (added.kind !== "added") {

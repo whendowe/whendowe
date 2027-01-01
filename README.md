@@ -165,9 +165,11 @@ The first account needs naming too: put your address in `OPERATOR_EMAILS`, or us
 ### What one account can make
 
 So that no single account can fill an instance, each makes at most 100 events, 50 questions and 10
-groups in any 24 hours, and a person, or a group, follows at most 20 calendars at once. The settings
-are `EVENTS_PER_ACCOUNT_PER_DAY`, `QUESTIONS_PER_ACCOUNT_PER_DAY`, `GROUPS_PER_ACCOUNT_PER_DAY` and
-`FOLLOWS_PER_OWNER`. Someone who reaches one is told when there is room again.
+groups in any 24 hours, and a person, or a group, follows at most 20 calendars at once. In the same
+time an account adds, suggests or invites at most 100 new addresses; people it already shares an
+event, a question or a group with don't count. The settings are `EVENTS_PER_ACCOUNT_PER_DAY`,
+`QUESTIONS_PER_ACCOUNT_PER_DAY`, `GROUPS_PER_ACCOUNT_PER_DAY`, `NEW_ADDRESSES_PER_ACCOUNT_PER_DAY`
+and `FOLLOWS_PER_OWNER`. Someone who reaches one is told when there is room again.
 
 ### The phone app's test builds
 
