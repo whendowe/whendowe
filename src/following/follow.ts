@@ -2,6 +2,7 @@
 import { z } from "zod";
 import { apart, type Failed } from "../apart.js";
 import { type SqlStatement, type StoragePort, stmt } from "../db/port.js";
+import { toldOpenEvents } from "../events/tell.js";
 import { uuidv7 } from "../ids.js";
 import { findGroupForMember } from "../people/group.js";
 import { unfollowedSweep, WANTED_CALENDARS } from "../privacy/purge.js";
@@ -98,7 +99,7 @@ async function nextColour(storage: StoragePort, f: Follower): Promise<FollowColo
  * follow per follower. The link's row is made with the first follow; one batch, so a calendar
  * never exists with nobody following it.
  *
- * rc82: `privately`, or an address known to be private, is followed just for the person: never
+ * rc82: following `privately`, or an address known to be private, is followed just for the person: never
  * for a group. Asked for of a calendar they follow already, it becomes private; following it again
  * without asking leaves it as it is.
  */
@@ -110,12 +111,18 @@ export async function follow(
   /** rc80: the most one person, or one group, follows at once; null: any number. */
   most: number | null = null,
   newId: () => string = uuidv7,
-  privately = false,
+  how: {
+    readonly privately?: boolean;
+    /** rc82: followed by its id (calendarToFollow), so its address wasn't theirs to begin with. */
+    readonly byId?: boolean;
+  } = {},
 ): Promise<FollowResult> {
   if (!(await mayFollowFor(storage, follower))) return { ok: false, reason: "not-organizer" };
-  const hidden = privately || isPrivateAddress(url);
+  const hidden = how.privately === true || isPrivateAddress(url);
   if (hidden && follower.kind === "group") return { ok: false, reason: "private" };
   const [personId, groupId] = owner(follower);
+  const actor = follower.kind === "person" ? follower.personId : follower.actorId;
+  const pastedBy = how.byId === true ? null : actor;
   const colour = await nextColour(storage, follower);
   // Counted where it is written, so that two at once can't both be the last.
   const room = `(? IS NULL OR (SELECT count(*) FROM calendar_follow
@@ -131,8 +138,8 @@ export async function follow(
       ...roomFor,
     ),
     stmt(
-      `INSERT INTO calendar_follow (id, calendar_id, person_id, group_id, colour, created_at, private)
-       SELECT ?, id, ?, ?, ?, ?, ? FROM followed_calendar WHERE url = ? AND ${room}
+      `INSERT INTO calendar_follow (id, calendar_id, person_id, group_id, colour, created_at, private, pasted_by)
+       SELECT ?, id, ?, ?, ?, ?, ?, ? FROM followed_calendar WHERE url = ? AND ${room}
        ON CONFLICT DO NOTHING`,
       newId(),
       personId,
@@ -140,8 +147,20 @@ export async function follow(
       colour,
       now,
       hidden ? 1 : 0,
+      pastedBy,
       url,
       ...roomFor,
+    ),
+    // Pasted after all: theirs to see from now on.
+    stmt(
+      `UPDATE calendar_follow SET pasted_by = ?
+       WHERE ? IS NOT NULL AND pasted_by IS NULL AND person_id IS ? AND group_id IS ?
+         AND calendar_id IN (SELECT id FROM followed_calendar WHERE url = ?)`,
+      pastedBy,
+      pastedBy,
+      personId,
+      groupId,
+      url,
     ),
     ...(hidden
       ? [
@@ -168,6 +187,31 @@ export async function follow(
   if (row === undefined) return { ok: false, reason: "full" };
   const r = followRowSchema.parse(row);
   return { ok: true, followId: r.id, calendarId: r.calendar_id, fetchNow: r.fetched_at === null };
+}
+
+/**
+ * rc82: the address of a calendar that may be followed by its id, for the server alone: one the
+ * directory lists, or the calendar of an event someone told this person about, where its name is
+ * told too (toldOpenEvents). Null for any other, whether or not there is such a calendar.
+ */
+export async function calendarToFollow(
+  storage: StoragePort,
+  personId: string,
+  calendarId: string,
+): Promise<string | null> {
+  const [listed] = await storage.query(
+    stmt(
+      `SELECT c.url FROM directory_listing l JOIN followed_calendar c ON c.id = l.calendar_id
+       WHERE l.calendar_id = ?`,
+      calendarId,
+    ),
+  );
+  const url =
+    listed === undefined
+      ? ((await toldOpenEvents(storage, personId)).find((t) => t.calendarId === calendarId)
+          ?.calendarUrl ?? null)
+      : z.object({ url: z.string() }).parse(listed).url;
+  return url === null || isPrivateAddress(url) ? null : url;
 }
 
 /**
@@ -293,6 +337,11 @@ export interface FollowShown {
   readonly private: boolean;
   /** rc82: its address is known to be a key to the whole calendar, so it isn't shown. */
   readonly privateAddress: boolean;
+  /**
+   * rc82: whether this person is shown its address: they pasted it, or the directory lists it, and
+   * it isn't kept private. Otherwise `url` is for the site's name alone.
+   */
+  readonly addressShown: boolean;
   readonly status: "ok" | "unreadable" | "refused";
   readonly leftOut: number;
   /** When a fetch last changed what is kept; null before the first one. */
@@ -315,6 +364,7 @@ const shownRowSchema = z.object({
   calendar_name: z.string().nullable(),
   colour: z.enum(FOLLOW_COLOURS),
   private: z.number(),
+  address_known: z.number(),
   status: z.enum(["ok", "unreadable", "refused"]),
   left_out: z.number(),
   fetched_at: z.string().nullable(),
@@ -332,6 +382,8 @@ export async function followsFor(storage: StoragePort, personId: string): Promis
   const rows = await storage.query(
     stmt(
       `SELECT f.id, f.calendar_id, c.url, f.name AS own_name, c.name AS calendar_name, f.colour, f.private,
+              (f.pasted_by IS ? OR EXISTS (SELECT 1 FROM directory_listing l
+                                           WHERE l.calendar_id = c.id)) AS address_known,
               c.status, c.left_out, c.fetched_at,
               (SELECT count(*) FROM followed_event e WHERE e.calendar_id = c.id) AS kept,
               f.group_id, g.name AS group_name, m.role
@@ -342,6 +394,7 @@ export async function followsFor(storage: StoragePort, personId: string): Promis
        WHERE f.person_id = ? OR m.person_id IS NOT NULL
        ORDER BY f.group_id IS NOT NULL, g.name COLLATE NOCASE, g.id,
                 coalesce(f.name, c.name, c.url) COLLATE NOCASE, f.id`,
+      personId,
       personId,
       personId,
     ),
@@ -357,6 +410,7 @@ export async function followsFor(storage: StoragePort, personId: string): Promis
       colour: r.colour,
       private: r.private === 1,
       privateAddress: isPrivateAddress(r.url),
+      addressShown: r.address_known === 1 && r.private === 0 && !isPrivateAddress(r.url),
       status: r.status,
       leftOut: r.left_out,
       fetchedAt: r.fetched_at,

@@ -1241,6 +1241,8 @@ export const calendarFollow = sqliteTable(
     // rc82: 1 = followed just for themselves: nobody else is shown the calendar's name, address
     // or text. Only ever a person's own follow.
     private: integer("private").notNull().default(0),
+    // rc82: who pasted its address, and so is shown it. NULL: followed by its id, or not known.
+    pastedBy: text("pasted_by").references(() => person.id, { onDelete: "set null" }),
   },
   (t) => [
     check("calendar_follow_one_chk", sql`(${t.personId} IS NULL) <> (${t.groupId} IS NULL)`),

@@ -193,7 +193,7 @@ function toldOnlyPart(e: OnEvent, me: SignedIn): Html {
     e.calendarUrl === null
       ? ""
       : html`<form method="post" action="${FOLLOWING_PATH}">
-  <input type="hidden" name="csrf" value="${me.csrfToken}" /><input type="hidden" name="link" value="${e.calendarUrl}" />
+  <input type="hidden" name="csrf" value="${me.csrfToken}" /><input type="hidden" name="calendar" value="${e.calendarId}" />
   <p><button type="submit">Follow this calendar</button> <span class="muted">Everything ${e.calendarName} holds, in What's on.</span></p>
 </form>`;
   return html`${follow}
@@ -210,7 +210,7 @@ function toldOnlyPart(e: OnEvent, me: SignedIn): Html {
  */
 function aroundHerePart(e: OnEvent, me: SignedIn): Html {
   return html`<form method="post" action="${FOLLOWING_PATH}">
-  <input type="hidden" name="csrf" value="${me.csrfToken}" /><input type="hidden" name="link" value="${e.calendarUrl ?? ""}" />
+  <input type="hidden" name="csrf" value="${me.csrfToken}" /><input type="hidden" name="calendar" value="${e.calendarId}" />
   <p><button type="submit">Follow this calendar</button> <span class="muted">Everything ${e.calendarName} holds, in What's on.</span></p>
 </form>
 <form method="post" action="${WHATS_ON_PATH}/${encodeURIComponent(e.calendarId)}/not-for-this-calendar">

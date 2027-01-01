@@ -498,6 +498,13 @@
       "when": 1798792703444,
       "tag": "0070_follow_privately",
       "breakpoints": true
+    },
+    {
+      "idx": 71,
+      "version": "6",
+      "when": 1798798741473,
+      "tag": "0071_follow_pasted_by",
+      "breakpoints": true
     }
   ]
 }
