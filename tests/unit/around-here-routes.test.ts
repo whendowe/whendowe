@@ -104,7 +104,8 @@ it("its sheet offers Going, Follow this calendar and Not for this calendar", asy
   expect(sheet).toContain("From Swing school, around here: a calendar you don&#39;t follow.");
   expect(sheet).toContain(">Going</button>");
   expect(sheet).toContain(`action="${FOLLOWING_PATH}"`);
-  expect(sheet).toContain(`value="${URL_ICS}"`);
+  expect(sheet).toContain(`name="calendar" value="${calendarId}"`);
+  expect(sheet).not.toContain(URL_ICS); // followed by its id (rc82)
   expect(sheet).toContain(
     `action="${WHATS_ON_PATH}/${encodeURIComponent(calendarId)}/not-for-this-calendar"`,
   );
