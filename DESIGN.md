@@ -4418,7 +4418,10 @@ its own that can do two things only, and never opens a page:
   instance sets `APP_TEST_BUILDS=on`. It is off unless set.
 - **The key** is random, kept only as a hash here and in the phone's protected storage there. It is
   listed on the account page beside *Where you're signed in*, with **Disconnect**. It ends after 180
-  days without use, on Disconnect, when the account's deletion is asked for, and with the account.
+  days without use, on Disconnect, when the account's deletion is asked for, and with the account;
+  and when the app is signed out, in it or from the account page: the phone remembers the sign-in
+  that Connect was pressed in. A sign-in that ran out by itself ends no phone, so signing the app out
+  later takes the account's phones that no working sign-in stands for, as one of them may be this one.
   Using it writes at most once a day. An account has at most ten phones connected.
 - With the key comes `account`, a mark of the account: a hash that says nothing about it, the same
   each time, so that the app knows whether it was connected again to the same one.
@@ -4454,7 +4457,8 @@ CREATE TABLE app_device (              -- a phone let in to the calendar part
     challenge     text,                -- PKCE S256
     code_until    text,
     created_at    text NOT NULL,
-    used_on       text                 -- the day it was last used
+    used_on       text,                -- the day it was last used
+    session_id    text                 -- the sign-in Connect was pressed in; no foreign key, it ends first
 );                                     -- and an index on person_id
 CREATE TABLE app_entry (               -- what a person's phones added, and what it became
     person_id     text NOT NULL REFERENCES person(id) ON DELETE CASCADE,
