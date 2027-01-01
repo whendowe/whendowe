@@ -121,6 +121,13 @@ async function join(
   return named(h, { cookie, csrf: await csrfOf(h, cookie) }, email);
 }
 
+/** Someone's id, once the page is seen to have this button for them. */
+async function offered(h: H, page: string, email: string, button: string): Promise<string> {
+  const id = (await findPersonByEmail(h.storage, email))?.id ?? "";
+  expect(page).toContain(`name="person" value="${id}" /><button type="submit">${button}`);
+  return id;
+}
+
 const NIGHT = {
   title: "Session 12: the Sunken Keep",
   location: "Ann's place",
@@ -1557,10 +1564,7 @@ it("an editor copies a person's link instead of emailing it: fresh each time, sh
   const page = await text(h, event, dm);
   expect(page).toContain(`action="${event}/people/link#people"`);
   expect(page).toContain("Copy their link");
-  const annId = /name="person" value="([^"]+)" \/><button type="submit">Copy their link/.exec(
-    page.slice(page.indexOf("ann")),
-  )?.[1];
-  if (annId === undefined) throw new Error("no copy button for ann");
+  const annId = await offered(h, page, "ann@example.org", "Copy their link");
 
   const before = h.sent.length;
   const copy = () =>
@@ -1642,10 +1646,7 @@ it("the pages say how an answer arrived (rc42): the emailed link, or the link so
   await h.app.request(bobLink, post({ t: tokenOf(bobLink), attendance: "maybe" }));
 
   // Ann answers with a link the DM copied. Her page says who gave it to her.
-  const annId = /name="person" value="([^"]+)" \/><button type="submit">Copy their link/.exec(
-    (await text(h, event, dm)).split("ann")[1] ?? "",
-  )?.[1];
-  if (annId === undefined) throw new Error("no copy button for ann");
+  const annId = await offered(h, await text(h, event, dm), "ann@example.org", "Copy their link");
   const copied = await (
     await h.app.request(`${event}/people/link`, post({ csrf: dm.csrf, person: annId }, dm.cookie))
   ).text();
@@ -1852,10 +1853,8 @@ it("verified (rc42): made so at creation or by an editor; every page says so; no
   const asDm = await text(h, event, dm);
   expect(asDm).not.toContain(">Copy their link<");
   expect(await text(h, `${event}/settings`, dm)).not.toContain("Verify answers here");
-  const annId =
-    /name="person" value="([^"]+)" \/><button type="submit">Remove/.exec(
-      asDm.split("ann")[1] ?? "",
-    )?.[1] ?? "";
+  const annId = (await findPersonByEmail(h.storage, "ann@example.org"))?.id ?? "";
+  expect(asDm).not.toContain(`name="person" value="${annId}"`);
   const copy = await h.app.request(
     `${event}/people/link`,
     post({ csrf: dm.csrf, person: annId }, dm.cookie),
@@ -1879,10 +1878,7 @@ it("verified (rc42): addresses shown, nobody removed, not deleted or shortened; 
   expect(before).not.toContain("dm@example.org");
   expect(await text(h, event, dm)).toContain(">Remove</button>");
   expect(await text(h, `${event}/settings`, dm)).toContain("Delete it for everyone");
-  const annId =
-    /name="person" value="([^"]+)" \/><button type="submit">Remove/.exec(
-      (await text(h, event, dm)).split("ann")[1] ?? "",
-    )?.[1] ?? "";
+  const annId = await offered(h, await text(h, event, dm), "ann@example.org", "Remove");
   await h.app.request(`${event}/verify`, post({ csrf: dm.csrf }, dm.cookie));
 
   // Her answer link's mail says that answering shows her address, and so do the pages.
