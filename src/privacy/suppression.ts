@@ -59,6 +59,8 @@ export async function isSuppressed(
 export interface SuppressingOptions {
   readonly publicBaseUrl: string;
   readonly now: () => string;
+  /** PRIVACY_URL: named under every email somebody else caused; undefined, none is. */
+  readonly privacyUrl?: string | undefined;
 }
 
 export function suppressingMailPort(
@@ -112,6 +114,9 @@ export function suppressingMailPort(
             "--",
             `You got this because ${cause.why}.`,
             `Don't want these? ${link.toString()}`,
+            ...(options.privacyUrl === undefined
+              ? []
+              : [`What we do with your data: ${options.privacyUrl}`]),
           ]),
         ].join("\n"),
       });

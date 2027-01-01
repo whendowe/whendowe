@@ -108,6 +108,8 @@ export interface AuthDeps {
   readonly picturesPerAccount?: number;
   /** rc71: INSTANCE_CONTACT, an email address or an https link; absent, none is named. */
   readonly contact?: string;
+  /** PRIVACY_URL, the page on what this instance does with people's data; absent, none is linked. */
+  readonly privacyUrl?: string;
   /** rc74: APP_TEST_BUILDS, whether test builds of the phone app are let in; absent, they aren't. */
   readonly appTestBuilds?: boolean;
   /**

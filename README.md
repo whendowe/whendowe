@@ -162,6 +162,12 @@ who is on the instance; if a link that should have gone out didn't, the log says
 
 The first account needs naming too: put your address in `OPERATOR_EMAILS`, or use `setup-link`.
 
+### Your privacy page
+
+If people other than you use the instance, they should be able to read who runs it and what happens
+to their data. Write that page yourself, anywhere on the web, and set `PRIVACY_URL` to its address.
+Every page then ends with a *Privacy* link, and so does every email one person causes another to get.
+
 ### What one account can make
 
 So that no single account can fill an instance, each makes at most 100 events, 50 questions and 10
