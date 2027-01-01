@@ -118,7 +118,7 @@ function listingItem(l: Listing, followed: boolean, hidden: boolean, csrf: strin
   const added = l.addedBy === "organizer" ? "Added by its organizer" : "Suggested by a member";
   const follow = followed
     ? html`<span class="muted">You follow this.</span>`
-    : html`<form method="post" action="${FOLLOWING_PATH}"><input type="hidden" name="csrf" value="${csrf}" /><input type="hidden" name="for" value="me" /><input type="hidden" name="link" value="${l.url}" /><button type="submit">Follow</button></form>`;
+    : html`<form method="post" action="${FOLLOWING_PATH}"><input type="hidden" name="csrf" value="${csrf}" /><input type="hidden" name="for" value="me" /><input type="hidden" name="calendar" value="${l.calendarId}" /><button type="submit">Follow</button></form>`;
   return html`<li><strong>${l.name}</strong>${about === "" ? "" : html` <span class="muted">· ${about}</span>`}<br />
 <span class="muted">${added}</span> · <a href="${l.url}" rel="noreferrer noopener" class="muted">${l.url}</a><br />
 ${follow}${

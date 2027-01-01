@@ -541,3 +541,42 @@ it("follows from before: your own private address becomes private, a group's sta
   expect(member).not.toContain("So it isn");
   for (const text of [organizer, member]) expect(text).not.toContain("private-0123");
 });
+
+it("a group's calendar shows its address to whoever pasted it, and to the others its site (rc82)", async () => {
+  const { ann, annCsrf, bob, groupId } = await dancers(serving(CAL("Swing school", SOCIAL)).get);
+  await ann.request(FOLLOWING_PATH, post({ csrf: annCsrf, link: URL_ICS, for: groupId }));
+  expect(await page(ann)).toContain(URL_ICS);
+  const bobs = await page(bob);
+  expect(bobs).toContain('<span class="muted">club.example</span>');
+  expect(bobs).not.toContain(URL_ICS);
+  // Who pasted it was erased, or wasn't kept: nobody is shown it, until it is pasted again.
+  await ann.storage.batch([stmt("UPDATE calendar_follow SET pasted_by = NULL")]);
+  expect(await page(ann)).not.toContain(URL_ICS);
+  await ann.request(FOLLOWING_PATH, post({ csrf: annCsrf, link: URL_ICS, for: groupId }));
+  expect(await page(ann)).toContain(URL_ICS);
+  // The directory lists it: then its address is everyone's.
+  await ann.storage.batch([
+    stmt(
+      `INSERT INTO directory_listing (calendar_id, name, topics, added_by, listed_at)
+       SELECT id, 'Swing', '[]', 'member', ? FROM followed_calendar`,
+      NOW,
+    ),
+  ]);
+  expect(await page(bob)).toContain(URL_ICS);
+});
+
+it("follows from before: your own address stays yours to see, a group's shows its site (rc82)", async () => {
+  const { ann, annCsrf, groupId } = await dancers(serving(CAL("Swing school", SOCIAL)).get);
+  const ours = "https://club.example/ours.ics";
+  await ann.request(FOLLOWING_PATH, post({ csrf: annCsrf, link: URL_ICS }));
+  await ann.request(FOLLOWING_PATH, post({ csrf: annCsrf, link: ours, for: groupId }));
+  const migration = readFileSync("migrations/0071_follow_pasted_by.sql", "utf8");
+  const [, ...data] = migration.split("--> statement-breakpoint");
+  await ann.storage.batch([
+    stmt("UPDATE calendar_follow SET pasted_by = NULL"),
+    ...data.map((sql) => stmt(sql)),
+  ]);
+  const text = await page(ann);
+  expect(text).toContain(URL_ICS);
+  expect(text).not.toContain(ours);
+});

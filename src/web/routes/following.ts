@@ -5,6 +5,7 @@ import { z } from "zod";
 import type { StoragePort } from "../../db/port.js";
 import type { PublicGet } from "../../following/fetch.js";
 import {
+  calendarToFollow,
   FOLLOW_COLOURS,
   type FollowColour,
   type Follower,
@@ -19,6 +20,7 @@ import {
   stopFollowing,
 } from "../../following/follow.js";
 import {
+  type FollowableLink,
   followableLink,
   isPrivateAddress,
   type LinkRefusal,
@@ -127,7 +129,8 @@ const PRIVATE_ADDRESS = "This is a private address: anyone who has it can read t
 
 /**
  * rc82: where the calendar is. One followed just for yourself, or whose address is known to be
- * private, is named by its site alone; a group's organizers are told why.
+ * private, is named by its site alone; a group's organizers are told why. So is one whose address
+ * somebody else pasted.
  */
 function addressLine(f: FollowShown): Html {
   const site = new URL(f.url).hostname;
@@ -138,7 +141,9 @@ function addressLine(f: FollowShown): Html {
         ? html`<br /><span>${PRIVATE_ADDRESS} So it isn't shown here any more. Stop following it if it isn't meant for everyone in the group.</span>`
         : ""
     }`;
-  return html`<a href="${f.url}" rel="noreferrer noopener" class="muted">${f.url}</a>`;
+  return f.addressShown
+    ? html`<a href="${f.url}" rel="noreferrer noopener" class="muted">${f.url}</a>`
+    : html`<span class="muted">${site}</span>`;
 }
 
 /** rc82: following it just for yourself, or not; an address known to be private has no choice. */
@@ -261,8 +266,13 @@ export function registerFollowingRoutes(app: Hono<AppEnv>, deps: FollowingDeps):
     if (me instanceof Response) return me;
     const form = await c.req.parseBody();
     if (!(await verifyFormCsrf(me, form))) return rejectedPage(c, form);
+    // rc82: from an event someone told them about, or the directory, a calendar is followed by its
+    // id, so that its address needn't be on the page.
+    const id = field(form, "calendar");
+    const byId = id === "" ? null : await calendarToFollow(deps.storage, me.personId, id);
+    if (id !== "" && byId === null) return c.text("That isn't a calendar you can follow.", 404);
     const pasted = field(form, "link");
-    const link = followableLink(pasted);
+    const link: FollowableLink = byId === null ? followableLink(pasted) : { ok: true, url: byId };
     if (!link.ok) {
       const problem = { link: pasted.slice(0, MAX_LINK_LENGTH), message: REFUSED[link.reason] };
       return c.html(page(c, "Calendars you follow", await followingPage(deps, me, problem)), 400);
@@ -277,15 +287,10 @@ export function registerFollowingRoutes(app: Hono<AppEnv>, deps: FollowingDeps):
       const problem = { link: pasted.slice(0, MAX_LINK_LENGTH), message, privately: true };
       return c.html(page(c, "Calendars you follow", await followingPage(deps, me, problem)), 409);
     }
-    const followed = await follow(
-      deps.storage,
-      follower,
-      link.url,
-      now,
-      most,
-      undefined,
+    const followed = await follow(deps.storage, follower, link.url, now, most, undefined, {
       privately,
-    );
+      byId: byId !== null,
+    });
     if (!followed.ok && followed.reason === "private") {
       const problem = {
         link: pasted.slice(0, MAX_LINK_LENGTH),
@@ -309,8 +314,8 @@ export function registerFollowingRoutes(app: Hono<AppEnv>, deps: FollowingDeps):
     if (followed.fetchNow && deps.publicGet !== undefined)
       await refreshCalendar(deps.storage, deps.publicGet, followed.calendarId, now);
     // rc62: the page says what was followed, and leads to What's on.
-    const id = encodeURIComponent(followed.followId);
-    return c.redirect(`${FOLLOWING_PATH}?followed=${id}#f-${id}`, 303);
+    const made = encodeURIComponent(followed.followId);
+    return c.redirect(`${FOLLOWING_PATH}?followed=${made}#f-${made}`, 303);
   });
 
   const change =

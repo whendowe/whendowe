@@ -318,19 +318,28 @@ export async function exportPerson(storage: StoragePort, personId: string, now: 
       await all(
         storage,
         {
-          link: z.string(),
+          url: z.string(),
+          address_known: z.number(),
           name: nullable,
           colour: z.string(),
           just_for_you: z.number(),
           since: z.string(),
         },
-        `SELECT c.url AS link, coalesce(f.name, c.name) AS name, f.colour,
+        `SELECT c.url, coalesce(f.name, c.name) AS name, f.colour,
+                (f.pasted_by IS f.person_id OR EXISTS (SELECT 1 FROM directory_listing l
+                                                       WHERE l.calendar_id = c.id)) AS address_known,
                 f.private AS just_for_you, f.created_at AS since
          FROM calendar_follow f JOIN followed_calendar c ON c.id = f.calendar_id
          WHERE f.person_id = ? ORDER BY f.created_at, f.id`,
         [personId],
       )
-    ).map((f) => ({ ...f, just_for_you: f.just_for_you === 1 })),
+    ).map(({ url, address_known, ...f }) => ({
+      // rc82: the address where they pasted it or the directory lists it; the site in any case.
+      link: address_known === 1 ? url : null,
+      site: new URL(url).hostname,
+      ...f,
+      just_for_you: f.just_for_you === 1,
+    })),
     // rc61: the events you saved from pages, whole: they are yours alone.
     events_you_saved: (
       await all(

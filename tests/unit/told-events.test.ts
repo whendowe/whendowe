@@ -7,6 +7,7 @@ import { followSource, go } from "../../src/following/going.js";
 import { followedEvent, whatsOn } from "../../src/following/whats-on.js";
 import { createGroup } from "../../src/people/group.js";
 import { findOrCreatePerson } from "../../src/people/person.js";
+import { exportPerson } from "../../src/privacy/export.js";
 import { EVENTS_PATH } from "../../src/web/routes/events.js";
 import { FOLLOWING_PATH } from "../../src/web/routes/following.js";
 import { sheetPath, WHATS_ON_PATH } from "../../src/web/routes/whats-on.js";
@@ -261,4 +262,45 @@ it("Bea's own event from it follows its time, and never takes its text (rc82)", 
   await setPrivate(storage, ids.ann, "follow-ann", false);
   await followSource(storage, { calendarId: CAL, source, now: NOW });
   expect(await fields()).toEqual(["The attic", "Door code 4711"]);
+});
+
+it("Follow this calendar goes by its id: its address is neither on the page nor shown afterwards (rc82)", async () => {
+  const { b, ids } = await setUp();
+  const { storage } = b("ann");
+  const post_ = async (who: string, fields: Record<string, string>) =>
+    b(who).request(FOLLOWING_PATH, post({ csrf: (await home(b(who))).csrf, ...fields }));
+  const following = async (who: string) => (await b(who).request(FOLLOWING_PATH)).text();
+  const page = await (await sheet(b("bea"))).text();
+  expect(page).toContain(`<input type="hidden" name="calendar" value="${CAL}" />`);
+  expect(page).not.toContain(LINK);
+
+  // Only for who was told, and only that calendar: anyone else hears nothing of whether it's there.
+  for (const [who, calendar] of [
+    ["cid", CAL],
+    ["bea", "0190a000-0000-7000-8000-00000000cafe"],
+  ] as const)
+    expect((await post_(who, { calendar })).status).toBe(404);
+
+  expect((await post_("bea", { calendar: CAL })).status).toBe(303);
+  expect((await onFor(b("bea"), ids.bea))?.toldOnly).toBe(false);
+  const hers = await following("bea");
+  expect(hers).toContain("dance.example");
+  expect(hers).not.toContain(LINK);
+  const exported = async (id: string) =>
+    (await exportPerson(storage, id, NOW)).calendars_you_follow;
+  expect(await exported(ids.bea)).toMatchObject([{ link: null, site: "dance.example" }]);
+  expect(JSON.stringify(await exported(ids.bea))).not.toContain(LINK);
+
+  // Pasting the address herself, it is hers to see; and everyone's once the directory lists it.
+  await post_("bea", { link: LINK });
+  expect(await following("bea")).toContain(LINK);
+  expect(await exported(ids.bea)).toMatchObject([{ link: LINK }]);
+});
+
+it("a calendar followed just for herself can't be followed by its id either (rc82)", async () => {
+  const { b, ids } = await setUp();
+  await setPrivate(b("ann").storage, ids.ann, "follow-ann", true);
+  const { csrf } = await home(b("bea"));
+  const res = await b("bea").request(FOLLOWING_PATH, post({ csrf, calendar: CAL }));
+  expect(res.status).toBe(404);
 });

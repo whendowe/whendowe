@@ -461,6 +461,8 @@ export async function eraseAccount(
     // foreign key would; said here, as the others are.
     { sql: "UPDATE event_participation SET added_by = NULL WHERE added_by = ?", params: [p] },
     { sql: "UPDATE plan_thread_member SET added_by = NULL WHERE added_by = ?", params: [p] },
+    // rc82: a calendar they pasted for a group stays, its address shown to nobody for having done so.
+    { sql: "UPDATE calendar_follow SET pasted_by = NULL WHERE pasted_by = ?", params: [p] },
     // rc71: the directory. What they asked for and hid goes, and their curator's place; a
     // calendar they listed as its organizer stays listed, which only curators can change now;
     // the log keeps what was done, by a former curator or its organizer. Deletes and clears
