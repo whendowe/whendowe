@@ -584,7 +584,9 @@ function toldRow(t: ToldOpenEvent): z.input<typeof rowSchema> {
 /** The calendar a told event came from, as someone who doesn't follow it sees it. */
 function toldCalendar(t: ToldOpenEvent): Calendar {
   // rc61: one they saved from a page; its link, if it had one, is the event's own.
-  if (t.calendarUrl === null) return { name: "From a page", url: null, colour: SAVED };
+  if (t.calendarId === SAVED) return { name: "From a page", url: null, colour: SAVED };
+  // rc82: one its teller follows just for themselves is not named.
+  if (t.calendarUrl === null) return { name: "From a calendar", url: null, colour: "f6" };
   return {
     name: t.calendarName ?? new URL(t.calendarUrl).hostname,
     url: t.calendarUrl,

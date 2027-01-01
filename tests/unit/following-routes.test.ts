@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
+import { stmt } from "../../src/db/port.js";
 import { AddressRefused, type PublicGet, type PublicResponse } from "../../src/following/fetch.js";
 import { createGroup, findGroupForMember } from "../../src/people/group.js";
 import { acceptInvite, createInvite } from "../../src/people/invite.js";
@@ -431,4 +433,107 @@ it("says why a follow or a change was refused", async () => {
   const id = followId(await ann.request(FOLLOWING_PATH, post({ csrf: annCsrf, link: URL_ICS })));
   const res = await bob.request(`${FOLLOWING_PATH}/${id}/stop`, post({ csrf: bobCsrf }));
   expect(await res.text()).toBe("That isn't a calendar you can change.");
+});
+
+it("a private address is followed just for yourself, when asked, and its page never shows it (rc82)", async () => {
+  const { ann, annCsrf, groupId } = await dancers(serving(CAL("Swing school", SOCIAL)).get);
+  const secret =
+    "https://calendar.google.com/calendar/ical/ann%40example.org/private-0123456789/basic.ics";
+  const send = (fields: Record<string, string>) =>
+    ann.request(FOLLOWING_PATH, post({ csrf: annCsrf, ...fields }));
+  for (const [forWhom, group] of [
+    ["me", false],
+    [groupId, true],
+  ] as const) {
+    const asked = await send({ link: secret, for: forWhom });
+    expect(asked.status).toBe(409);
+    const text = await asked.text();
+    expect(text).toContain(
+      "This is a private address: anyone who has it can read the whole calendar.",
+    );
+    expect(text).toContain("You can follow it just for yourself.");
+    expect(text.includes("It can&#39;t be followed for a group.")).toBe(group);
+    expect(text).toContain("Follow privately");
+    expect(text).toContain("You don't follow any calendars yet.");
+  }
+  // Just for me is for you, whatever the link.
+  const both = await send({ link: URL_ICS, for: groupId, private: "1" });
+  expect(both.status).toBe(400);
+  expect(await both.text()).toContain("Just for me is for a calendar you follow yourself.");
+
+  const done = await send({ link: secret, for: "me", private: "1" });
+  expect(done.status).toBe(303);
+  const text = await page(ann);
+  expect(text).toContain("calendar.google.com · Just for you");
+  expect(text).not.toContain("private-0123456789");
+  expect(text).not.toContain("Not just for me");
+});
+
+it("one followed openly can be made just for you, and back (rc82)", async () => {
+  const { ann, annCsrf, bob, bobCsrf } = await dancers(serving(CAL("Swing", SOCIAL)).get);
+  const id = followId(await ann.request(FOLLOWING_PATH, post({ csrf: annCsrf, link: URL_ICS })));
+  const turn = (b: Browser, csrf: string, on: string) =>
+    b.request(`${FOLLOWING_PATH}/${id}/private`, post({ csrf, for: "me", on }));
+  expect(await page(ann)).toContain(URL_ICS);
+  expect((await turn(bob, bobCsrf, "1")).status).toBe(404);
+  expect((await turn(ann, annCsrf, "1")).status).toBe(303);
+  const hidden = await page(ann);
+  expect(hidden).toContain("club.example · Just for you");
+  expect(hidden).not.toContain(URL_ICS);
+  expect((await turn(ann, annCsrf, "0")).status).toBe(303);
+  expect(await page(ann)).toContain(URL_ICS);
+});
+
+it("follows from before: your own private address becomes private, a group's stays, unshown (rc82)", async () => {
+  const { ann, bob, groupId } = await dancers();
+  const key = "https://calendar.google.com/calendar/ical/x%40example.org/private-0123/basic.ics";
+  const annId = (await findOrCreatePerson(ann.storage, "ann@example.org", { now: NOW })).id;
+  const row = (id: string, calendar: string, person: string | null, group: string | null) =>
+    stmt(
+      `INSERT INTO calendar_follow (id, calendar_id, person_id, group_id, colour, created_at)
+       VALUES (?, ?, ?, ?, 'f1', ?)`,
+      id,
+      calendar,
+      person,
+      group,
+      NOW,
+    );
+  const calendar = (id: string, url: string) =>
+    stmt("INSERT INTO followed_calendar (id, url, created_at) VALUES (?, ?, ?)", id, url, NOW);
+  await ann.storage.batch([
+    calendar("key", key),
+    calendar("open", URL_ICS),
+    row("mine", "key", annId, null),
+    row("ours", "key", null, groupId),
+    row("club", "open", annId, null),
+    ...["key", "open"].map((c) =>
+      stmt(
+        `INSERT INTO directory_request (id, kind, calendar_id, person_id, name, topics, created_at)
+         VALUES (?, 'suggest', ?, ?, 'X', '[]', ?)`,
+        `ask-${c}`,
+        c,
+        annId,
+        NOW,
+      ),
+    ),
+  ]);
+  const migration = readFileSync("migrations/0070_follow_privately.sql", "utf8");
+  const [, ...data] = migration.split("--> statement-breakpoint");
+  await ann.storage.batch(data.map((sql) => stmt(sql)));
+  const rows = async (sql: string) =>
+    (await ann.storage.query(stmt(sql))).map((r) => Object.values(r));
+  expect(await rows("SELECT id, private FROM calendar_follow ORDER BY id")).toEqual([
+    ["club", 0],
+    ["mine", 1],
+    ["ours", 0],
+  ]);
+  expect(await rows("SELECT id FROM directory_request")).toEqual([["ask-open"]]);
+
+  // The group's organizer is told why it isn't shown; a member only sees where it is from.
+  const organizer = await page(ann);
+  expect(organizer).toContain("So it isn't shown here any more.");
+  const member = await page(bob);
+  expect(member).toContain("calendar.google.com");
+  expect(member).not.toContain("So it isn");
+  for (const text of [organizer, member]) expect(text).not.toContain("private-0123");
 });

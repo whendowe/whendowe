@@ -45,6 +45,8 @@ export { ORGANIZE_PATH };
 const CLAIM_REFUSED = {
   yours: "That calendar is in the directory already, listed by you.",
   "too-many": `You have ${MAX_WAITING} codes waiting, the most there can be. Withdraw one, or let one be found.`,
+  private:
+    "That calendar is private: its address is a key to all of it, or you follow it just for yourself. The directory is for public ones.",
 } as const;
 
 /** What went wrong with a form: the add form's, or one of your listings'. */

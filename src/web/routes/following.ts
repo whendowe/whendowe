@@ -15,9 +15,15 @@ import {
   recolourFollow,
   refreshCalendar,
   renameFollow,
+  setPrivate,
   stopFollowing,
 } from "../../following/follow.js";
-import { followableLink, type LinkRefusal, MAX_LINK_LENGTH } from "../../following/link.js";
+import {
+  followableLink,
+  isPrivateAddress,
+  type LinkRefusal,
+  MAX_LINK_LENGTH,
+} from "../../following/link.js";
 import { KEEP_DAYS } from "../../following/read.js";
 import { listGroupsFor } from "../../people/group.js";
 import { type AccountLimits, DEFAULT_LIMITS } from "../../people/limits.js";
@@ -117,6 +123,36 @@ function statusLine(f: FollowShown): Html {
   return html`<span class="muted">${events} in the next ${KEEP_DAYS} days${left}</span>`;
 }
 
+const PRIVATE_ADDRESS = "This is a private address: anyone who has it can read the whole calendar.";
+
+/**
+ * rc82: where the calendar is. One followed just for yourself, or whose address is known to be
+ * private, is named by its site alone; a group's organizers are told why.
+ */
+function addressLine(f: FollowShown): Html {
+  const site = new URL(f.url).hostname;
+  if (f.private) return html`<span class="muted">${site} · Just for you</span>`;
+  if (f.privateAddress)
+    return html`<span class="muted">${site}</span>${
+      f.group?.organizer === true
+        ? html`<br /><span>${PRIVATE_ADDRESS} So it isn't shown here any more. Stop following it if it isn't meant for everyone in the group.</span>`
+        : ""
+    }`;
+  return html`<a href="${f.url}" rel="noreferrer noopener" class="muted">${f.url}</a>`;
+}
+
+/** rc82: following it just for yourself, or not; an address known to be private has no choice. */
+function privateForm(f: FollowShown, hidden: Html, action: string): Html | string {
+  if (f.group !== null || f.privateAddress) return "";
+  return html`<form method="post" action="${action}">${hidden}<input type="hidden" name="on" value="${f.private ? "0" : "1"}" />
+    <p><button type="submit">${f.private ? "Not just for me" : "Just for me"}</button> <span class="muted">${
+      f.private
+        ? "Then people you tell you're going to one of its events see which calendar it's from."
+        : "Nobody else sees that you follow it, or its address. Someone who followed it through you before keeps following it."
+    }</span></p>
+  </form>`;
+}
+
 function changeForms(f: FollowShown, csrf: string): Html {
   const forWhom = f.group === null ? "me" : f.group.id;
   const hidden = html`<input type="hidden" name="csrf" value="${csrf}" />
@@ -135,6 +171,7 @@ function changeForms(f: FollowShown, csrf: string): Html {
     <fieldset class="colours"><legend>Colour</legend>${FOLLOW_COLOURS.map(colour)}</fieldset>
     <p><button type="submit">Change colour</button></p>
   </form>
+  ${privateForm(f, hidden, action("private"))}
   <form method="post" action="${action("stop")}">${hidden}
     <p><button type="submit">Stop following</button></p>
   </form>
@@ -145,7 +182,7 @@ function followItem(f: FollowShown, csrf: string): Html {
   const mayChange = f.group === null || f.group.organizer;
   return html`<li id="f-${f.followId}" class="fc-${f.colour}"><strong>${shownName(f)}</strong><br />
 ${statusLine(f)}<br />
-<a href="${f.url}" rel="noreferrer noopener" class="muted">${f.url}</a>
+${addressLine(f)}
 ${mayChange ? changeForms(f, csrf) : html`<br /><span class="muted">The group's organizers follow this for it.</span>`}</li>`;
 }
 
@@ -157,6 +194,8 @@ async function followingPage(
     readonly message: string;
     /** Whom it was for: "me", or a group's id. */
     readonly forWhom?: string;
+    /** rc82: it is a private address, so it is offered just for them. */
+    readonly privately?: boolean;
   } | null,
   /** rc62: the follow just made, to say so and lead to What's on; from the query. */
   followed: string | null = null,
@@ -187,11 +226,19 @@ async function followingPage(
 ${made === undefined ? "" : html`<p role="status"><strong>Following ${shownName(made)}</strong> · <a href="${WHATS_ON_VIEW}">See what's on</a></p>`}
 <p class="muted">What's on beside what you're in: a dance school's classes, a venue's programme. A followed event is never yours: it isn't in your calendar or your feed, and it doesn't make you busy.</p>
 <p><a href="${DIRECTORY_PATH}">Around here</a> <span class="muted">· public calendars this instance lists</span></p>
-<form method="post" action="${FOLLOWING_PATH}" class="follow-new">
+${
+  problem?.privately === true
+    ? html`<form method="post" action="${FOLLOWING_PATH}"><input type="hidden" name="csrf" value="${me.csrfToken}" /><input type="hidden" name="for" value="me" /><input type="hidden" name="private" value="1" /><input type="hidden" name="link" value="${problem.link}" />
+  <p role="alert"><strong>${problem.message}</strong></p>
+  <p><button class="primary" type="submit">Follow privately</button> <span class="muted">Only you see its events here, and nobody is shown its address.</span></p>
+</form>`
+    : ""
+}<form method="post" action="${FOLLOWING_PATH}" class="follow-new">
   <input type="hidden" name="csrf" value="${me.csrfToken}" />
-  ${problem === null ? "" : html`<p class="error" role="alert">${problem.message}</p>`}
-  <p><label>Calendar link <input type="text" inputmode="url" name="link" required maxlength="${MAX_LINK_LENGTH}" value="${problem?.link ?? ""}" placeholder="webcal://… or https://calendar.google.com/…" /></label></p>
+  ${problem === null || problem.privately === true ? "" : html`<p class="error" role="alert">${problem.message}</p>`}
+  <p><label>Calendar link <input type="text" inputmode="url" name="link" required maxlength="${MAX_LINK_LENGTH}" value="${problem?.privately === true ? "" : (problem?.link ?? "")}" placeholder="webcal://… or https://calendar.google.com/…" /></label></p>
   ${forWhom}
+  <p><label><input type="checkbox" name="private" value="1" /> Just for me</label><br /><span class="muted">Nobody else sees that you follow it, or its address. For a calendar whose address isn't public.</span></p>
   <p><button class="primary" type="submit">Follow</button></p>
   <p class="muted">An iCal link, or a Google calendar's embed or share link. Only public calendars: nothing is signed in to read it. Each calendar is read again every six hours.</p>
 </form>
@@ -223,7 +270,31 @@ export function registerFollowingRoutes(app: Hono<AppEnv>, deps: FollowingDeps):
     const now = deps.now();
     const most = (deps.limits ?? DEFAULT_LIMITS).follows;
     const follower = followerOf(me, form);
-    const followed = await follow(deps.storage, follower, link.url, now, most);
+    const privately = form.private === "1";
+    // rc82: a private address isn't refused, and isn't followed as any other without being asked.
+    if (isPrivateAddress(link.url) && !(privately && follower.kind === "person")) {
+      const message = `${PRIVATE_ADDRESS} ${follower.kind === "group" ? "It can't be followed for a group. " : ""}You can follow it just for yourself.`;
+      const problem = { link: pasted.slice(0, MAX_LINK_LENGTH), message, privately: true };
+      return c.html(page(c, "Calendars you follow", await followingPage(deps, me, problem)), 409);
+    }
+    const followed = await follow(
+      deps.storage,
+      follower,
+      link.url,
+      now,
+      most,
+      undefined,
+      privately,
+    );
+    if (!followed.ok && followed.reason === "private") {
+      const problem = {
+        link: pasted.slice(0, MAX_LINK_LENGTH),
+        message:
+          "Just for me is for a calendar you follow yourself. To follow it for the group, untick it.",
+        ...(follower.kind === "group" ? { forWhom: follower.groupId } : {}),
+      };
+      return c.html(page(c, "Calendars you follow", await followingPage(deps, me, problem)), 400);
+    }
     if (!followed.ok && followed.reason === "full") {
       const who = follower.kind === "person" ? "You follow" : "That group follows";
       const problem = {
@@ -274,6 +345,12 @@ export function registerFollowingRoutes(app: Hono<AppEnv>, deps: FollowingDeps):
       const colour = colourSchema.safeParse(field(form, "colour"));
       return colour.success && recolourFollow(deps.storage, follower, id, colour.data);
     }),
+  );
+  app.post(
+    `${FOLLOWING_PATH}/:id/private`,
+    change((me, _, id, form) =>
+      setPrivate(deps.storage, me.personId, id, field(form, "on") === "1"),
+    ),
   );
   app.post(
     `${FOLLOWING_PATH}/:id/stop`,
