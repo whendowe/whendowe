@@ -300,10 +300,14 @@ const session = (title: string, day: string, start = "19:00", length = "240") =>
   start,
   length,
 });
-// Cat signs in once, in a browser of her own, so she has a name: a guest's name comes from
-// random ids, and a screenshot must not (guests are covered by the route tests).
-await signIn("cat@example.org");
+// Someone added by address is a guest until they answer or choose a name there (rc82), and a
+// guest's name comes from random ids, which a screenshot must not (guests are covered by the
+// route tests). So Cat signs in, in a browser of her own, and she and Lea each choose theirs.
+const nameThere = async (c: string, thread: string, handle: string) =>
+  app.request(`${thread}/me`, asPost({ csrf: await csrfOf(c), handle }, c));
+const catCookie = await signIn("cat@example.org");
 const table = await startThread(cookie, "Thursday Table", ["lea@example.org", "cat@example.org"]);
+await nameThere(catCookie, table, "cat");
 await draw(cookie, table, [
   session("Session 15", "2026-11-05"),
   session("Session 16", "2026-11-19"),
@@ -359,6 +363,7 @@ await app.request(
 const planB = await send(leaCookie, table, "", "I'm away on the 19th.");
 
 const kid = await startThread(cookie, "Kiddo's weeks", ["lea@example.org"]);
+await nameThere(leaCookie, kid, "lea");
 await app.request(`${kid}/drafts`, asPost({ csrf: await csrfOf(cookie) }, cookie));
 const ids = [
   ...(
