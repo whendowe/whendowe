@@ -932,9 +932,12 @@ export function runVoteLinksContract(makePort: () => Promise<StoragePort>): void
       expect(await issued(port, mara, LATER)).toMatchObject({ throttled: 1 });
     });
 
-    it("a link someone copied for another ends when they leave; the ones mailed go on", async () => {
+    it.each([
+      "leave",
+      "delete their account",
+    ])("a link someone copied for another ends when they %s; the ones mailed go on", async (how) => {
       const port = await makePort();
-      const f = await poll(port, "copier");
+      const f = await poll(port, how === "leave" ? "copier" : "copier-erased");
       const mara = await f.as(f.mara.id);
       const mailed = await issued(port, mara);
       const copied = await issueVoteLinks(port, mara, { now: LATER, only: f.david.id, copy: true });
@@ -943,7 +946,8 @@ export function runVoteLinksContract(makePort: () => Promise<StoragePort>): void
       const anas = mailed.links.find((l) => l.personId === f.ana.id)?.token ?? "";
       expect((await resolveVoteLink(port, davids, LATER))?.access.personId).toBe(f.david.id);
 
-      await leaveThread(port, await f.as(f.mara.id), LATER);
+      if (how === "leave") await leaveThread(port, await f.as(f.mara.id), LATER);
+      else await eraseAccount(port, f.mara.id, { now: LATER });
       expect(await resolveVoteLink(port, davids, LATER)).toBeNull();
       expect((await resolveVoteLink(port, anas, LATER))?.access.personId).toBe(f.ana.id);
     });

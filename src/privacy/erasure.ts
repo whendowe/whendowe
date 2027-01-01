@@ -400,6 +400,13 @@ export async function eraseAccount(
   const email = z.string().parse(emailRows[0]?.email);
   const where = await containersOf(storage, p);
 
+  // The links they copied for others end, as when they leave (rc36): whoever holds one reads and
+  // answers by it. First, while the rows still say who copied them. Mailed ones are the reader's.
+  await storage.batch([
+    { sql: "DELETE FROM response_token WHERE origin = 'copied' AND issued_by = ?", params: [p] },
+    { sql: "DELETE FROM plan_vote_token WHERE origin = 'copied' AND issued_by = ?", params: [p] },
+  ]);
+
   // What was theirs alone goes in the batch that takes them out of it: stopped anywhere, the rest
   // still names them, so erasing again finds it. Left for the end, it would be nobody's to find.
   const gone = { events: [] as string[], groups: [] as string[], threads: [] as string[] };
