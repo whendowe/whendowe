@@ -414,8 +414,10 @@ it("rc42 holds: a link that doesn't count can't answer the event, a mailed one c
   expect(f.b.sent.slice(sent).map((m) => [m.to, m.subject])).toEqual([
     ["cat@example.org", 'Your answer to "Climb <up>"'],
   ]);
-  // Everyone on a verified event sees the address each answer belongs to.
-  expect(await f.page(f.url.cat)).toContain("lea@example.org");
+  // An answer given since comes with its address; one from before doesn't (rc82).
+  const cats = await f.page(f.url.cat);
+  expect(cats).toContain("cat@example.org");
+  expect(cats).not.toContain("lea@example.org");
 });
 
 it("an option of several events: one set of buttons for each, answered apart", async () => {

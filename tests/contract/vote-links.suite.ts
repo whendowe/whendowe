@@ -392,7 +392,7 @@ export function runVoteLinksContract(makePort: () => Promise<StoragePort>): void
       ]);
       expect(await resolveVoteLink(port, tokenOf(mailed.links, f.ana.id), LATER)).toBeNull();
 
-      // Everyone's address shows; what it agrees is a verified event, and its history says so.
+      // The address of whoever verified it shows; what it agrees is a verified event, and its history says so.
       expect(
         (await f.as(f.david.id)).members.find((m) => m.personId === f.mara.id)?.shown.email,
       ).toBe(f.mara.email);
