@@ -797,7 +797,7 @@ export function runFollowingContract(makePort: () => Promise<StoragePort>): void
       await refreshCalendar(port, server(answer(200, CAL(SOCIAL))).get, mine.calendarId, T0);
       const doc = await exportPerson(port, ann, T1);
       expect(doc.calendars_you_follow).toEqual([
-        { link: url, name: "Swing school", colour: "f1", since: T0 },
+        { link: url, name: "Swing school", colour: "f1", just_for_you: false, since: T0 },
       ]);
       expect(JSON.stringify(doc)).not.toContain("Social");
       await eraseAccount(port, ann, { now: T1 });
@@ -964,6 +964,8 @@ export function runFollowingContract(makePort: () => Promise<StoragePort>): void
           name: "Aerobics",
           ownName: "Aerobics",
           colour: "f1",
+          private: false,
+          privateAddress: false,
           status: "ok",
           leftOut: 0,
           fetchedAt: T0,
@@ -977,6 +979,8 @@ export function runFollowingContract(makePort: () => Promise<StoragePort>): void
           name: null,
           ownName: null,
           colour: "f2",
+          private: false,
+          privateAddress: false,
           status: "ok",
           leftOut: 0,
           fetchedAt: null,
@@ -990,6 +994,8 @@ export function runFollowingContract(makePort: () => Promise<StoragePort>): void
           name: null,
           ownName: null,
           colour: "f1",
+          private: false,
+          privateAddress: false,
           status: "unreadable",
           leftOut: 0,
           fetchedAt: T0, // the status it changed to is a write
