@@ -508,7 +508,7 @@ function nextDates(event: CanonicalEvent, now: string, count: number): (Html | s
     .toZonedDateTimeISO(event.tzid ?? "UTC")
     .toPlainDateTime()
     .toString();
-  return upcomingOccurrences({ ...event, exdates: [] }, fromLocal, count).map((o) =>
+  return upcomingOccurrences(event, fromLocal, count).map((o) =>
     whenTime({
       allDay: event.allDay,
       tzid: event.tzid,

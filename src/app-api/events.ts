@@ -36,8 +36,7 @@ export function appEvent(e: FeedEntry): AppEvent {
     startUtc: utc(e.startLocal),
     endUtc: utc(e.endLocal),
     rrule: e.rrule === null ? null : ruleOut(e.rrule, zone),
-    // §16: no code takes a date out of a series yet, so the feed has none to give either.
-    removed: [],
+    removed: e.exdates.map((d) => (e.allDay ? d.slice(0, 10) : d)),
   };
 }
 

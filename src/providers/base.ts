@@ -14,6 +14,11 @@ export interface EventFields {
   readonly tzid: string | null;
   readonly allDay: boolean;
   readonly rrule: string | null;
+  /**
+   * rc79: the dates skipped of a series, each written as `startLocal` is. Absent when there are
+   * none, and on what is read back: a date taken out there is for that person only (rc56).
+   */
+  readonly exdates?: readonly string[];
   /** The event's page, shown by the provider as where it came from (§10 rc40); null for BUSY. */
   readonly sourceUrl: string | null;
 }
