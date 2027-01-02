@@ -1402,6 +1402,7 @@ export function runPushTickContract(makePort: () => Promise<StoragePort>): void 
       const now = (await t.access(dinner)).event;
       const pick = ({
         title,
+        emoji,
         description,
         location,
         allDay,
@@ -1411,6 +1412,7 @@ export function runPushTickContract(makePort: () => Promise<StoragePort>): void 
         rrule,
       }: typeof now) => ({
         title,
+        emoji,
         description,
         location,
         allDay,

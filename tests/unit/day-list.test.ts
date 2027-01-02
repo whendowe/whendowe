@@ -49,6 +49,7 @@ function access(
       createdAt: NOW,
       updatedAt: NOW,
       verifiedAt: null,
+      emoji: null,
       title: id,
       description: null,
       location: null,
