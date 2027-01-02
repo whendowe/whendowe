@@ -22,7 +22,8 @@ import { shownEmailSql } from "./participation.js";
 //
 // "Superseded" is also how a pending proposal READS as soon as the event's revision
 // passes its base: nothing has to sweep the table when someone edits the event. The row
-// says so too once anyone tries to accept it.
+// says so too once anyone tries to accept it. An emoji put on the event meanwhile is a mark, not an
+// edit (rc84): what waits is carried to the revision it makes (event.ts carrySuggestions).
 
 const proposalStatusSchema = z.enum(["pending", "accepted", "rejected", "withdrawn", "superseded"]);
 export type ProposalStatus = z.infer<typeof proposalStatusSchema>;
