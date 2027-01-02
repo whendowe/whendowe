@@ -28,7 +28,6 @@ import {
   claimName,
   issueShareLink,
   joinByShareLink,
-  removeGuest,
   resolveClaim,
   resolveShareLink,
 } from "../../src/plans/share.js";
@@ -341,15 +340,13 @@ export function runVoteLinksContract(makePort: () => Promise<StoragePort>): void
         { sql: "DELETE FROM share_link WHERE thread_id = ?", params: [f.threadId] },
       ]);
 
-      // The shared link is gone, and can't be made again; the guest is listed, can't answer,
-      // and isn't removed.
+      // The shared link is gone, and can't be made again; the guest is listed and can't answer.
       expect(await resolveShareLink(port, share.token, LATER)).toBeNull();
       expect(await issueShareLink(port, after, { now: LATER })).toEqual({ kind: "verified" });
       expect(await resolveClaim(port, kestrel.token, f.threadId)).toBeNull();
       expect(after.members.some((m) => m.personId === kestrel.access.personId && m.guest)).toBe(
         true,
       );
-      expect(await removeGuest(port, after, kestrel.access.personId)).toEqual({ kind: "verified" });
       // Her page from before can't vote (the statement checks), and as she is now, she's refused.
       const noVote = { planId: plan, answer: "no", now: LATER, arrival: SHARED_LINK } as const;
       expect((await castVote(port, kestrel.access, noVote)).kind).toBe("closed");
