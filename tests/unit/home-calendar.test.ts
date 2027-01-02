@@ -115,7 +115,9 @@ it("lists by default; the icons beside the heading link to each view, and nothin
   );
   expect(text).toContain('<a href="/?view=calendar" data-show="calendar" aria-current="false">');
   expect(text).toContain('<div data-view="list">');
-  expect(text).toContain('<div data-view="calendar" hidden><div class="calbox"><div class="cal">');
+  expect(text).toMatch(
+    /<div data-view="calendar" hidden><style>[^<]*<\/style><div class="dayhour"[^>]*>.*?<\/div><div class="calbox"><div class="cal">/,
+  );
 });
 
 it("draws five weeks from this week, marks on each day, today's rows under it", async () => {
