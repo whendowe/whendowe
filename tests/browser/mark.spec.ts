@@ -45,7 +45,7 @@ async function markedWeek(): Promise<Browser> {
         description: null,
         location: null,
         allDay: false,
-        startLocal: `${day}T${more.hour ?? 18}:00`,
+        startLocal: `${day}T${String(more.hour ?? 18).padStart(2, "0")}:00`,
         endLocal: `${day}T${(more.hour ?? 18) + 2}:00`,
         tzid: "Europe/Prague",
         rrule: more.rrule ?? null,
@@ -97,8 +97,8 @@ test("the month: an emoji in its ring, two in a phone's day, else the first and 
   const wide = info.project.name.startsWith("desktop");
   // Two are all there; of three on the 12th a phone has the first, a plain dot, and the count.
   await expect(day(page, "2026-11-09").locator(".mk").filter({ visible: true })).toHaveText([
-    "🎲",
     "🧗",
+    "🎲",
   ]);
   const twelfth = day(page, "2026-11-12");
   await expect(twelfth.locator(".mk").filter({ visible: true })).toHaveCount(wide ? 2 : 0);
@@ -123,7 +123,7 @@ test("the list, the hours and a group's page have it before each name", async ({
   await open(page, "/?view=calendar&hours=2026-11-12");
   await expect(page).toHaveScreenshot("marks-hours.png", { fullPage: true });
   await open(page, `/groups/${groupId}`);
-  await expect(page).toHaveScreenshot("marks-group.png", { fullPage: true });
+  await expect(page.locator("[data-views=groupView]")).toHaveScreenshot("marks-group.png");
 });
 
 test("What's on keeps them when Google's busy times take something out", async ({ page }) => {

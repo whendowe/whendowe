@@ -177,7 +177,7 @@ export const STYLE = html`<style>
     margin-right: 6px; vertical-align: 1px; }
   .one > li.on.clash .when::before { opacity: .5; }
 ${MARK_CSS}
-  .next .what .mk { width: 32px; height: 32px; margin-right: 8px; font-size: 18px; vertical-align: -6px; }
+  .next .what .mk { width: 32px; height: 32px; margin-right: 8px; font-size: 18px; }
   .one .when { font-variant-numeric: tabular-nums; font-weight: 600; margin-right: .5rem; }
   .one .letter { display: inline-grid; place-items: center; box-sizing: border-box; width: 24px; height: 24px; margin-right: 8px;
     border: 2px solid var(--fg); border-radius: 7px; background: color-mix(in srgb, var(--fg) 16%, var(--paper));

@@ -280,8 +280,8 @@ const HOURS_STYLE = html`<style>
   .hg .bar > a { padding: 5px 4px; white-space: nowrap; text-overflow: ellipsis; }
   .hg .nm { display: inline; font-weight: 600; }
   /* The block has its calendar's colour, and a phone's no room for a ring. */
-  .hg .mk { width: 18px; height: 18px; margin-right: 3px; font-size: 10px; vertical-align: -4px; }
-  .hg.wd-narrow .mk { width: 15px; height: 15px; border: 0; background: none; font-size: 12px; vertical-align: -2px; }
+  .hg .mk { width: 18px; height: 18px; margin-right: 3px; font-size: 10px; }
+  .hg.wd-narrow .mk { width: 15px; height: 15px; border: 0; background: none; font-size: 12px; }
   .hg .own > a { background: color-mix(in srgb, var(--fg) 16%, var(--paper)); }
   .hg .maybe > a { background: repeating-linear-gradient(135deg, var(--paper) 0 6px, color-mix(in srgb, var(--fg) 9%, var(--paper)) 6px 9px); }
   .hg .opt > a { border-style: dashed; }

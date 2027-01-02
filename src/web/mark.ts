@@ -46,6 +46,7 @@ export function fitsPhone(marks: readonly (keyof typeof WIDTH)[], most: number):
 export const MARK_CSS = html`
   .mk { box-sizing: border-box; display: inline-grid; place-items: center; width: 22px; height: 22px; overflow: hidden; margin-right: 6px;
     border: 1.5px solid var(--fc, var(--fg)); border-radius: 50%; background: color-mix(in srgb, var(--fc, var(--fg)) 14%, var(--paper));
-    color: var(--fg); font: 400 12px/1 system-ui, sans-serif; vertical-align: -5px; }
+    color: var(--fg); font: 400 12px/1 system-ui, sans-serif; vertical-align: middle; }
+  .when .mk, .one > li > .mk { position: relative; top: -1px; }
   .mk.off { border-style: dashed; background: none; }
   .dim.mk, .clash .mk, .mk.off { opacity: .5; }`;
