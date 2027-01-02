@@ -135,8 +135,8 @@ it("each is marked with its own, its group's or its calendar's, in the list, mon
   ])
     expect(hours).toContain(`${mark}<span class="nm">${name}</span>`);
   // Its page has the one it inherits, too.
-  expect(await page(a.b, `${EVENTS_PATH}/${gone}`)).toContain(
-    '<h1><span aria-hidden="true">🎵</span> Blues',
+  expect(await page(a.b, `${EVENTS_PATH}/${gone}`)).toMatch(
+    /class="top-emoji wd-f3"[^>]*><span>🎵<\/span><\/div><h1>Blues/,
   );
   const grouped = await page(a.b, `${GROUPS_PATH}/${a.membership.group.id}`);
   expect(grouped).toMatch(/<p class="what"><i class="mk" aria-hidden="true">🧗<\/i><a [^>]*>Wall</);

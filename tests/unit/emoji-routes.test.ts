@@ -99,7 +99,9 @@ it("a name that begins with the same emoji isn't drawn with it twice", async () 
   const { b, id, page } = await ann();
   const fields = { ...CLIMB, ...TIME, title: "🧗 Climbing" };
   const event = await createEvent(b.storage, { creatorId: id, group: null, fields, now: NOW });
-  expect(await page(`${EVENTS_PATH}/${event.id}`)).toContain("<h1>🧗 Climbing");
+  expect(await page(`${EVENTS_PATH}/${event.id}`)).toMatch(
+    /class="top-emoji"[^>]*><span>🧗<\/span><\/div><h1>Climbing/,
+  );
 });
 
 it("who sees only Busy is shown neither it nor that it changed, and can't change it unseen", async () => {
