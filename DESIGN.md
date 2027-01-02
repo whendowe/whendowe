@@ -1433,6 +1433,10 @@ of the deletion model above).
 - Plans that were never accepted are purged 12 months after their last day. Accepted plans
   became ordinary events (rc19) and follow them. **Notes on a plan** (P5) go 12 months after
   their own last day, whatever becomes of the plan (rc23).
+- **A question goes as a whole** (owner, 2027-01-02): its name, its people, its notes and its links,
+  12 months after the last day any of its options had, or after the last thing that happened in it
+  when that is later or it has no days. The events it became are ordinary events and keep their own
+  period. An answer, a note or a new option counts as something happening; looking doesn't.
 - **Expired rows go a day after they expire:** sign-in links (they hold every address ever
   typed into the form, including ones typed by someone else), sessions, answer links, invites,
   and `mail_send` rows older than the month the cap needs. The day is kept on purpose: the
@@ -1457,6 +1461,10 @@ of the deletion model above).
   opt-outs in it). The privacy policy states the window (§13).
 
 **People who never signed up** (Art. 14: their address came from someone else).
+- **Their address goes when nothing uses it any more** (owner, 2027-01-02): no event, question, group
+  or waiting invite holds them. The same hourly pass takes them, with the name typed for them. An
+  opt-out stays, as it is a hash and not the address. Anyone who has ever signed in has an account,
+  which only they delete.
 - Every email carries a short notice of who added them and why they got it, and an **opt-out
   link**. Its page (GET renders, POST acts) offers *stop emailing this address*, and, if the
   address has never signed in, *delete everything about it* at once. An address that has signed in
@@ -2108,7 +2116,9 @@ say so where it matters.
     - "Nobody lowers another's tiers" needs no code yet: nothing changes a tier after someone is
       added.
     - In a verified thread a guest stays listed under "Not confirmed", can't answer, and isn't
-      removed. What a verified thread agrees is a verified event.
+      removed. What a verified thread agrees is a verified event. *(Amended, owner 2027-01-02: its
+      organizer can remove a guest, a name typed on a shared link, with no account. Their answers
+      there count for nothing, so what the others agreed stands. Nobody with an account is removed.)*
   - *Receipts (5).* One per answering POST, listing each thing it recorded (an attendance and a
     note in one form are one receipt with two lines; a thread's lists each plan and the answer).
     Nothing on a GET or a refused answer. Sent as mail the answerer caused, so their share of the
