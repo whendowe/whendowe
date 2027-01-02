@@ -286,6 +286,7 @@ whendowe/
       failed-page.ts           # (rc77) a page that failed: its short code, the one log line with it, and the form that reports it; the page for an address with nothing there
       page-pattern.ts          # (rc77) the address as the routes write it, "/event/:id": what a log line and a report say in place of the address
       privacy-link.ts          # the Privacy link at the foot of every page, when the instance names its privacy page (§13)
+      hours.ts                 # (rc79) Your events' calendar in hours: its links, its blocks and where it opens
       emoji-field.ts           # (rc84) the emoji's field beside a name, with a few to tap
       steps.ts                 # (rc77) the last steps, kept in the tab by every page's script; clean-script.ts is its part that does what people/scrub.ts does
       problem-tab.ts           # (rc77) the last steps on the report's form and page
@@ -4883,7 +4884,9 @@ button on Your events (rc62, rc72), and New event a link under the page.
 **Hours, beside the month.** The month is for days; Your events' calendar gets an hour grid as well.
 - It is the Ask page's (rc46, rc75), with its words, **Days** and **Hours**: the whole week from a
   tablet held sideways up, four days at a time on a phone, where seven columns would leave no room
-  for a name or a finger. It opens at the first event of the days shown, or in the morning.
+  for a name or a finger. It opens at the first start of the days shown from 6:00 on, or at 7:00: a call in
+  the small hours is a scroll up, and shouldn't open a whole week on an empty night. Where fewer fit
+  side by side than there are, yours come before a maybe, and a count opens the day.
 - What has no hours, all-day events and those of several days, is in a row above them.
 - It shows what the month shows: yours, a maybe as a maybe, an option by its letter, your busy times.
 - An empty hour can be tapped, as an empty day can. *Amends rc72*, which had no hours here.
