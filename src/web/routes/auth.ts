@@ -106,6 +106,8 @@ export interface AuthDeps {
   readonly limits?: AccountLimits;
   /** rc68: how many pictures an account keeps, its own and its groups'; absent: the default. */
   readonly picturesPerAccount?: number;
+  /** rc84: how many pictures on top of events an account has uploaded; absent: the default. */
+  readonly eventPicturesPerAccount?: number;
   /** rc71: INSTANCE_CONTACT, an email address or an https link; absent, none is named. */
   readonly contact?: string;
   /** PRIVACY_URL, the page on what this instance does with people's data; absent, none is linked. */

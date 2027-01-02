@@ -120,6 +120,15 @@ export function changeWords(
       `${v("renamed", "rename")} it from ${quoted(change.title.before)} to ${quoted(change.title.after)}`,
     );
   text("emoji", "the emoji", String);
+  const pic = change.picture;
+  if (pic !== undefined)
+    out.push(
+      pic.after === null
+        ? `${v("removed", "remove")} the picture`
+        : pic.before === null
+          ? `${v("added", "add")} a picture`
+          : `${changed} the picture`,
+    );
   text("location", "the place", String);
   text("description", "the notes", quoted);
   const r = change.rrule;
@@ -157,6 +166,7 @@ const KNOWN: ReadonlySet<string> = new Set([
   "status",
   "title",
   "emoji",
+  "picture",
   "location",
   "description",
   "rrule",

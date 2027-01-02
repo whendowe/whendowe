@@ -526,6 +526,13 @@
       "when": 1798874507938,
       "tag": "0074_emoji",
       "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "6",
+      "when": 1798910691167,
+      "tag": "0075_cover",
+      "breakpoints": true
     }
   ]
 }

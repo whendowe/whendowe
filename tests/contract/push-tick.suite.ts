@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+
 import { describe, expect, it } from "vitest";
 import { createTokenCipher, isBound, type TokenCipher } from "../../src/crypto/tokens.js";
 import { type SqlStatement, type StoragePort, stmt } from "../../src/db/port.js";
+import { keepEventCover, removeEventCover } from "../../src/events/cover.js";
 import {
   createEvent,
   deleteEvent,
@@ -329,6 +331,27 @@ export function runPushTickContract(makePort: () => Promise<StoragePort>): void 
         expect((await editEvent(t.inner, await t.access(dinner), edit)).kind).toBe("updated");
         expect(await t.tick()).toEqual({ outcome: "done", decisions: [] });
       }
+      expect(t.google().calls).toBe(calls);
+      expect(t.port.writes).toBe(writes);
+    });
+
+    it("putting a picture on it, or taking it off, is no change for Google either (rc84)", async () => {
+      const t = await setUp(makePort, "cover");
+      const dinner = await t.event();
+      await t.tick();
+      const [calls, writes] = [t.google().calls, t.port.writes];
+      const whole = { type: "image/png", bytes: Uint8Array.of(1) } as const;
+      const kept = await keepEventCover(
+        t.inner,
+        await t.access(dinner),
+        { whole, small: null, described: null },
+        { now: at(1000), limit: 50 },
+      );
+      expect(kept).toBe("kept");
+      expect(await t.tick()).toEqual({ outcome: "done", decisions: [] });
+      await removeEventCover(t.inner, await t.access(dinner), at(2000));
+      expect((await t.access(dinner)).event.revision).toBe(3);
+      expect(await t.tick()).toEqual({ outcome: "done", decisions: [] });
       expect(t.google().calls).toBe(calls);
       expect(t.port.writes).toBe(writes);
     });

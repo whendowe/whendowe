@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { z } from "zod";
+import { DEFAULT_EVENT_PICTURES_PER_ACCOUNT } from "./events/cover.js";
 import type { MailCap } from "./mail/capped.js";
 import type { CapabilityConfig } from "./people/capability.js";
 import { type AccountLimits, DEFAULT_LIMITS } from "./people/limits.js";
@@ -99,6 +100,12 @@ export const configSchema = z.object({
   // rc68: how many pictures one account keeps, its own and its groups' together. Groups are
   // free to make, so without a bound one account could keep a picture in each of thousands.
   PICTURES_PER_ACCOUNT: z.coerce.number().int().min(1).default(20),
+  // rc84: and how many on top of events, counting those it uploaded that are still there.
+  EVENT_PICTURES_PER_ACCOUNT: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .default(DEFAULT_EVENT_PICTURES_PER_ACCOUNT),
 
   // rc80: what one account can make in any 24 hours, and how many calendars a person, or a group,
   // follows at once (src/people/limits.ts). Far above what someone does by hand.

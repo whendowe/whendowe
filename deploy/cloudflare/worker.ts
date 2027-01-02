@@ -59,6 +59,7 @@ export interface Env {
   CAPABILITIES_DEFAULT?: string;
   OPERATOR_EMAILS?: string;
   PICTURES_PER_ACCOUNT?: string;
+  EVENT_PICTURES_PER_ACCOUNT?: string;
   // rc80: who can make an account.
   SIGN_UP?: string;
   // rc80: what one account can make in a day, and follow at once.
@@ -173,6 +174,7 @@ async function build(env: Env): Promise<Built> {
     CAPABILITIES_DEFAULT: env.CAPABILITIES_DEFAULT,
     OPERATOR_EMAILS: env.OPERATOR_EMAILS,
     PICTURES_PER_ACCOUNT: env.PICTURES_PER_ACCOUNT,
+    EVENT_PICTURES_PER_ACCOUNT: env.EVENT_PICTURES_PER_ACCOUNT,
     SIGN_UP: env.SIGN_UP,
     EVENTS_PER_ACCOUNT_PER_DAY: env.EVENTS_PER_ACCOUNT_PER_DAY,
     QUESTIONS_PER_ACCOUNT_PER_DAY: env.QUESTIONS_PER_ACCOUNT_PER_DAY,
@@ -214,6 +216,7 @@ async function build(env: Env): Promise<Built> {
     // rc60: an instance with no mail provider sends no email; its links are copied instead.
     noMail: config.MAIL_PROVIDER === "disabled",
     picturesPerAccount: config.PICTURES_PER_ACCOUNT,
+    eventPicturesPerAccount: config.EVENT_PICTURES_PER_ACCOUNT,
     appTestBuilds: config.APP_TEST_BUILDS === "on",
     ...(config.INSTANCE_CONTACT === undefined ? {} : { contact: config.INSTANCE_CONTACT }),
     ...(config.PRIVACY_URL === undefined ? {} : { privacyUrl: config.PRIVACY_URL }),

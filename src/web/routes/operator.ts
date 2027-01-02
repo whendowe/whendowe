@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { Context, Hono } from "hono";
+import { takeDownEventCover } from "../../events/cover.js";
 import { listCurators, nameCurator, removeCurator } from "../../following/directory.js";
 import {
   CAPABILITIES,
@@ -135,6 +136,10 @@ ${
 <form method="post" action="${OPERATOR_PATH}/pictures">${csrf}
   <p><label>Email address<br /><input name="email" type="email" required /></label></p>
   <p><button type="submit">Remove their pictures</button></p>
+</form>
+<form method="post" action="${OPERATOR_PATH}/covers">${csrf}
+  <p><label>The address of an event's page, to remove the picture on top of it<br /><input name="page" required style="width:100%" /></label></p>
+  <p><button type="submit">Remove that picture</button></p>
 </form>
 ${reportsSection(reports)}
 <h2>Log</h2>
@@ -296,6 +301,33 @@ ${reportContent(report, addedParts(added, pictures, at))}
       now: deps.now(),
     });
     return c.redirect(OPERATOR_PATH, 303);
+  });
+
+  // rc84: the picture on top of an event, by the address of the page it is on.
+  app.post(`${OPERATOR_PATH}/covers`, async (c) => {
+    const me = await operator(c);
+    if (me instanceof Response) return me;
+    const form = await c.req.parseBody();
+    if (!(await verifyFormCsrf(me, form))) return rejectedPage(c, form);
+    const page = typeof form.page === "string" ? form.page : "";
+    const id = /\/events\/([0-9a-f-]{36})(?![0-9a-f-])/.exec(page)?.[1];
+    if (id === undefined)
+      return render(
+        c,
+        me,
+        html`<p class="error">That isn't the address of an event's page.</p>`,
+        400,
+      );
+    const removed = await takeDownEventCover(deps.storage, id);
+    return render(
+      c,
+      me,
+      html`<p class="notice">${
+        removed
+          ? "Removed the picture on top of that page. Its address no longer answers, though a browser that showed it may keep a copy for up to a week."
+          : "There is no picture on top of that page."
+      }</p>`,
+    );
   });
 
   app.post(`${OPERATOR_PATH}/pictures`, async (c) => {

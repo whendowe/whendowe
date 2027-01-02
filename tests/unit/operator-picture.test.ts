@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { expect, it } from "vitest";
+import { coverOfEvent, keepEventCover } from "../../src/events/cover.js";
+import { createEvent, findEventForParticipant } from "../../src/events/event.js";
 import { createGroup } from "../../src/people/group.js";
 import { findOrCreatePerson } from "../../src/people/person.js";
 import { keepAccountPicture, keepGroupPicture, pictureUrl } from "../../src/people/picture.js";
@@ -140,4 +142,39 @@ it("nobody but an operator removes a picture, and an operator's form needs its C
   // The operator's own browser, with a wrong token.
   expect((await remove(op, "lea@example.org", "not-the-token")).status).toBe(403);
   for (const id of [...pictures.lea, pictures.mara]) expect(await status(op, id)).toBe(200);
+});
+
+it("an operator removes the picture on top of an event by its page's address (rc84)", async () => {
+  const { op, lea } = await setUp();
+  const person = (await findOrCreatePerson(op.storage, "lea@example.org", { now: NOW })).id;
+  const fields = {
+    title: "Dinner",
+    description: null,
+    location: null,
+    allDay: true,
+    startLocal: "2101-12-24",
+    endLocal: "2101-12-25",
+    tzid: null,
+  };
+  const event = await createEvent(op.storage, { creatorId: person, group: null, fields, now: NOW });
+  const access = await findEventForParticipant(op.storage, event.id, person);
+  if (access === null) throw new Error("hers");
+  await keepEventCover(
+    op.storage,
+    access,
+    { whole: { type: "image/jpeg", bytes: photo(4) }, small: null, described: null },
+    { now: NOW, limit: 50 },
+  );
+  const id = (await coverOfEvent(op.storage, event.id))?.id ?? "";
+  const take = async (b: Browser, page: string) =>
+    b.request(`${OPERATOR_PATH}/covers`, post({ csrf: (await home(b)).csrf, page }));
+  const at = `https://whendowe.example/events/${event.id}`;
+  expect((await take(lea, at)).status).toBe(404);
+  expect((await take(op, "https://whendowe.example/groups/x")).status).toBe(400);
+  expect(await status(op, id)).toBe(200);
+  expect(await (await take(op, `${at}?from=home#top`)).text()).toContain(
+    "Removed the picture on top of that page.",
+  );
+  expect(await status(op, id)).toBe(404);
+  expect(await (await take(op, at)).text()).toContain("There is no picture on top of that page.");
 });

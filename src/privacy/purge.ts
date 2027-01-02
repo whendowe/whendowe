@@ -51,6 +51,7 @@ const EVENT_CHILDREN: readonly string[] = [
   "DELETE FROM answer_reader WHERE canonical_event_id = ?",
   "DELETE FROM told_hidden WHERE canonical_event_id = ?",
   "DELETE FROM change_log WHERE canonical_event_id = ?",
+  "DELETE FROM cover WHERE event_id = ?", // rc84: its addresses answer 404 from now on
 ];
 
 export function purgeEventStatements(eventId: string, now: string): SqlStatement[] {
@@ -76,6 +77,7 @@ export function purgeGroupStatements(groupId: string, now: string): SqlStatement
       sql: "DELETE FROM mail_suppression WHERE scope = 'group' AND scope_id = ?",
       params: [groupId],
     },
+    { sql: "DELETE FROM cover WHERE group_id = ?", params: [groupId] },
     { sql: "DELETE FROM person_group WHERE id = ?", params: [groupId] },
     ledger("group", groupId, now),
   ];
@@ -89,6 +91,7 @@ export function purgeThreadStatements(threadId: string, now: string): SqlStateme
 function threadRowStatements(threadId: string): SqlStatement[] {
   return [
     { sql: "DELETE FROM plan_note WHERE thread_id = ?", params: [threadId] },
+    { sql: "DELETE FROM cover WHERE thread_id = ?", params: [threadId] },
     { sql: "DELETE FROM receipt_unsent WHERE thread_id = ?", params: [threadId] },
     { sql: "DELETE FROM mail_trail WHERE thread_id = ?", params: [threadId] },
     { sql: "DELETE FROM held_action WHERE thread_id = ?", params: [threadId] },
@@ -512,7 +515,8 @@ const HELD = `(
     OR p.id IN (SELECT person_id FROM directory_curator)
     OR p.id IN (SELECT person_id FROM directory_hidden)
     OR p.id IN (SELECT actor_id FROM directory_log WHERE actor_id IS NOT NULL)
-    OR p.id IN (SELECT person_id FROM picture))
+    OR p.id IN (SELECT person_id FROM picture)
+    OR p.id IN (SELECT uploaded_by FROM cover WHERE uploaded_by IS NOT NULL))
   OR (p.id IN (SELECT person_id FROM saved_event)
     OR p.id IN (SELECT person_id FROM app_device)
     OR p.id IN (SELECT person_id FROM app_sign_in)

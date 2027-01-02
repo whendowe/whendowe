@@ -3,6 +3,7 @@
 import { z } from "zod";
 import { listPhones } from "../app-api/device.js";
 import type { StoragePort } from "../db/port.js";
+import { coversUploadedBy } from "../events/cover.js";
 import { PARTY_RULE } from "../events/event.js";
 import { canSee, canSeeField, shownEmailSql } from "../events/participation.js";
 import { listFeeds, listKeptLinks, TIER_WORDS } from "../feeds/feed.js";
@@ -473,6 +474,8 @@ export async function exportPerson(storage: StoragePort, personId: string, now: 
       for: k.label,
       shows: TIER_WORDS[k.tier],
     })),
+    // rc84: the pictures you put on top of events, as they are kept.
+    pictures_you_added: await coversUploadedBy(storage, personId),
     // The calendars you follow yourself (rc56): their links and what you call them. What they
     // hold is a cache of someone else's calendar, never in an export as yours.
     calendars_you_follow: (

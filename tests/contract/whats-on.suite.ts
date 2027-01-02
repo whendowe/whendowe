@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+
 import { describe, expect, it } from "vitest";
 import type { StoragePort } from "../../src/db/port.js";
+import { keepEventCover, removeEventCover } from "../../src/events/cover.js";
 import {
   createEvent,
   deleteEvent,
@@ -573,6 +575,21 @@ export function runWhatsOnContract(makePort: () => Promise<StoragePort>): void {
         title: "social",
         status: "cancelled",
       });
+    });
+
+    it("nor is a picture put on it, or taken off (rc84)", async () => {
+      const port = await makePort();
+      const s = await school(port, "covered");
+      const id = await gone(port, s);
+      const whole = { type: "image/png", bytes: Uint8Array.of(1) } as const;
+      const picture = { whole, small: null, described: null };
+      const by = { now: T0, limit: 50 };
+      expect(await keepEventCover(port, await yours(port, s.ann, id), picture, by)).toBe("kept");
+      expect(await until(port, id)).toBe("2");
+      await refreshCalendar(port, serving(MOVED), s.calendarId, LATER_T);
+      expect((await yours(port, s.ann, id)).event.title).toBe("Social night");
+      await removeEventCover(port, await yours(port, s.ann, id), T0);
+      expect(await until(port, id)).toBe("4");
     });
 
     it("an emoji put on it isn't a change: it goes on following, and the emoji stays (rc84)", async () => {
