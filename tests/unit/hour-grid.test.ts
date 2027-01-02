@@ -22,6 +22,7 @@ const WEEK = [
 interface Row {
   readonly name: string;
   readonly when: Dated;
+  readonly first?: boolean;
 }
 
 const timed = (
@@ -119,6 +120,37 @@ describe("beside each other", () => {
       "+1 11:00–11:30 2/2",
       "Tea 15:00–16:00 1/1",
     ]);
+  });
+
+  it("places those that come first before the others where not all fit, each by its start", () => {
+    const mine = (name: string, from: string, to: string) => ({
+      ...at(name, from, to),
+      first: true,
+    });
+    const drawn = (rows: readonly Row[], abreast: number) =>
+      blocks(hourGrid(rows, [day], PRAGUE, undefined, abreast)[0]);
+    const evening = [at("Option", "19:00", "22:00"), mine("Party", "20:00", "23:00")];
+    expect(drawn(evening, 1)).toEqual(["+1 19:00–22:00 2/2", "Party 20:00–23:00 1/2"]);
+    // With room for both, by their start.
+    expect(drawn(evening, 3)).toEqual(["Option 19:00–22:00 1/2", "Party 20:00–23:00 2/2"]);
+    // A maybe isn't shown where one of yours is only counted, though there is room for it.
+    expect(
+      drawn(
+        [mine("A", "09:00", "11:00"), mine("B", "10:00", "12:00"), at("Maybe", "11:00", "13:00")],
+        1,
+      ),
+    ).toEqual(["A 09:00–11:00 1/2", "+2 10:00–13:00 2/2"]);
+    expect(
+      drawn(
+        [
+          at("Maybe", "08:00", "12:00"),
+          at("Option", "08:30", "12:00"),
+          mine("A", "09:00", "11:00"),
+          mine("B", "09:30", "11:00"),
+        ],
+        3,
+      ),
+    ).toEqual(["+2 08:00–12:00 3/3", "A 09:00–11:00 1/3", "B 09:30–11:00 2/3"]);
   });
 
   it("draws a short one, or one with no length, long enough to read, and what it covers beside it", () => {
@@ -295,6 +327,23 @@ describe("where it opens", () => {
         timed("Run", "2027-03-04T06:45", "2027-03-04T07:30"),
       ]),
     ).toBe(6);
+  });
+
+  it("isn't what starts before six, which is a scroll up", () => {
+    const call = timed("Call", "2027-03-03T05:59", "2027-03-03T06:30");
+    expect(opens([call])).toBe(7);
+    expect(opens([call, timed("Lunch", "2027-03-04T12:00", "2027-03-04T13:00")])).toBe(12);
+    expect(opens([call, timed("Run", "2027-03-04T06:00", "2027-03-04T07:00")])).toBe(6);
+    // One of several behind a number counts by its own start.
+    const night = (name: string, from: string) =>
+      timed(name, `2027-03-03T${from}`, "2027-03-03T12:00");
+    const rows = [
+      night("A", "01:00"),
+      night("B", "02:00"),
+      night("C", "03:00"),
+      night("D", "08:00"),
+    ];
+    expect(opens(rows)).toBe(8);
   });
 
   it("is the morning with nothing on, or only what has no hours or began the day before", () => {
