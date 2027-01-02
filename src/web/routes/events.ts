@@ -111,6 +111,7 @@ import { clashDays, clashes, type OnEvent } from "../../following/whats-on.js";
 import type { HeldRunner } from "../../held.js";
 import { MailCapReachedError } from "../../mail/capped.js";
 import { type MailPort, mailText } from "../../mail/port.js";
+import { appearanceIn } from "../../people/appearance.js";
 import {
   type CapabilityConfig,
   EVERYTHING,
@@ -140,13 +141,7 @@ import {
   namingOf,
 } from "../../people/known.js";
 import { type AccountLimits, LimitReachedError, refuseWhenFull } from "../../people/limits.js";
-import {
-  appearanceIn,
-  findPersonById,
-  type Given,
-  normalizeEmail,
-  type Shown,
-} from "../../people/person.js";
+import { findPersonById, type Given, normalizeEmail, type Shown } from "../../people/person.js";
 import { createPollThread } from "../../plans/plan.js";
 import { findThreadForMember, ThreadInputError } from "../../plans/thread.js";
 import { dayLabel, shortDay, spanText, whenText } from "../../plans/weeks.js";

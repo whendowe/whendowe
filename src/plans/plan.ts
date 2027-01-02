@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+
 import { z } from "zod";
 import { diff } from "../changelog.js";
 import type { SqlStatement, StoragePort } from "../db/port.js";
@@ -11,14 +12,13 @@ import {
   PollInputError,
   validateCandidates,
 } from "../events/poll.js";
-
 import { endInRange, inRange, isTimeZone, withinYear } from "../events/range.js";
-
 import { type Arrival, arrivalOf } from "../events/response.js";
 import { uuidv7 } from "../ids.js";
+import { appearanceIn } from "../people/appearance.js";
 import type { GroupMembership } from "../people/group.js";
 import { type AccountLimits, counted, LimitReachedError, type Making } from "../people/limits.js";
-import { appearanceIn, asTypedInThread, type Typed } from "../people/person.js";
+import { asTypedInThread, type Typed } from "../people/person.js";
 import { type PlanEventLike, sameTime } from "./diff.js";
 import {
   deciders,

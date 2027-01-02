@@ -239,17 +239,23 @@ export async function verifiedAtBirth(
 }
 
 /**
- * Whether a member's address is shown in their thread, as a SQL expression over their row
- * `alias`, as shownEmailSql is for an event: their own choice, or, in a verified question, once
- * they have answered there by their own email or signed in (rc42, rc82).
+ * Whether a member has answered in their verified thread by their own email or signed in (rc42,
+ * rc82), as answeredVerifiedSql is for an event.
  */
-export function memberEmailSql(alias: string): string {
-  return `CASE WHEN ${alias}.show_email = 1 THEN 1
-            WHEN EXISTS (SELECT 1 FROM plan_vote av JOIN plan ap ON ap.id = av.plan_id
+export function votedVerifiedSql(alias: string): string {
+  return `EXISTS (SELECT 1 FROM plan_vote av JOIN plan ap ON ap.id = av.plan_id
                 JOIN plan_thread vt ON vt.id = ap.thread_id
               WHERE ap.thread_id = ${alias}.thread_id AND av.person_id = ${alias}.person_id
-                AND av.answered_via IN ('session', 'mailed') AND av.responded_at >= vt.verified_at) THEN 1
-            ELSE 0 END`;
+                AND av.answered_via IN ('session', 'mailed') AND av.responded_at >= vt.verified_at)`;
+}
+
+/**
+ * Whether a member's address is shown in their thread, as a SQL expression over their row
+ * `alias`, as shownEmailSql is for an event: their own choice, or having answered in a verified
+ * question.
+ */
+export function memberEmailSql(alias: string): string {
+  return `CASE WHEN ${alias}.show_email = 1 OR ${votedVerifiedSql(alias)} THEN 1 ELSE 0 END`;
 }
 
 /** What answering in this thread shows, for the person whose access it is (rc82). */
