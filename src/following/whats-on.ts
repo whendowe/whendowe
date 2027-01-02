@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+
 import { Temporal } from "temporal-polyfill";
 import { z } from "zod";
 import type { StoragePort } from "../db/port.js";
 import { stmt } from "../db/port.js";
+import { marked } from "../emoji.js";
 import {
   type Dated,
   type InstantOf,
@@ -50,6 +52,8 @@ export interface OnEvent {
   readonly title: string;
   /** rc84: one you saved with an emoji. A calendar's own event has none but in its title. */
   readonly emoji?: string | null;
+  /** rc84: the emoji its calendar was given, by this person or by a group of theirs. */
+  readonly calendarEmoji?: string | null;
   readonly location: string | null;
   readonly description: string | null;
   readonly url: string | null;
@@ -113,6 +117,15 @@ const whenSchema = rowSchema.pick({
   tzid: true,
   all_day: true,
 });
+
+/** What it is marked with, and its name beside that (rc84 E2). */
+export const markedOn = (e: Pick<OnEvent, "title" | "emoji" | "calendarEmoji">) =>
+  marked({
+    name: e.title,
+    own: e.emoji ?? null,
+    sourced: true,
+    inherited: e.calendarEmoji ?? null,
+  });
 
 /** An instant as Temporal writes it: "2026-11-26T18:00:00Z". */
 const utcText = (ms: number) => new Date(ms).toISOString().replace(/\.?0*Z$/, "Z");
@@ -184,17 +197,24 @@ interface Calendar {
   readonly name: string;
   readonly url: string | null;
   readonly colour: FollowColour | typeof SAVED;
+  readonly emoji?: string | null;
 }
 
 /** Each calendar `personId` sees, once: their own follow's name and colour before a group's. */
 async function calendarsOf(storage: StoragePort, personId: string): Promise<Map<string, Calendar>> {
   const calendars = new Map<string, Calendar>();
   for (const f of await followsFor(storage, personId)) {
-    if (calendars.has(f.calendarId)) continue;
+    const known = calendars.get(f.calendarId);
+    if (known !== undefined) {
+      if (known.emoji == null && f.emoji !== null)
+        calendars.set(f.calendarId, { ...known, emoji: f.emoji });
+      continue;
+    }
     calendars.set(f.calendarId, {
       name: f.name ?? new URL(f.url).hostname,
       url: f.url,
       colour: f.colour,
+      emoji: f.emoji,
     });
   }
   return calendars;
@@ -228,6 +248,7 @@ function onEvent(
     calendarName: c.name,
     calendarUrl: c.url,
     colour: c.colour,
+    ...(c.emoji == null ? {} : { calendarEmoji: c.emoji }),
   };
   const goes = going !== null && !going.cancelled;
   // Nobody told, until the caller says who did (rc70).

@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+
 import { Temporal } from "temporal-polyfill";
 import { inRange } from "../events/range.js";
 import { type Html, html } from "./layout.js";
+import { fitsPhone, markOf } from "./mark.js";
 
 // Views of a page (DESIGN §10 rc65, rc72): a small toggle of icons beside a page's heading,
 // plain links to the page in each view, switched in place by a script that keeps the choice on
@@ -237,7 +239,13 @@ export function shownOf(m: string): Shown {
  * through, its dot is an outline, and `off` says why, "(cancelled)", in what the day is called.
  */
 export type Mark = { readonly name?: string; readonly off?: string } & (
-  | { readonly kind: "dot"; readonly colour: string | null; readonly dim?: boolean }
+  | {
+      readonly kind: "dot";
+      readonly colour: string | null;
+      readonly dim?: boolean;
+      /** rc84: in a ring, in the dot's place. */
+      readonly emoji?: string | null;
+    }
   | { readonly kind: "letter"; readonly letter: string }
 );
 
@@ -252,7 +260,9 @@ export interface CalendarDay {
 /** Marks drawn on a day before "+2" says how many more (rc72). */
 const MAX_MARKS = 3;
 
-function mark(m: Mark): Html {
+const kindOf = (m: Mark) => (m.kind === "letter" ? "letter" : m.emoji == null ? "dot" : "emoji");
+
+function mark(m: Mark, wideOnly: boolean): Html {
   const name =
     m.name === undefined
       ? ""
@@ -260,8 +270,21 @@ function mark(m: Mark): Html {
         ? html`<span class="nm">${m.name}</span>`
         : html`<s class="nm">${m.name}</s>`;
   return m.kind === "dot"
-    ? html`<i class="dot${m.colour === null ? "" : ` fc-${m.colour}`}${m.dim === true ? " dim" : ""}${m.off === undefined ? "" : " off"}"></i>${name}`
-    : html`<i class="lt">${m.letter}</i>${name}`;
+    ? html`${markOf({ emoji: m.emoji ?? null, colour: m.colour, dim: m.dim === true, off: m.off !== undefined, wideOnly })}${name}`
+    : html`<i class="${wideOnly ? "lt wd-wide" : "lt"}">${m.letter}</i>${name}`;
+}
+
+/** A day's marks, and how many more there are: fewer on a phone, where they don't all fit (rc84). */
+function marksOf(marks: readonly Mark[]): Html {
+  const narrow = fitsPhone(marks.map(kindOf), MAX_MARKS);
+  const wide = Math.min(marks.length, MAX_MARKS);
+  const more = (n: number, cls: string) =>
+    n === 0 ? "" : html`<span class="more${cls}">+${String(n)}</span>`;
+  return html`${marks.slice(0, MAX_MARKS).map((m, i) => mark(m, i >= narrow))}${
+    narrow === wide
+      ? more(marks.length - wide, "")
+      : html`${more(marks.length - narrow, " wd-narrow")}${more(marks.length - wide, " wd-wide")}`
+  }`;
 }
 
 /** When something is, as far as a day of a calendar says it. */
@@ -361,9 +384,8 @@ export function monthCalendar(input: {
         cells.push(html`<span class="${cls}"><b>${String(d.day)}</b></span>`);
         continue;
       }
-      const more = on.marks.length - MAX_MARKS;
       cells.push(
-        html`<a class="${cls}" ${link} aria-label="${on.label}"><b>${String(d.day)}</b><span class="marks">${on.marks.slice(0, MAX_MARKS).map(mark)}${more > 0 ? html`<span class="more">+${String(more)}</span>` : ""}</span></a>`,
+        html`<a class="${cls}" ${link} aria-label="${on.label}"><b>${String(d.day)}</b><span class="marks">${marksOf(on.marks)}</span></a>`,
       );
       listed.push(
         html`<section data-rows="${key}"${hidden}><h2 class="day">${on.heading}</h2><ul class="one">${on.rows}</ul></section>`,
@@ -416,6 +438,11 @@ export const CALENDAR_STYLE = html`<style>
   .cal .lt { display: inline-grid; place-items: center; box-sizing: border-box; width: 14px; height: 14px; border: 1.5px solid var(--fg);
     border-radius: 4px; font-family: var(--display); font-style: normal; font-weight: 700; font-size: 9px; line-height: 1; }
   .cal .more { font-size: 10px; color: var(--muted); }
+  /* rc84: an emoji in its ring (mark.ts): two fit on a phone's day, whatever its width. */
+  .cal .d { container-type: inline-size; }
+  .cal .marks .mk { width: min(22px, round(down, 50cqi - 1px, 1px)); height: min(22px, round(down, 50cqi - 1px, 1px)); margin: 0; vertical-align: 0; }
+  .cal .marks:has(.mk) .more { font-size: 12px; font-weight: 600; }
+  @media (width < 60rem) { .cal:has(.marks .mk) .d { min-height: 52px; } }
   #cal-day { scroll-margin-top: 4rem; }
   #cal-day > p { margin: 16px 0 0; }
   .cal .nm { display: none; }
@@ -433,6 +460,8 @@ export const CALENDAR_STYLE = html`<style>
     .calbox .marks { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 2px 4px; line-height: 16px; }
     .calbox .marks .dot { margin-top: 4px; }
     .calbox .marks .lt { margin-top: 1px; }
+    .calbox .marks .mk { width: 18px; height: 18px; font-size: 10px; }
+    .calbox .marks:has(.mk) { line-height: 18px; }
     .calbox .nm { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden;
       overflow-wrap: break-word; font-size: 12px; }
     .calbox .dot.dim + .nm { color: var(--muted); }

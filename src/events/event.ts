@@ -164,6 +164,11 @@ export interface CanonicalEvent extends EventFields {
 export interface EventAccess {
   readonly event: CanonicalEvent;
   readonly participation: Participation;
+  /**
+   * rc84: what it is marked with when it has no emoji of its own: its group's, else the one this
+   * person, or a group they are in, gave the calendar it was gone to from.
+   */
+  readonly inheritedEmoji?: string | null;
 }
 
 const eventRowSchema = z.object({
@@ -204,6 +209,24 @@ export const PARTY_RULE = `(e.deleted_at IS NULL
 
 const EVENT_COLUMNS = `e.id, e.revision, e.status, e.owner_id, e.group_id, e.title, e.description,
   e.location, e.all_day, e.start_local, e.end_local, e.tzid, e.rrule, e.exdates, e.created_at, e.updated_at, e.verified_at, e.busy_line, e.people_shown, e.bringing, e.followed_from, e.emoji`;
+
+/** What an event is marked with, for its viewer `ep`, without an emoji of its own (rc84). */
+const INHERITED_EMOJI = `CASE WHEN e.emoji IS NULL THEN coalesce(
+    (SELECT eg.emoji FROM person_group eg WHERE eg.id = e.group_id),
+    CASE WHEN e.followed_from IS NOT NULL THEN
+      (SELECT ef.emoji FROM calendar_follow ef
+         LEFT JOIN group_member em ON em.group_id = ef.group_id AND em.person_id = ep.person_id
+       WHERE ef.calendar_id = substr(e.followed_from, 1, instr(e.followed_from, '/') - 1)
+         AND ef.emoji IS NOT NULL AND (ef.person_id = ep.person_id OR em.person_id IS NOT NULL)
+       ORDER BY ef.person_id IS NULL, ef.id LIMIT 1) END) END AS inherited_emoji`;
+
+const inheritedSchema = z.object({ inherited_emoji: z.string().nullable() });
+
+const toAccess = (row: unknown): EventAccess => ({
+  event: toEvent(row),
+  participation: toParticipation(row),
+  inheritedEmoji: inheritedSchema.parse(row).inherited_emoji,
+});
 
 function toEvent(row: unknown): CanonicalEvent {
   const r = eventRowSchema.parse(row);
@@ -698,13 +721,13 @@ export async function findEventForParticipant(
   personId: string,
 ): Promise<EventAccess | null> {
   const rows = await storage.query({
-    sql: `SELECT ${EVENT_COLUMNS}, ${PARTICIPATION_COLUMNS}
+    sql: `SELECT ${EVENT_COLUMNS}, ${INHERITED_EMOJI}, ${PARTICIPATION_COLUMNS}
           FROM canonical_event e JOIN event_participation ep ON ep.canonical_event_id = e.id
           WHERE e.id = ? AND ep.person_id = ? AND ${PARTY_RULE}`,
     params: [eventId, personId],
   });
   if (rows[0] === undefined) return null;
-  return { event: toEvent(rows[0]), participation: toParticipation(rows[0]) };
+  return toAccess(rows[0]);
 }
 
 /**
@@ -718,7 +741,7 @@ export async function listAgreedEventsFor(
   personId: string,
 ): Promise<EventAccess[]> {
   const rows = await storage.query({
-    sql: `SELECT ${EVENT_COLUMNS}, ${PARTICIPATION_COLUMNS}
+    sql: `SELECT ${EVENT_COLUMNS}, ${INHERITED_EMOJI}, ${PARTICIPATION_COLUMNS}
           FROM canonical_event e JOIN event_participation ep ON ep.canonical_event_id = e.id
           WHERE ep.person_id = ? AND ep.visibility <> 'HIDDEN' AND e.status = 'scheduled'
             AND e.deleted_at IS NULL
@@ -728,7 +751,7 @@ export async function listAgreedEventsFor(
           ORDER BY e.start_local, e.id`,
     params: [personId, threadId],
   });
-  return rows.map((row) => ({ event: toEvent(row), participation: toParticipation(row) }));
+  return rows.map(toAccess);
 }
 
 /**
@@ -750,7 +773,7 @@ export async function listGroupEvents(
   personId: string,
 ): Promise<EventAccess[]> {
   const rows = await storage.query({
-    sql: `SELECT ${EVENT_COLUMNS}, ${PARTICIPATION_COLUMNS}
+    sql: `SELECT ${EVENT_COLUMNS}, ${INHERITED_EMOJI}, ${PARTICIPATION_COLUMNS}
           FROM canonical_event e JOIN event_participation ep ON ep.canonical_event_id = e.id
           WHERE ep.person_id = ? AND ep.visibility <> 'HIDDEN' AND ${PARTY_RULE}
             AND (e.group_id = ? OR (ep.visibility = 'FULL'
@@ -760,7 +783,7 @@ export async function listGroupEvents(
           ORDER BY e.start_local, e.id`,
     params: [personId, membership.group.id, membership.group.id, personId],
   });
-  return rows.map((row) => ({ event: toEvent(row), participation: toParticipation(row) }));
+  return rows.map(toAccess);
 }
 
 /**
@@ -773,7 +796,7 @@ export async function eventsToRemoveFrom(
   of: { readonly groupId: string; readonly organizerId: string; readonly personId: string },
 ): Promise<EventAccess[]> {
   const rows = await storage.query({
-    sql: `SELECT ${EVENT_COLUMNS}, ${PARTICIPATION_COLUMNS}
+    sql: `SELECT ${EVENT_COLUMNS}, ${INHERITED_EMOJI}, ${PARTICIPATION_COLUMNS}
           FROM canonical_event e
             JOIN event_participation ep ON ep.canonical_event_id = e.id AND ep.person_id = ?
             JOIN event_participation them ON them.canonical_event_id = e.id AND them.person_id = ?
@@ -784,7 +807,7 @@ export async function eventsToRemoveFrom(
           ORDER BY e.start_local, e.id`,
     params: [of.organizerId, of.personId, of.groupId],
   });
-  return rows.map((row) => ({ event: toEvent(row), participation: toParticipation(row) }));
+  return rows.map(toAccess);
 }
 
 /**
@@ -798,13 +821,13 @@ export async function listEventsFor(
   personId: string,
 ): Promise<EventAccess[]> {
   const rows = await storage.query({
-    sql: `SELECT ${EVENT_COLUMNS}, ${PARTICIPATION_COLUMNS}
+    sql: `SELECT ${EVENT_COLUMNS}, ${INHERITED_EMOJI}, ${PARTICIPATION_COLUMNS}
           FROM canonical_event e JOIN event_participation ep ON ep.canonical_event_id = e.id
           WHERE ep.person_id = ? AND ep.visibility <> 'HIDDEN' AND ${PARTY_RULE}
           ORDER BY e.start_local, e.id`,
     params: [personId],
   });
-  return rows.map((row) => ({ event: toEvent(row), participation: toParticipation(row) }));
+  return rows.map(toAccess);
 }
 
 /** Fields whose change alters someone's plans (DESIGN §10 rc13): not title, not notes. */

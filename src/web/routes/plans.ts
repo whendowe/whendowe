@@ -1217,7 +1217,7 @@ function threadPage(
     ],
   ];
   return shell(
-    html`<div class="head"><div><div class="l1">${emojiBefore(t.emoji, t.name)}${t.name}</div><div class="l2">${v.access.members
+    html`<div class="head"><div><div class="l1">${emojiBefore(t.emoji ?? t.inheritedEmoji ?? null, t.name)}${t.name}</div><div class="l2">${v.access.members
       // An address only where shown: its owner chose to (rc21), or the thread is verified (rc42).
       .map((m) => (m.shown.email === null ? memberName(m) : `${memberName(m)} (${m.shown.email})`))
       .join(", ")}${over ? "" : ` · ${decideHint(v)}`}</div></div><span></span></div>

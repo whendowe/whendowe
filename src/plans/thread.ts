@@ -40,6 +40,8 @@ export interface Thread {
   readonly verifiedAt: string | null;
   /** rc84: its emoji, which goes to the events it becomes. */
   readonly emoji: string | null;
+  /** rc84: its group's, which marks it when it has none of its own. */
+  readonly inheritedEmoji?: string | null;
 }
 
 export interface ThreadMember {
@@ -345,6 +347,7 @@ const threadRowSchema = z.object({
   shared_at: z.string().nullable(),
   verified_at: z.string().nullable(),
   emoji: z.string().nullable(),
+  inherited_emoji: z.string().nullish(),
 });
 
 const memberRowSchema = shownRowSchema.extend({
@@ -366,6 +369,7 @@ function toThread(row: unknown): Thread {
     sharedAt: r.shared_at,
     verifiedAt: r.verified_at,
     emoji: r.emoji,
+    inheritedEmoji: r.inherited_emoji ?? null,
   };
 }
 
@@ -387,7 +391,8 @@ export async function findThreadsForMember(
   if (threadIds.length === 0) return [];
   const threads = (
     await storage.query({
-      sql: `SELECT t.id, t.name, t.organizer_id, t.tzid, t.created_at, t.group_id, t.shared_at, t.verified_at, t.emoji
+      sql: `SELECT t.id, t.name, t.organizer_id, t.tzid, t.created_at, t.group_id, t.shared_at, t.verified_at, t.emoji,
+              (SELECT tg.emoji FROM person_group tg WHERE tg.id = t.group_id) AS inherited_emoji
             FROM plan_thread t JOIN plan_thread_member m ON m.thread_id = t.id
             WHERE t.id IN (SELECT value FROM json_each(?)) AND m.person_id = ?`,
       params: [JSON.stringify(threadIds), personId],
@@ -473,6 +478,7 @@ export async function listThreadsFor(
 ): Promise<ThreadSummary[]> {
   const rows = await storage.query({
     sql: `SELECT t.id, t.name, t.organizer_id, t.tzid, t.created_at, t.group_id, t.shared_at, t.verified_at, t.emoji,
+              (SELECT tg.emoji FROM person_group tg WHERE tg.id = t.group_id) AS inherited_emoji,
             (SELECT count(*) FROM plan_thread_member c WHERE c.thread_id = t.id) AS member_count,
             (SELECT count(*) FROM plan p WHERE p.thread_id = t.id AND p.status = 'on_table'
                AND NOT EXISTS (SELECT 1 FROM plan_vote v WHERE v.plan_id = p.id AND v.person_id = ?)) AS waiting,

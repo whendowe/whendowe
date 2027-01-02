@@ -2,6 +2,7 @@
 import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
+import { fitsPhone } from "../../src/web/mark.js";
 import { whatsOnBusyAssets } from "../../src/web/whats-on-busy.js";
 
 // What's on's script (DESIGN §10 rc58, F2b): extracted from the rendered assets and run without
@@ -14,7 +15,7 @@ const sandbox: { WhenDoWeWhatsOnBusy?: unknown } = {};
 runInNewContext(source, sandbox);
 const fn = z.custom<(...args: unknown[]) => unknown>((v) => typeof v === "function");
 const api = z
-  .object({ spans: fn, clashes: fn, countText: fn, googleLine: fn, dots: fn, inView: fn })
+  .object({ spans: fn, clashes: fn, countText: fn, googleLine: fn, dots: fn, fits: fn, inView: fn })
   .parse(sandbox.WhenDoWeWhatsOnBusy);
 const plain = (v: unknown) => JSON.parse(JSON.stringify(v));
 const spans = (items: unknown) =>
@@ -110,6 +111,20 @@ it("draws a calendar day's dots from the rows left: up to three, and how many mo
   expect(dots(true, false, false, false, false)).toEqual([["dot f1", "dot f2", "dot f3"], 1]);
   expect(dots(true, true, false, false, false)).toEqual([["dot f2", "dot f3", "dot f4"], 0]);
   expect(dots(true, true)).toEqual([[], 0]);
+});
+
+it("a phone's day is drawn again with as many as the server would have (rc84)", () => {
+  const draw = (emoji: boolean[], more: number) => z.number().parse(api.fits(emoji, more));
+  for (let n = 1; n <= 5; n++)
+    for (let bits = 0; bits < 2 ** n; bits++) {
+      const all = Array.from({ length: n }, (_, i) => ((bits >> i) & 1) === 1);
+      const shown = all.slice(0, 3);
+      const server = fitsPhone(
+        all.map((e) => (e ? "emoji" : "dot")),
+        3,
+      );
+      expect(draw(shown, n - shown.length), String(all)).toBe(server);
+    }
 });
 
 it("keeps a settings link in the view shown (rc72)", () => {
