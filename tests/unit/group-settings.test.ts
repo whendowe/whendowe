@@ -84,6 +84,7 @@ const SECTIONS = [
   "in-my-calendar",
   "appear",
   "own-answers",
+  "emoji",
   "shared",
   "verifying",
   "kept",
@@ -110,13 +111,15 @@ it("yours first, then the group's: its organizer sets everything, a member their
   ]);
   expect(posts(asAnn, path)).toEqual([
     ...MINE,
+    "/emoji#emoji",
     "/shared#shared",
     "/verified#verifying",
     "/retention#kept",
   ]);
   // Bea reads what is set for everyone, as she did on the group's page, and changes only hers.
   const asBea = await text(bea, settings);
-  expect(sections(asBea)).toEqual(SECTIONS);
+  // rc84: nobody has given the group an emoji, so there is none to read.
+  expect(sections(asBea)).toEqual(SECTIONS.filter((s) => s !== "emoji"));
   expect(posts(asBea, path)).toEqual(MINE);
   expect(asBea).toContain("These are for everyone in it. Its organizers set them.");
   expect(asBea).toContain("Nobody outside the group can see its calendar.");

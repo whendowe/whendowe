@@ -178,6 +178,7 @@ it("takes the largest Ask form there can be, with room to spare", async () => {
   const emails = Array.from({ length: MAX_ASK_EMAILS }, (_, i) => address(`p${i}x`));
   const body: AskBody = {
     title: long(200),
+    emoji: long(200),
     location: long(200),
     note: long(2000),
     tzid: "America/Argentina/ComodRivadavia",

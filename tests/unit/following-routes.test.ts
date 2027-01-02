@@ -379,7 +379,7 @@ it("each follow's forms post to its own actions, as its follower, with its colou
   ] as const) {
     const li = item(id);
     // Just for me is offered on your own alone (rc82).
-    const forms = ["name", "colour", ...(forWhom === "me" ? ["private"] : []), "stop"];
+    const forms = ["name", "colour", "emoji", ...(forWhom === "me" ? ["private"] : []), "stop"];
     for (const what of forms) {
       expect(li).toContain(`<form method="post" action="${FOLLOWING_PATH}/${id}/${what}">`);
     }
