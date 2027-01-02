@@ -105,6 +105,22 @@ describe("beside each other", () => {
     ]);
   });
 
+  it("has one and a number beside it where there is only room for that", () => {
+    const rows = [
+      at("Class", "09:00", "12:00"),
+      at("Call", "09:30", "10:00"),
+      at("Parcel", "11:00", "11:30"),
+      at("Tea", "15:00", "16:00"),
+    ];
+    const column = hourGrid(rows, [day], PRAGUE, undefined, 1)[0];
+    expect(blocks(column)).toEqual([
+      "Class 09:00–12:00 1/2",
+      "+1 09:30–10:00 2/2",
+      "+1 11:00–11:30 2/2",
+      "Tea 15:00–16:00 1/1",
+    ]);
+  });
+
   it("draws a short one, or one with no length, long enough to read, and what it covers beside it", () => {
     expect(blocks(on(day, [at("Pill", "08:00", "08:00"), at("Bus", "08:20", "08:40")]))).toEqual([
       "Pill 08:00–08:30 1/2",

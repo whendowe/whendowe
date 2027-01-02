@@ -221,6 +221,9 @@ export function createApp(options: AppOptions = {}): Hono<AppEnv> {
       view: homeViewOf(c.req.query("view")),
       m: c.req.query("m") ?? null,
       day: c.req.query("day") ?? null,
+      // rc79: its hours, from the day asked for, and an empty one tapped.
+      hours: c.req.query("hours") ?? null,
+      at: c.req.query("at") ?? null,
       more: c.req.query("more") ?? null,
     };
     // rc66 P2: a signed-in home is kept on the phone for reading offline; signed out, it isn't.

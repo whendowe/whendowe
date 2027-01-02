@@ -11,7 +11,7 @@ import { type Dated, daysOf, type InstantOf, instants, plusDays, wallMs } from "
 
 /** Minutes a block is drawn for at least, so that there is something to read and to tap. */
 export const SHORTEST = 30;
-/** Side by side before the rest is a number, as on a day of the month. */
+/** Lines above the hours, and side by side if not told otherwise: as many as a day of the month. */
 const MOST = 3;
 /** Where a grid opens with nothing in it: in the morning, where Ask's hours begin. */
 const MORNING = 7;
@@ -31,6 +31,8 @@ interface Spot {
 
 export interface Block<T> extends Spot {
   readonly row: T;
+  /** When it is by the grid's clock. */
+  readonly shown: Dated;
   /** It began on the day before; it goes on into the next. */
   readonly before: boolean;
   readonly after: boolean;
@@ -44,6 +46,7 @@ export interface More extends Spot {
 /** A row above the hours, on one of its days: on the same line on each of them. */
 export interface Above<T> {
   readonly row: T;
+  readonly shown: Dated;
   readonly line: number;
   readonly before: boolean;
   readonly after: boolean;
@@ -93,14 +96,18 @@ function firstFree(taken: number[], from: number, to: number): number {
 
 type Placed<T> = Omit<Block<T>, "lane" | "lanes">;
 
-/** Blocks that overlap, directly or through others, beside each other, each as wide as the next. */
-function together<T>(cluster: readonly Placed<T>[]): (Block<T> | More)[] {
+/**
+ * Blocks that overlap, directly or through others, beside each other, each as wide as the next. With
+ * `abreast` 1 there is only room for one, and for a number beside it saying how many more there are.
+ */
+function together<T>(cluster: readonly Placed<T>[], abreast: number): (Block<T> | More)[] {
   const taken: number[] = [];
   const all = cluster.map((b) => ({ ...b, lane: firstFree(taken, b.from, b.to) }));
-  const lanes = Math.min(taken.length, MOST);
-  if (taken.length <= MOST) return all.map((b) => ({ ...b, lanes }));
+  const one = abreast === 1;
+  const lanes = Math.min(taken.length, one ? 2 : abreast);
+  if (taken.length <= abreast) return all.map((b) => ({ ...b, lanes }));
   // The last lane has what is left over: one on its own as itself, several at once as a number.
-  const last = MOST - 1;
+  const last = lanes - 1;
   const left: { rest: Block<T>[]; from: number; to: number }[] = [];
   for (const b of all.filter((b) => b.lane >= last)) {
     const run = left.at(-1);
@@ -113,37 +120,39 @@ function together<T>(cluster: readonly Placed<T>[]): (Block<T> | More)[] {
   }
   const drawn: (Block<T> | More)[] = all.filter((b) => b.lane < last).map((b) => ({ ...b, lanes }));
   for (const { rest, from, to } of left) {
-    if (rest.length === 1) drawn.push(...rest);
+    if (rest.length === 1 && !one) drawn.push(...rest);
     else drawn.push({ more: rest.length, from, to, lane: last, lanes });
   }
   return drawn.sort((a, b) => a.from - b.from || a.lane - b.lane);
 }
 
 /** A day's blocks, side by side where they overlap as they are drawn. */
-function inLanes<T>(blocks: readonly Placed<T>[]): (Block<T> | More)[] {
+function inLanes<T>(blocks: readonly Placed<T>[], abreast: number): (Block<T> | More)[] {
   const out: (Block<T> | More)[] = [];
   let cluster: Placed<T>[] = [];
   let until = 0;
   for (const b of [...blocks].sort((a, b) => a.from - b.from || b.to - a.to)) {
     if (b.from >= until) {
-      out.push(...together(cluster));
+      out.push(...together(cluster, abreast));
       cluster = [];
     }
     cluster.push(b);
     until = Math.max(until, b.to);
   }
-  return [...out, ...together(cluster)];
+  return [...out, ...together(cluster, abreast)];
 }
 
 /** The part of a time on `day`, in its column. */
-function partOn<T>(row: T, start: number, end: number, day: string): Placed<T> {
+function partOn<T>(row: T, shown: Dated, day: string): Placed<T> {
   const midnight = wallMs(day);
+  const [start, end] = [wallMs(shown.startLocal), wallMs(shown.endLocal)];
   const from = Math.max(0, Math.floor((start - midnight) / MINUTE_MS));
   const to = Math.min(DAY_MINUTES, Math.floor((end - midnight) / MINUTE_MS));
   // One too short to draw, late in the evening, is drawn up from midnight.
   const drawn = Math.min(from, DAY_MINUTES - SHORTEST);
   return {
     row,
+    shown,
     from: drawn,
     to: Math.max(to, drawn + SHORTEST),
     before: start < midnight,
@@ -153,13 +162,14 @@ function partOn<T>(row: T, start: number, end: number, day: string): Placed<T> {
 
 /**
  * The columns of `days`, which are in order and next to each other. Give it what is on two days
- * either side as well: by another clock it may be on these.
+ * either side as well: by another clock it may be on these. At most `abreast` are side by side.
  */
 export function hourGrid<T extends { readonly when: Dated }>(
   rows: readonly T[],
   days: readonly string[],
   zone: string | null,
   at: InstantOf = instants(),
+  abreast: number = MOST,
 ): Column<T>[] {
   const [first, last] = [days[0], days.at(-1)];
   if (first === undefined || last === undefined) return [];
@@ -170,7 +180,7 @@ export function hourGrid<T extends { readonly when: Dated }>(
     const on = daysOf(when, first, last);
     const [start, end] = [wallMs(when.startLocal), wallMs(when.endLocal)];
     if (!when.allDay && end - start < DAY_MS) {
-      for (const d of on) blocks.get(d)?.push(partOn(row, start, end, d));
+      for (const d of on) blocks.get(d)?.push(partOn(row, when, d));
       continue;
     }
     const starts = on[0];
@@ -189,12 +199,13 @@ export function hourGrid<T extends { readonly when: Dated }>(
       day,
       above: shown.map(({ row, when, line }) => ({
         row,
+        shown: when,
         line,
         before: when.startLocal.slice(0, 10) < day,
         after: daysOf(when, day, plusDays(day, 1)).length > 1,
       })),
       aboveMore: here.length - shown.length,
-      blocks: inLanes(blocks.get(day) ?? []),
+      blocks: inLanes(blocks.get(day) ?? [], abreast),
     };
   });
 }

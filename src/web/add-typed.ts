@@ -95,6 +95,13 @@ const SCRIPT = html`<script>
     if (start !== null) span = { from: start, to: start + (length === null ? 60 : length) };
     return { title: title.join(" "), times: span, sure: sure && title.length > 0 };
   }
+  /** What is typed, moved to the hour tapped, and as long as it was: "14:00 dentist 90min". */
+  function movedTo(text, at) {
+    var r = read(text);
+    if (!r.times) return at + " " + text.trim();
+    var long = r.times.to - r.times.from;
+    return at + " " + r.title + (long === 60 ? "" : " " + (long < 1000 ? long + "min" : Math.floor(long / 60) + "h" + (long % 60 ? " " + long % 60 + "min" : "")));
+  }
   function reading(r, day) {
     return day + "|" + (r.times ? r.times.from + "-" + r.times.to : "") + "|" + r.title;
   }
@@ -119,7 +126,7 @@ const SCRIPT = html`<script>
     return r.title + " · " + dayText(day, year) + ", " + when;
   }
 
-  globalThis.WhenDoWeTyped = { read: read, reading: reading, said: said };
+  globalThis.WhenDoWeTyped = { read: read, reading: reading, said: said, movedTo: movedTo };
   if (typeof document === "undefined") return;
 
   var form = document.querySelector("[data-add] form");
@@ -137,16 +144,27 @@ const SCRIPT = html`<script>
     sent.value = saves ? reading(r, picked) : "";
     more.hidden = !saves;
     if (saves) words = "Add saves: " + said(r, picked, year);
+    else if (picked !== "" && r.times && r.title === "") words = "On " + dayText(picked, year) + ", " + clock(r.times.from) + ".";
     else if (text !== "") words = picked === "" ? "Add opens a form, to choose the day." : "Add opens a form, to check the day and time.";
     else if (picked !== "") words = "On " + dayText(picked, year) + ".";
     if (line.textContent !== words) line.textContent = words;
+    // Hours opens at the day picked in Days.
+    var hours = document.querySelector("[data-hours]");
+    if (hours && on && !on.hasAttribute("data-at")) hours.setAttribute("href", hours.getAttribute("data-hours") + picked);
   }
   field.addEventListener("input", say);
   // After the views' own script, which moves the day picked and the view shown.
   document.addEventListener("click", function (ev) {
+    var hour = ev.target.closest("[data-at]");
+    if (hour) { field.value = movedTo(field.value, hour.getAttribute("data-at")); field.focus(); }
     if (ev.target.closest("[data-pick], [data-show]")) say();
   });
   window.addEventListener("pageshow", say);
+  // Where the style can't say where Hours opens (scroll-initial-target), this does.
+  document.querySelectorAll("[data-opens]").forEach(function (el) {
+    var box = el.closest(".scroll");
+    if (box.scrollTop === 0) box.scrollTop = el.offsetTop;
+  });
   say();
 })();
 </script>`;
@@ -181,9 +199,11 @@ export function startForm(input: {
   readonly mine: boolean;
   readonly day: string | null;
   readonly m: string | null;
+  /** An empty hour tapped in Hours, "14:00": it starts what is typed. */
+  readonly at?: string | null;
 }): Html {
-  const { csrf, ask, mine, day, m } = input;
+  const { csrf, ask, mine, day, m, at = null } = input;
   return html`<div class="start" data-add><form method="post" action="${ask}"><input type="hidden" name="csrf" value="${csrf}" /><input type="hidden" name="day" value="${day ?? ""}" /><input type="hidden" name="m" value="${m ?? ""}" /><input type="hidden" name="read" value="" /><input type="hidden" name="tzid" value="" />${
     mine ? html`<input type="hidden" name="show" value="mine" />` : ""
-  }<label for="start-title">What are you planning? <span class="muted">(optional)</span></label><span class="pair"><input id="start-title" name="title" maxlength="200" autocomplete="off" /><span class="two"><button class="primary" type="submit" formaction="${ADD_PATH}">Add</button><button class="primary" type="submit">Ask when</button></span></span><p class="said"><span aria-live="polite" data-said></span><button type="submit" formaction="${ADD_PATH}" name="more" value="1" data-more hidden>People, repeating and more</button></p></form></div>`;
+  }<label for="start-title">What are you planning? <span class="muted">(optional)</span></label><span class="pair"><input id="start-title" name="title" maxlength="200" autocomplete="off"${at === null ? "" : html` value="${at} "`} /><span class="two"><button class="primary" type="submit" formaction="${ADD_PATH}">Add</button><button class="primary" type="submit">Ask when</button></span></span><p class="said"><span aria-live="polite" data-said></span><button type="submit" formaction="${ADD_PATH}" name="more" value="1" data-more hidden>People, repeating and more</button></p></form></div>`;
 }
