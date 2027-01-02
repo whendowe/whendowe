@@ -79,6 +79,7 @@ import {
 import { dayKeys, dayLabel, spanText, whenText } from "../../plans/weeks.js";
 import { retainLabel } from "../../privacy/retention.js";
 import { isSuppressed, recordUnsentMail } from "../../privacy/suppression.js";
+import { firstOn } from "../../recurrence.js";
 import { whatComesNext } from "../after-answer.js";
 import { stamp } from "../change-words.js";
 import { answerComing, comingPart } from "../coming.js";
@@ -248,7 +249,7 @@ export function deadLink(): string {
 function header(access: EventAccess): Html {
   const { event, participation } = access;
   const title = titleFor(event, participation);
-  const when = html`<p>${whenTime(event)}${event.status === "cancelled" ? " — cancelled" : ""}</p>${clockLine([event])}${
+  const when = html`<p>${whenTime(firstOn(event))}${event.status === "cancelled" ? " — cancelled" : ""}</p>${clockLine([event])}${
     event.rrule === null ? "" : html`<p>↻ ${describeRRule(event.rrule)}</p>`
   }`;
   const where =
@@ -304,8 +305,8 @@ function respondPage(
   } else if (action === "vote" && event.status === "scheduled") {
     question =
       participation.responseKind === "accept"
-        ? html`<p><strong>It's settled.</strong> The time is ${whenTime(event)}.</p>`
-        : html`<p><strong>Answering has closed.</strong> The time is ${whenTime(event)}.</p>`;
+        ? html`<p><strong>It's settled.</strong> The time is ${whenTime(firstOn(event))}.</p>`
+        : html`<p><strong>Answering has closed.</strong> The time is ${whenTime(firstOn(event))}.</p>`;
   } else {
     question = html`<p><strong>There's nothing to answer here any more.</strong></p>`;
   }
@@ -1071,7 +1072,7 @@ export function decidedLines(
       ? null
       : html`<p class="decided"><strong>This isn't on any more.</strong></p>`;
   const when = (e: FeedEntry) =>
-    html`${href === undefined ? whenTime(e, zoned) : html`<a href="${href(e.id)}">${whenTime(e, zoned)}</a>`}${canSee(e.visibility, "location") && e.location !== null ? html` · ${e.location}` : ""}`;
+    html`${href === undefined ? whenTime(firstOn(e), zoned) : html`<a href="${href(e.id)}">${whenTime(firstOn(e), zoned)}</a>`}${canSee(e.visibility, "location") && e.location !== null ? html` · ${e.location}` : ""}`;
   const word = entries.some(isOn) ? "Decided:" : "Cancelled:";
   const what =
     entries.length === 1 && gone === 0
@@ -1816,7 +1817,7 @@ export async function sendRequestLink(
   const url = new URL(AGREE_PATH, input.publicBaseUrl);
   url.searchParams.set("t", link.token);
   const titled = canSee(link.visibility, "title");
-  const when = formatWhen(access.event);
+  const when = formatWhen(firstOn(access.event));
   const on = titled ? `"${access.event.title}" (${when})` : `an event on ${when}`;
   await mail.send({
     to: link.email,
@@ -1884,7 +1885,7 @@ export async function sendEventReceipt(
     });
   if (await isSuppressed(deps.storage, person.email, from)) return unsent("suppressed");
   const titled = canSee(participation.visibility, "title");
-  const when = formatWhen(event);
+  const when = formatWhen(firstOn(event));
   const what = titled ? `"${event.title}" (${when})` : `an event on ${when}`;
   const how =
     input.arrival?.via === "session" ? "signed in as you" : "with the link emailed to you";
@@ -1937,7 +1938,7 @@ export async function sendResponseLink(
   const titled = canSee(link.visibility, "title");
   const title = access.event.title;
   const days = RESPONSE_TOKEN_TTL_MS / (24 * 60 * 60 * 1000);
-  const when = formatWhen(access.event);
+  const when = formatWhen(firstOn(access.event));
   // A vote link asks to agree (rc13): an event-poll's vote links went with them (rc35).
   const [subject, ask] =
     link.action === "vote"

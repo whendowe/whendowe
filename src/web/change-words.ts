@@ -132,6 +132,13 @@ export function changeWords(
           ? `${v("stopped", "stop")} it repeating (it was ${rule(r.before)})`
           : `${changed} how it repeats from ${rule(r.before)} to ${rule(r.after)}`,
     );
+  const skip = change.skipped;
+  if (skip !== undefined)
+    out.push(
+      skip.after === null
+        ? `put back ${dayLabel(String(skip.before))}`
+        : `${v("skipped", "skip")} ${dayLabel(String(skip.after))}`,
+    );
   text("line", "the line shown instead of Busy", quoted);
   if (change.guestList !== undefined)
     out.push(`${changed} who sees who's coming to: ${words.guestList(change.guestList.after)}`);
@@ -153,6 +160,7 @@ const KNOWN: ReadonlySet<string> = new Set([
   "location",
   "description",
   "rrule",
+  "skipped",
   "line",
   "guestList",
   "bringing",
