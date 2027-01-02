@@ -102,8 +102,9 @@ test("an empty hour tapped is in the field, and what is typed after it goes ther
   await empty(page, "Add on Sat 31 Oct, 09:00").click();
   await expect(said).toHaveText("Add saves: dentist · Sat 31 Oct, 09:00–09:30");
   await page.getByRole("button", { name: "Add", exact: true }).click();
-  await page.goto(`${origin}/?view=calendar&hours=2026-10-30`);
-  await expect(grid(page).getByRole("link", { name: "dentist" })).toBeVisible();
+  // Back in the same hours, with it there.
+  await expect(page).toHaveURL(`${origin}/?view=calendar&hours=2026-10-30`);
+  await expect(grid(page).getByRole("link", { name: "dentist" })).toBeInViewport();
 });
 
 for (const javaScriptEnabled of [true, false])
@@ -113,9 +114,13 @@ for (const javaScriptEnabled of [true, false])
     test("opens at the first event of its days, and links lead on and back", async ({ page }) => {
       const origin = await serving(await busyWeek());
       await page.goto(origin + WEEK);
-      // The plumber's hour, and the call at 01:00 which is the first of all, by this clock.
-      const call = grid(page).getByRole("link", { name: "Call with Kim" });
-      await expect(call).toBeInViewport();
+      // At 09:00, not at the call at 01:00, which the line says is there.
+      const nine = grid(page).getByRole("link", { name: "Writing the report" });
+      await expect(nine).toBeInViewport();
+      await expect(grid(page).getByRole("link", { name: "Call with Kim" })).not.toBeInViewport();
+      await expect(grid(page).locator(".earlier")).toHaveText(
+        "There is more before 09:00 on Thu and Sat.",
+      );
       await grid(page)
         .getByRole("link", { name: /^Later/ })
         .click();
@@ -127,7 +132,7 @@ for (const javaScriptEnabled of [true, false])
       await grid(page)
         .getByRole("link", { name: /^Earlier/ })
         .click();
-      await expect(call).toBeInViewport();
+      await expect(nine).toBeInViewport();
       await empty(page, "Add on Fri 30 Oct, 06:00").click();
       await expect(page.getByLabel("What are you planning?")).toHaveValue("06:00 ");
     });

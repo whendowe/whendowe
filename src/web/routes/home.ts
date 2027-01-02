@@ -471,6 +471,7 @@ function head(
     readonly m: string;
     readonly day: string | null;
     readonly at?: string | null;
+    readonly hours?: string;
   } | null = null,
   /** rc79: what was just done, under the heading. */
   said: Html | string = "",
@@ -479,7 +480,7 @@ function head(
     show === which ? html`<strong>${name}</strong>` : html`<a href="${href}">${name}</a>`;
   const h1 = html`<h1>${show === "on" ? html`What's on${month === null ? "" : ` in ${month}`}` : "Your events"}</h1>`;
   return html`${views === null ? h1 : html`<div class="titled">${h1}${views}</div>`}${said}
-${ADD_STYLE}${startForm({ csrf: me.csrfToken, ask: ASK_PATH, mine: show === "mine", day: at?.day ?? null, m: at?.m ?? null, at: at?.at ?? null })}
+${ADD_STYLE}${startForm({ csrf: me.csrfToken, ask: ASK_PATH, mine: show === "mine", day: at?.day ?? null, m: at?.m ?? null, at: at?.at ?? null, hours: at?.hours ?? null })}
 <p class="filters">${filter("all", "/", html`All`)} · ${filter("mine", MINE, html`Mine`)} · ${filter("on", WHATS_ON_VIEW, html`What's on`)}</p>`;
 }
 
@@ -1022,7 +1023,7 @@ function homeDays(view: Pick<HomeView, "m" | "day" | "hours" | "at">, today: str
   const hours = hoursFrom(view.hours);
   if (hours !== null) {
     const at = day === null ? null : hourAsked(view.at);
-    return { m: hours, day: at === null ? null : day, at };
+    return { m: hours, day: at === null ? null : day, at, hours };
   }
   return { m: m ?? day ?? today, day: day ?? (m === null ? today : null) };
 }
@@ -1126,7 +1127,7 @@ function hoursOf(input: Parameters<typeof calendarOf>[0], today: string): Html {
 /** A row as the hours draw it: with its row's words, and what the month marks it with. */
 function hourItem(r: Row): HourItem {
   const { when } = r;
-  const base = { when, times: timeOf(when), dates: datedTime(when) };
+  const base = { when, first: false, times: timeOf(when), dates: datedTime(when) };
   if (r.kind === "option")
     return {
       ...base,
@@ -1150,9 +1151,11 @@ function hourItem(r: Row): HourItem {
   }
   const { event, participation } = r.access;
   const mark = eventMark(r.access);
+  const maybe = event.status === "scheduled" && participation.attendance === "maybe";
   return {
     ...base,
-    kind: event.status === "scheduled" && participation.attendance === "maybe" ? "maybe" : "own",
+    kind: maybe ? "maybe" : "own",
+    first: !maybe && mark.off === undefined,
     href: `${EVENTS_PATH}/${event.id}`,
     name: mark.name ?? "",
     ...(mark.off === undefined ? {} : { off: mark.off }),
