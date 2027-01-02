@@ -4,7 +4,7 @@ import { z } from "zod";
 import { listPhones } from "../app-api/device.js";
 import type { StoragePort } from "../db/port.js";
 import { PARTY_RULE } from "../events/event.js";
-import { canSee } from "../events/participation.js";
+import { canSee, shownEmailSql } from "../events/participation.js";
 import { listFeeds, listKeptLinks, TIER_WORDS } from "../feeds/feed.js";
 import { readTopics } from "../following/directory.js";
 import { sentThisMonth } from "../mail/capped.js";
@@ -15,6 +15,7 @@ import { accountPictureDataUrl, groupPictureForExport } from "../people/picture.
 import { factLines, listReports } from "../people/problem.js";
 import { exportAdded } from "../people/problem-added.js";
 import { listAskDrafts } from "../plans/ask.js";
+import { memberEmailSql } from "../plans/thread.js";
 import { exdatesOf } from "../recurrence.js";
 
 // "Download your data" (DESIGN §10 rc21, GDPR Art. 15 and 20): one JSON document of the
@@ -91,7 +92,7 @@ export async function exportPerson(storage: StoragePort, personId: string, now: 
     },
     `SELECT e.id, e.title, e.description, e.location, e.all_day, e.start_local, e.end_local,
             e.tzid, e.rrule, e.exdates, e.status, ep.edit_tier, ep.visibility, ep.attendance,
-            ep.response_kind, ep.response_state, ep.handle, ep.show_email, ep.in_calendar,
+            ep.response_kind, ep.response_state, ep.handle, ${shownEmailSql("ep")} AS show_email, ep.in_calendar,
             ep.calendar_as, ep.own_line
      FROM event_participation ep JOIN canonical_event e ON e.id = ep.canonical_event_id
      WHERE ep.person_id = ? AND ep.visibility <> 'HIDDEN' AND ${PARTY_RULE} ORDER BY e.start_local`,
@@ -150,7 +151,7 @@ export async function exportPerson(storage: StoragePort, personId: string, now: 
       handle: nullable,
       show_email: z.number(),
     },
-    `SELECT t.id, t.name, t.organizer_id, m.handle, m.show_email
+    `SELECT t.id, t.name, t.organizer_id, m.handle, ${memberEmailSql("m")} AS show_email
      FROM plan_thread_member m JOIN plan_thread t ON t.id = m.thread_id
      WHERE m.person_id = ? ORDER BY m.created_at`,
     [personId],

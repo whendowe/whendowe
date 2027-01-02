@@ -7,6 +7,7 @@ import { createEvent, findEventForParticipant } from "../../src/events/event.js"
 import { feedEntries } from "../../src/feeds/feed.js";
 import { serializeFeed } from "../../src/feeds/ics.js";
 import { findOrCreatePerson } from "../../src/people/person.js";
+import { exportPerson } from "../../src/privacy/export.js";
 import { toGoogleEvent } from "../../src/providers/google-event.js";
 import { fieldsHash, projectEntry } from "../../src/reconcile/project.js";
 import { exdatesOf } from "../../src/recurrence.js";
@@ -37,6 +38,7 @@ async function setUp(allDay = false) {
   });
   return {
     b,
+    ann: ann.id,
     /** These days, and no others, are skipped. */
     skip: (...days: string[]) =>
       b.storage.query(
@@ -111,6 +113,14 @@ it("feeds, Google's copy and the phone are told which dates are out, as each sta
     );
     expect(appEvents([entry])[0]?.removed).toEqual([removed]);
   }
+});
+
+it("the export says which days of it are skipped", async () => {
+  const { b, ann, skip } = await setUp();
+  const exported = async () => (await exportPerson(b.storage, ann, NOW)).events;
+  expect(await exported()).toMatchObject([{ repeats: "FREQ=WEEKLY", skipped: [] }]);
+  await skip("2101-11-10");
+  expect(await exported()).toMatchObject([{ repeats: "FREQ=WEEKLY", skipped: ["2101-11-10"] }]);
 });
 
 it("what is stored oddly skips nothing, and a single event has nothing skipped", () => {
