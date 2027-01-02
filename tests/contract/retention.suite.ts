@@ -43,6 +43,15 @@ async function access(port: StoragePort, eventId: string, personId: string): Pro
 async function exists(port: StoragePort, sql: string, id: string): Promise<boolean> {
   return (await port.query({ sql, params: [id] })).length > 0;
 }
+/** Something that happens in a question on `at`, so it is kept for a year from then. */
+const noteOn = (port: StoragePort, threadId: string, authorId: string, at: string, day: string) =>
+  port.batch([
+    {
+      sql: `INSERT INTO plan_note (id, thread_id, author_id, first_day, last_day, body, private, created_at)
+            VALUES (?, ?, ?, ?, ?, 'later', 0, ?)`,
+      params: [`later-${threadId}`, threadId, authorId, day, day, at],
+    },
+  ]);
 const eventExists = (port: StoragePort, id: string) =>
   exists(port, "SELECT 1 FROM canonical_event WHERE id = ?", id);
 
@@ -160,6 +169,8 @@ export function runRetentionContract(makePort: () => Promise<StoragePort>): void
       if (sent.kind !== "sent") throw new Error(sent.kind);
       const planExists = () => exists(port, "SELECT 1 FROM plan WHERE id = ?", sent.planId);
 
+      // Something happened later in the question, so only the plan is due.
+      await noteOn(port, thread.id, tom.id, "2102-01-10T10:00:00.000Z", "2102-01-10");
       await retentionPass(port, "2102-11-14T12:00:00.000Z");
       expect(await planExists()).toBe(true);
       await retentionPass(port, "2102-11-15T00:00:00.000Z");
@@ -167,11 +178,11 @@ export function runRetentionContract(makePort: () => Promise<StoragePort>): void
       expect(await exists(port, "SELECT 1 FROM plan_event WHERE plan_id = ?", sent.planId)).toBe(
         false,
       );
-      // The thread and its people stay: retention takes old proposals, not the group.
+      // The thread and its people stay while it has something newer.
       expect(await findThreadForMember(port, thread.id, ada.id)).not.toBeNull();
     });
 
-    it("an accepted plan stays while its events do, however old the plan", async () => {
+    it("in a question that is kept, an accepted plan stays while its events do, however old the plan", async () => {
       const port = await makePort();
       const tom = await findOrCreatePerson(port, "ret-tom2@example.org", { now: T0 });
       const ada = await findOrCreatePerson(port, "ret-ada2@example.org", { now: T0 });
@@ -212,6 +223,7 @@ export function runRetentionContract(makePort: () => Promise<StoragePort>): void
         },
       ]);
       const planExists = () => exists(port, "SELECT 1 FROM plan WHERE id = ?", sent.planId);
+      await noteOn(port, thread.id, tom.id, "2103-01-10T10:00:00.000Z", "2103-01-10");
       await retentionPass(port, "2102-11-15T00:00:00.000Z");
       expect(await planExists()).toBe(true); // a year on, but its event is still here
       await retentionPass(port, "2103-11-15T00:00:00.000Z");
@@ -387,7 +399,7 @@ export function runRetentionContract(makePort: () => Promise<StoragePort>): void
       // Everything this file made is long due; a pass takes at most a chunk, so run to empty.
       for (let i = 0; i < 20; i += 1) {
         const r = await retentionPass(port, later);
-        if (r.events + r.plans + r.sweeps === 0) break;
+        if (Object.values(r).every((n) => n === 0)) break;
       }
       const after = counting(port);
       await retentionPass(after.port, later);

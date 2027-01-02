@@ -5,6 +5,7 @@ import { UnreachableAddressError } from "../../src/events/participation.js";
 import { PollInputError } from "../../src/events/poll.js";
 import { createGroup, findGroupForMember } from "../../src/people/group.js";
 import { findOrCreatePerson } from "../../src/people/person.js";
+import { createSession } from "../../src/people/session.js";
 import {
   ASK_DRAFT_KEEP_DAYS,
   type AskBody,
@@ -284,6 +285,7 @@ export function runAskContract(makePort: () => Promise<StoragePort>): void {
     it(`untouched for ${ASK_DRAFT_KEEP_DAYS} days it goes; the export has it; erasing takes it`, async () => {
       const port = await makePort();
       const p = await people(port, "keep");
+      await createSession(port, p.bob, { now: T0, via: "magic" }); // an account, which stays
       const d = await startAskDraft(port, { authorId: p.ann, groupId: null, now: T0 });
       if (d === null) throw new Error("draft");
       await saveAskDraft(port, { id: d.id, authorId: p.ann, body: BODY, now: T0 });
