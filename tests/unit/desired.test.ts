@@ -33,6 +33,7 @@ function event(overrides: Partial<CanonicalEventRow> = {}): CanonicalEventRow {
     updatedAt: NOW,
     retainDays: 365,
     verifiedAt: null,
+    emoji: null,
     followedFrom: null,
     followedUntil: null,
     peopleShown: "everyone",
