@@ -234,6 +234,7 @@ export async function busyAccount(storageMs = 0): Promise<Busy> {
     pages: {
       home: "/",
       calendar: "/?view=calendar",
+      hours: `/?view=calendar&hours=${now().slice(0, 10)}`,
       "what's on": "/whats-on",
       event: `/events/${s.events[31] ?? ""}`,
       question: `/plans/${s.questions[0] ?? ""}`,

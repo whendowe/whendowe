@@ -18,6 +18,7 @@ const LIMITS = { contentMs: 2500, tapMs: 200, shift: 0.1 };
 const WAITS: Readonly<Record<string, number>> = {
   home: 8,
   calendar: 8,
+  hours: 8,
   "what's on": 7,
   event: 25,
   question: 17,
