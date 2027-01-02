@@ -68,13 +68,13 @@ const SCRIPT = html`<script>
   /** A calendar day's dots from its rows: up to three (views.ts MAX_MARKS), and how many more. */
   function dots(rows) {
     var left = rows.filter(function (r) { return !r.hidden; });
-    return { shown: left.slice(0, 3), more: Math.max(0, left.length - 3) };
+    return { left: left, shown: left.slice(0, 3), more: Math.max(0, left.length - 3) };
   }
-  /** How many of them a phone's day has room for, by whether each is an emoji (mark.ts fitsPhone). */
-  function fits(emoji, more) {
-    if (emoji.indexOf(true) < 0) return emoji.length;
-    var wide = emoji.reduce(function (sum, e) { return sum + (e ? 20 : 8) + 2; }, -2);
-    return more === 0 && wide <= 42 ? emoji.length : 1;
+  /** Which of them a phone's day has, by whether each of the day's is an emoji (mark.ts onPhone). */
+  function onPhone(emoji) {
+    var first = emoji.indexOf(true), wide = emoji.reduce(function (sum, e) { return sum + (e ? 20 : 8) + 2; }, -2);
+    if (first < 0 || (emoji.length <= 3 && wide <= 42)) return emoji.slice(0, 3).map(function (e, i) { return i; });
+    return [first];
   }
   /**
    * A settings link in the view shown now: as the server wrote it when it asks for that one, or
@@ -86,7 +86,7 @@ const SCRIPT = html`<script>
     return at >= 0 && href.indexOf("&view=" + view) === at ? href : plain + "&view=" + view;
   }
 
-  globalThis.WhenDoWeWhatsOnBusy = { spans: spans, clashes: clashes, countText: countText, googleLine: googleLine, dots: dots, fits: fits, inView: inView };
+  globalThis.WhenDoWeWhatsOnBusy = { spans: spans, clashes: clashes, countText: countText, googleLine: googleLine, dots: dots, onPhone: onPhone, inView: inView };
   if (typeof document === "undefined") return;
 
   var box = document.querySelector("[data-whats-on]");
@@ -115,12 +115,15 @@ const SCRIPT = html`<script>
     }
     var marks = a.querySelector(".marks");
     marks.replaceChildren();
-    var names = [], room = fits(d.shown.map(function (r) { return r.emoji !== null; }), d.more);
-    d.shown.forEach(function (r, i) {
+    var names = [], phone = onPhone(d.left.map(function (r) { return r.emoji !== null; }));
+    d.left.forEach(function (r, i) {
+      var narrow = phone.indexOf(i) >= 0;
+      if (i >= 3 && !narrow) return;
       var dot = r.emoji ? r.emoji.cloneNode(true) : document.createElement("i"), name = document.createElement("span");
       if (!r.emoji) dot.className = r.look;
       if (r.dim) dot.classList.add("dim");
-      if (i >= room) dot.classList.add("wd-wide");
+      if (!narrow) dot.classList.add("wd-wide");
+      if (i >= 3) { dot.classList.add("wd-narrow"); marks.append(dot); return; }
       name.className = "nm";
       name.textContent = r.name;
       marks.append(dot, name);
@@ -135,8 +138,8 @@ const SCRIPT = html`<script>
       el.textContent = "+" + n;
       marks.append(el);
     }
-    if (room === d.shown.length) more(d.more, "");
-    else { more(d.shown.length - room + d.more, " wd-narrow"); more(d.more, " wd-wide"); }
+    if (phone.length === d.shown.length) more(d.more, "");
+    else { more(d.left.length - phone.length, " wd-narrow"); more(d.more, " wd-wide"); }
   }
   if (typeof fetch !== "function") return;
   var showing = box.getAttribute("data-clashes") === "1";

@@ -15,12 +15,12 @@ export interface Marked {
   readonly dim?: boolean;
   /** It isn't on: an outline. */
   readonly off?: boolean;
-  /** Left out on a phone, whose day hasn't the room (fitsPhone). */
-  readonly wideOnly?: boolean;
+  /** Drawn only on a phone, or only where there is more room than in its day (onPhone). */
+  readonly only?: "wd-narrow" | "wd-wide" | undefined;
 }
 
 export function markOf(m: Marked): Html {
-  const look = `${m.colour === null ? "" : ` fc-${m.colour}`}${m.dim === true ? " dim" : ""}${m.off === true ? " off" : ""}${m.wideOnly === true ? " wd-wide" : ""}`;
+  const look = `${m.colour === null ? "" : ` fc-${m.colour}`}${m.dim === true ? " dim" : ""}${m.off === true ? " off" : ""}${m.only === undefined ? "" : ` ${m.only}`}`;
   return m.emoji === null
     ? html`<i class="dot${look}"></i>`
     : html`<i class="mk${look}" aria-hidden="true">${m.emoji}</i>`;
@@ -32,14 +32,16 @@ const DAY_WIDTH = 42;
 const GAP = 2;
 
 /**
- * How many of a day's marks are drawn on a phone, of the `most` drawn at all: all of them where
- * they fit, else the first alone, with how many more. Dots and letters are as they were (rc72).
+ * Which of a day's marks are drawn on a phone, by their place, when `most` are drawn elsewhere: all
+ * of them where they fit, else the first with an emoji alone, with how many more. Dots and letters
+ * with no emoji among them are as they were (rc72).
  */
-export function fitsPhone(marks: readonly (keyof typeof WIDTH)[], most: number): number {
-  const drawn = marks.slice(0, most);
-  if (!drawn.includes("emoji")) return drawn.length;
-  const wide = drawn.reduce((sum, k) => sum + WIDTH[k] + GAP, -GAP);
-  return marks.length <= most && wide <= DAY_WIDTH ? marks.length : 1;
+export function onPhone(marks: readonly (keyof typeof WIDTH)[], most: number): readonly number[] {
+  const emoji = marks.indexOf("emoji");
+  const wide = marks.reduce((sum, k) => sum + WIDTH[k] + GAP, -GAP);
+  return emoji < 0 || (marks.length <= most && wide <= DAY_WIDTH)
+    ? marks.slice(0, most).map((_, i) => i)
+    : [emoji];
 }
 
 /** The mark's look, inside a page's own style. */

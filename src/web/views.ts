@@ -3,7 +3,7 @@
 import { Temporal } from "temporal-polyfill";
 import { inRange } from "../events/range.js";
 import { type Html, html } from "./layout.js";
-import { fitsPhone, markOf } from "./mark.js";
+import { type Marked, markOf, onPhone } from "./mark.js";
 
 // Views of a page (DESIGN §10 rc65, rc72): a small toggle of icons beside a page's heading,
 // plain links to the page in each view, switched in place by a script that keeps the choice on
@@ -262,28 +262,35 @@ const MAX_MARKS = 3;
 
 const kindOf = (m: Mark) => (m.kind === "letter" ? "letter" : m.emoji == null ? "dot" : "emoji");
 
-function mark(m: Mark, wideOnly: boolean): Html {
+function mark(m: Mark, only: Marked["only"]): Html {
+  // A phone has no names on its days.
   const name =
-    m.name === undefined
+    m.name === undefined || only === "wd-narrow"
       ? ""
       : m.off === undefined
         ? html`<span class="nm">${m.name}</span>`
         : html`<s class="nm">${m.name}</s>`;
   return m.kind === "dot"
-    ? html`${markOf({ emoji: m.emoji ?? null, colour: m.colour, dim: m.dim === true, off: m.off !== undefined, wideOnly })}${name}`
-    : html`<i class="${wideOnly ? "lt wd-wide" : "lt"}">${m.letter}</i>${name}`;
+    ? html`${markOf({ emoji: m.emoji ?? null, colour: m.colour, dim: m.dim === true, off: m.off !== undefined, only })}${name}`
+    : html`<i class="lt${only === undefined ? "" : ` ${only}`}">${m.letter}</i>${name}`;
 }
 
 /** A day's marks, and how many more there are: fewer on a phone, where they don't all fit (rc84). */
 function marksOf(marks: readonly Mark[]): Html {
-  const narrow = fitsPhone(marks.map(kindOf), MAX_MARKS);
+  const phone = onPhone(marks.map(kindOf), MAX_MARKS);
   const wide = Math.min(marks.length, MAX_MARKS);
   const more = (n: number, cls: string) =>
     n === 0 ? "" : html`<span class="more${cls}">+${String(n)}</span>`;
-  return html`${marks.slice(0, MAX_MARKS).map((m, i) => mark(m, i >= narrow))}${
-    narrow === wide
+  return html`${marks.map((m, i) =>
+    i < MAX_MARKS
+      ? mark(m, phone.includes(i) ? undefined : "wd-wide")
+      : phone.includes(i)
+        ? mark(m, "wd-narrow")
+        : "",
+  )}${
+    phone.length === wide
       ? more(marks.length - wide, "")
-      : html`${more(marks.length - narrow, " wd-narrow")}${more(marks.length - wide, " wd-wide")}`
+      : html`${more(marks.length - phone.length, " wd-narrow")}${more(marks.length - wide, " wd-wide")}`
   }`;
 }
 
@@ -441,7 +448,7 @@ export const CALENDAR_STYLE = html`<style>
   /* rc84: an emoji in its ring (mark.ts): two fit on a phone's day, whatever its width. */
   .cal .d { container-type: inline-size; }
   .cal .marks .mk { width: min(22px, round(down, 50cqi - 1px, 1px)); height: min(22px, round(down, 50cqi - 1px, 1px)); margin: 0; vertical-align: 0; }
-  .cal .marks:has(.mk) .more { font-size: 12px; font-weight: 600; }
+  .cal .more.wd-narrow { font-size: 12px; font-weight: 600; }
   @media (width < 60rem) { .cal:has(.marks .mk) .d { min-height: 52px; } }
   #cal-day { scroll-margin-top: 4rem; }
   #cal-day > p { margin: 16px 0 0; }
@@ -461,9 +468,9 @@ export const CALENDAR_STYLE = html`<style>
     .calbox .marks .dot { margin-top: 4px; }
     .calbox .marks .lt { margin-top: 1px; }
     .calbox .marks .mk { width: 18px; height: 18px; font-size: 10px; }
-    .calbox .marks:has(.mk) { line-height: 18px; }
-    .calbox .marks:has(.mk) .dot { justify-self: center; margin-top: 5px; }
-    .calbox .marks:has(.mk) .lt { justify-self: center; margin-top: 2px; }
+    .calbox .marks:has(.mk:not(.wd-narrow)) { line-height: 18px; }
+    .calbox .marks:has(.mk:not(.wd-narrow)) .dot { justify-self: center; margin-top: 5px; }
+    .calbox .marks:has(.mk:not(.wd-narrow)) .lt { justify-self: center; margin-top: 2px; }
     .calbox .nm { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden;
       overflow-wrap: break-word; font-size: 12px; }
     .calbox .dot.dim + .nm { color: var(--muted); }

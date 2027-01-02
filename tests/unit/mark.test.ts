@@ -8,7 +8,7 @@ import { createGroup, findGroupForMember, setGroupEmoji } from "../../src/people
 import { findOrCreatePerson } from "../../src/people/person.js";
 import { createPollThread } from "../../src/plans/plan.js";
 import { EVENTS_PATH, GROUPS_PATH, PLANS_PATH } from "../../src/web/layout.js";
-import { fitsPhone } from "../../src/web/mark.js";
+import { onPhone } from "../../src/web/mark.js";
 import { addAccount, type Browser, browser } from "../property/one-browser.js";
 
 // The mark (DESIGN §10 *A picture and an emoji*, rc84 E2): an emoji in its calendar's ring where
@@ -88,17 +88,18 @@ it("its own, else one its source's name begins with, else what it inherits", () 
   expect(of("ℹ️ Info", null, true, null)).toEqual(["ℹ️", "Info"]);
 });
 
-it("a phone's day has all its marks where they fit, else the first and how many more", () => {
-  const fits = (kinds: string) =>
-    fitsPhone(
+it("a phone's day has all its marks where they fit, else the first emoji and how many more", () => {
+  const phone = (kinds: string) =>
+    onPhone(
       [...kinds].map((k) => (k === "e" ? "emoji" : k === "l" ? "letter" : "dot")),
       3,
-    );
-  expect(["", "d", "ddd", "ddddd", "lll"].map(fits)).toEqual([0, 1, 3, 3, 3]);
-  expect(["e", "ee", "ed", "le", "edd"].map(fits)).toEqual([1, 2, 2, 2, 3]);
-  expect(["eee", "eed", "eld", "eddd", "eeeee", "dee"].map(fits)).toEqual([1, 1, 1, 1, 1, 1]);
-  // A fourth that isn't drawn on any screen takes no room of its own.
-  expect(fits("ddde")).toBe(3);
+    ).join("");
+  // With no emoji, as before: up to three.
+  expect(["", "d", "ddd", "ddddd", "lll"].map(phone)).toEqual(["", "0", "012", "012", "012"]);
+  expect(["e", "ee", "de", "le", "edd"].map(phone)).toEqual(["0", "01", "01", "01", "012"]);
+  expect(["eee", "dee", "lde", "eddd"].map(phone)).toEqual(["0", "1", "2", "0"]);
+  // One that isn't among the three drawn elsewhere, too.
+  expect(["ddde", "ldddee"].map(phone)).toEqual(["3", "4"]);
 });
 
 it("each is marked with its own, its group's or its calendar's, in the list, month and hours", async () => {
@@ -119,11 +120,12 @@ it("each is marked with its own, its group's or its calendar's, in the list, mon
   expect(row("Swing")).toContain(ring("🎵"));
   expect(row("Gala")).toContain(ring("🎉"));
   expect(row("Blues")).toContain(INK("🎵"));
-  // Six on one day: the first, a plain dot, and five more on a phone; three and three on a wide one.
+  // Six on one day: three and three more where there is room; a phone has the first with an emoji.
   const month = cell(await page(a.b, calendar));
   expect(month).toMatch(/^<a class="d"[^>]* aria-label="Thursday 29 October: 10:00 Dentist, /);
-  expect(month).toContain('<i class="dot"></i>');
-  expect(month).toContain('<i class="mk wd-wide" aria-hidden="true">♟️</i>');
+  expect(month).toContain('<i class="dot wd-wide"></i>');
+  expect(month).toContain(INK("♟️"));
+  expect(month).toContain('<i class="mk wd-wide" aria-hidden="true">🧗</i>');
   expect(month).toContain(
     '<span class="more wd-narrow">+5</span><span class="more wd-wide">+3</span>',
   );
