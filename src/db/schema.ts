@@ -83,7 +83,7 @@ export const canonicalEvent = sqliteTable(
     tzid: text("tzid"), // IANA TZID; NULL only when all_day
     allDay: integer("all_day").notNull().default(0),
     rrule: text("rrule"), // verbatim RFC 5545 RRULE (validated subset at the zod boundary)
-    exdates: text("exdates").notNull().default("[]"), // MVP: stays empty (seam)
+    exdates: text("exdates").notNull().default("[]"), // dates skipped (rc79), JSON local starts: recurrence.ts exdatesOf
     // The lifecycle, WORKFLOWS §5 verbatim (DESIGN §10 rc11). One column, one CHECK:
     // impossible pairs are unrepresentable. M0's 'active' became 'scheduled'.
     status: text("status").notNull().default("scheduled"),

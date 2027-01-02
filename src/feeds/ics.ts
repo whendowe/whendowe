@@ -31,6 +31,8 @@ export interface FeedEntry {
   readonly endLocal: string;
   readonly tzid: string | null;
   readonly rrule: string | null;
+  /** rc79: the dates skipped of it, as the starts they would have had (recurrence.ts exdatesOf). */
+  readonly exdates: readonly string[];
   /** The event's page, for a tier that sees its title; null for BUSY. */
   readonly url: string | null;
   /**
@@ -142,6 +144,18 @@ export function ruleOut(rrule: string, tzid: string | null): string {
   return `${formatRRule(rule)};UNTIL=${end}`;
 }
 
+/**
+ * A series' skipped dates as other calendars read them (RFC 5545 §3.8.5.1), written as its start
+ * is: in its zone, or dates for a whole-day one (`tzid` null).
+ */
+export function exdateLines(exdates: readonly string[], tzid: string | null): string[] {
+  return exdates.map((d) =>
+    tzid === null
+      ? `EXDATE;VALUE=DATE:${basic(d.slice(0, 10))}`
+      : `EXDATE;TZID=${checked("tzid", tzid)}:${localStamp(d)}`,
+  );
+}
+
 /** `+01:00` → `+0100`; `+05:45` → `+0545`. */
 function offsetValue(nanoseconds: number): string {
   const sign = nanoseconds < 0 ? "-" : "+";
@@ -222,7 +236,10 @@ function vevent(e: FeedEntry, host: string): string[] {
     ...times(e),
   ];
   if (e.rrule !== null)
-    lines.push(`RRULE:${checked("rrule", ruleOut(e.rrule, e.allDay ? null : e.tzid))}`);
+    lines.push(
+      `RRULE:${checked("rrule", ruleOut(e.rrule, e.allDay ? null : e.tzid))}`,
+      ...exdateLines(e.exdates, e.allDay ? null : e.tzid),
+    );
   lines.push(`SUMMARY:${escapeText(see("title") ? e.title : (e.busyLine ?? BUSY_SUMMARY))}`);
   if (see("location") && e.location !== null) lines.push(`LOCATION:${escapeText(e.location)}`);
   if (see("description") && e.description !== null)

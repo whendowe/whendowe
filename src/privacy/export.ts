@@ -17,6 +17,7 @@ import { exportAdded } from "../people/problem-added.js";
 import { listSessions, MADE_BY } from "../people/session.js";
 import { listAskDrafts } from "../plans/ask.js";
 import { memberEmailSql } from "../plans/thread.js";
+import { exdatesOf } from "../recurrence.js";
 import { optOutsOf } from "./suppression.js";
 
 // "Download your data" (DESIGN §10 rc21, GDPR Art. 15 and 20): one JSON document of the
@@ -100,6 +101,7 @@ export async function exportPerson(storage: StoragePort, personId: string, now: 
       end_local: z.string(),
       tzid: nullable,
       rrule: nullable,
+      exdates: z.string(),
       status: z.string(),
       edit_tier: z.string(),
       visibility: visibilitySchema,
@@ -118,7 +120,7 @@ export async function exportPerson(storage: StoragePort, personId: string, now: 
       response_state_via: arrivedSchema,
     },
     `SELECT e.id, e.title, e.emoji, e.description, e.location, e.all_day, e.start_local, e.end_local,
-            e.tzid, e.rrule, e.status, ep.edit_tier, ep.visibility, ep.attendance,
+            e.tzid, e.rrule, e.exdates, e.status, ep.edit_tier, ep.visibility, ep.attendance,
             ep.response_kind, ep.response_state, ep.handle, ${shownEmailSql("ep")} AS show_email, ep.in_calendar,
             ep.calendar_as, ep.own_line, ep.own_answers_only, ep.responded_at, ep.attendance_via,
             ep.response_state_at, ep.response_state_via
@@ -375,6 +377,9 @@ export async function exportPerson(storage: StoragePort, personId: string, now: 
         end: e.end_local,
         time_zone: e.tzid,
         repeats: e.rrule,
+        skipped: exdatesOf(e.exdates, { startLocal: e.start_local, rrule: e.rrule }).map((d) =>
+          d.slice(0, 10),
+        ),
         status: e.status,
         you: {
           can: e.edit_tier,

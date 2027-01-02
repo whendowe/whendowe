@@ -5,6 +5,7 @@ import rrule from "rrule";
 import { Temporal } from "temporal-polyfill";
 import { test } from "vitest";
 import {
+  exdatesOf,
   expandOccurrences,
   formatRRule,
   neverHappens,
@@ -225,4 +226,40 @@ test("expandOccurrences: the dates rrule.js has", () =>
       .map((d) => d.toISOString().slice(0, 19));
     if (ours.join() !== theirs.join())
       throw new Error(`${text} from ${start}: ${ours.slice(0, 6)} is not ${theirs.slice(0, 6)}`);
+  }, propertySettings));
+
+// rc79: a skip is of a day. Whatever time the series had when it was skipped, and has now, that
+// date alone is left out, and no other is added or lost.
+test("a skipped date is left out, whatever time the series has since been given", () =>
+  hegel.test((tc) => {
+    const startLocal = drawStartLocal(tc);
+    const rrule = formatRRule(drawSubsetRule(tc));
+    const length = { minutes: drawInt(tc, 15, 480) };
+    const series = (start: string, exdates: readonly string[]) => ({
+      startLocal: start,
+      endLocal: Temporal.PlainDateTime.from(start).add(length).toString(),
+      tzid: drawFrom(tc, ZONES),
+      rrule,
+      exdates,
+    });
+    const before = expandOccurrences(series(startLocal, []), 30).map((o) => o.startLocal);
+    const stored = before.filter(() => drawInt(tc, 0, 3) === 0);
+    // UNTIL is at noon: the last day of a rule may go or come with the hour, so that day is out.
+    const until = /UNTIL=(\d{4})(\d\d)(\d\d)/.exec(rrule)?.slice(1).join("-");
+    const moved = `${startLocal.slice(0, 10)}T${drawStartLocal(tc).slice(11)}`;
+    const exdates = exdatesOf(JSON.stringify(stored), { startLocal: moved, rrule });
+    const days = (found: readonly { readonly startLocal: string }[]) =>
+      found.map((o) => o.startLocal.slice(0, 10)).filter((d) => d !== until);
+    const skipped = new Set(stored.map((d) => d.slice(0, 10)));
+    const all = days(expandOccurrences(series(moved, []), 30));
+    const expected = all.filter((d) => !skipped.has(d)).join();
+    for (const found of [
+      expandOccurrences(series(moved, exdates), 30),
+      upcomingOccurrences(series(moved, exdates), moved, 30).slice(0, 30),
+    ]) {
+      const last = all.at(-1) ?? "";
+      const got = days(found).filter((d) => d <= last);
+      if (got.join() !== expected)
+        throw new Error(`${rrule} from ${moved} less ${stored}: ${got} is not ${expected}`);
+    }
   }, propertySettings));
