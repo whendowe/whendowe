@@ -384,7 +384,28 @@ function close() {
   phone(`am force-stop ${APP}`);
 }
 
+/** THROWAWAY: freeze the home screen with a key it hasn't answered, as a slow boot does. */
+async function provoke() {
+  const launcher = "com.google.android.apps.nexuslauncher";
+  console.log(adb("root").trim());
+  await sleep(3000);
+  adb("wait-for-device");
+  phone("input keyevent KEYCODE_HOME");
+  await sleep(3000);
+  const pid = phone(`pidof ${launcher}`).trim();
+  phone(`kill -STOP ${pid}`);
+  const from = Date.now();
+  phone("input keyevent 82 || true");
+  console.log(`provoked: ${launcher} ${pid} is stopped; the key took ${Date.now() - from} ms`);
+  await sleep(6000);
+  console.log(phone(`grep State /proc/${pid}/status`).trim());
+  console.log(adb("unroot").trim());
+  await sleep(3000);
+  adb("wait-for-device");
+}
+
 try {
+  await provoke();
   // Room for all of the run, and none of what the emulator said as it booted.
   adb("logcat", "-G", "16M");
   adb("logcat", "-b", "all", "-c");
