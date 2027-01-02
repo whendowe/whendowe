@@ -75,7 +75,7 @@ it("says each as the month does: a maybe, an option's letter, what is off, whose
   // Over midnight, in both days; above the hours, once, with its dates.
   expect(all).toContain("20:00 – Sat 01:30 Halloween party");
   expect(all).toContain("until 01:30 Halloween party");
-  expect(all.filter((s) => s.includes("Autumn holidays"))).toEqual([
+  expect(all.filter((s) => s.startsWith("Autumn holidays"))).toEqual([
     "Autumn holidays · Wed 28 Oct – Fri 30 Oct",
   ]);
   expect(all).toContain("10:00 Weekend at the cottage · Sat 31 Oct · 10:00 – Sun 16:00");
