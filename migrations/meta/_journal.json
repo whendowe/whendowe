@@ -519,6 +519,13 @@
       "when": 1798820529744,
       "tag": "0073_new_addresses",
       "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "6",
+      "when": 1798874507938,
+      "tag": "0074_emoji",
+      "breakpoints": true
     }
   ]
 }

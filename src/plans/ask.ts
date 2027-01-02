@@ -37,6 +37,8 @@ const eventSchema = z.object({
 /** A draft's body, as stored: zod-checked on every read, and on every save. */
 export const askBodySchema = z.object({
   title: z.string().max(200),
+  /** rc84: as typed; asking checks it is one emoji (drafts from before: none). */
+  emoji: z.string().max(200).nullable().optional(),
   location: z.string().max(200).nullable(),
   note: z.string().max(2000).nullable(),
   tzid: z.string().max(64).nullable(),
@@ -318,6 +320,7 @@ async function question(
     group,
     fields: {
       title: body.title,
+      emoji: body.emoji ?? null,
       location: body.location,
       description: body.note,
       tzid: body.tzid,
@@ -417,6 +420,7 @@ export async function askAsEvent(
   // Fully valid before the draft is claimed: a refused one stays as it was.
   const fields = eventFieldsSchema.parse({
     title: e.title?.trim() || body.title,
+    emoji: body.emoji ?? null,
     location: body.location,
     description: body.note,
     tzid: body.tzid,

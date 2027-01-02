@@ -2,6 +2,7 @@
 import type { Context, Hono } from "hono";
 import { Temporal } from "temporal-polyfill";
 import type { StoragePort } from "../../db/port.js";
+import { leadingEmoji } from "../../emoji.js";
 import { plusDays } from "../../events/day-list.js";
 import { listEventsFor } from "../../events/event.js";
 import { hideTold } from "../../events/tell.js";
@@ -348,6 +349,7 @@ export function inviteBody(e: OnEvent): AskBody {
     : { allDay: false, startLocal: e.startLocal.slice(0, 16), endLocal: e.endLocal.slice(0, 16) };
   return {
     title: e.title.slice(0, 200),
+    emoji: e.emoji ?? leadingEmoji(e.title).emoji,
     location: e.location?.slice(0, 200) ?? null,
     note: e.url?.slice(0, 2000) ?? null,
     tzid: e.tzid,

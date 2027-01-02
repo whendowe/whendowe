@@ -3,6 +3,7 @@ import { Temporal } from "temporal-polyfill";
 import { z } from "zod";
 import { type Diff, diff } from "../changelog.js";
 import type { SqlStatement, StoragePort } from "../db/port.js";
+import { emojiSchema } from "../emoji.js";
 import { uuidv7 } from "../ids.js";
 import {
   type Bringing,
@@ -63,6 +64,8 @@ export const EVENT_STATUSES = statusSchema.options;
 export const eventFieldsSchema = z
   .object({
     title: z.string().trim().min(1, "Give the event a title.").max(200),
+    /** rc84: one emoji, or none. An edit that doesn't say leaves it as it is (editEvent). */
+    emoji: emojiSchema.default(null),
     description: z.string().trim().max(5000).nullable(),
     location: z.string().trim().max(500).nullable(),
     allDay: z.boolean(),
@@ -176,6 +179,7 @@ const eventRowSchema = z.object({
   people_shown: peopleShownSchema,
   bringing: bringingSchema,
   followed_from: z.string().nullable(),
+  emoji: z.string().nullable(),
 });
 
 /**
@@ -190,7 +194,7 @@ export const PARTY_RULE = `(e.deleted_at IS NULL
     OR e.owner_id = ep.person_id OR ep.response_kind IN ('accept', 'slot_vote')))`;
 
 const EVENT_COLUMNS = `e.id, e.revision, e.status, e.owner_id, e.group_id, e.title, e.description,
-  e.location, e.all_day, e.start_local, e.end_local, e.tzid, e.rrule, e.created_at, e.updated_at, e.verified_at, e.busy_line, e.people_shown, e.bringing, e.followed_from`;
+  e.location, e.all_day, e.start_local, e.end_local, e.tzid, e.rrule, e.created_at, e.updated_at, e.verified_at, e.busy_line, e.people_shown, e.bringing, e.followed_from, e.emoji`;
 
 function toEvent(row: unknown): CanonicalEvent {
   const r = eventRowSchema.parse(row);
@@ -201,6 +205,7 @@ function toEvent(row: unknown): CanonicalEvent {
     ownerId: r.owner_id,
     groupId: r.group_id,
     title: r.title,
+    emoji: r.emoji,
     description: r.description,
     location: r.location,
     allDay: r.all_day === 1,
@@ -222,6 +227,7 @@ function toEvent(row: unknown): CanonicalEvent {
 export function flatten(f: EventFields): Record<string, string | number | null> {
   return {
     title: f.title,
+    emoji: f.emoji,
     description: f.description,
     location: f.location,
     allDay: f.allDay ? 1 : 0,
@@ -375,10 +381,10 @@ export async function createEvent(
         sql: `INSERT INTO canonical_event
               (id, revision, origin, owner_id, group_id, title, description, location, all_day,
                start_local, end_local, tzid, rrule, status, created_at, updated_at, retain_days,
-               verified_at, followed_from, followed_until, people_shown)
+               verified_at, followed_from, followed_until, people_shown, emoji)
             VALUES (?, 1, 'user_edit', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
                     -- Kept as long as its group keeps events (§10 rc21 *Retention*).
-                    coalesce((SELECT retain_days FROM person_group WHERE id = ?), 365), ?, ?, ?, ?)`,
+                    coalesce((SELECT retain_days FROM person_group WHERE id = ?), 365), ?, ?, ?, ?, ?)`,
         params: [
           id,
           input.creatorId,
@@ -399,6 +405,7 @@ export async function createEvent(
           input.followedFrom ?? null,
           input.followedFrom === undefined ? null : "1",
           input.peopleShown ?? "everyone",
+          fields.emoji,
         ],
       },
       {
@@ -479,12 +486,14 @@ export function ownEventStatements(
     {
       sql: `INSERT INTO canonical_event
               (id, revision, origin, owner_id, title, description, location, all_day, start_local,
-               end_local, tzid, rrule, status, created_at, updated_at, retain_days, people_shown)
+               end_local, tzid, rrule, status, created_at, updated_at, retain_days, people_shown,
+               emoji)
             SELECT json_extract(value, '$.id'), 1, 'user_edit', ?, json_extract(value, '$.title'),
                    json_extract(value, '$.description'), json_extract(value, '$.location'),
                    json_extract(value, '$.allDay'), json_extract(value, '$.startLocal'),
                    json_extract(value, '$.endLocal'), json_extract(value, '$.tzid'),
-                   json_extract(value, '$.rrule'), 'scheduled', ?, ?, 365, 'everyone'
+                   json_extract(value, '$.rrule'), 'scheduled', ?, ?, 365, 'everyone',
+                   json_extract(value, '$.emoji')
             FROM json_each(?)`,
       params: [personId, now, now, all],
     },
@@ -832,7 +841,8 @@ export function fieldEditStatements(input: {
   return [
     {
       sql: `UPDATE canonical_event SET title = ?, description = ?, location = ?, all_day = ?,
-              start_local = ?, end_local = ?, tzid = ?, rrule = ?, revision = revision + 1, updated_at = ?
+              start_local = ?, end_local = ?, tzid = ?, rrule = ?, emoji = ?,
+              revision = revision + 1, updated_at = ?
             WHERE id = ? AND revision = ?${input.gate === undefined ? "" : ` AND ${input.gate.sql}`}`,
       params: [
         fields.title,
@@ -843,6 +853,7 @@ export function fieldEditStatements(input: {
         fields.endLocal,
         fields.tzid,
         fields.rrule,
+        fields.emoji,
         input.now,
         input.eventId,
         input.expected,
@@ -916,7 +927,7 @@ export async function editEvent(
   // check and the write bumps the revision, so the optimistic guard still catches it.
   if (access.event.status === "proposed") return { kind: "forbidden" };
 
-  const fields = eventFieldsSchema.parse(input.fields);
+  const fields = eventFieldsSchema.parse({ emoji: access.event.emoji, ...input.fields });
   const change = diff(flatten(access.event), flatten(fields));
   if (Object.keys(change).length === 0) return { kind: "unchanged" };
 
@@ -1093,6 +1104,7 @@ export async function fieldsAtRevision(
     typeof v === "string" ? v : null;
   return {
     title: text(flat.title) ?? event.title,
+    emoji: text(flat.emoji),
     description: text(flat.description ?? null),
     location: text(flat.location ?? null),
     allDay: flat.allDay === 1,

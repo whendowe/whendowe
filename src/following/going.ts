@@ -2,6 +2,7 @@
 import { z } from "zod";
 import { diff } from "../changelog.js";
 import { type SqlStatement, type StoragePort, stmt } from "../db/port.js";
+import { leadingEmoji } from "../emoji.js";
 import {
   createEvent,
   type EventFields,
@@ -79,15 +80,19 @@ export async function goingTo(
  * can't be an event — a moment with no length, as an event ends after it starts. The place
  * and description fit as read (read.ts caps them at 300 and 4000); a title is cut to an
  * event's 200, and one a feed left empty is "An event".
+ *
+ * rc84: its emoji goes along: the one it was saved with, or the one its title begins with. The
+ * title stays as its source has it.
  */
 export function goingFields(
   e: Pick<
     OnEvent,
-    "title" | "location" | "description" | "allDay" | "startLocal" | "endLocal" | "tzid"
+    "title" | "emoji" | "location" | "description" | "allDay" | "startLocal" | "endLocal" | "tzid"
   >,
 ): EventFields | null {
   const parsed = eventFieldsSchema.safeParse({
     title: e.title.trim().slice(0, 200) || "An event",
+    emoji: e.emoji ?? leadingEmoji(e.title).emoji,
     location: e.location,
     description: e.description,
     allDay: e.allDay,

@@ -48,6 +48,8 @@ export interface OnEvent {
   readonly calendarId: string;
   readonly uid: string;
   readonly title: string;
+  /** rc84: one you saved with an emoji. A calendar's own event has none but in its title. */
+  readonly emoji?: string | null;
   readonly location: string | null;
   readonly description: string | null;
   readonly url: string | null;
@@ -99,6 +101,7 @@ const rowSchema = z.object({
   end_local: z.string(),
   tzid: z.string().nullable(),
   all_day: z.number(),
+  emoji: z.string().nullish(),
 });
 
 /** What a month's line reads of one (rc76): no name, place or description. */
@@ -213,6 +216,7 @@ function onEvent(
     calendarId: r.calendar_id,
     uid: r.uid,
     title: r.title,
+    ...(r.emoji == null ? {} : { emoji: r.emoji }),
     location: r.location,
     description: r.description,
     url: r.url,

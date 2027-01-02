@@ -317,6 +317,31 @@ export function runPushTickContract(makePort: () => Promise<StoragePort>): void 
       expect(await t.google().fake.findByMetadata(dinner)).not.toBeNull();
     });
 
+    it("setting an emoji changes nothing in Google and nothing that is kept of it (rc84)", async () => {
+      const t = await setUp(makePort, "emoji");
+      const dinner = await t.event();
+      await t.tick();
+      const [calls, writes] = [t.google().calls, t.port.writes];
+      for (const emoji of ["🧗", "🎉", null]) {
+        const fields = { ...DINNER, emoji };
+        const edit = { fields, actorId: t.ann, now: at(1000) };
+        expect((await editEvent(t.inner, await t.access(dinner), edit)).kind).toBe("updated");
+        expect(await t.tick()).toEqual({ outcome: "done", decisions: [] });
+      }
+      expect(t.google().calls).toBe(calls);
+      expect(t.port.writes).toBe(writes);
+    });
+
+    it("a name changed in Google comes in and leaves the emoji as it is (rc84)", async () => {
+      const t = await setUp(makePort, "emoji-in");
+      const dinner = await t.event({ ...DINNER, emoji: "🧗" });
+      await t.tick();
+      expect((await t.google().fake.findByMetadata(dinner))?.fields.title).toBe("Dinner");
+      t.google().fake.editByPerson(await t.copyId(dinner), { title: "Late dinner" });
+      await t.read();
+      expect((await t.access(dinner)).event).toMatchObject({ title: "Late dinner", emoji: "🧗" });
+    });
+
     it("reads a grant bound to its person, and not one bound to somebody else", async () => {
       const t = await setUp(makePort, "bound", { expiry: null });
       await t.event();

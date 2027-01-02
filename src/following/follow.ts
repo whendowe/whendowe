@@ -2,6 +2,7 @@
 import { z } from "zod";
 import { apart, type Failed } from "../apart.js";
 import { type SqlStatement, type StoragePort, stmt } from "../db/port.js";
+import { emojiSchema } from "../emoji.js";
 import { toldOpenEvents } from "../events/tell.js";
 import { uuidv7 } from "../ids.js";
 import { findGroupForMember } from "../people/group.js";
@@ -270,6 +271,31 @@ export async function renameFollow(
   return rows.length > 0;
 }
 
+/**
+ * rc84: give a follow of this follower's an emoji, or none with null. False when there was no such
+ * follow. Throws ZodError for what isn't one emoji.
+ */
+export async function setFollowEmoji(
+  storage: StoragePort,
+  follower: Follower,
+  followId: string,
+  typed: string | null,
+): Promise<boolean> {
+  if (!(await mayFollowFor(storage, follower))) return false;
+  const [personId, groupId] = owner(follower);
+  const rows = await storage.query(
+    stmt(
+      `UPDATE calendar_follow SET emoji = ? WHERE id = ? AND person_id IS ? AND group_id IS ?
+       RETURNING id`,
+      emojiSchema.parse(typed),
+      followId,
+      personId,
+      groupId,
+    ),
+  );
+  return rows.length > 0;
+}
+
 /** Give a follow of this follower's another colour. False when there was no such follow. */
 export async function recolourFollow(
   storage: StoragePort,
@@ -333,6 +359,8 @@ export interface FollowShown {
   /** The name the follower gave it, which the rename form starts from. */
   readonly ownName: string | null;
   readonly colour: FollowColour;
+  /** rc84: the emoji the follower gave it. */
+  readonly emoji: string | null;
   /** rc82: followed just for themselves. Never a group's. */
   readonly private: boolean;
   /** rc82: its address is known to be a key to the whole calendar, so it isn't shown. */
@@ -363,6 +391,7 @@ const shownRowSchema = z.object({
   own_name: z.string().nullable(),
   calendar_name: z.string().nullable(),
   colour: z.enum(FOLLOW_COLOURS),
+  emoji: z.string().nullable(),
   private: z.number(),
   address_known: z.number(),
   status: z.enum(["ok", "unreadable", "refused"]),
@@ -381,7 +410,7 @@ const shownRowSchema = z.object({
 export async function followsFor(storage: StoragePort, personId: string): Promise<FollowShown[]> {
   const rows = await storage.query(
     stmt(
-      `SELECT f.id, f.calendar_id, c.url, f.name AS own_name, c.name AS calendar_name, f.colour, f.private,
+      `SELECT f.id, f.calendar_id, c.url, f.name AS own_name, c.name AS calendar_name, f.colour, f.emoji, f.private,
               (f.pasted_by IS ? OR EXISTS (SELECT 1 FROM directory_listing l
                                            WHERE l.calendar_id = c.id)) AS address_known,
               c.status, c.left_out, c.fetched_at,
@@ -408,6 +437,7 @@ export async function followsFor(storage: StoragePort, personId: string): Promis
       name: r.own_name ?? r.calendar_name,
       ownName: r.own_name,
       colour: r.colour,
+      emoji: r.emoji,
       private: r.private === 1,
       privateAddress: isPrivateAddress(r.url),
       addressShown: r.address_known === 1 && r.private === 0 && !isPrivateAddress(r.url),

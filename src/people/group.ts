@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { z } from "zod";
 import type { SqlStatement, StoragePort } from "../db/port.js";
+import { emojiSchema } from "../emoji.js";
 import { uuidv7 } from "../ids.js";
 import { collect } from "../privacy/purge.js";
 import { type AccountLimits, counted } from "./limits.js";
@@ -197,6 +198,37 @@ export async function listGroupsFor(
       memberCount: r.member_count,
     };
   });
+}
+
+/** rc84: the group's emoji, for someone in it. */
+export async function groupEmoji(
+  storage: StoragePort,
+  membership: GroupMembership,
+): Promise<string | null> {
+  const rows = await storage.query({
+    sql: "SELECT emoji FROM person_group WHERE id = ?",
+    params: [membership.group.id],
+  });
+  return z.object({ emoji: z.string().nullable() }).parse(rows[0]).emoji;
+}
+
+/**
+ * rc84: give the group an emoji, or none with null: its organizers' to set. False, and nothing
+ * written, for anyone else. Throws ZodError for what isn't one emoji.
+ */
+export async function setGroupEmoji(
+  storage: StoragePort,
+  membership: GroupMembership,
+  typed: string | null,
+): Promise<boolean> {
+  if (membership.role !== "organizer") return false;
+  await storage.batch([
+    {
+      sql: "UPDATE person_group SET emoji = ? WHERE id = ?",
+      params: [emojiSchema.parse(typed), membership.group.id],
+    },
+  ]);
+  return true;
 }
 
 const memberRowSchema = shownRowSchema.extend({
