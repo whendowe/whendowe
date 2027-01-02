@@ -27,6 +27,7 @@ const ENTRY: FeedEntry = {
   endLocal: "2026-11-21T20:00:00",
   tzid: "Europe/Prague",
   rrule: null,
+  exdates: [],
   url: "https://whendowe.example/events/0190a000-0000-7000-8000-000000000001",
   busyLine: null,
 };
