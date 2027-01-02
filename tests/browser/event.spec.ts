@@ -108,3 +108,26 @@ test("an address it can't read comes back marked, with what was typed and ticked
   await expect(add.getByRole("combobox", { name: "Sees" })).toHaveValue("DETAILS");
   await expect(add).toHaveScreenshot("event-add-refused.png");
 });
+
+test("what repeats lists its next dates, each to skip, and a skipped one to put back (rc79)", async ({
+  page,
+}) => {
+  await open(page, "event-dates");
+  const dates = page.locator('form[action$="/dates"]');
+  await expect(dates.getByRole("button", { name: /^Skip/ })).toHaveCount(5);
+  const back = dates.getByRole("button", { name: "Put back Tue 10 Nov" });
+  await expect(back).toHaveAttribute("value", "2026-11-10");
+  await expect(dates.getByText("· skipped")).toHaveCount(1);
+  // Without JavaScript too, the later ones unfold.
+  await dates.getByText("Later dates").click();
+  await expect(dates.getByRole("button", { name: /^Skip/ })).toHaveCount(25);
+  await dates.getByText("Later dates").click();
+  await page.mouse.move(0, 0);
+  await expect(dates).toHaveScreenshot("event-dates.png");
+});
+
+test("a guest sees which date is skipped, and has nothing to press for it", async ({ page }) => {
+  await open(page, "event-dates-guest");
+  await expect(page.getByText("· skipped")).toHaveText("Tue 10 Nov, 18:30–20:00 · skipped");
+  await expect(page.getByRole("button", { name: /^(Skip|Put back)/ })).toHaveCount(0);
+});

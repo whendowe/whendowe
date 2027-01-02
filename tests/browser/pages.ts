@@ -1029,6 +1029,28 @@ const refused = await app.request(
 if (refused.status !== 400) throw new Error(`adding dan@ answered ${refused.status}`);
 writeFileSync(new URL("event-add-refused.html", OUT), await refused.text());
 
+// What repeats, with one of its next dates skipped (rc79), for who may change it and for a guest.
+const choir = await annMakes({
+  title: "Choir",
+  start: "2026-10-27T18:30",
+  end: "2026-10-27T20:00",
+  repeat: "FREQ=WEEKLY",
+  pc_0: "e:bea@example.org",
+});
+const skipping = await app.request(
+  `${choir}/dates`,
+  asPost({ csrf: await csrfOf(annsPhone), skip: "2026-11-10" }, annsPhone),
+);
+if (skipping.status !== 303) throw new Error(`skipping a date answered ${skipping.status}`);
+for (const [name, phone] of [
+  ["event-dates", annsPhone],
+  ["event-dates-guest", beasPhone],
+] as const) {
+  const res = await app.request(choir, { headers: { cookie: phone } });
+  if (res.status !== 200) throw new Error(`${name} answered ${res.status}`);
+  writeFileSync(new URL(`${name}.html`, OUT), await res.text());
+}
+
 // Signed out, on an instance with Google credentials: the sign-in page offers Google
 // beside the email link (DESIGN §13 rc20). Placeholder credentials; nothing is called.
 // Like the hosted instance it stands for, it names its operators (rc43), so it has an owner

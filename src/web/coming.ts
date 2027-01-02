@@ -19,6 +19,7 @@ import {
   setAttendance,
 } from "../events/response.js";
 import type { ThreadAccess } from "../plans/thread.js";
+import { firstOn } from "../recurrence.js";
 import { answeringShowsLine, type Html, html, namePicture } from "./layout.js";
 import { whenTime } from "./whose-clock.js";
 
@@ -120,7 +121,7 @@ function eventPart(
   const mine = participation.attendance;
   const state = comingState(mine);
   const heading = page.several
-    ? html`<h2>${titleFor(event, participation)}, ${whenTime(event, page.zoned)}</h2><p><strong>${state}</strong></p>`
+    ? html`<h2>${titleFor(event, participation)}, ${whenTime(firstOn(event), page.zoned)}</h2><p><strong>${state}</strong></p>`
     : html`<h2>${state}</h2>`;
   return html`<form class="stack coming" method="post" action="${page.action}">
   ${Object.entries(page.hidden).map(([k, v]) => html`<input type="hidden" name="${k}" value="${v}" />`)}<input type="hidden" name="event" value="${event.id}" />

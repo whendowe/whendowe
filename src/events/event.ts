@@ -810,6 +810,7 @@ export async function listEventsFor(
 /** Fields whose change alters someone's plans (DESIGN §10 rc13): not title, not notes. */
 const MATERIAL_FIELDS: ReadonlySet<string> = new Set([
   "rrule",
+  "skipped", // rc79: one date of it, skipped or put back
   "startLocal",
   "endLocal",
   "tzid",
@@ -890,16 +891,7 @@ export function fieldEditStatements(input: {
     // A material change (time, date, place — DESIGN §10 rc13) asks everyone who had
     // agreed or acknowledged to look again. Guarded by changes() on the statement before,
     // so it happens exactly when the edit did.
-    ...(isMaterial(input.change)
-      ? [
-          {
-            sql: `UPDATE event_participation SET response_state = 'reack'
-                  WHERE canonical_event_id = ? AND response_state IN ('accepted', 'acknowledged')
-                    AND changes() = 1`,
-            params: [input.eventId],
-          },
-        ]
-      : []),
+    ...(isMaterial(input.change) ? [reackStatement(input.eventId)] : []),
     // rc84: marking one gone to from a followed calendar isn't an edit of it (DESIGN §10 *A
     // picture and an emoji*), so one still following its source (rc59) goes on doing so.
     ...(isMark(input.change)
@@ -913,6 +905,14 @@ export function fieldEditStatements(input: {
       : []),
   ];
 }
+
+/** Everyone who had agreed or acknowledged is asked to look again, if the statement before wrote. */
+export const reackStatement = (eventId: string): SqlStatement => ({
+  sql: `UPDATE event_participation SET response_state = 'reack'
+        WHERE canonical_event_id = ? AND response_state IN ('accepted', 'acknowledged')
+          AND changes() = 1`,
+  params: [eventId],
+});
 
 /**
  * Edit an event's fields, optimistically: only if nobody else changed it since the

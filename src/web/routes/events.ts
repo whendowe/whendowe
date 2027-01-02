@@ -96,6 +96,7 @@ import {
   setAttendance,
   setOwnAnswersOnly,
 } from "../../events/response.js";
+import { MAX_SKIPPED, nextDates, type SeriesDate, setSkipped } from "../../events/skip.js";
 import {
   decideSuggestion,
   listSuggestions,
@@ -155,12 +156,7 @@ import {
   stoppedLine,
 } from "../../privacy/suppression.js";
 import { leftAlone } from "../../reconcile/left-alone.js";
-import {
-  formatRRule,
-  parseRRule,
-  type RRuleSubset,
-  upcomingOccurrences,
-} from "../../recurrence.js";
+import { firstOn, formatRRule, parseRRule, type RRuleSubset } from "../../recurrence.js";
 import { ADD_PATH } from "../add-typed.js";
 import {
   changeWords,
@@ -497,24 +493,6 @@ export function describeRRule(rrule: string): string {
   ].join("");
 }
 
-/** The next few dates of a series, from `now`, in the series' own zone. */
-function nextDates(event: CanonicalEvent, now: string, count: number): (Html | string)[] {
-  if (event.rrule === null) return [];
-  const fromLocal = Temporal.Instant.from(now)
-    .toZonedDateTimeISO(event.tzid ?? "UTC")
-    .toPlainDateTime()
-    .toString();
-  return upcomingOccurrences(event, fromLocal, count).map((o) =>
-    whenTime({
-      allDay: event.allDay,
-      tzid: event.tzid,
-      // An all-day occurrence comes back as midnight; show it as the date it is.
-      startLocal: event.allDay ? o.startLocal.slice(0, 10) : o.startLocal,
-      endLocal: event.allDay ? o.endLocal.slice(0, 10) : o.endLocal,
-    }),
-  );
-}
-
 /**
  * One line for a list on the clock given, at the viewer's tier; its year too, given `now`, when
  * it isn't this one.
@@ -524,7 +502,7 @@ export function eventSummary(
   clock: ListClock,
   now: string | null = null,
 ): Html {
-  const { event } = access;
+  const event = firstOn(access.event);
   // In a list, the day as every other list shows it ("Fri 4 Dec, 19:00–21:00").
   const first = dayLabel(event.startLocal.slice(0, 10));
   const year = event.startLocal.slice(0, 4);
@@ -1385,14 +1363,48 @@ ${button(event.id, "proposal/withdraw", csrf, "Withdraw my change", { proposal: 
   return html`<h2>Proposed changes</h2>${forEditor.length === 0 ? "" : html`<ul>${forEditor}</ul>`}${own}`;
 }
 
-/** How a series repeats and its next dates — time, so every tier that sees the event. */
-function seriesSection(event: CanonicalEvent, now: string): Html | string {
+/** How many of a series' next dates are shown, and how many more are folded under them. */
+const NEXT_DATES = 5;
+const LATER_DATES = 20;
+
+const NOT_SKIPPED = {
+  invalid: ["That isn't a date of this event to come.", 400],
+  closed: ["This changed while you were looking — here it is as it stands now.", 409],
+  full: [`${MAX_SKIPPED} dates of this are skipped already, the most there can be.`, 409],
+} as const;
+
+/** One date of a series in its list (rc79): its editors skip it or put it back. */
+function seriesDate(event: CanonicalEvent, d: SeriesDate, editor: boolean): Html {
+  const when = whenTime({ ...d, allDay: event.allDay, tzid: event.tzid });
+  const said = d.skipped ? html`<span class="muted"><s>${when}</s> · skipped</span>` : when;
+  if (!editor) return html`<li>${said}</li>`;
+  const [name, does] = d.skipped ? ["back", "Put back"] : ["skip", "Skip"];
+  return html`<li id="d${d.day}" style="display:flex;justify-content:space-between;align-items:center;gap:16px"><span>${said}</span><button type="submit" name="${name}" value="${d.day}" style="flex:none">${does}<span class="wd-sr"> ${dayLabel(d.day)}</span></button></li>`;
+}
+
+/**
+ * How a series repeats and its next dates — time, so every tier that sees the event. Everyone
+ * sees which are skipped; whoever may change the event skips them here (rc79).
+ */
+function seriesSection(access: EventAccess, now: string, csrf: string): Html | string {
+  const { event, participation } = access;
   if (event.rrule === null) return "";
-  const next = event.status === "scheduled" ? nextDates(event, now, 5) : [];
-  return html`<p>↻ ${describeRRule(event.rrule)}</p>${
-    next.length === 0
-      ? ""
-      : html`<p class="muted">Next:</p><ul>${next.map((d) => html`<li>${d}</li>`)}</ul>`
+  const repeats = html`<p>↻ ${describeRRule(event.rrule)}</p>`;
+  const dates = event.status === "scheduled" ? nextDates(event, now, NEXT_DATES + LATER_DATES) : [];
+  if (dates.length === 0) return repeats;
+  let on = 0;
+  const first = dates.filter((d) => on < NEXT_DATES && (d.skipped || ++on > 0));
+  const later = dates.slice(first.length);
+  const editor = participation.editTier === "edit";
+  const list = (some: readonly SeriesDate[]) =>
+    html`<ul>${some.map((d) => seriesDate(event, d, editor))}</ul>`;
+  const lists = html`<p class="muted">Next:</p>${list(first)}${
+    later.length === 0 ? "" : html`<details><summary>Later dates</summary>${list(later)}</details>`
+  }`;
+  return html`${repeats}${
+    editor
+      ? html`<form method="post" action="${EVENTS_PATH}/${event.id}/dates"><input type="hidden" name="csrf" value="${csrf}" />${lists}</form>`
+      : lists
   }`;
 }
 
@@ -1993,8 +2005,8 @@ ${
     : html`<p class="attn">${cancelledFrom} cancelled this. It's still yours: ${only ? "delete" : "cancel or delete"} it if you're not going.</p>`
 }
 ${alone === null ? "" : html`<p class="attn">${LEFT_ALONE[alone]}</p>`}
-${two}<p>${whenTime(event)}</p>${clockLine([event])}
-${seriesSection(event, deps.now())}
+${two}<p>${whenTime(firstOn(event))}</p>${clockLine([event])}
+${seriesSection(access, deps.now(), csrf)}
 ${see("location") && event.location !== null ? html`<p>📍 ${event.location}</p>` : ""}
 ${see("description") && event.description !== null ? html`<p style="white-space:pre-wrap">${event.description}</p>` : ""}
 ${deps.noMail === true ? tellCancelled(access, see("participants") && everyoneOn.length < 2) : ""}
@@ -2923,6 +2935,27 @@ ${pollForm(`/groups/${membership.group.id}/polls`, csrf, values, error, html`${a
     return c.redirect(`${EVENTS_PATH}/${access.event.id}#people`, 303);
   });
 
+  // rc79: one date of a series, skipped or put back, by whoever may change the event.
+  app.post(`${EVENTS_PATH}/:id/dates`, async (c) => {
+    const me = requireSignedIn(c);
+    if (me instanceof Response) return me;
+    const form = await c.req.parseBody();
+    if (!(await verifyFormCsrf(me, form))) return rejectedPage(c, form);
+    const access = await findEventForParticipant(deps.storage, c.req.param("id"), me.personId);
+    if (access === null || access.participation.visibility === "HIDDEN")
+      return c.html(notFound(c), 404);
+    const skipped = typeof form.skip === "string";
+    const day = str(form, skipped ? "skip" : "back");
+    const result = await setSkipped(deps.storage, access, { day, skipped, now: deps.now() });
+    // Back at the date itself, which opens the later dates when it is one of them.
+    if (result === "done") return c.redirect(`${EVENTS_PATH}/${access.event.id}#d${day}`, 303);
+    if (result === "forbidden")
+      return c.html(page(c, "Not allowed", html`<h1>That isn't yours to do</h1>`), 403);
+    const [why, status] = NOT_SKIPPED[result];
+    const fresh = await findEventForParticipant(deps.storage, access.event.id, me.personId);
+    return c.html(await eventPage(c, deps, fresh ?? access, me.csrfToken, why), status);
+  });
+
   // rc69: bringing someone. Editors only; an edit, with a revision.
   app.post(`${EVENTS_PATH}/:id/bringing`, async (c) => {
     const me = requireSignedIn(c);
@@ -3792,7 +3825,7 @@ export function googleNoticeRunner(deps: EventRouteDeps): HeldRunner {
     const { event, participation } = access;
     const what = canSee(participation.visibility, "title")
       ? `“${event.title}”`
-      : `an event on ${formatWhen(event)}`;
+      : `an event on ${formatWhen(firstOn(event))}`;
     const verb = moved ? "moved" : "changed";
     const url = new URL(`${EVENTS_PATH}/${event.id}`, deps.publicBaseUrl).toString();
     let subject: string;

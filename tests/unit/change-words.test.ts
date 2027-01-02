@@ -101,6 +101,8 @@ it("has words for every other field, and never a field's name for one it doesn't
       "FREQ=MONTHLY",
       "changed how it repeats from every week, until 31 Dec 2026 to every month",
     ],
+    ["skipped", null, "2026-12-29", "skipped Tue 29 Dec"],
+    ["skipped", "2026-12-29", null, "put back Tue 29 Dec"],
     ["line", null, "Out", "added the line shown instead of Busy: “Out”"],
     ["guestList", "everyone", "editors", "changed who sees who's coming to: seen by editors"],
     ["bringing", "off", "anyone", "changed bringing someone to: brought by anyone"],
