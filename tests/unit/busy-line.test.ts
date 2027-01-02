@@ -185,6 +185,7 @@ it("a line in Google is a Busy copy titled with the line: no place, notes or lin
     endLocal: "2101-11-21T20:00:00",
     tzid: "Europe/Prague",
     rrule: null,
+    exdates: [],
     url: null,
     busyLine: LINE,
   };
