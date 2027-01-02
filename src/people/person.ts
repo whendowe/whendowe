@@ -275,50 +275,6 @@ const APPEARANCE_UPDATE: Readonly<Record<Container["kind"], string>> = {
   thread: `UPDATE plan_thread_member SET ${KEEP_GIVEN} WHERE thread_id = ? AND person_id = ? RETURNING person_id`,
 };
 
-const APPEARANCE_READ: Readonly<Record<Container["kind"], string>> = {
-  group: `SELECT p.email, p.display_name AS account_name, p.display_name, x.handle, x.show_email, NULL AS added_by
-          FROM group_member x JOIN person p ON p.id = x.person_id
-          WHERE x.group_id = ? AND x.person_id = ?`,
-  event: `SELECT p.email, p.display_name AS account_name, ${nameOnEvent("x", "p")} AS display_name,
-            x.handle, x.show_email, x.added_by
-          FROM event_participation x JOIN person p ON p.id = x.person_id
-          WHERE x.canonical_event_id = ? AND x.person_id = ?`,
-  thread: `SELECT p.email, p.display_name AS account_name, ${nameInThread("x", "p")} AS display_name,
-             x.handle, x.show_email, x.added_by
-           FROM plan_thread_member x JOIN person p ON p.id = x.person_id
-           WHERE x.thread_id = ? AND x.person_id = ?`,
-};
-
-export interface Appearance {
-  /** This container's own handle; null means the account's (or, rc62, the name the adder gave). */
-  readonly handle: string | null;
-  readonly accountHandle: string | null;
-  readonly showEmail: boolean;
-  /** As the others see them. */
-  readonly shown: Shown;
-}
-
-/** How a member appears in a container, for their own settings form and for mail they cause. */
-export async function appearanceIn(
-  storage: StoragePort,
-  container: Container,
-  personId: string,
-): Promise<Appearance | null> {
-  const rows = await storage.query({
-    sql: APPEARANCE_READ[container.kind],
-    params: [container.id, personId],
-  });
-  if (rows[0] === undefined) return null;
-  const r = shownRowSchema.extend({ account_name: z.string().nullable() }).parse(rows[0]);
-  return {
-    handle: r.added_by === null ? r.handle : null,
-    accountHandle: r.account_name,
-    showEmail: r.show_email === 1,
-    // As the others see them: nobody else typed their address here.
-    shown: shownAs(personId, r, container.id, null),
-  };
-}
-
 /**
  * Set how a member appears in one container. An empty handle means "use my account's".
  * Returns false when they are not a member of it (the caller has already checked access;

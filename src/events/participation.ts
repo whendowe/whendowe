@@ -73,19 +73,25 @@ export interface Participation {
 }
 
 /**
- * Whether a participant's address is shown, as a SQL expression over their participation
- * `alias`: their own choice (rc21), or, on a verified event, once they have answered there by
- * their own email or signed in (rc42, rc82): a display name alone proves nothing there, and
- * nobody's address is shown before they did anything. An answer from before it was verified
- * was given without knowing, so it doesn't count.
+ * Whether a participant has answered a verified event by their own email or signed in (rc42,
+ * rc82), as a SQL expression over their participation `alias`. An answer from before it was
+ * verified was given without knowing that it shows their address, so it doesn't count.
  */
-export function shownEmailSql(alias: string): string {
-  return `CASE WHEN ${alias}.show_email = 1 THEN 1
-            WHEN EXISTS (SELECT 1 FROM canonical_event ve WHERE ve.id = ${alias}.canonical_event_id
+export function answeredVerifiedSql(alias: string): string {
+  return `EXISTS (SELECT 1 FROM canonical_event ve WHERE ve.id = ${alias}.canonical_event_id
               AND ((${alias}.attendance_via IN ('session', 'mailed') AND ${alias}.responded_at >= ve.verified_at)
                 OR (${alias}.response_state_via IN ('session', 'mailed')
-                  AND ${alias}.response_state_at >= ve.verified_at))) THEN 1
-            ELSE 0 END`;
+                  AND ${alias}.response_state_at >= ve.verified_at)))`;
+}
+
+/**
+ * Whether a participant's address is shown, as a SQL expression over their participation
+ * `alias`: their own choice (rc21), or, on a verified event, once they have answered there
+ * (rc82): a display name alone proves nothing there, and nobody's address is shown before they
+ * did anything.
+ */
+export function shownEmailSql(alias: string): string {
+  return `CASE WHEN ${alias}.show_email = 1 OR ${answeredVerifiedSql(alias)} THEN 1 ELSE 0 END`;
 }
 
 /**

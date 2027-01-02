@@ -5,8 +5,8 @@ import { listPhones } from "../../app-api/device.js";
 import type { StoragePort } from "../../db/port.js";
 import { mailText } from "../../mail/port.js";
 import { signOutActive } from "../../people/accounts.js";
+import { appearanceIn } from "../../people/appearance.js";
 import {
-  appearanceIn,
   type Container,
   findPersonById,
   handleSchema,
@@ -862,6 +862,8 @@ export async function appearanceSection(
         handle: a.handle,
         accountHandle: a.accountHandle,
         showEmail: a.showEmail,
+        shownAnyway: a.shownAnyway,
+        emailShown: a.shown.email !== null,
         shownName: a.shown.name,
         here,
       });

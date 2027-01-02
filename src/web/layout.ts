@@ -326,7 +326,12 @@ export interface AppearanceView {
   readonly csrf: string;
   readonly handle: string | null;
   readonly accountHandle: string | null;
+  /** Their own setting: what the checkbox says. */
   readonly showEmail: boolean;
+  /** rc82: their answer here shows their address, ticked or not. */
+  readonly shownAnyway: boolean;
+  /** Whether the others here see their address, by either. */
+  readonly emailShown: boolean;
   readonly shownName: string;
   /** "group", "event", "plan": the word for where they are. */
   readonly here: string;
@@ -335,13 +340,18 @@ export interface AppearanceView {
 /** "You appear here as …": a handle for this one place, and whether these people see your address. */
 export function appearanceForm(v: AppearanceView): Html {
   return html`<details class="wd-me"><summary>You appear here as <strong>${v.shownName}</strong>${
-    v.showEmail ? " · your email is shown" : ""
+    v.emailShown ? " · your email is shown" : ""
   }</summary>
 <form method="post" action="${v.action}">
   <input type="hidden" name="csrf" value="${v.csrf}" />
   <p><label>Your name in this ${v.here}<br /><input name="handle" maxlength="40" value="${v.handle ?? ""}" placeholder="${v.accountHandle ?? "Your name"}" /></label><br />
   <span class="muted">Leave it empty to use the name on <a href="${ACCOUNT_PATH}">your account</a>.</span></p>
-  <p><label><input type="checkbox" name="show_email" value="1"${v.showEmail ? html` checked` : ""} /> Show my email address to the people in this ${v.here}</label></p>
+  <p><label><input type="checkbox" name="show_email" value="1"${v.showEmail ? html` checked` : ""} /> Show my email address to the people in this ${v.here}</label>${
+    v.shownAnyway
+      ? html`<br />
+  <span class="muted">You answered here, and answers here are verified, so everyone here sees your email address, ticked or not.</span>`
+      : ""
+  }</p>
   <p><button type="submit">Save</button></p>
 </form></details>`;
 }

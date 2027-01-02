@@ -17,6 +17,7 @@ import { busyLineSchema, type EventAccess, listGroupEvents } from "../../events/
 import { canSee } from "../../events/participation.js";
 import { MailCapReachedError } from "../../mail/capped.js";
 import { type MailPort, mailText } from "../../mail/port.js";
+import { appearanceIn } from "../../people/appearance.js";
 import type { CapabilityConfig } from "../../people/capability.js";
 import {
   calendarAsSchema,
@@ -34,7 +35,7 @@ import {
 import { acceptInvite, createInvite, INVITE_TTL_MS, peekInvite } from "../../people/invite.js";
 import { type KnownPerson, knownAddresses, listKnownPeople, namingOf } from "../../people/known.js";
 import { type AccountLimits, LimitReachedError, refuseWhenFull } from "../../people/limits.js";
-import { appearanceIn, normalizeEmail } from "../../people/person.js";
+import { normalizeEmail } from "../../people/person.js";
 import {
   chooseGroupPicture,
   DEFAULT_PICTURES_PER_ACCOUNT,

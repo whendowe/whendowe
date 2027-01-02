@@ -7,6 +7,7 @@ import { removeParticipant } from "../../events/participation.js";
 import { listSharedLinks, replaceSharedLink } from "../../feeds/feed.js";
 import { MailCapReachedError } from "../../mail/capped.js";
 import { mailText } from "../../mail/port.js";
+import { appearanceIn } from "../../people/appearance.js";
 import {
   findGroupForMember,
   type GroupMembership,
@@ -14,7 +15,7 @@ import {
   listMembers,
   removeMember,
 } from "../../people/group.js";
-import { appearanceIn, findPersonById } from "../../people/person.js";
+import { findPersonById } from "../../people/person.js";
 import {
   findThreadForMember,
   questionsToRemoveFrom,
