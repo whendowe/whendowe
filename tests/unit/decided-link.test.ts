@@ -197,6 +197,7 @@ it("a decided plan of several events lists each, its title only where the tier s
     endLocal: "2101-12-05",
     tzid: null,
     rrule: null,
+    exdates: [],
     url: null,
     busyLine: null,
     ...over,

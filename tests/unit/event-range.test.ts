@@ -214,6 +214,7 @@ it("a feed leaves out an entry it can't write, zones and all", () => {
     endLocal: "2027-01-16T22:00:00",
     tzid: "Europe/Prague",
     rrule: null,
+    exdates: [],
     url: null,
     busyLine: null,
   };

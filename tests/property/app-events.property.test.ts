@@ -57,6 +57,7 @@ test("the list always passes the contract, and no odd entry costs an ordinary on
         "FREQ=DAILY;UNTIL=20270230T100000",
         tc.draw(gs.text()),
       ]),
+      exdates: from([[], ["2027-01-23T19:00:00"], [tc.draw(gs.text())]]),
       url: from([null, "https://whendowe.example/events/a"]),
       busyLine: from([null, tc.draw(gs.text())]),
     });
@@ -68,6 +69,7 @@ test("the list always passes the contract, and no odd entry costs an ordinary on
       endLocal: "2027-01-16T22:00:00",
       tzid: "Europe/Prague",
       rrule: from([null, "FREQ=WEEKLY;UNTIL=20270630T180000"]),
+      exdates: from([[], ["2027-01-23T19:00:00"]]),
     };
     const events = appEvents([odd(), ordinary, odd()]);
     eventsResponseSchema.parse(JSON.parse(JSON.stringify({ events, saved: [] })));

@@ -57,6 +57,7 @@ function access(
       endLocal: times.end,
       tzid: times.tzid === undefined ? "UTC" : times.tzid,
       rrule: times.rrule ?? null,
+      exdates: [],
       busyLine: null,
       peopleShown: "everyone",
       bringing: "anyone",
