@@ -47,6 +47,7 @@ describe("asInOwnCalendar: the rule", () => {
     endLocal: "2101-11-21T20:00:00",
     tzid: "Europe/Prague",
     rrule: null,
+    exdates: [],
     url: "https://whendowe.example/events/e",
     busyLine: "Out",
   };

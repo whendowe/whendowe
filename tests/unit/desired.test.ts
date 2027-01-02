@@ -129,6 +129,7 @@ describe("projectEntry() — a copy in a calendar shows what the feed shows (§1
     endLocal: "2026-07-07T15:30:00",
     tzid: "Europe/Prague",
     rrule: "FREQ=WEEKLY;BYDAY=TU",
+    exdates: [],
     url: LINK,
     busyLine: null,
     ...overrides,
@@ -213,6 +214,7 @@ describe("fieldsHash() — the push hash is over the fields sent (§11)", () => 
     endLocal: "2026-07-07T15:30:00",
     tzid: "Europe/Prague",
     rrule: null,
+    exdates: [],
     url: "https://when.example/events/evt-1",
     busyLine: null,
   });
