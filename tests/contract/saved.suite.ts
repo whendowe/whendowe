@@ -172,6 +172,7 @@ export function runSavedContract(makePort: () => Promise<StoragePort>): void {
       expect((await exportPerson(port, ann, T0)).events_you_saved).toEqual([
         {
           title: "Gig",
+          emoji: null,
           description: "Doors at seven",
           location: "Club",
           link: "https://www.venue.example/gig?id=1",
