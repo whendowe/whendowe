@@ -119,6 +119,7 @@ export function changeWords(
     out.push(
       `${v("renamed", "rename")} it from ${quoted(change.title.before)} to ${quoted(change.title.after)}`,
     );
+  text("emoji", "the emoji", String);
   text("location", "the place", String);
   text("description", "the notes", quoted);
   const r = change.rrule;
@@ -148,6 +149,7 @@ const KNOWN: ReadonlySet<string> = new Set([
   ...TIME,
   "status",
   "title",
+  "emoji",
   "location",
   "description",
   "rrule",
