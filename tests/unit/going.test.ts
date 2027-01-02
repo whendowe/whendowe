@@ -32,6 +32,7 @@ const social: OnEvent = {
 it("takes the title, place, description and time; not the link", () => {
   expect(goingFields(social)).toEqual({
     title: "Social",
+    emoji: null,
     location: "Hall",
     description: "Bring shoes.",
     allDay: false,
