@@ -1034,7 +1034,10 @@ it("a weekly series: described in words, its next dates listed, editable as a wh
   });
   const page = written(await text(h, event, dm));
   expect(page).toContain("↻ Every week, until 31 Dec 2101");
-  expect(page).toMatch(/Next:<\/p><ul><li>Thu 20 Oct, 19:00–23:00<\/li><li>Thu 27 Oct, 19:00/);
+  // Each with its Skip (rc79) for whoever may change it.
+  expect(page).toMatch(
+    /Next:<\/p><ul><li [^>]+><span>Thu 20 Oct, 19:00–23:00<\/span><button .+?<\/li><li [^>]+><span>Thu 27 Oct, 19:00/,
+  );
   expect(await text(h, group, dm)).toContain("↻ Every week, until 31 Dec 2101");
 
   const form = await text(h, `${event}/edit`, dm);
@@ -1047,8 +1050,8 @@ it("a weekly series: described in words, its next dates listed, editable as a wh
   ).toBe(303);
   const after = written(await text(h, event, dm));
   expect(after).toContain("↻ Every 2 weeks");
-  expect(after).toContain("<li>Thu 3 Nov, 19:00");
-  expect(after).not.toContain("<li>Thu 27 Oct, 19:00");
+  expect(after).toMatch(/<li id="d2101-11-03"[^>]*><span>Thu 3 Nov, 19:00/);
+  expect(after).not.toContain('<li id="d2101-10-27"');
   expect(after).toContain(
     "changed how it repeats from every week, until 31 Dec 2101 to every 2 weeks",
   );
