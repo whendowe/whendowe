@@ -392,14 +392,14 @@ function close() {
 
 /**
  * Stop the home screen, which Android starts again by itself. As the emulator boots it is sent a
- * key (android-emulator-runner does, to unlock it), and a home screen still starting may never
- * answer it, though it runs on. Android then holds back every key typed in any app, and asks again
- * and again whether to wait. What is left unanswered goes with the process.
+ * key (android-emulator-runner does, to unlock it). A home screen still starting has no window to
+ * take it: Android says it isn't responding, may go on saying so, and then keeps what is typed in
+ * any app from getting there. That ends with the process.
  */
 function freshHome() {
   const hung = adb("logcat", "-b", "system", "-d", "-v", "time")
     .split("\n")
-    .filter((line) => /ActivityManager.*(ANR in|Reason:)/.test(line));
+    .filter((line) => /ActivityManager\( *\d+\): (ANR in|Reason:) /.test(line));
   console.log(hung.length === 0 ? "nothing hung while booting" : hung.join("\n"));
   const home = phone(
     "cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME",
