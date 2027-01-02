@@ -302,6 +302,7 @@ whendowe/
       people-picker.ts         # (rc48) the people picker: chips as plain form fields, read and drawn; one component for Ask, events and groups
       picture-shrink.ts        # (rc68) the account and group pages' script: the chosen photo's middle square drawn at 256 px and sent as JPEG; no state of its own
       fonts/                   # (rc64) Space Grotesk's Latin and Latin Extended woff2 files and their OFL.txt, pinned to an upstream release
+      mark.ts                  # (rc84) the emoji in its calendar's ring, or the dot: one drawing for the month, the lists and the hours
       offline.ts               # (rc66) the service worker's source and its registration script: copies of pages that opt in, the answer queue
       icons/                   # (rc66) the app icon: its two SVGs and the PNGs drawn from them
       session.ts               # session middleware: cookie -> this browser's accounts, the active one on the request context; CSRF check (rc18)
@@ -5198,7 +5199,8 @@ event with an emoji and no picture can have its group's picture on top and its o
 - **In the month, the hours and before a name in a list: the mark.** The emoji in a ring of its
   calendar's colour, in place of the dot; yours has the ink's ring, as its dot is ink today. With no
   emoji, the small picture in the ring; with neither, the dot. An option keeps its letter (rc46).
-  Where a day has more than fit, the first and how many more.
+  Where a day has more than fit, the first with an emoji, or else the first, and how many more: a plain
+  haircut in the morning shouldn't hide the evening's climbing.
 - The mark and the picture say nothing that isn't there in words: screen readers pass over them, but
   for a picture's description, which its form asks for and doesn't need.
 
