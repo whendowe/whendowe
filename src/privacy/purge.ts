@@ -10,6 +10,7 @@ import {
   isEventDue,
   isPlanDue,
   LEDGER_KEEP_DAYS,
+  overBefore,
 } from "./retention.js";
 
 // The purge pipeline (DESIGN §10 deletion model point 5, rc21 *Privacy basics*): the ONE
@@ -81,6 +82,11 @@ export function purgeGroupStatements(groupId: string, now: string): SqlStatement
 }
 
 export function purgeThreadStatements(threadId: string, now: string): SqlStatement[] {
+  return [...threadRowStatements(threadId), ledger("thread", threadId, now)];
+}
+
+/** Every row of a thread, children first, the thread last; each statement ends in its WHERE. */
+function threadRowStatements(threadId: string): SqlStatement[] {
   return [
     { sql: "DELETE FROM plan_note WHERE thread_id = ?", params: [threadId] },
     { sql: "DELETE FROM receipt_unsent WHERE thread_id = ?", params: [threadId] },
@@ -109,9 +115,11 @@ export function purgeThreadStatements(threadId: string, now: string): SqlStateme
       params: [threadId],
     },
     { sql: "DELETE FROM plan WHERE thread_id = ?", params: [threadId] },
+    { sql: "DELETE FROM plan_vote_token WHERE thread_id = ?", params: [threadId] },
+    { sql: "DELETE FROM share_link WHERE thread_id = ?", params: [threadId] },
+    { sql: "DELETE FROM guest_claim WHERE thread_id = ?", params: [threadId] },
     { sql: "DELETE FROM plan_thread_member WHERE thread_id = ?", params: [threadId] },
     { sql: "DELETE FROM plan_thread WHERE id = ?", params: [threadId] },
-    ledger("thread", threadId, now),
   ];
 }
 
@@ -348,18 +356,266 @@ const planRowSchema = z.object({
   live: z.number(),
 });
 
+// --- A question goes as a whole (DESIGN §10 *Retention*, owner 2027-01-02) -----------------
+
+/**
+ * The last day a question (plan_thread `t`) has to do with: the last day any of its options had,
+ * or that anything happened in it, whichever is later. Someone joining or a link being made counts
+ * too: too late is better than too early. A time no calendar holds says nothing. Fixed text.
+ */
+const QUESTION_LAST_DAY = `max(
+  substr(t.created_at, 1, 10),
+  coalesce(substr(t.shared_at, 1, 10), ''),
+  coalesce(substr(t.verified_at, 1, 10), ''),
+  coalesce((SELECT max(substr(x.created_at, 1, 10)) FROM plan_thread_member x
+            WHERE x.thread_id = t.id), ''),
+  coalesce((SELECT max(max(substr(x.created_at, 1, 10), substr(x.updated_at, 1, 10),
+                           coalesce(substr(x.sent_at, 1, 10), ''),
+                           coalesce(substr(x.decided_at, 1, 10), '')))
+            FROM plan x WHERE x.thread_id = t.id), ''),
+  -- An all-day end is the day after its last.
+  coalesce((SELECT max(CASE e.all_day WHEN 1 THEN date(substr(e.end_local, 1, 10), '-1 day')
+                                      ELSE substr(e.end_local, 1, 10) END)
+            FROM plan_event e JOIN plan x ON x.id = e.plan_id WHERE x.thread_id = t.id), ''),
+  coalesce((SELECT max(substr(v.responded_at, 1, 10))
+            FROM plan_vote v JOIN plan x ON x.id = v.plan_id WHERE x.thread_id = t.id), ''),
+  coalesce((SELECT max(max(substr(x.created_at, 1, 10), x.last_day)) FROM plan_note x
+            WHERE x.thread_id = t.id), ''),
+  coalesce((SELECT max(substr(x.created_at, 1, 10)) FROM guest_claim x
+            WHERE x.thread_id = t.id), ''),
+  coalesce((SELECT max(substr(x.created_at, 1, 10)) FROM share_link x
+            WHERE x.thread_id = t.id), ''),
+  coalesce((SELECT max(substr(x.created_at, 1, 10)) FROM plan_vote_token x
+            WHERE x.thread_id = t.id), ''),
+  coalesce((SELECT max(substr(x.created_at, 1, 10)) FROM held_action x
+            WHERE x.thread_id = t.id), ''),
+  coalesce((SELECT max(max(substr(x.asked_at, 1, 10), coalesce(substr(x.closed_at, 1, 10), '')))
+            FROM verified_request x WHERE x.thread_id = t.id), ''),
+  coalesce((SELECT max(substr(a.answered_at, 1, 10))
+            FROM verified_request_answer a JOIN verified_request x ON x.id = a.request_id
+            WHERE x.thread_id = t.id), '')
+)`;
+
+/** Whether question `?` was over before day `?`. Taking its rows away only makes it more so. */
+const QUESTION_OVER = `EXISTS (SELECT 1 FROM plan_thread t
+  WHERE t.id = ? AND ${QUESTION_LAST_DAY} < ?)`;
+
+/**
+ * Purge a question if it is over as this is written: each statement asks again, in one batch, so
+ * an answer given meanwhile keeps all of it. The events it became aren't touched. True if it went.
+ */
+async function purgeQuestion(storage: StoragePort, id: string, now: string): Promise<boolean> {
+  const over = [id, overBefore(now)];
+  // The ledger's line is written while the question is still there to ask.
+  const first = {
+    sql: `INSERT INTO erasure_ledger (kind, id, erased_at)
+          SELECT 'thread', ?, ? WHERE ${QUESTION_OVER} ON CONFLICT DO NOTHING`,
+    params: [id, now, ...over],
+  };
+  await storage.batch([
+    first,
+    ...threadRowStatements(id).map((s) => ({
+      sql: `${s.sql} AND ${QUESTION_OVER}`,
+      params: [...s.params, ...over],
+    })),
+  ]);
+  const left = await storage.query(stmt("SELECT 1 FROM plan_thread WHERE id = ?", id));
+  return left.length === 0;
+}
+
+async function pastQuestions(storage: StoragePort, now: string): Promise<string[]> {
+  const day = overBefore(now);
+  const rows = await storage.query({
+    sql: `SELECT t.id FROM plan_thread t
+          WHERE substr(t.created_at, 1, 10) < ? AND ${QUESTION_LAST_DAY} < ?
+          ORDER BY t.id LIMIT ?`,
+    params: [day, day, RETENTION_CHUNK],
+  });
+  return rows.map((row) => idSchema.parse(row).id);
+}
+
+const idSchema = z.object({ id: z.string() });
+
+// --- People nothing uses (DESIGN §10 *People who never signed up*, owner 2027-01-02) --------
+
+/**
+ * What can refer to a person `p`, but their own place in a question and a guest's claim to it
+ * (below). Every column that holds a person's id, those without a foreign key included, and every
+ * waiting row found by their address: a new one belongs here, and a test reads the schema to see
+ * that it is. Any row at all keeps them, a line of an event's history too: deleting them would
+ * take rows of others by cascade, or leave them naming nobody. Two things don't: an opt-out, which
+ * is a hash, and an opt-out link, which works for an address no person has.
+ *
+ * The first ones are what most people are kept by, so the rest is seldom asked. In groups, as D1
+ * limits how deep one expression may go. Fixed text.
+ */
+const HELD = `(
+  (EXISTS (SELECT 1 FROM event_participation x WHERE x.person_id = p.id)
+    OR EXISTS (SELECT 1 FROM group_member x WHERE x.person_id = p.id)
+    OR p.id IN (SELECT person_id FROM event_participant_change)
+    OR p.id IN (SELECT actor_id FROM event_participant_change)
+    OR p.id IN (SELECT person_id FROM plan_vote)
+    OR p.id IN (SELECT author_id FROM plan_note)
+    OR p.id IN (SELECT organizer_id FROM plan_thread)
+    OR p.id IN (SELECT author_id FROM plan)
+    OR p.id IN (SELECT decided_by FROM plan WHERE decided_by IS NOT NULL)
+    OR p.id IN (SELECT answered_via_by FROM plan_vote WHERE answered_via_by IS NOT NULL)
+    OR p.id IN (SELECT added_by FROM plan_thread_member WHERE added_by IS NOT NULL))
+  OR (p.id IN (SELECT added_by FROM event_participation WHERE added_by IS NOT NULL)
+    OR p.id IN (SELECT attendance_via_by FROM event_participation WHERE attendance_via_by IS NOT NULL)
+    OR p.id IN (SELECT response_state_via_by FROM event_participation WHERE response_state_via_by IS NOT NULL)
+    OR p.id IN (SELECT person_id FROM slot_response)
+    OR p.id IN (SELECT person_id FROM event_feedback)
+    OR p.id IN (SELECT answered_via_by FROM event_feedback WHERE answered_via_by IS NOT NULL)
+    OR p.id IN (SELECT proposed_by FROM event_change_proposal)
+    OR p.id IN (SELECT decided_by FROM event_change_proposal WHERE decided_by IS NOT NULL)
+    OR p.id IN (SELECT suggested_by FROM guest_suggestion)
+    OR p.id IN (SELECT person_id FROM answer_reader)
+    OR p.id IN (SELECT reader_person_id FROM answer_reader WHERE reader_person_id IS NOT NULL)
+    OR p.id IN (SELECT person_id FROM told_hidden)
+    OR p.id IN (SELECT owner_id FROM canonical_event)
+    OR p.id IN (SELECT actor FROM change_log))
+  OR (p.id IN (SELECT person_id FROM response_token)
+    OR p.id IN (SELECT issued_by FROM response_token WHERE issued_by IS NOT NULL)
+    OR p.id IN (SELECT person_id FROM plan_vote_token)
+    OR p.id IN (SELECT issued_by FROM plan_vote_token WHERE issued_by IS NOT NULL)
+    OR p.id IN (SELECT created_by FROM share_link)
+    OR p.id IN (SELECT person_id FROM receipt_unsent)
+    OR p.id IN (SELECT person_id FROM mail_trail)
+    OR p.id IN (SELECT caused_by FROM mail_trail WHERE caused_by IS NOT NULL)
+    OR p.id IN (SELECT asked_by FROM verified_request WHERE asked_by IS NOT NULL)
+    OR p.id IN (SELECT person_id FROM verified_request_answer)
+    OR p.id IN (SELECT person_id FROM verified_request_token)
+    OR p.id IN (SELECT actor_id FROM held_action)
+    OR p.id IN (SELECT created_by FROM person_group)
+    OR p.id IN (SELECT invited_by FROM group_invite))
+  OR (p.id IN (SELECT person_id FROM session)
+    OR p.id IN (SELECT guest_id FROM login_token WHERE guest_id IS NOT NULL)
+    OR p.id IN (SELECT person_id FROM account_deletion)
+    OR p.id IN (SELECT person_id FROM account_made)
+    OR p.id IN (SELECT person_id FROM account_capability)
+    OR p.id IN (SELECT granted_by FROM account_capability WHERE granted_by IS NOT NULL)
+    OR p.id IN (SELECT person_id FROM capability_change WHERE person_id IS NOT NULL)
+    OR p.id IN (SELECT actor_id FROM capability_change WHERE actor_id IS NOT NULL)
+    OR p.id IN (SELECT person_id FROM instance_operator)
+    OR p.id IN (SELECT added_by FROM instance_operator WHERE added_by IS NOT NULL)
+    OR p.id IN (SELECT sender_id FROM mail_send WHERE sender_id IS NOT NULL)
+    OR p.id IN (SELECT sender_id FROM opt_out_token WHERE sender_id IS NOT NULL)
+    OR p.id IN (SELECT scope_id FROM mail_suppression WHERE scope = 'person'))
+  OR (p.id IN (SELECT owner_id FROM calendar_connection)
+    OR p.id IN (SELECT person_id FROM feed_token)
+    OR p.id IN (SELECT made_by FROM feed_token WHERE made_by IS NOT NULL)
+    OR p.id IN (SELECT person_id FROM calendar_follow WHERE person_id IS NOT NULL)
+    OR p.id IN (SELECT pasted_by FROM calendar_follow WHERE pasted_by IS NOT NULL)
+    OR p.id IN (SELECT organizer_id FROM directory_listing WHERE organizer_id IS NOT NULL)
+    OR p.id IN (SELECT person_id FROM directory_request)
+    OR p.id IN (SELECT person_id FROM directory_curator)
+    OR p.id IN (SELECT person_id FROM directory_hidden)
+    OR p.id IN (SELECT actor_id FROM directory_log WHERE actor_id IS NOT NULL)
+    OR p.id IN (SELECT person_id FROM picture))
+  OR (p.id IN (SELECT person_id FROM saved_event)
+    OR p.id IN (SELECT person_id FROM app_device)
+    OR p.id IN (SELECT person_id FROM app_sign_in)
+    OR p.id IN (SELECT person_id FROM app_entry)
+    OR p.id IN (SELECT person_id FROM problem_report WHERE person_id IS NOT NULL)
+    OR p.id IN (SELECT author_id FROM ask_draft)
+    OR p.email IN (SELECT email FROM login_token)
+    OR p.email IN (SELECT email FROM group_invite)
+    OR p.email IN (SELECT email FROM guest_suggestion)
+    -- Who an option is for, and who an unsent question is to, are ids inside JSON.
+    OR EXISTS (SELECT 1 FROM plan_event x WHERE instr(x.who, '"' || p.id || '"') > 0)
+    OR EXISTS (SELECT 1 FROM ask_draft x WHERE instr(x.body, '"' || p.id || '"') > 0))
+)`;
+
+/**
+ * Someone who never signed in, made before `?`: a day ago, as adding someone makes them first and
+ * puts them where they were added after. A former member is no address, and stays.
+ */
+const NEVER_IN = "p.signed_in_at IS NULL AND p.erased_at IS NULL AND p.created_at < ?";
+
+const UNUSED = `${NEVER_IN}
+  AND NOT EXISTS (SELECT 1 FROM plan_thread_member x WHERE x.person_id = p.id)
+  AND p.id NOT IN (SELECT person_id FROM guest_claim)
+  AND NOT ${HELD}`;
+
+/**
+ * rc25: a guest with no answers left, whose place in a question and claim to it are all there is.
+ * While something there can still be answered they may yet come back to it, and in a verified
+ * question a guest stays listed (rc42): those wait for the question itself to go.
+ */
+const GUEST_DONE = `${NEVER_IN} AND p.guest_at IS NOT NULL
+  AND (EXISTS (SELECT 1 FROM plan_thread_member x WHERE x.person_id = p.id)
+    OR p.id IN (SELECT person_id FROM guest_claim))
+  AND NOT EXISTS (SELECT 1 FROM plan_thread_member x JOIN plan_thread t ON t.id = x.thread_id
+    WHERE x.person_id = p.id AND (t.verified_at IS NOT NULL
+      OR EXISTS (SELECT 1 FROM plan y WHERE y.thread_id = t.id AND y.status = 'on_table')))
+  AND NOT ${HELD}`;
+
+/**
+ * Take the people nothing uses, a chunk at a time. Each statement decides for itself as it writes,
+ * so someone added since they were read is left alone, and nobody goes while a row still refers to
+ * them: no cascade has anything to take. Returns how many were due.
+ */
+export async function purgeUnusedPeople(storage: StoragePort, now: string): Promise<number> {
+  const before = cutoff(now, 1);
+  const guests = await storage.query(
+    stmt(`SELECT p.id FROM person p WHERE ${GUEST_DONE} LIMIT 1`, before),
+  );
+  if (guests.length > 0) {
+    // The claim first: what makes a guest done doesn't change by it, so both take the same ones.
+    const done = `SELECT p.id FROM person p WHERE ${GUEST_DONE} ORDER BY p.id LIMIT ?`;
+    await storage.batch([
+      stmt(`DELETE FROM guest_claim WHERE person_id IN (${done})`, before, RETENTION_CHUNK),
+      stmt(`DELETE FROM plan_thread_member WHERE person_id IN (${done})`, before, RETENTION_CHUNK),
+    ]);
+  }
+  const unused = await storage.query(
+    stmt(
+      `SELECT p.id FROM person p WHERE ${UNUSED} ORDER BY p.id LIMIT ?`,
+      before,
+      RETENTION_CHUNK,
+    ),
+  );
+  if (unused.length === 0) return 0;
+  await storage.batch([
+    stmt(
+      `INSERT INTO erasure_ledger (kind, id, erased_at)
+       SELECT 'person', p.id, ? FROM person p WHERE ${UNUSED} ORDER BY p.id LIMIT ?
+       ON CONFLICT DO NOTHING`,
+      now,
+      before,
+      RETENTION_CHUNK,
+    ),
+    stmt(
+      `DELETE FROM person AS p
+       WHERE p.id IN (SELECT id FROM erasure_ledger WHERE kind = 'person') AND ${UNUSED}`,
+      before,
+    ),
+  ]);
+  return unused.length;
+}
+
 async function pastPlans(storage: StoragePort, now: string): Promise<string[]> {
   const rows = await storage.query({
     sql: `SELECT p.id, p.created_at, max(pe.end_local) AS last_end, max(pe.all_day) AS all_day,
                  count(pe.canonical_event_id) AS live
           FROM plan p LEFT JOIN plan_event pe ON pe.plan_id = p.id
+          -- One something still happened to says how long its question is kept (QUESTION_LAST_DAY).
+          WHERE substr(p.updated_at, 1, 10) < ? AND NOT EXISTS
+            (SELECT 1 FROM plan_vote v WHERE v.plan_id = p.id AND substr(v.responded_at, 1, 10) >= ?)
           GROUP BY p.id
           HAVING live = 0
              -- An all-day end is exclusive, so this narrows a day less than the rule.
              AND coalesce(substr(max(pe.end_local), 1, 10), substr(p.created_at, 1, 10))
                  < date(?, ?)
           ORDER BY p.id LIMIT ?`,
-    params: [now, `-${DEFAULT_RETAIN_DAYS} days`, RETENTION_CHUNK],
+    params: [
+      overBefore(now),
+      overBefore(now),
+      now,
+      `-${DEFAULT_RETAIN_DAYS} days`,
+      RETENTION_CHUNK,
+    ],
   });
   return rows
     .map((r) => planRowSchema.parse(r))
@@ -630,11 +886,14 @@ async function tellsOver(storage: StoragePort, now: string): Promise<number> {
 
 /** What one retention pass removed. */
 export interface Retained {
+  readonly questions: number;
   readonly events: number;
   readonly plans: number;
   readonly sweeps: number;
   /** rc70: events whose tells went, being over. */
   readonly told: number;
+  /** People who never signed in, and guests, that nothing used any more. */
+  readonly people: number;
 }
 
 /** One event, plan or sweep that fails is told to `failed`, and the rest still go. */
@@ -643,6 +902,11 @@ export async function retentionPass(
   now: string,
   failed?: Failed,
 ): Promise<Retained> {
+  // Before single plans: a plan's last day says when its question may go.
+  let questions = 0;
+  for (const id of (await apart(failed, () => pastQuestions(storage, now))) ?? []) {
+    if ((await apart(failed, () => purgeQuestion(storage, id, now))) === true) questions += 1;
+  }
   let events = 0;
   for (const id of (await apart(failed, () => pastEvents(storage, now))) ?? []) {
     if ((await apart(failed, () => letGo(storage, id, now))) === true) events += 1;
@@ -655,9 +919,12 @@ export async function retentionPass(
     });
   }
   return {
+    questions,
     events,
     plans,
     sweeps: (await apart(failed, () => expired(storage, now))) ?? 0,
     told: (await apart(failed, () => tellsOver(storage, now))) ?? 0,
+    // Last: whatever went above may have been all that held someone.
+    people: (await apart(failed, () => purgeUnusedPeople(storage, now))) ?? 0,
   };
 }
