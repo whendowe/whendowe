@@ -79,6 +79,7 @@ it("a date with no time is all day, to its last day; no time at all is left to f
   expect(eventOf(form({ start: "2026-11-26", end: "2026-11-28" })).endLocal).toBe("2026-11-29");
   expect(form({ title: "A page", url: "https://x.example/" })).toEqual({
     title: "A page",
+    emoji: "",
     day: "",
     from: "",
     to: "",
