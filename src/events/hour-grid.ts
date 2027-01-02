@@ -1,0 +1,212 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { Temporal } from "temporal-polyfill";
+import { type Dated, daysOf, type InstantOf, instants, plusDays, wallMs } from "./day-list.js";
+
+// Where things go in an hour grid (DESIGN §10 rc79, *Hours, beside the month*): a column for each
+// day, what has hours as a block in it, beside what it overlaps, and what has none, whole days and
+// what takes a day or more, in a row above them.
+// Pure: it places what it is given and reads nothing. One grid has one clock, `zone`, its reader's
+// as far as their events tell it (clockOf): a call at 20:00 in New York is at 02:00 the next day in
+// Prague's. A date alone is that date anywhere.
+
+/** Minutes a block is drawn for at least, so that there is something to read and to tap. */
+export const SHORTEST = 30;
+/** Side by side before the rest is a number, as on a day of the month. */
+const MOST = 3;
+/** Where a grid opens with nothing in it: in the morning, where Ask's hours begin. */
+const MORNING = 7;
+
+const MINUTE_MS = 60_000;
+const DAY_MS = 24 * 60 * MINUTE_MS;
+const DAY_MINUTES = 24 * 60;
+
+/** A place in a day's column: minutes from its midnight, by the clock on the wall. */
+interface Spot {
+  readonly from: number;
+  readonly to: number;
+  /** Which of `lanes` side by side it is in, from 0. */
+  readonly lane: number;
+  readonly lanes: number;
+}
+
+export interface Block<T> extends Spot {
+  readonly row: T;
+  /** It began on the day before; it goes on into the next. */
+  readonly before: boolean;
+  readonly after: boolean;
+}
+
+/** Where more is on at once than there are lanes: how many, in place of their blocks. */
+export interface More extends Spot {
+  readonly more: number;
+}
+
+/** A row above the hours, on one of its days: on the same line on each of them. */
+export interface Above<T> {
+  readonly row: T;
+  readonly line: number;
+  readonly before: boolean;
+  readonly after: boolean;
+}
+
+export interface Column<T> {
+  readonly day: string;
+  readonly above: readonly Above<T>[];
+  /** How many more there are above than lines for them. */
+  readonly aboveMore: number;
+  /** In the order they start, so that reading and the Tab key go down the day. */
+  readonly blocks: readonly (Block<T> | More)[];
+}
+
+/** A wall clock in `tzid` as `zone` has it, as a number (wallMs). */
+function wallIn(local: string, tzid: string | null, zone: string | null, at: InstantOf): number {
+  const wall = wallMs(local);
+  if (tzid === null || zone === null || tzid === zone) return wall;
+  const ms = at(local, tzid);
+  // Most other zones show the same: Berlin's clock is Prague's.
+  if (at(local, zone) === ms) return wall;
+  const there = Temporal.Instant.fromEpochMilliseconds(ms).toZonedDateTimeISO(zone);
+  return ms + there.offsetNanoseconds / 1e6;
+}
+
+const localOf = (wall: number) => new Date(wall).toISOString().slice(0, 16);
+
+/** When something is, by the grid's clock. */
+function shownAt(when: Dated, zone: string | null, at: InstantOf): Dated {
+  if (when.allDay) return when;
+  const { startLocal, endLocal, tzid } = when;
+  const start = wallIn(startLocal, tzid, zone, at);
+  const end = wallIn(endLocal, tzid, zone, at);
+  // As the clocks go back, one may end at an hour before the one it began at: it is as long as it is.
+  const long = end > start ? 0 : at(endLocal, tzid) - at(startLocal, tzid);
+  const until = long > 0 ? start + long : end;
+  return { ...when, startLocal: localOf(start), endLocal: localOf(until), tzid: zone };
+}
+
+/** The first lane, or line, that is free: `taken` has where each one's last ends. */
+function firstFree(taken: number[], from: number, to: number): number {
+  const free = taken.findIndex((until) => until <= from);
+  const lane = free < 0 ? taken.length : free;
+  taken[lane] = to;
+  return lane;
+}
+
+type Placed<T> = Omit<Block<T>, "lane" | "lanes">;
+
+/** Blocks that overlap, directly or through others, beside each other, each as wide as the next. */
+function together<T>(cluster: readonly Placed<T>[]): (Block<T> | More)[] {
+  const taken: number[] = [];
+  const all = cluster.map((b) => ({ ...b, lane: firstFree(taken, b.from, b.to) }));
+  const lanes = Math.min(taken.length, MOST);
+  if (taken.length <= MOST) return all.map((b) => ({ ...b, lanes }));
+  // The last lane has what is left over: one on its own as itself, several at once as a number.
+  const last = MOST - 1;
+  const left: { rest: Block<T>[]; from: number; to: number }[] = [];
+  for (const b of all.filter((b) => b.lane >= last)) {
+    const run = left.at(-1);
+    const block = { ...b, lane: last, lanes };
+    if (run === undefined || run.to <= b.from) left.push({ rest: [block], from: b.from, to: b.to });
+    else {
+      run.rest.push(block);
+      run.to = Math.max(run.to, b.to);
+    }
+  }
+  const drawn: (Block<T> | More)[] = all.filter((b) => b.lane < last).map((b) => ({ ...b, lanes }));
+  for (const { rest, from, to } of left) {
+    if (rest.length === 1) drawn.push(...rest);
+    else drawn.push({ more: rest.length, from, to, lane: last, lanes });
+  }
+  return drawn.sort((a, b) => a.from - b.from || a.lane - b.lane);
+}
+
+/** A day's blocks, side by side where they overlap as they are drawn. */
+function inLanes<T>(blocks: readonly Placed<T>[]): (Block<T> | More)[] {
+  const out: (Block<T> | More)[] = [];
+  let cluster: Placed<T>[] = [];
+  let until = 0;
+  for (const b of [...blocks].sort((a, b) => a.from - b.from || b.to - a.to)) {
+    if (b.from >= until) {
+      out.push(...together(cluster));
+      cluster = [];
+    }
+    cluster.push(b);
+    until = Math.max(until, b.to);
+  }
+  return [...out, ...together(cluster)];
+}
+
+/** The part of a time on `day`, in its column. */
+function partOn<T>(row: T, start: number, end: number, day: string): Placed<T> {
+  const midnight = wallMs(day);
+  const from = Math.max(0, Math.floor((start - midnight) / MINUTE_MS));
+  const to = Math.min(DAY_MINUTES, Math.floor((end - midnight) / MINUTE_MS));
+  // One too short to draw, late in the evening, is drawn up from midnight.
+  const drawn = Math.min(from, DAY_MINUTES - SHORTEST);
+  return {
+    row,
+    from: drawn,
+    to: Math.max(to, drawn + SHORTEST),
+    before: start < midnight,
+    after: end > midnight + DAY_MS,
+  };
+}
+
+/**
+ * The columns of `days`, which are in order and next to each other. Give it what is on two days
+ * either side as well: by another clock it may be on these.
+ */
+export function hourGrid<T extends { readonly when: Dated }>(
+  rows: readonly T[],
+  days: readonly string[],
+  zone: string | null,
+  at: InstantOf = instants(),
+): Column<T>[] {
+  const [first, last] = [days[0], days.at(-1)];
+  if (first === undefined || last === undefined) return [];
+  const blocks = new Map<string, Placed<T>[]>(days.map((d) => [d, []]));
+  const above: { row: T; when: Dated; on: string[]; starts: number; ends: number }[] = [];
+  for (const row of rows) {
+    const when = shownAt(row.when, zone, at);
+    const on = daysOf(when, first, last);
+    const [start, end] = [wallMs(when.startLocal), wallMs(when.endLocal)];
+    if (!when.allDay && end - start < DAY_MS) {
+      for (const d of on) blocks.get(d)?.push(partOn(row, start, end, d));
+      continue;
+    }
+    const starts = on[0];
+    if (starts === undefined) continue;
+    const from = wallMs(starts);
+    above.push({ row, when, on, starts: from, ends: from + on.length * DAY_MS });
+  }
+  const lines: number[] = [];
+  const bars = above
+    .sort((a, b) => a.starts - b.starts || b.ends - a.ends)
+    .map((a) => ({ ...a, line: firstFree(lines, a.starts, a.ends) }));
+  return days.map((day) => {
+    const here = bars.filter((b) => b.on.includes(day));
+    const shown = here.filter((b) => b.line < MOST).sort((a, b) => a.line - b.line);
+    return {
+      day,
+      above: shown.map(({ row, when, line }) => ({
+        row,
+        line,
+        before: when.startLocal.slice(0, 10) < day,
+        after: daysOf(when, day, plusDays(day, 1)).length > 1,
+      })),
+      aboveMore: here.length - shown.length,
+      blocks: inLanes(blocks.get(day) ?? []),
+    };
+  });
+}
+
+/**
+ * The hour a grid of these days opens at: the earliest anything on them begins, so that nothing is
+ * out of sight above it; in the morning with nothing that does. What began the day before doesn't
+ * count: it would open every week with a late night in it at midnight.
+ */
+export function opensAt<T>(columns: readonly Column<T>[]): number {
+  const starts = columns.flatMap((c) =>
+    c.blocks.filter((b) => "more" in b || !b.before).map((b) => b.from),
+  );
+  return starts.length === 0 ? MORNING : Math.floor(Math.min(...starts) / 60);
+}
