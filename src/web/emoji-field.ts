@@ -33,11 +33,15 @@ const SCRIPT = html`<script>
 </script>`;
 
 const STYLE = html`<style>
-  .emoji input { font: inherit; width: 5rem; min-height: 44px; box-sizing: border-box; text-align: center; }
-  .emoji-taps { display: inline-flex; flex-wrap: wrap; gap: 4px; vertical-align: middle; }
+  /* The field, and those to tap beside it: one line on a phone. */
+  .emoji p { display: flex; flex-wrap: wrap; align-items: end; gap: 4px; }
+  .emoji label { display: contents; }
+  .emoji input { font: inherit; width: 4rem; min-height: 44px; box-sizing: border-box; text-align: center; }
+  .emoji-taps { display: flex; flex-wrap: wrap; gap: 4px; }
   .emoji-taps[hidden] { display: none; }
-  .emoji-taps button { min-width: 44px; min-height: 44px; padding: 0; }
+  .emoji-taps button { width: 44px; min-height: 44px; padding: 0; }
   .emoji-taps button[aria-pressed=true] { outline: 2px solid var(--fg); outline-offset: 1px; }
+  .emoji .named, .emoji .about { flex-basis: 100%; }
 </style>`;
 
 /** Once on a page with the field, after it. */
@@ -51,17 +55,14 @@ const TAPS: readonly (readonly [string, string])[] = [
   ["🍽️", "Meal"],
   ["☕", "Coffee"],
   ["🎵", "Music"],
-  ["🎬", "Film"],
-  ["🎲", "Games"],
   ["⚽", "Sport"],
-  ["✈️", "Trip"],
 ];
 
 /** The field, named `emoji`. `value`: as it is, or as it was typed when the form was refused. */
 export function emojiField(value: string, about: Html | string = ""): Html {
-  return html`<div class="emoji" data-emoji><p><label>Emoji <span class="muted">(optional, one)</span><br /><input name="emoji" autocomplete="off" value="${value}" /></label> <span class="emoji-taps" role="group" aria-label="Or tap an emoji" data-emoji-taps hidden>${TAPS.map(
+  return html`<div class="emoji" data-emoji><p><label><span class="named">Emoji <span class="muted">(optional, one)</span></span><input name="emoji" autocomplete="off" value="${value}" /></label> <span class="emoji-taps" role="group" aria-label="Or tap an emoji" data-emoji-taps hidden>${TAPS.map(
     ([emoji, name]) => html`<button type="button" aria-label="${name}">${emoji}</button>`,
-  )}</span>${about === "" ? "" : html`<br /><span class="muted">${about}</span>`}</p></div>`;
+  )}</span>${about === "" ? "" : html` <span class="muted about">${about}</span>`}</p></div>`;
 }
 
 /**
