@@ -4,7 +4,7 @@ import { z } from "zod";
 import { listPhones } from "../app-api/device.js";
 import type { StoragePort } from "../db/port.js";
 import { PARTY_RULE } from "../events/event.js";
-import { canSee, shownEmailSql } from "../events/participation.js";
+import { canSee, canSeeField, shownEmailSql } from "../events/participation.js";
 import { listFeeds, listKeptLinks, TIER_WORDS } from "../feeds/feed.js";
 import { readTopics } from "../following/directory.js";
 import { sentThisMonth } from "../mail/capped.js";
@@ -14,13 +14,16 @@ import { madeLately } from "../people/limits.js";
 import { accountPictureDataUrl, groupPictureForExport } from "../people/picture.js";
 import { factLines, listReports } from "../people/problem.js";
 import { exportAdded } from "../people/problem-added.js";
+import { listSessions, MADE_BY } from "../people/session.js";
 import { listAskDrafts } from "../plans/ask.js";
 import { memberEmailSql } from "../plans/thread.js";
+import { optOutsOf } from "./suppression.js";
 
 // "Download your data" (DESIGN §10 rc21, GDPR Art. 15 and 20): one JSON document of the
 // account, the groups, events and plans it is in, and what it said in them — events at
 // the person's OWN tier, exactly as their pages show them (§9 visibility integrity).
 // Other people appear by nothing at all: an export is yours, not a copy of theirs.
+// Which tables are in it, and why the others aren't: tests/unit/export-tables.test.ts.
 // A read: the route is a GET and this writes nothing.
 
 const row = <T extends z.ZodRawShape>(shape: T) => z.object(shape);
@@ -35,6 +38,23 @@ async function all<T extends z.ZodRawShape>(
 }
 
 const nullable = z.string().nullable();
+
+/** rc42: how an answer arrived; null from before it was recorded. Never who copied the link. */
+const arrivedSchema = z.enum(["session", "mailed", "copied"]).nullable();
+const ARRIVED = {
+  session: "signed in",
+  mailed: "by a link emailed to you",
+  copied: "by a link someone copied for you",
+} as const;
+const arrived = (via: z.infer<typeof arrivedSchema>) => (via === null ? null : ARRIVED[via]);
+
+/** rc42: what everyone in something verified was asked to agree to. */
+const askedTo = (kind: "unverify" | "remove" | "shorten", days: number | null) =>
+  kind === "unverify"
+    ? "stop verifying answers"
+    : kind === "remove"
+      ? "remove it for good"
+      : `keep it for ${days} days instead`;
 
 export async function exportPerson(storage: StoragePort, personId: string, now: string) {
   const [account] = await all(
@@ -56,8 +76,10 @@ export async function exportPerson(storage: StoragePort, personId: string, now: 
       joined_at: z.string(),
       calendar_as: nullable,
       own_line: nullable,
+      default_own_answers_only: z.number(),
     },
-    `SELECT m.group_id, g.name, m.role, m.handle, m.show_email, m.joined_at, m.calendar_as, m.own_line
+    `SELECT m.group_id, g.name, m.role, m.handle, m.show_email, m.joined_at, m.calendar_as, m.own_line,
+            m.default_own_answers_only
      FROM group_member m JOIN person_group g ON g.id = m.group_id
      WHERE m.person_id = ? ORDER BY m.joined_at`,
     [personId],
@@ -87,19 +109,30 @@ export async function exportPerson(storage: StoragePort, personId: string, now: 
       in_calendar: z.number(),
       calendar_as: nullable,
       own_line: nullable,
+      own_answers_only: z.number(),
+      responded_at: nullable,
+      attendance_via: arrivedSchema,
+      response_state_at: nullable,
+      response_state_via: arrivedSchema,
     },
     `SELECT e.id, e.title, e.description, e.location, e.all_day, e.start_local, e.end_local,
             e.tzid, e.rrule, e.status, ep.edit_tier, ep.visibility, ep.attendance,
             ep.response_kind, ep.response_state, ep.handle, ${shownEmailSql("ep")} AS show_email, ep.in_calendar,
-            ep.calendar_as, ep.own_line
+            ep.calendar_as, ep.own_line, ep.own_answers_only, ep.responded_at, ep.attendance_via,
+            ep.response_state_at, ep.response_state_via
      FROM event_participation ep JOIN canonical_event e ON e.id = ep.canonical_event_id
      WHERE ep.person_id = ? AND ep.visibility <> 'HIDDEN' AND ${PARTY_RULE} ORDER BY e.start_local`,
     [personId],
   );
   const notes = await all(
     storage,
-    { canonical_event_id: z.string(), body: z.string(), created_at: z.string() },
-    "SELECT canonical_event_id, body, created_at FROM event_feedback WHERE person_id = ? ORDER BY created_at",
+    {
+      canonical_event_id: z.string(),
+      body: z.string(),
+      created_at: z.string(),
+      answered_via: arrivedSchema,
+    },
+    "SELECT canonical_event_id, body, created_at, answered_via FROM event_feedback WHERE person_id = ? ORDER BY created_at",
     [personId],
   );
   const votes = await all(
@@ -108,6 +141,56 @@ export async function exportPerson(storage: StoragePort, personId: string, now: 
     "SELECT canonical_event_id, slot_index, answer FROM slot_response WHERE person_id = ?",
     [personId],
   );
+
+  // The changes you proposed (rc13): each field only as far as you may see it there now.
+  const proposals = (
+    await all(
+      storage,
+      {
+        canonical_event_id: z.string(),
+        fields: z.string(),
+        status: z.string(),
+        created_at: z.string(),
+        decided_at: nullable,
+      },
+      // Waiting on a revision the event has passed is superseded, as its page says (proposal.ts).
+      `SELECT p.canonical_event_id, p.fields, p.created_at, p.decided_at,
+              CASE WHEN p.status = 'pending' AND p.base_revision <> e.revision
+                THEN 'superseded' ELSE p.status END AS status
+       FROM event_change_proposal p JOIN canonical_event e ON e.id = p.canonical_event_id
+       WHERE p.proposed_by = ? ORDER BY p.created_at, p.id`,
+      [personId],
+    )
+  ).map((p) => ({ ...p, fields: z.record(z.string(), z.unknown()).parse(JSON.parse(p.fields)) }));
+  // What everyone had to agree to (rc42), and your answer: asking is a yes.
+  const agreed = await all(
+    storage,
+    {
+      canonical_event_id: nullable,
+      thread_id: nullable,
+      kind: z.enum(["unverify", "remove", "shorten"]),
+      retain_days: z.number().nullable(),
+      you_asked: z.number(),
+      answer: z.string(),
+      answered_at: z.string(),
+      answered_via: arrivedSchema,
+    },
+    `SELECT r.canonical_event_id, r.thread_id, r.kind, r.retain_days,
+            coalesce(r.asked_by = a.person_id, 0) AS you_asked, a.answer, a.answered_at, a.answered_via
+     FROM verified_request_answer a JOIN verified_request r ON r.id = a.request_id
+     WHERE a.person_id = ? ORDER BY a.answered_at, r.id`,
+    [personId],
+  );
+  const agreedIn = (id: string) =>
+    agreed
+      .filter((a) => (a.canonical_event_id ?? a.thread_id) === id)
+      .map((a) => ({
+        to: askedTo(a.kind, a.retain_days),
+        you_asked: a.you_asked === 1,
+        answer: a.answer,
+        at: a.answered_at,
+        arrived: arrived(a.answered_via),
+      }));
 
   // rc70: whom you told you're coming, never who told you. A person as the event's page names
   // them to you; a group by its name.
@@ -148,8 +231,10 @@ export async function exportPerson(storage: StoragePort, personId: string, now: 
       organizer_id: z.string(),
       handle: nullable,
       show_email: z.number(),
+      own_answers_only: z.number(),
     },
-    `SELECT t.id, t.name, t.organizer_id, m.handle, ${memberEmailSql("m")} AS show_email
+    `SELECT t.id, t.name, t.organizer_id, m.handle, ${memberEmailSql("m")} AS show_email,
+            m.own_answers_only
      FROM plan_thread_member m JOIN plan_thread t ON t.id = m.thread_id
      WHERE m.person_id = ? ORDER BY m.created_at`,
     [personId],
@@ -176,8 +261,14 @@ export async function exportPerson(storage: StoragePort, personId: string, now: 
   );
   const planVotes = await all(
     storage,
-    { thread_id: z.string(), plan: z.string(), answer: z.string() },
-    `SELECT p.thread_id, p.name AS plan, v.answer FROM plan_vote v JOIN plan p ON p.id = v.plan_id
+    {
+      thread_id: z.string(),
+      plan: z.string(),
+      answer: z.string(),
+      responded_at: z.string(),
+      answered_via: arrivedSchema,
+    },
+    `SELECT p.thread_id, p.name AS plan, v.answer, v.responded_at, v.answered_via FROM plan_vote v JOIN plan p ON p.id = v.plan_id
      WHERE v.person_id = ?`,
     [personId],
   );
@@ -218,6 +309,40 @@ export async function exportPerson(storage: StoragePort, personId: string, now: 
       // rc68: the picture as it is kept (its metadata already removed), as a data: URL.
       picture: await accountPictureDataUrl(storage, personId),
     },
+    // rc60: as the account page lists them: since when and how, never a token.
+    signed_in: (await listSessions(storage, personId, now)).map((s) => ({
+      since: s.createdAt,
+      how: s.via === null ? null : MADE_BY[s.via],
+    })),
+    // rc24: kept by a hash of your address. One person is said, not named, as on the account page.
+    emails_you_stopped: (await optOutsOf(storage, account.email)).map((o) => ({
+      from:
+        o.scope === "all"
+          ? "anyone on WhenDoWe"
+          : o.scope === "group"
+            ? { group: o.groupName }
+            : "one person",
+      stopped_at: o.createdAt,
+    })),
+    // rc43: what whoever runs this instance allowed this account, and whether it runs it.
+    allowed_to: (
+      await all(
+        storage,
+        { capability: z.string(), since: z.string() },
+        `SELECT capability, granted_at AS since FROM account_capability
+         WHERE person_id = ? ORDER BY capability`,
+        [personId],
+      )
+    ).map((c) => ({ ...c })),
+    operator_since:
+      (
+        await all(
+          storage,
+          { added_at: z.string() },
+          "SELECT added_at FROM instance_operator WHERE person_id = ?",
+          [personId],
+        )
+      )[0]?.added_at ?? null,
     groups: await Promise.all(
       groups.map(async (g) => ({
         name: g.name,
@@ -229,6 +354,8 @@ export async function exportPerson(storage: StoragePort, personId: string, now: 
         // rc69: how its events go into your own calendar, and your line for them.
         its_events_in_your_calendar_as: g.calendar_as ?? "as_is",
         your_line_here: g.own_line,
+        // rc42: what you start with on its new events and questions.
+        only_your_own_email_answers_for_you: g.default_own_answers_only === 1,
         joined_at: g.joined_at,
       })),
     ),
@@ -250,6 +377,10 @@ export async function exportPerson(storage: StoragePort, personId: string, now: 
           attendance: e.attendance,
           asked_to: e.response_kind,
           answer: e.response_state,
+          // rc42: when and how each of the two arrived.
+          attendance_given: { at: e.responded_at, arrived: arrived(e.attendance_via) },
+          answer_given: { at: e.response_state_at, arrived: arrived(e.response_state_via) },
+          only_your_own_email_answers_for_you: e.own_answers_only === 1,
           your_name_here: e.handle,
           email_shown_here: e.show_email === 1,
           in_your_calendar: e.in_calendar === 1,
@@ -259,12 +390,23 @@ export async function exportPerson(storage: StoragePort, personId: string, now: 
         },
         your_notes: notes
           .filter((n) => n.canonical_event_id === e.id)
-          .map((n) => ({ note: n.body, at: n.created_at })),
+          .map((n) => ({ note: n.body, at: n.created_at, arrived: arrived(n.answered_via) })),
         your_votes: votes
           .filter((v) => v.canonical_event_id === e.id)
           .map((v) => ({ option: v.slot_index + 1, answer: v.answer })),
         // rc70: who reads your answer besides its defaults, as you told them.
         you_told: toldOn(e.id),
+        changes_you_proposed: proposals
+          .filter((p) => p.canonical_event_id === e.id)
+          .map((p) => ({
+            to: Object.fromEntries(
+              Object.entries(p.fields).filter(([field]) => canSeeField(e.visibility, field)),
+            ),
+            status: p.status,
+            at: p.created_at,
+            decided_at: p.decided_at,
+          })),
+        everyone_was_asked_to_agree: agreedIn(e.id),
       };
     }),
     plans: threads.map((t) => ({
@@ -272,6 +414,7 @@ export async function exportPerson(storage: StoragePort, personId: string, now: 
       you_organize: t.organizer_id === personId,
       your_name_here: t.handle,
       email_shown_here: t.show_email === 1,
+      only_your_own_email_answers_for_you: t.own_answers_only === 1,
       your_plans: plans
         .filter((p) => p.thread_id === t.id)
         .map((p) => ({
@@ -284,7 +427,12 @@ export async function exportPerson(storage: StoragePort, personId: string, now: 
         })),
       your_votes: planVotes
         .filter((v) => v.thread_id === t.id)
-        .map((v) => ({ plan: v.plan, answer: v.answer })),
+        .map((v) => ({
+          plan: v.plan,
+          answer: v.answer,
+          at: v.responded_at,
+          arrived: arrived(v.answered_via),
+        })),
       your_notes: planNotes
         .filter((n) => n.thread_id === t.id)
         .map((n) => ({
@@ -293,6 +441,7 @@ export async function exportPerson(storage: StoragePort, personId: string, now: 
           note: n.body,
           private: n.private === 1,
         })),
+      everyone_was_asked_to_agree: agreedIn(t.id),
     })),
     calendar_connections: connections.map((c) => ({
       account_email: c.account_email,

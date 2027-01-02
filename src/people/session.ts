@@ -46,6 +46,17 @@ export const sessionViaSchema = z.enum([
 ]);
 export type SessionVia = z.infer<typeof sessionViaSchema>;
 
+/** How each session was made (rc42, rc60), as the account page and the export say it. */
+export const MADE_BY: Record<SessionVia, string> = {
+  magic: "by an emailed sign-in link",
+  google: "with Google",
+  invite: "by a group invite",
+  setup: "by the setup link",
+  console: "by a sign-in link from whoever runs this instance",
+  device: "by Sign in on another device",
+  app: "in the WhenDoWe app, by Continue in the app",
+};
+
 export async function createSession(
   storage: StoragePort,
   personId: string,

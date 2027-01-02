@@ -4,9 +4,9 @@ import { type ConnectedPhone, disconnectSignedOut } from "../../app-api/device.j
 import { dropWaitingSignIns, signOutElsewhere } from "../../app-api/sign-in.js";
 import {
   listSessions,
+  MADE_BY,
   revokeSessionById,
   type SessionSummary,
-  type SessionVia,
 } from "../../people/session.js";
 import { ACCOUNT_PATH, type Html, html, SIGN_OUT_PATH } from "../layout.js";
 import {
@@ -29,17 +29,6 @@ import {
 
 export const SIGN_OUT_ELSEWHERE_PATH = `${ACCOUNT_PATH}/sign-out`;
 export const SIGN_OUT_OTHERS_PATH = `${ACCOUNT_PATH}/sign-out-others`;
-
-/** How each session was made (rc42, rc60), as the list says it. */
-const MADE_BY: Record<SessionVia, string> = {
-  magic: "by an emailed sign-in link",
-  google: "with Google",
-  invite: "by a group invite",
-  setup: "by the setup link",
-  console: "by a sign-in link from whoever runs this instance",
-  device: "by Sign in on another device",
-  app: "in the WhenDoWe app, by Continue in the app",
-};
 
 /** Where you're signed in: when each began and how, this browser marked. */
 export async function sessionsSection(
