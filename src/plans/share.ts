@@ -232,7 +232,8 @@ const nameKey = (name: string) => name.trim().replace(/\s+/g, " ").toLowerCase()
  * The name must differ from everyone's shown name (rc29). That is checked here against the
  * names as shown, and again by the INSERT against every handle in the thread, so two guests
  * racing for one name can't both have it (the SQL's lower() folds ASCII only; the check
- * before it folds the rest). Each later statement runs only if the guest row went in.
+ * before it folds the rest). The day's limit is counted by the same INSERT, so guests arriving
+ * together can't pass it. Each later statement runs only if the guest row went in.
  */
 export async function claimName(
   storage: StoragePort,
@@ -252,12 +253,7 @@ export async function claimName(
   const names = (await threadMembers(storage, threadId, null)).map(memberName);
   if (names.some((n) => nameKey(n) === nameKey(name))) return { kind: "taken" };
   const dayAgo = new Date(Date.parse(input.now) - DAY_MS).toISOString();
-  const [count] = await storage.query({
-    sql: "SELECT count(*) AS n FROM guest_claim WHERE thread_id = ? AND created_at > ?",
-    params: [threadId, dayAgo],
-  });
-  if (Number(count?.n ?? 0) >= GUESTS_PER_DAY) return { kind: "busy" };
-
+  const room = [threadId, dayAgo, GUESTS_PER_DAY];
   const guestId = (input.newId ?? (() => uuidv7()))();
   const issued = await (input.newToken ?? issueToken)();
   const guestExists = "EXISTS (SELECT 1 FROM person WHERE id = ?)";
@@ -266,7 +262,8 @@ export async function claimName(
       sql: `INSERT INTO person (id, email, display_name, created_at, guest_at)
             SELECT ?, ?, NULL, ?, ? WHERE ${LIVE}
               AND NOT EXISTS (SELECT 1 FROM plan_thread_member
-                              WHERE thread_id = ? AND lower(handle) = lower(?))`,
+                              WHERE thread_id = ? AND lower(handle) = lower(?))
+              AND ${ROOM}`,
       params: [
         guestId,
         `${guestId}@guest.invalid`,
@@ -275,6 +272,7 @@ export async function claimName(
         ...liveParams(question, input.now),
         threadId,
         name,
+        ...room,
       ],
     },
     {
@@ -290,7 +288,10 @@ export async function claimName(
   ]);
   const access = await findThreadForMember(storage, threadId, guestId);
   if (access !== null) return { kind: "claimed", access, token: issued.token };
-  return (await stillLive(storage, question, input.now)) ? { kind: "taken" } : { kind: "gone" };
+  // Nothing was written. These reads only choose the words for why.
+  if (!(await stillLive(storage, question, input.now))) return { kind: "gone" };
+  const left = await storage.query({ sql: `SELECT 1 AS ok WHERE ${ROOM}`, params: room });
+  return { kind: left.length > 0 ? "taken" : "busy" };
 }
 
 /**
@@ -317,6 +318,8 @@ export async function resolveClaim(
 // The conditions every join carries, so it is decided at the moment of writing.
 const LIVE = `EXISTS (SELECT 1 FROM share_link WHERE token_hash = ? AND thread_id = ? AND expires_at > ?)
   AND EXISTS (SELECT 1 FROM plan WHERE thread_id = ? AND status = 'on_table')`;
+/** The thread has room for one more guest today: its id, a day ago, GUESTS_PER_DAY. */
+const ROOM = "(SELECT count(*) FROM guest_claim WHERE thread_id = ? AND created_at > ?) < ?";
 const liveParams = (q: SharedQuestion, now: string) => [q.tokenHash, q.thread.id, now, q.thread.id];
 
 async function stillLive(storage: StoragePort, q: SharedQuestion, now: string): Promise<boolean> {
