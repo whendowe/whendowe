@@ -80,7 +80,7 @@ import { sessionsSection } from "./sessions.js";
 //
 //   GET  /account          your handle
 //   POST /account          change it
-//   GET  /account/export   everything about you, as one JSON file (a read: GET)
+//   GET  /account/export   your data, as one JSON file (a read: GET)
 //   GET  /account/delete   what deleting it would take with it
 //   POST /account/delete   ask for it to be deleted, once you've typed your address:
 //                          signed out everywhere, emailed, deleted in 7 days (rc22)
@@ -245,7 +245,7 @@ function accountForm(
   signedIn: Html,
 ) {
   return html`<h1>Your name</h1>
-<p class="muted">This is the name people see in your groups, events and questions. Nobody sees your email address unless you choose to show it, one group, event or question at a time.</p>
+<p class="muted">This is the name people see in your groups, events and questions, unless you chose another there. They see your email address only where you choose to show it, or where answers are verified: once you answer, or from the start if you made it or turned that on. Someone who added you by typing your address sees what they typed until your own name shows there.</p>
 ${error === null ? "" : html`<p class="error">${error}</p>`}
 <form method="post" action="${ACCOUNT_PATH}">
   <input type="hidden" name="csrf" value="${csrf}" />
@@ -257,7 +257,7 @@ ${feed}
 ${google}
 ${signedIn}
 <h2>Your data</h2>
-<p><a href="${EXPORT_PATH}">Download everything about you</a> <span class="muted">(one file: your groups, events, questions and what you said in them)</span></p>
+<p><a href="${EXPORT_PATH}">Download your data</a> <span class="muted">(one file: your groups, events, questions and what you said in them)</span></p>
 <p><a href="${DELETE_ACCOUNT_PATH}">Delete your account</a></p>
 ${optOutSection(csrf, optOuts)}`;
 }

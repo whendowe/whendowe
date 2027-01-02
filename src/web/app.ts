@@ -84,7 +84,7 @@ export interface AppOptions {
 async function nameNudge(auth: AuthDeps, personId: string) {
   const person = await findPersonById(auth.storage, personId);
   return person?.displayName === null
-    ? html`<p class="wd-nudge"><strong>Choose the name people see.</strong> Until you do, others see you as a guest, never your email address. <a href="${ACCOUNT_PATH}">Choose a name</a></p>`
+    ? html`<p class="wd-nudge"><strong>Choose the name people see.</strong> Until you do, others see you as a guest, or by the name someone added you under. <a href="${ACCOUNT_PATH}">Choose a name</a></p>`
     : "";
 }
 
