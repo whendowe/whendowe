@@ -4,6 +4,7 @@ import type { Context, Hono } from "hono";
 import { Temporal } from "temporal-polyfill";
 import { ZodError, z } from "zod";
 import type { StoragePort } from "../../db/port.js";
+import { emojiSchema, NOT_ONE_EMOJI } from "../../emoji.js";
 import {
   type AnsweringShows,
   MAX_INVITEES,
@@ -78,6 +79,7 @@ import {
   listThreadRequests,
   listUnsentThreadReceipts,
   memberName,
+  setThreadEmoji,
   setThreadVerified,
   type ThreadAccess,
   ThreadInputError,
@@ -122,6 +124,7 @@ import {
   stoppedLine,
 } from "../../privacy/suppression.js";
 import { together } from "../change-words.js";
+import { emojiAssets, emojiBefore, emojiField } from "../emoji-field.js";
 import { heldWait } from "../held-reload.js";
 import {
   answeringShowsLine,
@@ -1213,7 +1216,7 @@ function threadPage(
     ],
   ];
   return shell(
-    html`<div class="head"><div><div class="l1">${t.name}</div><div class="l2">${v.access.members
+    html`<div class="head"><div><div class="l1">${emojiBefore(t.emoji, t.name)}${t.name}</div><div class="l2">${v.access.members
       // An address only where shown: its owner chose to (rc21), or the thread is verified (rc42).
       .map((m) => (m.shown.email === null ? memberName(m) : `${memberName(m)} (${m.shown.email})`))
       .join(", ")}${over ? "" : ` · ${decideHint(v)}`}</div></div><span></span></div>
@@ -1295,6 +1298,18 @@ ${
 ${v.notes.length === 0 ? "" : html`<h3 class="group-h">Notes</h3>${noteList(v.notes, v.nameOf)}`}
 ${history(v)}`,
   );
+}
+
+/** rc84: the question's emoji, its organizer's to set; open with why when it was refused. */
+function threadEmojiForm(v: Pick<View, "access" | "csrf">, refused: string | null): Html | string {
+  const t = v.access.thread;
+  if (t.organizerId !== v.access.personId) return "";
+  return html`<details id="emoji"${refused === null ? "" : html` open`}><summary>The question's emoji</summary>
+<form method="post" action="${threadPath(t.id)}/emoji#emoji"><input type="hidden" name="csrf" value="${v.csrf}" />
+${refused === null ? "" : html`<p class="error" role="alert">${NOT_ONE_EMOJI}</p>`}
+${emojiField(refused ?? t.emoji ?? "", "The event it becomes has it too.")}
+<p><button type="submit">Save</button></p>
+</form>${emojiAssets()}</details>`;
 }
 
 // --- a plan ---------------------------------------------------------------------------
@@ -1969,6 +1984,8 @@ export function registerPlanRoutes(app: Hono<AppEnv>, deps: PlanRouteDeps): void
     copied: CopiedLinks = NO_COPIES,
     /** rc72: how it shows its options; a refused answer comes back where it was tapped. */
     asked: Asked = readAsked(c.req.query()),
+    /** rc84: the emoji typed, when it was refused. */
+    refusedEmoji: string | null = null,
   ) => {
     const posted = c.req.method !== "GET";
     const v = { ...(await load(deps, access, me)), sharedUrl, copied, posted };
@@ -1995,7 +2012,7 @@ export function registerPlanRoutes(app: Hono<AppEnv>, deps: PlanRouteDeps): void
       page(
         c,
         access.thread.name,
-        html`${threadPage(v, DAY.test(day) ? day : null, { asked, took: readTook(c.req.query("took")) }, notice)}${appearance}${own}
+        html`${threadPage(v, DAY.test(day) ? day : null, { asked, took: readTook(c.req.query("took")) }, notice)}${threadEmojiForm(v, refusedEmoji)}${appearance}${own}
 <p class="muted"><a href="${threadPath(id)}/leave">Leave this question</a></p>`,
       ),
       status,
@@ -2317,6 +2334,21 @@ ${
       arrival: SIGNED_IN,
     });
     return c.redirect(threadPath(r.access.thread.id), 303);
+  });
+
+  app.post(`${PLANS_PATH}/:thread/emoji`, async (c) => {
+    const r = await posting(c);
+    if (r instanceof Response) return r;
+    const { access, me } = r;
+    const typed = str(r.form, "emoji");
+    const emoji = emojiSchema.safeParse(typed);
+    if (!emoji.success) {
+      const asked = readAsked(c.req.query());
+      return renderThread(c, access, me, null, 400, null, NO_COPIES, asked, typed);
+    }
+    if ((await setThreadEmoji(deps.storage, access, emoji.data)) === "forbidden")
+      return renderThread(c, access, me, "Only whoever asked it sets its emoji.", 403);
+    return c.redirect(threadPath(access.thread.id), 303);
   });
 
   // rc42: asking everyone in a verified thread to agree, and answering.

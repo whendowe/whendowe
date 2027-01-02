@@ -2,6 +2,7 @@
 
 import type { Context, Hono } from "hono";
 import type { StoragePort } from "../../db/port.js";
+import { emojiSchema, NOT_ONE_EMOJI } from "../../emoji.js";
 import {
   byMonth,
   clockOf,
@@ -29,6 +30,7 @@ import {
   setDefaultOwnAnswersOnly,
   setGroupCalendarAs,
   setGroupDefaultVerified,
+  setGroupEmoji,
   setGroupRetention,
 } from "../../people/group.js";
 import { acceptInvite, createInvite, INVITE_TTL_MS, peekInvite } from "../../people/invite.js";
@@ -674,6 +676,27 @@ ${
         403,
       );
     return c.redirect(groupSettingsPath(membership.group.id, "verifying"), 303);
+  });
+
+  // rc84: the group's emoji, its organizers' to set.
+  app.post(`${GROUPS_PATH}/:id/emoji`, async (c) => {
+    const me = requireSignedIn(c);
+    if (me instanceof Response) return me;
+    const form = await c.req.parseBody();
+    if (!(await verifyFormCsrf(me, form))) return rejectedPage(c, form);
+    const membership = await findGroupForMember(deps.storage, c.req.param("id"), me.personId);
+    if (membership === null) return c.notFound();
+    const typed = typeof form.emoji === "string" ? form.emoji : "";
+    const only = "Only the group's organizers can change this.";
+    if (membership.role !== "organizer")
+      return settingsAgain(c, me, membership, "emoji", only, 403);
+    const emoji = emojiSchema.safeParse(typed);
+    if (!emoji.success) {
+      const notice = { at: "emoji", text: NOT_ONE_EMOJI } as const;
+      return c.html(await groupSettingsPage(c, deps, membership, me, notice, typed), 400);
+    }
+    await setGroupEmoji(deps.storage, membership, emoji.data);
+    return c.redirect(groupSettingsPath(membership.group.id, "emoji"), 303);
   });
 
   // rc42: a member's default for their own answers, copied onto events made afterwards.
