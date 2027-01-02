@@ -52,6 +52,16 @@ import { dayLabel } from "../../plans/weeks.js";
 import { justDeleted } from "../../privacy/deleting.js";
 import { ADD_STYLE, addTypedAssets, startForm } from "../add-typed.js";
 import { ADD_ANCHOR, addToWhenDoWe } from "../bookmarklet.js";
+import {
+  DAYS_OR_HOURS_STYLE,
+  daysOrHours,
+  type HourItem,
+  hourAsked,
+  hoursCalendar,
+  hoursFrom,
+  hoursReach,
+  near,
+} from "../hours.js";
 import { BUSY_PATH, DIRECTORY_PATH, EVENTS_PATH, type Html, html } from "../layout.js";
 import type { AppEnv, SignedIn } from "../session.js";
 import {
@@ -457,7 +467,11 @@ function head(
   views: Html | null = null,
   month: string | null = null,
   /** rc79: the calendar's weeks and the day picked in it, when it is the view asked for. */
-  at: { readonly m: string; readonly day: string | null } | null = null,
+  at: {
+    readonly m: string;
+    readonly day: string | null;
+    readonly at?: string | null;
+  } | null = null,
   /** rc79: what was just done, under the heading. */
   said: Html | string = "",
 ): Html {
@@ -465,7 +479,7 @@ function head(
     show === which ? html`<strong>${name}</strong>` : html`<a href="${href}">${name}</a>`;
   const h1 = html`<h1>${show === "on" ? html`What's on${month === null ? "" : ` in ${month}`}` : "Your events"}</h1>`;
   return html`${views === null ? h1 : html`<div class="titled">${h1}${views}</div>`}${said}
-${ADD_STYLE}${startForm({ csrf: me.csrfToken, ask: ASK_PATH, mine: show === "mine", day: at?.day ?? null, m: at?.m ?? null })}
+${ADD_STYLE}${startForm({ csrf: me.csrfToken, ask: ASK_PATH, mine: show === "mine", day: at?.day ?? null, m: at?.m ?? null, at: at?.at ?? null })}
 <p class="filters">${filter("all", "/", html`All`)} · ${filter("mine", MINE, html`Mine`)} · ${filter("on", WHATS_ON_VIEW, html`What's on`)}</p>`;
 }
 
@@ -873,6 +887,9 @@ export interface HomeView {
    */
   readonly m?: string | null;
   readonly day?: string | null;
+  /** rc79: Your events' calendar in hours, from this day; and the empty hour tapped on `day`. */
+  readonly hours?: string | null;
+  readonly at?: string | null;
   /** rc81: the heading whose lines are all drawn: a day, a month, "needs", "others", "later", "past". */
   readonly more?: string | null;
 }
@@ -996,9 +1013,17 @@ export function calendarDays<R extends { readonly when: Dated }>(
   return days;
 }
 
-/** The weeks or month Your events' calendar shows, and the day picked in it: today, unasked. */
-function homeDays(view: Pick<HomeView, "m" | "day">, today: string) {
+/**
+ * The weeks or month Your events' calendar shows, and the day picked in it: today, unasked. In its
+ * hours (rc79), the day they are from, and the empty hour picked, if one is.
+ */
+function homeDays(view: Pick<HomeView, "m" | "day" | "hours" | "at">, today: string) {
   const { m, day } = askedOf(view);
+  const hours = hoursFrom(view.hours);
+  if (hours !== null) {
+    const at = day === null ? null : hourAsked(view.at);
+    return { m: hours, day: at === null ? null : day, at };
+  }
   return { m: m ?? day ?? today, day: day ?? (m === null ? today : null) };
 }
 
@@ -1018,6 +1043,7 @@ function calendarOf(input: {
 }): Html {
   const { view, now, zone } = input;
   const today = todayIn(now, zone);
+  if (hoursFrom(view.hours) !== null) return hoursOf(input, today);
   const { m, day: picked } = homeDays(view, today);
   const { start, end } = shownOf(m);
   const first = start.toString();
@@ -1047,7 +1073,15 @@ function calendarOf(input: {
       keep: isWent(input.ctx),
     },
   );
-  return monthCalendar({
+  // Hours opens at the day picked, else at the first shown, or today when that is among them.
+  const from = picked ?? (today >= first && today <= last ? today : m.length === 7 ? `${m}-01` : m);
+  const toggle = daysOrHours({
+    shown: "days",
+    days: `${base}view=calendar`,
+    hours: `${base}view=calendar&hours=`,
+    from,
+  });
+  return html`${DAYS_OR_HOURS_STYLE}${toggle}${monthCalendar({
     m,
     today,
     days,
@@ -1055,7 +1089,74 @@ function calendarOf(input: {
     href,
     roomy: true,
     empty: (d) => ({ label: dayHeading(d, zone, now), heading: dayTitle(d, zone, now) }),
-  });
+  })}`;
+}
+
+/** Your events' calendar in hours (rc79): what its days have, by the clock. */
+function hoursOf(input: Parameters<typeof calendarOf>[0], today: string): Html {
+  const { view, ctx } = input;
+  const { m: from, day, at } = homeDays(view, today);
+  const { first, last } = hoursReach(from);
+  // By another clock than its own, something is at most two days off its date.
+  const rows: Row[] = [
+    ...eventsBetween(input.events, plusDays(first, -2), plusDays(last, 2)).map(
+      (s): Row => ({ kind: "event", ...s }),
+    ),
+    ...[...input.options, ...input.on].filter((r) => readable(r.when) && near(r.when, first, last)),
+  ];
+  const base = `${view.show === "mine" ? `${MINE}&` : "/?"}view=calendar`;
+  const shown = day ?? from;
+  return html`${DAYS_OR_HOURS_STYLE}${daysOrHours({
+    shown: "hours",
+    days: shown === today ? base : `${base}&m=${shown}&day=${shown}`,
+    hours: `${base}&hours=`,
+    from,
+  })}${hoursCalendar({
+    from,
+    today,
+    items: inDayOrder(rows, ctx.clock.at).map(hourItem),
+    clock: ctx.clock,
+    picked: day === null || at == null ? null : { day, at },
+    href: (to, on) =>
+      `${base}&hours=${to}${on === null ? "" : `&day=${on.day}&at=${on.at}#start-title`}`,
+    dayHref: (d) => `${base}&m=${d}&day=${d}#cal-day`,
+  })}`;
+}
+
+/** A row as the hours draw it: with its row's words, and what the month marks it with. */
+function hourItem(r: Row): HourItem {
+  const { when } = r;
+  const base = { when, times: timeOf(when), dates: datedTime(when) };
+  if (r.kind === "option")
+    return {
+      ...base,
+      kind: "opt",
+      href: `${PLANS_PATH}/${r.threadId}`,
+      name: r.name,
+      letter: r.letter,
+      more: r.answer === null ? "not answered" : `you: ${ANSWER[r.answer]}`,
+    };
+  if (r.kind === "on") {
+    const e = r.on;
+    return {
+      ...base,
+      kind: "on",
+      href: sheetPath(e),
+      name: e.title,
+      colour: e.colour,
+      more: `${e.calendarName}${e.clashes ? ` · ${clashText(r.with)}` : ""}`,
+      on: { start: e.startUtc ?? "", end: e.endUtc ?? "", clash: e.clashes, going: goes(e) },
+    };
+  }
+  const { event, participation } = r.access;
+  const mark = eventMark(r.access);
+  return {
+    ...base,
+    kind: event.status === "scheduled" && participation.attendance === "maybe" ? "maybe" : "own",
+    href: `${EVENTS_PATH}/${event.id}`,
+    name: mark.name ?? "",
+    ...(mark.off === undefined ? {} : { off: mark.off }),
+  };
 }
 
 /**
@@ -1303,7 +1404,8 @@ export async function homeList(deps: HomeDeps, me: SignedIn, view: HomeView): Pr
       view: "calendar",
       name: "Calendar",
       icon: CALENDAR_ICON,
-      href: `${base}view=calendar`,
+      // rc79: in hours, the address is theirs, for the script to come back to.
+      href: `${base}view=calendar${hoursFrom(view.hours) === null ? "" : `&hours=${hoursFrom(view.hours)}`}`,
       current: shown === "calendar",
     },
     yearLink(`${base}view=year`, shown),

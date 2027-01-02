@@ -136,9 +136,9 @@ export function whenTime(e: Zoned, named = false, today?: string): Html | string
 }
 
 /** Its start alone, where there is room for no more: it counts for the line, and stays as it is. */
-export function startTime(e: Zoned): Html | string {
+export function startTime(e: Zoned, clock?: InstantOf): Html | string {
   if (e.allDay || e.tzid === null) return "";
-  const at = instant(e.startLocal, e.tzid);
+  const at = instant(e.startLocal, e.tzid, clock);
   if (at === null) return e.startLocal.slice(11, 16);
   return html`<time datetime="${at}" data-until="${at}" data-start-only>${e.startLocal.slice(11, 16)}</time>`;
 }

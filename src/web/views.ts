@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { Temporal } from "temporal-polyfill";
+import { inRange } from "../events/range.js";
 import { type Html, html } from "./layout.js";
 
 // Views of a page (DESIGN §10 rc65, rc72): a small toggle of icons beside a page's heading,
@@ -154,7 +155,8 @@ export function shows(m: string): boolean {
 
 /**
  * The page at `path`, in the calendar on the day its reader came from (`referer`, which says it as
- * the calendar's own links do), for a link back to it; from anywhere else, the page itself.
+ * the calendar's own links do), for a link back to it, or in its hours (rc79); from anywhere else,
+ * the page itself.
  */
 export function backTo(path: string, referer: string | undefined): string {
   let from: URL;
@@ -171,6 +173,11 @@ export function backTo(path: string, referer: string | undefined): string {
   const to = new URLSearchParams();
   if (show !== null) to.set("show", show);
   to.set("view", "calendar");
+  const hours = asked("hours");
+  if (hours !== null && DAY.test(hours) && shows(hours) && inRange(hours)) {
+    to.set("hours", hours);
+    return `${path}?${to.toString()}`;
+  }
   if (m !== null && shows(m)) to.set("m", m);
   if (day === null || !DAY.test(day) || !shows(day)) return `${path}?${to.toString()}`;
   to.set("day", day);
