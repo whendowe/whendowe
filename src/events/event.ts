@@ -852,7 +852,7 @@ const isMark = (change: Diff): boolean => Object.keys(change).every((field) => f
  * What a mark sets besides, in the UPDATE that writes its revision (DESIGN §10 *A picture and an
  * emoji*): it isn't an edit, so an event still following its source (rc59) goes on following it.
  */
-const STILL_FOLLOWS = `, followed_until = CASE WHEN followed_until = CAST(revision AS TEXT)
+export const STILL_FOLLOWS = `, followed_until = CASE WHEN followed_until = CAST(revision AS TEXT)
   THEN CAST(revision + 1 AS TEXT) ELSE followed_until END`;
 
 /**
@@ -860,12 +860,20 @@ const STILL_FOLLOWS = `, followed_until = CASE WHEN followed_until = CAST(revisi
  * event as it was just before wait on it as it is now, and can still be accepted (proposal.ts). One
  * that leaves the emoji alone takes the new one, or accepting it would put the old one back; one
  * that suggests an emoji of its own keeps that. One the mark has done already has nothing left to
- * change, and is left behind.
+ * change, and is left behind. A picture (cover.ts) is in no suggestion, so each waits as it is.
  */
-function carrySuggestions(
+export function carrySuggestions(
   eventId: string,
-  emoji: { readonly before: string | null; readonly now: EventFields },
+  emoji: { readonly before: string | null; readonly now: EventFields } | null = null,
 ): SqlStatement {
+  if (emoji === null)
+    return {
+      sql: `UPDATE event_change_proposal SET base_revision = base_revision + 1
+            WHERE canonical_event_id = ? AND status = 'pending'
+              AND base_revision = (SELECT revision - 1 FROM canonical_event WHERE id = ?)
+              AND changes() = 1`,
+      params: [eventId, eventId],
+    };
   return {
     sql: `UPDATE event_change_proposal
           SET base_revision = base_revision + 1,

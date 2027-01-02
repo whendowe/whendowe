@@ -5,7 +5,7 @@ import type { SqlStatement, StoragePort } from "../db/port.js";
 import { visibilitySchema } from "../people/group.js";
 import { newPictureId } from "../people/picture.js";
 import type { PictureType } from "../people/picture-file.js";
-import type { EventAccess } from "./event.js";
+import { carrySuggestions, type EventAccess, STILL_FOLLOWS } from "./event.js";
 import { canSee } from "./participation.js";
 
 // The picture on top of an event (DESIGN §10 *A picture and an emoji*, rc84 P1), kept as an
@@ -13,7 +13,7 @@ import { canSee } from "./participation.js";
 //
 // Whoever may change the event's name sets it. It marks the event and changes nothing of it: its
 // history says so, and that is a revision, but nobody is asked to look again, and one that follows
-// its calendar (rc59) goes on following it. The history never has the picture's address.
+// its calendar (rc59) goes on following it, and what someone suggested goes on waiting. The history never has the picture's address.
 
 /** The default for EVENT_PICTURES_PER_ACCOUNT: how many one account has uploaded and not removed. */
 export const DEFAULT_EVENT_PICTURES_PER_ACCOUNT = 50;
@@ -53,9 +53,7 @@ function marked(
   const { id } = access.event;
   return [
     {
-      sql: `UPDATE canonical_event SET revision = revision + 1, updated_at = ?,
-              followed_until = CASE WHEN followed_until = CAST(revision AS TEXT)
-                THEN CAST(revision + 1 AS TEXT) ELSE followed_until END
+      sql: `UPDATE canonical_event SET revision = revision + 1, updated_at = ?${STILL_FOLLOWS}
             WHERE ${may.sql} AND ${input.gate.sql}`,
       params: [input.now, ...may.params, ...input.gate.params],
     },
@@ -118,6 +116,7 @@ export async function keepEventCover(
         input.now,
       ],
     },
+    carrySuggestions(eventId),
   ]);
   if ((await coverOfEvent(storage, eventId))?.id === id) return "kept";
   const rows = await storage.query({ sql: `SELECT ${room.sql} AS room`, params: room.params });
@@ -135,6 +134,7 @@ export async function removeEventCover(
   await storage.batch([
     ...marked(access, { after: null, gate, now }),
     { sql: "DELETE FROM cover WHERE event_id = ? AND changes() = 1", params: [id] },
+    carrySuggestions(id),
   ]);
 }
 

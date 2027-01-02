@@ -6,6 +6,14 @@ import { ZodError, z } from "zod";
 import type { StoragePort } from "../../db/port.js";
 import { marked } from "../../emoji.js";
 import {
+  coverOfEvent,
+  DEFAULT_EVENT_PICTURES_PER_ACCOUNT,
+  DESCRIBED_MAX,
+  describeEventCover,
+  keepEventCover,
+  removeEventCover,
+} from "../../events/cover.js";
+import {
   busyOf,
   type Dated,
   eventsBetween,
@@ -144,6 +152,7 @@ import {
 } from "../../people/known.js";
 import { type AccountLimits, LimitReachedError, refuseWhenFull } from "../../people/limits.js";
 import { findPersonById, type Given, normalizeEmail, type Shown } from "../../people/person.js";
+import { PICTURE_REFUSALS } from "../../people/picture-file.js";
 import { createPollThread } from "../../plans/plan.js";
 import { findThreadForMember, ThreadInputError } from "../../plans/thread.js";
 import { dayLabel, shortDay, spanText, whenText } from "../../plans/weeks.js";
@@ -159,6 +168,7 @@ import {
 import { leftAlone } from "../../reconcile/left-alone.js";
 import { firstOn, formatRRule, parseRRule, type RRuleSubset } from "../../recurrence.js";
 import { ADD_PATH } from "../add-typed.js";
+import { bodyLimit } from "../body-limit.js";
 import {
   changeWords,
   stamp,
@@ -167,6 +177,7 @@ import {
   type ValueWords,
   withTimes,
 } from "../change-words.js";
+import { coverForm, topBand, topOf } from "../cover.js";
 import { emojiAssets, emojiBefore, emojiField } from "../emoji-field.js";
 import { hoursFrom, hoursReach } from "../hours.js";
 import {
@@ -220,6 +231,7 @@ import { backTo, DAY, type Mark, shownOf, shows } from "../views.js";
 import { clockLine, type ListClock, timeIn, whenTime } from "../whose-clock.js";
 import { saveAppearance } from "./account.js";
 import { eventSettingsPage, eventSettingsPath, type SettingsSection } from "./event-settings.js";
+import { COVER_BODY_LIMIT, COVERS_FULL, receivedPicture, receivedSmall } from "./picture.js";
 // A cycle (plans.ts links back to events), safe: both are read only inside handlers.
 import { PLANS_PATH } from "./plans.js";
 import {
@@ -262,6 +274,8 @@ export interface EventRouteDeps {
   readonly noMail?: boolean;
   /** rc80: what one account can make (AuthDeps.limits). */
   readonly limits?: AccountLimits;
+  /** rc84: how many pictures on top of events an account has uploaded (AuthDeps). */
+  readonly eventPicturesPerAccount?: number;
 }
 
 /**
@@ -1906,13 +1920,19 @@ async function eventPage(
   adding: AddForm = NOT_ADDING,
   /** rc62: answer links just made, shown once in their rows. */
   copied: CopiedLinks = NO_COPIES,
+  /** rc84: why the picture sent for its top was refused. */
+  refused: { readonly why: string; readonly described: string } | null = null,
 ): Promise<string> {
   const { event, participation } = access;
   const vis = participation.visibility;
   const see = (part: Parameters<typeof canSee>[1]) => canSee(vis, part);
-  const everyoneOn = see("participants")
-    ? await listParticipants(deps.storage, event.id, participation.personId)
-    : [];
+  // Its own emoji, or its group's or its calendar's; the band has it, and then the name hasn't.
+  const mark = markedAt(access);
+  const [everyoneOn, top] = await Promise.all([
+    see("participants") ? listParticipants(deps.storage, event.id, participation.personId) : [],
+    // rc84: who sees only Busy isn't shown that there is anything.
+    see("title") ? topOf(deps.storage, event.id, participation.personId) : null,
+  ]);
   // rc69: who sees who's coming. A tier that sees people sees everyone, or — on an event that
   // shows its guest list only to those who answered, or only to its editors — its editors and
   // themselves; anyone else is "someone", and only counted. A tier that sees no people keeps
@@ -2039,7 +2059,7 @@ async function eventPage(
     c,
     titleFor(event, participation),
     html`<p>${event.groupId === null ? html`<a href="${backTo("/", c.req.header("referer"))}">← Your events</a>` : html`<a href="${backTo(`/groups/${event.groupId}`, c.req.header("referer"))}">← Back to the group</a>`}</p>
-<h1>${see("title") ? emojiBefore(markedAt(access).emoji, event.title) : ""}${titleFor(event, participation)}${statusBadge(access)}</h1>
+${top === null ? "" : topBand(top, mark.emoji)}<h1>${top?.cover == null ? mark.name : html`${emojiBefore(mark.emoji, event.title)}${titleFor(event, participation)}`}${statusBadge(access)}</h1>
 ${verifiedLine(event)}
 ${notice === null ? "" : html`<p class="error">${notice}</p>`}
 ${add !== null || adding.said === null ? "" : html`<p class="error">${adding.said.text}</p>`}
@@ -2068,7 +2088,7 @@ ${answers.notes}
 ${change === null ? "" : html`<a href="${EVENTS_PATH}/${event.id}/edit">${change}</a>`}
 ${organizer}
 <a href="${eventSettingsPath(event.id)}">Settings</a>
-</div>${part}
+</div>${change === "Edit" && top !== null ? coverForm({ event, cover: top.cover, csrf, refused }) : ""}${part}
 <h2>History</h2>
 <ul>${recent.shown.map((h) => html`<li>${h.entry}</li>`)}</ul>${recent.note}
 ${only ? "" : html`<p class="muted"><a href="${EVENTS_PATH}/${event.id}/leave">Leave this event</a></p>`}${end}`,
@@ -2350,9 +2370,99 @@ ${eventForm(`/groups/${membership.group.id}/events`, csrf, form.values, "", erro
         canSee(vis, "title") ? `Edit ${event.title}` : "Edit",
         html`<p><a href="${EVENTS_PATH}/${event.id}">← ${titleFor(event, access.participation)}</a></p>
 ${editHeading(proposing)}
-${eventForm(`${EVENTS_PATH}/${event.id}`, me.csrfToken, valuesFrom(event), html`<input type="hidden" name="revision" value="${event.revision}" />`, null, proposing ? "Propose this change" : "Save", vis, "", event)}`,
+${eventForm(`${EVENTS_PATH}/${event.id}`, me.csrfToken, valuesFrom(event), html`<input type="hidden" name="revision" value="${event.revision}" />`, null, proposing ? "Propose this change" : "Save", vis, "", event)}
+${
+  proposing || !canSee(vis, "title")
+    ? ""
+    : html`<h2>Picture</h2><p class="muted">Saved on its own: save what you changed above first.</p>${coverForm({ event, cover: await coverOfEvent(deps.storage, event.id), csrf: me.csrfToken })}`
+}`,
       ),
     );
+  });
+
+  // rc84: the picture on top of its page, for whoever may change its name. A file, or with one
+  // there already, only what it shows.
+  const pictureRefused = async (
+    c: Context<AppEnv>,
+    why: string,
+    described: string,
+    status: 400 | 413,
+  ) => {
+    const me = requireSignedIn(c);
+    if (me instanceof Response) return me;
+    const access = await findEventForParticipant(
+      deps.storage,
+      c.req.param("id") ?? "",
+      me.personId,
+    );
+    if (access === null || access.participation.visibility === "HIDDEN")
+      return eventNotVisible(c, deps, c.req.param("id") ?? "");
+    const refused = { why, described };
+    return c.html(
+      await eventPage(c, deps, access, me.csrfToken, null, NOT_ADDING, NO_COPIES, refused),
+      status,
+    );
+  };
+  /** The event, the form and who sent it, when they may; or what to answer. */
+  const marking = async (c: Context<AppEnv>) => {
+    const me = requireSignedIn(c);
+    if (me instanceof Response) return me;
+    const form = await c.req.parseBody();
+    if (!(await verifyFormCsrf(me, form))) return rejectedPage(c, form);
+    const access = await findEventForParticipant(
+      deps.storage,
+      c.req.param("id") ?? "",
+      me.personId,
+    );
+    if (access === null || access.participation.visibility === "HIDDEN")
+      return c.html(notFound(c), 404);
+    return access.participation.editTier === "edit" &&
+      access.event.status !== "proposed" &&
+      canSee(access.participation.visibility, "title")
+      ? { form, access }
+      : c.html(page(c, "Not allowed", html`<h1>You can't edit this event</h1>`), 403);
+  };
+  app.post(
+    `${EVENTS_PATH}/:id/picture`,
+    bodyLimit({
+      maxSize: COVER_BODY_LIMIT,
+      onError: (c) => pictureRefused(c, PICTURE_REFUSALS["too-large"], "", 413),
+    }),
+    async (c) => {
+      const by = await marking(c);
+      if (by instanceof Response) return by;
+      const { form, access } = by;
+      const typed = str(form, "described").trim().slice(0, DESCRIBED_MAX);
+      const described = typed === "" ? null : typed;
+      const there = () => c.redirect(`${EVENTS_PATH}/${access.event.id}`, 303);
+      const nothingChosen = !(form.picture instanceof File) || form.picture.size === 0;
+      if (nothingChosen && (await coverOfEvent(deps.storage, access.event.id)) !== null) {
+        await describeEventCover(deps.storage, access, described);
+        return there();
+      }
+      const whole = await receivedPicture(form);
+      if (!whole.ok) return pictureRefused(c, whole.why, typed, 400);
+      const small = await receivedSmall(form);
+      const kept = await keepEventCover(
+        deps.storage,
+        access,
+        { whole, small, described },
+        {
+          now: deps.now(),
+          limit: deps.eventPicturesPerAccount ?? DEFAULT_EVENT_PICTURES_PER_ACCOUNT,
+        },
+      );
+      if (kept === "kept") return there();
+      return kept === "full"
+        ? pictureRefused(c, COVERS_FULL, typed, 400)
+        : c.html(page(c, "Not allowed", html`<h1>You can't edit this event</h1>`), 403);
+    },
+  );
+  app.post(`${EVENTS_PATH}/:id/picture/remove`, async (c) => {
+    const by = await marking(c);
+    if (by instanceof Response) return by;
+    await removeEventCover(deps.storage, by.access, deps.now());
+    return c.redirect(`${EVENTS_PATH}/${by.access.event.id}`, 303);
   });
 
   app.post(`${EVENTS_PATH}/:id`, async (c) => {

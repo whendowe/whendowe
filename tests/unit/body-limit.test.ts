@@ -14,7 +14,7 @@ import { FORM_BODY_LIMIT } from "../../src/web/body-limit.js";
 import { CODE_BODY_LIMIT, SAVED_BODY_LIMIT } from "../../src/web/routes/app-api.js";
 import { ASK_PATH } from "../../src/web/routes/ask.js";
 import { CONFIRM_PATH, SIGN_IN_PATH } from "../../src/web/routes/auth.js";
-import { UPLOAD_BODY_LIMIT } from "../../src/web/routes/picture.js";
+import { COVER_BODY_LIMIT, UPLOAD_BODY_LIMIT } from "../../src/web/routes/picture.js";
 import { RESPOND_PATH, VOTE_PATH } from "../../src/web/routes/respond.js";
 import { SHARE_PATH } from "../../src/web/routes/share.js";
 import { loadMigrationSql } from "../conftest.js";
@@ -31,6 +31,7 @@ const CHUNK = 64 * 1024;
 const OWN: Readonly<Record<string, number>> = {
   "/account/picture": UPLOAD_BODY_LIMIT,
   "/groups/:id/picture": UPLOAD_BODY_LIMIT,
+  "/events/:id/picture": COVER_BODY_LIMIT,
   [KEY_PATH]: CODE_BODY_LIMIT,
   [SESSION_PATH]: CODE_BODY_LIMIT,
   [APP_SAVED_PATH]: SAVED_BODY_LIMIT,

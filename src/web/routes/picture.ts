@@ -43,9 +43,32 @@ export function registerPictureRoutes(app: Hono<AppEnv>, storage: StoragePort): 
 /** A multipart body carries the file and the form's other fields: room for those, no more. */
 export const UPLOAD_BODY_LIMIT = PICTURE_MAX_BYTES + 16 * 1024;
 
+/** The most a small copy may be (rc84): the browser's own is a tenth of it. */
+const SMALL_MAX_BYTES = 128 * 1024;
+const SMALL_MAX_SIDE = 640;
+/** A picture on top of something, and its small copy, with the form's other fields. */
+export const COVER_BODY_LIMIT = UPLOAD_BODY_LIMIT + SMALL_MAX_BYTES;
+
+/**
+ * The small copy the page's script sent beside the whole (rc84), checked the same. Null when there
+ * is none, or it isn't a small picture: the whole one is then used in its place.
+ */
+export async function receivedSmall(form: Readonly<Record<string, unknown>>) {
+  const file = form.small;
+  if (!(file instanceof File) || file.size === 0 || file.size > SMALL_MAX_BYTES) return null;
+  const checked = checkPicture(new Uint8Array(await file.arrayBuffer()));
+  return checked.ok && Math.max(checked.width, checked.height) <= SMALL_MAX_SIDE
+    ? { type: checked.type, bytes: checked.bytes }
+    : null;
+}
+
 /** Said when the account holds as many pictures as the instance allows (§10 *A bound*). */
 export const PICTURES_FULL =
   "Your account already keeps as many pictures as this instance allows, counting your groups'. Remove one of them to add this one.";
+
+/** And said when it has put as many on top of events (rc84). */
+export const COVERS_FULL =
+  "You've added as many pictures to events as this instance lets one account keep. Remove one from another event to add this one.";
 
 /**
  * The picture a form's `picture` field holds, checked and with its metadata removed

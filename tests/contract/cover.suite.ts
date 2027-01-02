@@ -10,6 +10,7 @@ import {
   takeDownEventCover,
 } from "../../src/events/cover.js";
 import { createEvent, findEventForParticipant, listHistory } from "../../src/events/event.js";
+import { decideProposal, listProposals, proposeChange } from "../../src/events/proposal.js";
 import { findOrCreatePerson } from "../../src/people/person.js";
 import { pictureById } from "../../src/people/picture.js";
 import { eraseAccount, reapplyErasures } from "../../src/privacy/erasure.js";
@@ -139,6 +140,30 @@ export function runCoverContract(makePort: () => Promise<StoragePort>): void {
       }
       expect(await coverOfEvent(port, id)).toMatchObject({ described: null });
       expect((await access(port, id, ann)).event.revision).toBe(2);
+    });
+
+    it("put on, changed or taken off, it leaves what someone suggested waiting", async () => {
+      const port = await makePort();
+      const { ann, bob, id } = await dinner(port, "waits");
+      const bobs = await access(port, id, bob);
+      const fields = { ...bobs.event, title: "Late dinner" };
+      expect(await proposeChange(port, bobs, { fields, now: T0 })).toMatchObject({
+        kind: "proposed",
+      });
+      await keepEventCover(port, await access(port, id, ann), both(1), room);
+      await keepEventCover(port, await access(port, id, ann), both(2), room);
+      await removeEventCover(port, await access(port, id, ann), T1);
+      await keepEventCover(port, await access(port, id, ann), both(3), room);
+      const anns = await access(port, id, ann);
+      const [pending] = (await listProposals(port, anns)).pending;
+      expect(pending?.change).toEqual({ title: { before: "Dinner", after: "Late dinner" } });
+      const decided = { proposalId: pending?.id ?? "", decision: "accept", now: T1 } as const;
+      expect(await decideProposal(port, anns, decided)).toEqual({ kind: "accepted" });
+      expect((await access(port, id, ann)).event).toMatchObject({
+        title: "Late dinner",
+        revision: 6,
+      });
+      expect(await coverOfEvent(port, id)).not.toBeNull();
     });
 
     it("an account keeps so many; replacing needs no free place, and removing frees one", async () => {
