@@ -201,9 +201,13 @@ export function startForm(input: {
   readonly m: string | null;
   /** An empty hour tapped in Hours, "14:00": it starts what is typed. */
   readonly at?: string | null;
+  /** The day Hours is from, when it is what shows: Add comes back to it. */
+  readonly hours?: string | null;
 }): Html {
-  const { csrf, ask, mine, day, m, at = null } = input;
+  const { csrf, ask, mine, day, m, at = null, hours = null } = input;
   return html`<div class="start" data-add><form method="post" action="${ask}"><input type="hidden" name="csrf" value="${csrf}" /><input type="hidden" name="day" value="${day ?? ""}" /><input type="hidden" name="m" value="${m ?? ""}" /><input type="hidden" name="read" value="" /><input type="hidden" name="tzid" value="" />${
     mine ? html`<input type="hidden" name="show" value="mine" />` : ""
+  }${
+    hours === null ? "" : html`<input type="hidden" name="hours" value="${hours}" />`
   }<label for="start-title">What are you planning? <span class="muted">(optional)</span></label><span class="pair"><input id="start-title" name="title" maxlength="200" autocomplete="off"${at === null ? "" : html` value="${at} "`} /><span class="two"><button class="primary" type="submit" formaction="${ADD_PATH}">Add</button><button class="primary" type="submit">Ask when</button></span></span><p class="said"><span aria-live="polite" data-said></span><button type="submit" formaction="${ADD_PATH}" name="more" value="1" data-more hidden>People, repeating and more</button></p></form></div>`;
 }

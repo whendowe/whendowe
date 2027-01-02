@@ -106,6 +106,7 @@ it("an empty hour is a link that puts it in the field; one with something in it 
   const tapped = await page(b, "/?view=calendar&hours=2026-10-29&day=2026-10-30&at=14:00");
   expect(tapped).toContain(`${link} aria-current="true"`);
   expect(tapped).toContain('name="day" value="2026-10-30"');
+  expect(tapped).toContain('name="hours" value="2026-10-29"');
   expect(tapped).toMatch(/id="start-title"[^>]* value="14:00 "/);
 
   // Without a script, Add opens the form with that day and hour in it, and saves nothing.
@@ -119,6 +120,25 @@ it("an empty hour is a link that puts it in the field; one with something in it 
   expect(b.writes).toBe(before);
   expect(filled).toContain('value="2026-10-30T14:00"');
   expect(filled).toContain('value="2026-10-30T15:00"');
+});
+
+it("Add comes back to the hours it was tapped in, or to those with its day; else to the month", async () => {
+  const b = await busyWeek(false);
+  const { csrf } = await home(b);
+  const added = async (day: string, more: Record<string, string>) => {
+    const read = `${day}|840-900|Tea`;
+    const form = { csrf, day, m: "2026-10-29", read, tzid: "Europe/Prague", title: "14:00 Tea" };
+    return (await b.request(ADD_PATH, post({ ...form, ...more }))).headers.get("location");
+  };
+  const hours = "2026-10-29";
+  expect(await added("2026-10-30", { hours })).toBe("/?view=calendar&hours=2026-10-29");
+  expect(await added("2026-10-30", { hours, show: "mine" })).toBe(
+    "/?show=mine&view=calendar&hours=2026-10-29",
+  );
+  expect(await added("2026-11-20", { hours })).toBe("/?view=calendar&hours=2026-11-20");
+  expect(await added("2026-10-30", { hours: "nonsense" })).toBe(
+    "/?view=calendar&m=2026-10-29&day=2026-10-30#cal-day",
+  );
 });
 
 it("shows the month when a link asks for hours of a day that isn't one, and no hour that isn't", async () => {

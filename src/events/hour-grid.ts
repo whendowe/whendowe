@@ -15,10 +15,17 @@ export const SHORTEST = 30;
 const MOST = 3;
 /** Where a grid opens with nothing in it: in the morning, where Ask's hours begin. */
 const MORNING = 7;
+/** What starts before this hour doesn't say where it opens. */
+const EARLY = 6;
 
 const MINUTE_MS = 60_000;
 const DAY_MS = 24 * 60 * MINUTE_MS;
 const DAY_MINUTES = 24 * 60;
+
+/** Something in the grid: where not all fit, those that come `first` are placed before the others. */
+interface Ranked {
+  readonly first?: boolean;
+}
 
 /** A place in a day's column: minutes from its midnight, by the clock on the wall. */
 interface Spot {
@@ -59,6 +66,8 @@ export interface Column<T> {
   readonly aboveMore: number;
   /** In the order they start, so that reading and the Tab key go down the day. */
   readonly blocks: readonly (Block<T> | More)[];
+  /** The minutes things start at on this day, the counted ones too. */
+  readonly starts: readonly number[];
 }
 
 /** A wall clock in `tzid` as `zone` has it, as a number (wallMs). */
@@ -96,38 +105,65 @@ function firstFree(taken: number[], from: number, to: number): number {
 
 type Placed<T> = Omit<Block<T>, "lane" | "lanes">;
 
+const overlap = (a: Placed<unknown>, b: Placed<unknown>) => a.from < b.to && b.from < a.to;
+
+/**
+ * Lanes for more than fit: those that come `first`, then the others, each by its start, in the first
+ * lane with room, or in none of the `fit` there are. None of the others is in one while it overlaps
+ * a first one that isn't: what is yours is never only counted beside a maybe.
+ */
+function byRank<T extends Ranked>(cluster: readonly Placed<T>[], fit: number) {
+  const lanes: Placed<T>[][] = Array.from({ length: fit }, () => []);
+  const left: Placed<T>[] = [];
+  const first = cluster.filter((b) => b.row.first === true);
+  for (const b of [...first, ...cluster.filter((b) => b.row.first !== true)]) {
+    const passed = b.row.first !== true && left.some((l) => l.row.first === true && overlap(l, b));
+    const lane = passed ? undefined : lanes.find((on) => !on.some((o) => overlap(o, b)));
+    (lane ?? left).push(b);
+  }
+  return { lanes, left: left.sort((a, b) => a.from - b.from) };
+}
+
 /**
  * Blocks that overlap, directly or through others, beside each other, each as wide as the next. With
  * `abreast` 1 there is only room for one, and for a number beside it saying how many more there are.
  */
-function together<T>(cluster: readonly Placed<T>[], abreast: number): (Block<T> | More)[] {
+function together<T extends Ranked>(
+  cluster: readonly Placed<T>[],
+  abreast: number,
+): (Block<T> | More)[] {
   const taken: number[] = [];
   const all = cluster.map((b) => ({ ...b, lane: firstFree(taken, b.from, b.to) }));
+  if (taken.length <= abreast) return all.map((b) => ({ ...b, lanes: taken.length }));
   const one = abreast === 1;
-  const lanes = Math.min(taken.length, one ? 2 : abreast);
-  if (taken.length <= abreast) return all.map((b) => ({ ...b, lanes }));
+  const lanes = one ? 2 : abreast;
   // The last lane has what is left over: one on its own as itself, several at once as a number.
   const last = lanes - 1;
-  const left: { rest: Block<T>[]; from: number; to: number }[] = [];
-  for (const b of all.filter((b) => b.lane >= last)) {
-    const run = left.at(-1);
-    const block = { ...b, lane: last, lanes };
-    if (run === undefined || run.to <= b.from) left.push({ rest: [block], from: b.from, to: b.to });
+  const placed = byRank(cluster, last);
+  const runs: { rest: Placed<T>[]; from: number; to: number }[] = [];
+  for (const b of placed.left) {
+    const run = runs.at(-1);
+    if (run === undefined || run.to <= b.from) runs.push({ rest: [b], from: b.from, to: b.to });
     else {
-      run.rest.push(block);
+      run.rest.push(b);
       run.to = Math.max(run.to, b.to);
     }
   }
-  const drawn: (Block<T> | More)[] = all.filter((b) => b.lane < last).map((b) => ({ ...b, lanes }));
-  for (const { rest, from, to } of left) {
-    if (rest.length === 1 && !one) drawn.push(...rest);
+  const drawn: (Block<T> | More)[] = placed.lanes.flatMap((on, lane) =>
+    on.map((b) => ({ ...b, lane, lanes })),
+  );
+  for (const { rest, from, to } of runs) {
+    if (rest.length === 1 && !one) drawn.push(...rest.map((b) => ({ ...b, lane: last, lanes })));
     else drawn.push({ more: rest.length, from, to, lane: last, lanes });
   }
   return drawn.sort((a, b) => a.from - b.from || a.lane - b.lane);
 }
 
 /** A day's blocks, side by side where they overlap as they are drawn. */
-function inLanes<T>(blocks: readonly Placed<T>[], abreast: number): (Block<T> | More)[] {
+function inLanes<T extends Ranked>(
+  blocks: readonly Placed<T>[],
+  abreast: number,
+): (Block<T> | More)[] {
   const out: (Block<T> | More)[] = [];
   let cluster: Placed<T>[] = [];
   let until = 0;
@@ -164,7 +200,7 @@ function partOn<T>(row: T, shown: Dated, day: string): Placed<T> {
  * The columns of `days`, which are in order and next to each other. Give it what is on two days
  * either side as well: by another clock it may be on these. At most `abreast` are side by side.
  */
-export function hourGrid<T extends { readonly when: Dated }>(
+export function hourGrid<T extends Ranked & { readonly when: Dated }>(
   rows: readonly T[],
   days: readonly string[],
   zone: string | null,
@@ -206,18 +242,16 @@ export function hourGrid<T extends { readonly when: Dated }>(
       })),
       aboveMore: here.length - shown.length,
       blocks: inLanes(blocks.get(day) ?? [], abreast),
+      starts: (blocks.get(day) ?? []).filter((b) => !b.before).map((b) => b.from),
     };
   });
 }
 
 /**
- * The hour a grid of these days opens at: the earliest anything on them begins, so that nothing is
- * out of sight above it; in the morning with nothing that does. What began the day before doesn't
- * count: it would open every week with a late night in it at midnight.
+ * The hour a grid of these days opens at: the first anything on them starts in from 6:00 on, else in
+ * the morning. What starts in the small hours doesn't decide: it would open a week on an empty night.
  */
 export function opensAt<T>(columns: readonly Column<T>[]): number {
-  const starts = columns.flatMap((c) =>
-    c.blocks.filter((b) => "more" in b || !b.before).map((b) => b.from),
-  );
+  const starts = columns.flatMap((c) => c.starts).filter((m) => m >= EARLY * 60);
   return starts.length === 0 ? MORNING : Math.floor(Math.min(...starts) / 60);
 }

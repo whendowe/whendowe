@@ -21,6 +21,8 @@ export interface HourItem {
   readonly name: string;
   /** Yours; one you may go to; an option of a question; something on, from a calendar. */
   readonly kind: "own" | "maybe" | "opt" | "on";
+  /** Yours, and on: where not all fit beside each other, it comes before the others. */
+  readonly first: boolean;
   readonly letter?: string;
   readonly colour?: string;
   /** Why it isn't on, "(cancelled)": its name is struck through. */
@@ -191,19 +193,31 @@ function daysText(first: string, last: string, today: string): string {
   return `${dayLabel(first)} – ${dayLabel(last)}${year}`;
 }
 
+/** "There is more before 09:00 on Thu and Sat.": what is out of sight above where it opens. */
+function earlierLine(columns: readonly Column<Row>[], opens: number): Html | "" {
+  const days = columns
+    .filter((c) => c.blocks.some((b) => b.from < opens * 60))
+    .map((c) => dayLabel(c.day).slice(0, 3));
+  const last = days.pop();
+  if (last === undefined) return "";
+  const names = days.length === 0 ? last : `${days.join(", ")} and ${last}`;
+  return html`<p class="muted earlier">There is more before ${two(opens)}:00 on ${names}.</p>`;
+}
+
 function grid(input: Input, width: Width, at: InstantOf): Html {
   const first = width === WIDE ? weekStart(input.from) : input.from;
   const days = Array.from({ length: width.days }, (_, i) => plusDays(first, i));
   const columns = hourGrid(input.items, days, input.clock.zone, at, width.abreast);
   const last = days.at(-1) ?? first;
+  const opens = opensAt(columns);
   const nav = (by: number, name: string, sign: string) =>
     html`<a href="${input.href(plusDays(first, by), null)}" aria-label="${name} ${width.unit}">${sign}</a>`;
   return html`<div class="cal hg ${width.at}"><p class="calnav">${nav(-width.days, "Earlier", "‹")}<strong>${daysText(first, last, input.today)}</strong>${nav(width.days, "Later", "›")}</p>
 <div class="top"><div class="hgrow"><span></span>${days.map(
     (d) =>
       html`<a class="dy${d === input.today ? " today" : d < input.today ? " out" : ""}" href="${input.dayHref(d)}">${dayLabel(d)}</a>`,
-  )}</div>${aboveRow(columns, input)}</div>
-<div class="scroll"><div class="hgrow"><div class="hrs" aria-hidden="true">${Array.from({ length: 24 }, (_, h) => html`<span>${two(h)}</span>`)}</div>${columns.map((c) => column(c, input.from, input))}<i class="opens" data-opens style="--h:${opensAt(columns)}"></i></div></div></div>`;
+  )}</div>${aboveRow(columns, input)}</div>${earlierLine(columns, opens)}
+<div class="scroll"><div class="hgrow"><div class="hrs" aria-hidden="true">${Array.from({ length: 24 }, (_, h) => html`<span>${two(h)}</span>`)}</div>${columns.map((c) => column(c, input.from, input))}<i class="opens" data-opens style="--h:${opens}"></i></div></div></div>`;
 }
 
 /** The grid for both widths; what was asked about `from` is two days either side of hoursReach. */
@@ -236,6 +250,7 @@ const HOURS_STYLE = html`<style>
   .hg .top, .hg .scroll { scrollbar-gutter: stable; }
   .hg .top { overflow: hidden; }
   .hg .scroll { position: relative; height: min(70vh, 40rem); overflow-y: auto; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--line); }
+  .hg .earlier { margin: 0; padding: 2px 0 4px; font-size: .75rem; line-height: 16px; text-align: center; }
   .hg .dy { display: grid; place-items: center; min-height: 44px; font-size: .75rem; line-height: 16px; text-align: center; color: var(--fg);
     text-decoration: none; }
   .hg .dy.today { font-weight: 700; text-decoration: underline 2px; text-underline-offset: 4px; }

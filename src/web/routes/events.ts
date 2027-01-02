@@ -170,6 +170,7 @@ import {
   type ValueWords,
   withTimes,
 } from "../change-words.js";
+import { hoursFrom, hoursReach } from "../hours.js";
 import {
   answeringShowsLine,
   BUSY_PATH,
@@ -1021,8 +1022,17 @@ function typedValues(typed: Typed, day: string | null, today: string, tzid: stri
   return { ...values, start: at(times.from), end: at(times.to) };
 }
 
-/** Your events' calendar on `day`, in the weeks or month it was picked in, `m`. */
-function calendarOn(day: string, m: string, mine: boolean): string {
+/**
+ * Your events' calendar on `day`, in the weeks or month it was picked in, `m`; or in its hours, at
+ * the days they showed, when it was picked there (rc79).
+ */
+function calendarOn(day: string, m: string, mine: boolean, asked: string): string {
+  const from = hoursFrom(asked);
+  if (from !== null) {
+    const { first, last } = hoursReach(from);
+    const there = day >= first && day <= last ? from : day;
+    return `/?${mine ? "show=mine&" : ""}view=calendar&hours=${there}`;
+  }
   const shown = shows(m) ? shownOf(m) : null;
   const here = shown !== null && day >= shown.start.toString() && day <= shown.end.toString();
   return `/?${mine ? "show=mine&" : ""}view=calendar&m=${here ? m : day}&day=${day}#cal-day`;
@@ -2187,7 +2197,10 @@ ${eventForm(`/groups/${membership.group.id}/events`, csrf, form.values, "", erro
           now: deps.now(),
           limits: deps.limits,
         });
-        return c.redirect(calendarOn(day, str(form, "m"), form.show === "mine"), 303);
+        return c.redirect(
+          calendarOn(day, str(form, "m"), form.show === "mine", str(form, "hours")),
+          303,
+        );
       } catch (e) {
         if (!(e instanceof ZodError || e instanceof LimitReachedError)) throw e;
         error = errorMessage(e);
