@@ -5,6 +5,7 @@ import { issueSignInCode, peekSignIn, takeSignIn } from "../../src/app-api/sign-
 import { type StoragePort, stmt } from "../../src/db/port.js";
 import { createPkcePair } from "../../src/oauth/pkce.js";
 import { findOrCreatePerson } from "../../src/people/person.js";
+import { createSession } from "../../src/people/session.js";
 import { eraseAccount, requestDeletion } from "../../src/privacy/erasure.js";
 import { retentionPass } from "../../src/privacy/purge.js";
 
@@ -53,6 +54,7 @@ export function runAppSignInContract(makePort: () => Promise<StoragePort>): void
     it("goes with the account, its asked-for deletion, and a day after it ran out", async () => {
       const port = await makePort();
       const ann = await person(port, "gone-ann");
+      await createSession(port, ann, { now: T0, via: "magic" }); // an account, which stays
       const { challenge } = await createPkcePair();
       const make = () => issueSignInCode(port, { personId: ann, challenge, now: T0 });
       const left = async () =>
