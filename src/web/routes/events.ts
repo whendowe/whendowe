@@ -1356,16 +1356,10 @@ const NOT_SKIPPED = {
 /** One date of a series in its list (rc79): its editors skip it or put it back. */
 function seriesDate(event: CanonicalEvent, d: SeriesDate, editor: boolean): Html {
   const when = whenTime({ ...d, allDay: event.allDay, tzid: event.tzid });
-  const day = html`<span class="wd-sr"> ${dayLabel(d.day)}</span>`;
-  return html`<li id="d${d.day}" style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px 16px"><span>${
-    d.skipped ? html`<span class="muted"><s>${when}</s> · skipped</span>` : when
-  }</span>${
-    !editor
-      ? ""
-      : d.skipped
-        ? html`<button type="submit" name="back" value="${d.day}">Put back${day}</button>`
-        : html`<button type="submit" name="skip" value="${d.day}">Skip${day}</button>`
-  }</li>`;
+  const said = d.skipped ? html`<span class="muted"><s>${when}</s> · skipped</span>` : when;
+  if (!editor) return html`<li>${said}</li>`;
+  const [name, does] = d.skipped ? ["back", "Put back"] : ["skip", "Skip"];
+  return html`<li id="d${d.day}" style="display:flex;justify-content:space-between;align-items:center;gap:16px"><span>${said}</span><button type="submit" name="${name}" value="${d.day}" style="flex:none">${does}<span class="wd-sr"> ${dayLabel(d.day)}</span></button></li>`;
 }
 
 /**

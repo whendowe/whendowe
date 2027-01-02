@@ -128,6 +128,6 @@ test("what repeats lists its next dates, each to skip, and a skipped one to put 
 
 test("a guest sees which date is skipped, and has nothing to press for it", async ({ page }) => {
   await open(page, "event-dates-guest");
-  await expect(page.locator("#d2026-11-10")).toHaveText(/Tue 10 Nov, 18:30–20:00 · skipped/);
+  await expect(page.getByText("· skipped")).toHaveText("Tue 10 Nov, 18:30–20:00 · skipped");
   await expect(page.getByRole("button", { name: /^(Skip|Put back)/ })).toHaveCount(0);
 });
