@@ -173,6 +173,7 @@ whendowe/
       events.ts                # GET /api/app/events' answer: your own feed's entries as a phone's calendar needs them
       saved.ts                 # what a phone added as saved events, once each: read, planned and written in a few calls
       sign-in.ts               # Continue in the app's code: one per account, apart from the phones'
+    emoji.ts                   # (rc84) pure: exactly one emoji, or none; the one a typed name begins with
     recurrence.ts              # validated RRULE subset + occurrence expansion (floating steps + temporal)
     crypto/
       base64.ts                # base64 / base64url over the btoa/atob globals (platform-blind)
@@ -213,6 +214,7 @@ whendowe/
       typed.ts                 # (rc79) pure: what is typed beside Add -> a title, a time and a length, or not sure
       day-list.ts              # (rc62) pure: your events, open options and what's on -> Needs you, 14 days by day, by month for a year, Later; (rc76) which days of the year have something
       range.ts                 # the years and time zones an event may have, and which stored times a list can hold
+      hour-grid.ts             # (rc79) pure: where things go in days of hours: side by side, over midnight, on a day the clocks change
     plans/                     # Plans (§10 rc19): several events proposed and accepted as one
       thread.ts                # threads and their members; the access gate (findThreadForMember)
       plan.ts                  # drafts, sending, votes, deciding, accept (writes canonical events), withdraw
@@ -284,6 +286,7 @@ whendowe/
       failed-page.ts           # (rc77) a page that failed: its short code, the one log line with it, and the form that reports it; the page for an address with nothing there
       page-pattern.ts          # (rc77) the address as the routes write it, "/event/:id": what a log line and a report say in place of the address
       privacy-link.ts          # the Privacy link at the foot of every page, when the instance names its privacy page (§13)
+      emoji-field.ts           # (rc84) the emoji's field beside a name, with a few to tap
       steps.ts                 # (rc77) the last steps, kept in the tab by every page's script; clean-script.ts is its part that does what people/scrub.ts does
       problem-tab.ts           # (rc77) the last steps on the report's form and page
       problem-more.ts          # (rc77) Add more: the ticks, reading them, and what was added on the report's page; more-script.ts is its script
@@ -595,7 +598,7 @@ CREATE TABLE canonical_event (
     all_day      integer NOT NULL DEFAULT 0,       -- DATE-valued DTSTART/DTEND semantics
     rrule        text,                                 -- verbatim RFC 5545 RRULE (validated subset, see note)
     exdates      text NOT NULL DEFAULT '[]',          -- EXDATE: cancelled occurrences as local datetimes.
-                                                       -- MVP: stays empty (seam)
+                                                       -- empty until a date is skipped (rc79 S1)
     status       text NOT NULL DEFAULT 'active',       -- 'active' | 'cancelled'
     created_at   text NOT NULL,
     updated_at   text NOT NULL
@@ -5197,6 +5200,9 @@ event with an emoji and no picture can have its group's picture on top and its o
 - Whoever may change an event's name; a question's organizer; a group's organizers; for a calendar,
   whoever follows it, for themselves, or a group's organizers for the group's follow. Changing an
   event's is in its history.
+- **They are yours to put on, not the source's.** Giving an event you follow and go to a picture or an
+  emoji isn't an edit of it: it goes on following its calendar (rc59), and no one is asked to look again
+  (rc13). It is marking it, where a new name or time would be changing it.
 - **Whoever sees the name sees both.** Someone who sees only *Busy*, or its line (rc69), sees neither.
 - A group's are seen by everyone invited to its events, in the group or not. The form says so.
 
