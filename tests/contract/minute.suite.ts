@@ -87,7 +87,8 @@ export function runMinuteContract(makePort: () => Promise<StoragePort>): void {
       const m = minute(failingOn(port, words));
       expect(await minutePass(m.work, DUE)).toEqual([
         "erasure_failed",
-        "retention_failed",
+        "retention_failed", // the sweep of what has expired
+        "retention_failed", // the people nothing uses: a sign-in link is one thing that holds them
         "following_failed",
       ]);
       expect(m.ran).toEqual(["mail", "push"]);
