@@ -462,6 +462,8 @@ export const CALENDAR_STYLE = html`<style>
     .calbox .marks .lt { margin-top: 1px; }
     .calbox .marks .mk { width: 18px; height: 18px; font-size: 10px; }
     .calbox .marks:has(.mk) { line-height: 18px; }
+    .calbox .marks:has(.mk) .dot { justify-self: center; margin-top: 5px; }
+    .calbox .marks:has(.mk) .lt { justify-self: center; margin-top: 2px; }
     .calbox .nm { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden;
       overflow-wrap: break-word; font-size: 12px; }
     .calbox .dot.dim + .nm { color: var(--muted); }
