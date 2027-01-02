@@ -230,16 +230,15 @@ export function splitEvents(
       else if (place === "past") past.push(access);
       continue;
     }
-    const series = { ...e, exdates: [] };
     const fromLocal = wallAt(from, e.tzid ?? zone);
     const untilLocal = wallAt(Temporal.Instant.from(until), e.tzid ?? zone);
     // Not ended by now and starting before the days end: exactly what placeOf calls soon.
-    const inDays = upcomingOccurrences(series, fromLocal, most, untilLocal).map((o) =>
+    const inDays = upcomingOccurrences(e, fromLocal, most, untilLocal).map((o) =>
       dated(e.allDay, e.tzid, o.startLocal, o.endLocal),
     );
     for (const when of inDays) soon.push({ access, when });
     if (inDays.length > 0) continue;
-    if (upcomingOccurrences(series, fromLocal, 1).length === 0) past.push(access);
+    if (upcomingOccurrences(e, fromLocal, 1).length === 0) past.push(access);
   }
   return { soon, past: past.reverse() };
 }
@@ -318,11 +317,10 @@ export function eventsAhead(
       else after.push(access);
       continue;
     }
-    const series = { ...e, exdates: [] };
     const fromLocal = wallAt(until, e.tzid ?? zone);
     const endLocal = wallAt(Temporal.Instant.from(end), e.tzid ?? zone);
     const inMonth = new Map<string, { when: Dated; dates: number }>();
-    for (const o of upcomingOccurrences(series, fromLocal, MAX_YEAR, endLocal)) {
+    for (const o of upcomingOccurrences(e, fromLocal, MAX_YEAR, endLocal)) {
       // One going on as the days end began in them, and is listed there.
       if (o.startLocal < fromLocal) continue;
       const month = o.startLocal.slice(0, 7);
@@ -333,11 +331,7 @@ export function eventsAhead(
     }
     for (const m of inMonth.values()) months.push({ access, ...m });
     if (inMonth.size > 0) continue;
-    const [next] = upcomingOccurrences(
-      series,
-      wallAt(Temporal.Instant.from(now), e.tzid ?? zone),
-      1,
-    );
+    const [next] = upcomingOccurrences(e, wallAt(Temporal.Instant.from(now), e.tzid ?? zone), 1);
     if (next !== undefined && next.startLocal >= endLocal) after.push(access);
   }
   return { months, after };
@@ -382,8 +376,7 @@ export function eventsBetween(
       if (daysOf(when, first, last).length > 0) out.push({ access, when });
       continue;
     }
-    const series = { ...e, exdates: [] };
-    for (const o of upcomingOccurrences(series, `${first}T00:00`, most, before))
+    for (const o of upcomingOccurrences(e, `${first}T00:00`, most, before))
       out.push({ access, when: dated(e.allDay, e.tzid, o.startLocal, o.endLocal) });
   }
   return out;

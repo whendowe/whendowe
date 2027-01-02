@@ -24,7 +24,13 @@ import {
 import { hashToken, issueToken } from "../people/tokens.js";
 import { markDeleted, markDeletedAlone, nobodyElseOn } from "../privacy/deleting.js";
 import { purge } from "../privacy/purge.js";
-import { expandOccurrences, formatRRule, neverHappens, parseRRule } from "../recurrence.js";
+import {
+  exdatesOf,
+  expandOccurrences,
+  formatRRule,
+  neverHappens,
+  parseRRule,
+} from "../recurrence.js";
 import {
   type GroupDefault,
   groupDefaults,
@@ -126,6 +132,8 @@ export type EventFields = z.output<typeof eventFieldsSchema>;
 export interface CanonicalEvent extends EventFields {
   readonly id: string;
   readonly revision: number;
+  /** rc79: the dates skipped of a series, as the starts they would have had (exdatesOf). */
+  readonly exdates: readonly string[];
   readonly status: EventStatus;
   readonly ownerId: string;
   readonly groupId: string | null;
@@ -169,6 +177,7 @@ const eventRowSchema = z.object({
   end_local: z.string(),
   tzid: z.string().nullable(),
   rrule: z.string().nullable(),
+  exdates: z.string(),
   created_at: z.string(),
   updated_at: z.string(),
   verified_at: z.string().nullable(),
@@ -190,7 +199,7 @@ export const PARTY_RULE = `(e.deleted_at IS NULL
     OR e.owner_id = ep.person_id OR ep.response_kind IN ('accept', 'slot_vote')))`;
 
 const EVENT_COLUMNS = `e.id, e.revision, e.status, e.owner_id, e.group_id, e.title, e.description,
-  e.location, e.all_day, e.start_local, e.end_local, e.tzid, e.rrule, e.created_at, e.updated_at, e.verified_at, e.busy_line, e.people_shown, e.bringing, e.followed_from`;
+  e.location, e.all_day, e.start_local, e.end_local, e.tzid, e.rrule, e.exdates, e.created_at, e.updated_at, e.verified_at, e.busy_line, e.people_shown, e.bringing, e.followed_from`;
 
 function toEvent(row: unknown): CanonicalEvent {
   const r = eventRowSchema.parse(row);
@@ -208,6 +217,7 @@ function toEvent(row: unknown): CanonicalEvent {
     endLocal: r.end_local,
     tzid: r.tzid,
     rrule: r.rrule,
+    exdates: exdatesOf(r.exdates, { startLocal: r.start_local, rrule: r.rrule }),
     createdAt: r.created_at,
     updatedAt: r.updated_at,
     verifiedAt: r.verified_at,
@@ -445,6 +455,7 @@ export async function createEvent(
     ...fields,
     id,
     revision: 1,
+    exdates: [],
     status,
     ownerId: input.creatorId,
     groupId: input.group?.group.id ?? null,
@@ -948,7 +959,13 @@ export async function editEvent(
   }
   return {
     kind: "updated",
-    event: { ...access.event, ...fields, revision: next, updatedAt: input.now },
+    event: {
+      ...access.event,
+      ...fields,
+      exdates: exdatesOf(JSON.stringify(access.event.exdates), fields),
+      revision: next,
+      updatedAt: input.now,
+    },
   };
 }
 

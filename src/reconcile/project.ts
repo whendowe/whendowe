@@ -4,6 +4,7 @@ import { bytesToBase64Url } from "../crypto/base64.js";
 import type { CanonicalEventRow } from "../db/schema.js";
 import { BUSY_SUMMARY, type FeedEntry, ruleOut } from "../feeds/ics.js";
 import type { EventFields } from "../providers/base.js";
+import { exdatesOf } from "../recurrence.js";
 import { assertNever } from "./actions.js";
 
 // project(event, profile) -> fields (DESIGN.md §5 seam). MVP: FULL (identity) only;
@@ -20,6 +21,12 @@ export function parseVisibilityProfile(value: string): VisibilityProfile {
   return visibilityProfileSchema.parse(value);
 }
 
+/** The dates skipped of a series (rc79), written as its start is; no field at all with none. */
+function skipped(allDay: boolean, exdates: readonly string[]): Pick<EventFields, "exdates"> {
+  if (exdates.length === 0) return {};
+  return { exdates: allDay ? exdates.map((d) => d.slice(0, 10)) : exdates };
+}
+
 export function project(event: CanonicalEventRow, profile: VisibilityProfile): EventFields {
   switch (profile) {
     case "FULL":
@@ -32,6 +39,7 @@ export function project(event: CanonicalEventRow, profile: VisibilityProfile): E
         tzid: event.tzid,
         allDay: event.allDay === 1,
         rrule: event.rrule,
+        ...skipped(event.allDay === 1, exdatesOf(event.exdates, event)),
         sourceUrl: null,
       };
     default:
@@ -72,6 +80,7 @@ export function projectEntry(entry: FeedEntry): EventFields {
     tzid: entry.tzid,
     allDay: entry.allDay,
     rrule: copyRule(entry),
+    ...skipped(entry.allDay, entry.exdates),
   };
   if (entry.visibility === "BUSY" || entry.url === null) {
     // rc69: a BUSY copy is titled with the event's line where its reader is shown one.
@@ -103,6 +112,8 @@ export async function fieldsHash(fields: EventFields): Promise<string> {
     fields.allDay,
     fields.rrule,
     fields.sourceUrl,
+    // Only when there are any, so that no copy made before rc79 is written again.
+    ...(fields.exdates === undefined ? [] : [fields.exdates]),
   ];
   const digest = await crypto.subtle.digest(
     "SHA-256",

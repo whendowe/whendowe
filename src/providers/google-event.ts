@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { z } from "zod";
+import { exdateLines } from "../feeds/ics.js";
 import type { EventFields, ProviderEvent, ProviderMetadata } from "./base.js";
 
 // Google Calendar event resource → ProviderEvent (DESIGN.md §12).
@@ -106,9 +107,8 @@ function parseLocalTime(value: z.infer<typeof eventDateTimeSchema>, which: strin
  *
  * KNOWN MVP LIMITATION: only RRULE is taken. RDATE/EXDATE/EXRULE lines are
  * dropped, so a series carrying exclusions is imported claiming occurrences that
- * the source excludes. §16 makes this the deliberate shape — `exdates` and
- * `event_override` exist as schema seams that "stay empty", with the constraint
- * stated behaviourally as "no code path writes it yet" — but on the READ side it
+ * the source excludes. §16 makes this the deliberate shape: only a date skipped here
+ * is kept in `exdates` (rc79), never one read from Google — but on the READ side it
  * means imported data can be wrong rather than merely incomplete. Flagged in the
  * PR; if it should instead skip such events, that is a design decision.
  */
@@ -244,7 +244,13 @@ export function toGoogleEvent(
     location: fields.location,
     start: when(fields.startLocal),
     end: when(fields.endLocal),
-    recurrence: fields.rrule === null ? null : [`RRULE:${fields.rrule}`],
+    recurrence:
+      fields.rrule === null
+        ? null
+        : [
+            `RRULE:${fields.rrule}`,
+            ...exdateLines(fields.exdates ?? [], fields.allDay ? null : (fields.tzid ?? "UTC")),
+          ],
     source: fields.sourceUrl === null ? null : { title: SOURCE_TITLE, url: fields.sourceUrl },
     extendedProperties: { private: identity },
   };
