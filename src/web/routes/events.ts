@@ -575,6 +575,15 @@ function valuesFrom(event: CanonicalEvent): FormValues {
 type Vis = EventAccess["participation"]["visibility"];
 
 /**
+ * A field the form sent back as it was: a browser sends a textarea's lines ended its own way, and
+ * a one-line field without them, which isn't a change anyone made.
+ */
+function asItWas(typed: string | null, was: string | null, lineEnd: "" | "\n"): string | null {
+  const plain = (text: string | null) => (text ?? "").replace(/\r\n?|\n/g, lineEnd).trim();
+  return plain(typed) === plain(was) ? was : typed;
+}
+
+/**
  * Saving the edit form at the viewer's tier: eventForm doesn't render a field they can't
  * see (an `edit` or `propose` + DETAILS member must not read the notes in a textarea), so
  * it keeps the event's current value rather than being blanked.
@@ -584,9 +593,15 @@ function withHidden(fields: EventFieldsInput, access: EventAccess): EventFieldsI
   const { event } = access;
   return {
     ...fields,
-    title: canSee(vis, "title") ? fields.title : event.title,
-    location: canSee(vis, "location") ? fields.location : event.location,
-    description: canSee(vis, "description") ? fields.description : event.description,
+    title: canSee(vis, "title")
+      ? (asItWas(fields.title, event.title, "") ?? fields.title)
+      : event.title,
+    location: canSee(vis, "location")
+      ? asItWas(fields.location, event.location, "")
+      : event.location,
+    description: canSee(vis, "description")
+      ? asItWas(fields.description, event.description, "\n")
+      : event.description,
   };
 }
 
