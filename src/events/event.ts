@@ -825,6 +825,36 @@ export function isMaterial(change: Diff): boolean {
 /** rc84: an emoji alone marks the event and changes nothing of it; one with a new name is an edit. */
 const isMark = (change: Diff): boolean => Object.keys(change).every((field) => field === "emoji");
 
+/**
+ * What a mark sets besides, in the UPDATE that writes its revision (DESIGN §10 *A picture and an
+ * emoji*): it isn't an edit, so an event still following its source (rc59) goes on following it.
+ */
+const STILL_FOLLOWS = `, followed_until = CASE WHEN followed_until = CAST(revision AS TEXT)
+  THEN CAST(revision + 1 AS TEXT) ELSE followed_until END`;
+
+/**
+ * After a mark's line in the history, when that was written: the changes someone suggested to the
+ * event as it was just before wait on it as it is now, and can still be accepted (proposal.ts). One
+ * that leaves the emoji alone takes the new one, or accepting it would put the old one back; one
+ * that suggests an emoji of its own keeps that. One the mark has done already has nothing left to
+ * change, and is left behind.
+ */
+function carrySuggestions(
+  eventId: string,
+  emoji: { readonly before: string | null; readonly now: EventFields },
+): SqlStatement {
+  return {
+    sql: `UPDATE event_change_proposal
+          SET base_revision = base_revision + 1,
+              fields = CASE WHEN json_extract(fields, '$.emoji') IS ?
+                THEN json_set(fields, '$.emoji', ?) ELSE fields END
+          WHERE canonical_event_id = ? AND status = 'pending' AND fields <> ?
+            AND base_revision = (SELECT revision - 1 FROM canonical_event WHERE id = ?)
+            AND changes() = 1`,
+    params: [emoji.before, emoji.now.emoji, eventId, JSON.stringify(emoji.now), eventId],
+  };
+}
+
 export type EditResult =
   | { readonly kind: "updated"; readonly event: CanonicalEvent }
   | { readonly kind: "unchanged" }
@@ -836,7 +866,8 @@ export type EditResult =
  *   UPDATE … SET …, revision = revision + 1 WHERE id = ? AND revision = expected [AND gate]
  *   INSERT INTO change_log … SELECT … WHERE changes() = 1
  *   …`afterLog`, each of which must itself be guarded by changes() = 1
- *   a material change's reack, guarded the same way; or, for an emoji alone, the following kept
+ *   a material change's reack, guarded the same way; or, for an emoji alone, the suggestions
+ *   still waiting, carried along
  * so every statement after the first happens exactly when the edit did. Shared by a
  * direct edit and an accepted change proposal (proposal.ts).
  */
@@ -857,7 +888,7 @@ export function fieldEditStatements(input: {
     {
       sql: `UPDATE canonical_event SET title = ?, description = ?, location = ?, all_day = ?,
               start_local = ?, end_local = ?, tzid = ?, rrule = ?, emoji = ?,
-              revision = revision + 1, updated_at = ?
+              revision = revision + 1, updated_at = ?${isMark(input.change) ? STILL_FOLLOWS : ""}
             WHERE id = ? AND revision = ?${input.gate === undefined ? "" : ` AND ${input.gate.sql}`}`,
       params: [
         fields.title,
@@ -892,15 +923,12 @@ export function fieldEditStatements(input: {
     // agreed or acknowledged to look again. Guarded by changes() on the statement before,
     // so it happens exactly when the edit did.
     ...(isMaterial(input.change) ? [reackStatement(input.eventId)] : []),
-    // rc84: marking one gone to from a followed calendar isn't an edit of it (DESIGN §10 *A
-    // picture and an emoji*), so one still following its source (rc59) goes on doing so.
     ...(isMark(input.change)
       ? [
-          {
-            sql: `UPDATE canonical_event SET followed_until = ?
-                  WHERE id = ? AND followed_until = ? AND changes() = 1`,
-            params: [String(input.expected + 1), input.eventId, String(input.expected)],
-          },
+          carrySuggestions(input.eventId, {
+            before: input.change.emoji?.before?.toString() ?? null,
+            now: fields,
+          }),
         ]
       : []),
   ];
