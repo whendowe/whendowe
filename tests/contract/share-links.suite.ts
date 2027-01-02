@@ -290,6 +290,43 @@ export function runShareLinksContract(makePort: () => Promise<StoragePort>): voi
       expect((await claimName(port, q, { name: "Kestrel", now: tomorrow })).kind).toBe("claimed");
     });
 
+    it("guests arriving together can't pass the day's limit", async () => {
+      const port = await makePort();
+      const f = await poll(port, "together");
+      const { q } = await shared(port, f);
+      const room = 2;
+      await port.batch(
+        Array.from({ length: GUESTS_PER_DAY - room }, (_, i) => ({
+          sql: "INSERT INTO guest_claim (token_hash, person_id, thread_id, created_at) VALUES (?, ?, ?, ?)",
+          params: [`together-${i}`, f.david.id, f.threadId, LATER],
+        })),
+      );
+      const results = await Promise.all(
+        ["Kestrel", "Heron", "Plover", "Dunlin", "Curlew"].map((name) =>
+          claimName(port, q, { name, now: LATER, newId: () => `together-${name}` }),
+        ),
+      );
+      expect(results.map((r) => r.kind).sort()).toEqual([
+        "busy",
+        "busy",
+        "busy",
+        "claimed",
+        "claimed",
+      ]);
+      const [claims] = await port.query({
+        sql: "SELECT count(*) AS n FROM guest_claim WHERE thread_id = ?",
+        params: [f.threadId],
+      });
+      expect(Number(claims?.n)).toBe(GUESTS_PER_DAY);
+      // Mara, David and the two who got in: nobody is left half added.
+      expect((await f.as(f.mara.id)).members).toHaveLength(4);
+      const guests = await port.query({
+        sql: "SELECT 1 AS ok FROM person WHERE id LIKE ?",
+        params: ["together-%"],
+      });
+      expect(guests).toHaveLength(2);
+    });
+
     it("leaving takes a guest's claim and the organizer's link with it", async () => {
       const port = await makePort();
       const f = await poll(port, "k");
