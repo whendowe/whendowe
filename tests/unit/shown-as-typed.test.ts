@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+
 import { expect, it } from "vitest";
 import { stmt } from "../../src/db/port.js";
 import { createEvent, findEventForParticipant } from "../../src/events/event.js";
@@ -16,14 +17,10 @@ import {
   SIGNED_IN,
   setAttendance,
 } from "../../src/events/response.js";
+import { appearanceIn } from "../../src/people/appearance.js";
 import { createGroup } from "../../src/people/group.js";
 import { givenBySuggester, knownAddresses, listKnownPeople } from "../../src/people/known.js";
-import {
-  appearanceIn,
-  findOrCreatePerson,
-  guestName,
-  type Typed,
-} from "../../src/people/person.js";
+import { findOrCreatePerson, guestName, type Typed } from "../../src/people/person.js";
 import { acceptPlan, castVote, createPollThread } from "../../src/plans/plan.js";
 import { findThreadForMember, threadMembers } from "../../src/plans/thread.js";
 import { eraseAccount } from "../../src/privacy/erasure.js";

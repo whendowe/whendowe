@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+
 import { describe, expect, it } from "vitest";
 import type { StoragePort } from "../../src/db/port.js";
 import {
@@ -19,10 +20,10 @@ import {
   resolveInvitees,
 } from "../../src/events/participation.js";
 import { issueResponseLinks } from "../../src/events/response.js";
+import { appearanceIn } from "../../src/people/appearance.js";
 import { createGroup, findGroupForMember } from "../../src/people/group.js";
 import { acceptInvite, createInvite } from "../../src/people/invite.js";
 import {
-  appearanceIn,
   findOrCreatePerson,
   findPersonByEmail,
   guestName,
