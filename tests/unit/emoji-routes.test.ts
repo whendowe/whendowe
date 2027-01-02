@@ -57,7 +57,8 @@ it("an event's form keeps one, refuses anything else with what was typed, and it
   expect(again).toContain('value="Climbing"');
   const made = await send(EVENTS_PATH, { ...WHEN, title: "Climbing", emoji: "🧗" });
   const event = made.headers.get("location") ?? "";
-  expect(await page(event)).toContain(`<h1>${BEFORE}`);
+  // rc84 P1: with no picture, it is large on top of the page, and not before the name as well.
+  expect(await page(event)).toMatch(/class="top-emoji"[^>]*><span>🧗<\/span><\/div><h1>Climbing/);
   expect(held(await page(`${event}/edit`))).toBe("🧗");
   const edit = { ...WHEN, title: "Climbing" };
   expect((await send(event, { ...edit, emoji: "🎉", revision: "1" })).status).toBe(303);
@@ -144,7 +145,9 @@ it("an emoji typed first is taken by Add and by Ask when, and the form opens wit
   const at = /\/events\/[0-9a-f-]{36}/.exec(
     await page((saved.headers.get("location") ?? "").replace(/#.*/, "")),
   );
-  expect(await page(at?.[0] ?? "")).toContain('<span aria-hidden="true">🧗</span> climbing');
+  expect(await page(at?.[0] ?? "")).toMatch(
+    /class="top-emoji"[^>]*><span>🧗<\/span><\/div><h1>climbing/,
+  );
 
   const ask = (await send(ASK_PATH, { title: "🧗 climbing" })).headers.get("location") ?? "";
   const draft = await page(ask);
