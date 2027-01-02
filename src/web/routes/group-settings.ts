@@ -6,9 +6,11 @@ import {
   defaultOwnAnswersOnly,
   type GroupMembership,
   groupCalendarAs,
+  groupEmoji,
   groupRetention,
 } from "../../people/group.js";
 import { accountPictureId, type GroupPicture, groupPicture } from "../../people/picture.js";
+import { emojiAssets, emojiField } from "../emoji-field.js";
 import {
   GROUPS_PATH,
   type Html,
@@ -37,6 +39,7 @@ export type GroupSection =
   | "in-my-calendar"
   | "appear"
   | "own-answers"
+  | "emoji"
   | "shared"
   | "verifying"
   | "kept";
@@ -53,6 +56,8 @@ export async function groupSettingsPage(
   membership: GroupMembership,
   me: SignedIn,
   notice: Refused<GroupSection> | null = null,
+  /** rc84: the emoji as it was typed, when it was refused. */
+  typedEmoji: string | null = null,
 ): Promise<string> {
   const { group, role } = membership;
   const organizer = role === "organizer";
@@ -84,6 +89,7 @@ export async function groupSettingsPage(
     ],
   ];
   const everyones: readonly Section<GroupSection>[] = [
+    ["emoji", await emojiSection(deps, membership, csrf, typedEmoji)],
     ["shared", await sharedLinksSection(deps, membership, csrf)],
     ["verifying", await verifiedDefault(deps, membership, me)],
     [
@@ -168,6 +174,23 @@ async function calendarAsSection(
   ${calendarAsChoices({ current: now.as, line: now.line, fallback: "Rehearsal", group: null })}
   <p><button type="submit">Save</button></p>
 </form>`;
+}
+
+/** rc84: the group's emoji, its organizers' to set; anyone else in it reads it, if it has one. */
+async function emojiSection(
+  deps: FeedRouteDeps,
+  membership: GroupMembership,
+  csrf: string,
+  typed: string | null,
+): Promise<Html | string> {
+  const now = await groupEmoji(deps.storage, membership);
+  if (membership.role !== "organizer")
+    return now === null ? "" : html`<p class="muted">The group's emoji: ${now}</p>`;
+  return html`<form method="post" action="${GROUPS_PATH}/${membership.group.id}/emoji#emoji">
+  <input type="hidden" name="csrf" value="${csrf}" />
+  ${emojiField(typed ?? now ?? "", "For its events that have none of their own. Everyone invited to them sees it, in the group or not.")}
+  <p><button type="submit">Save</button></p>
+</form>${emojiAssets()}`;
 }
 
 /** rc42: whether new events start verified — shown to everyone, set by organizers. */

@@ -3,6 +3,7 @@
 import type { Context, Hono } from "hono";
 import { z } from "zod";
 import type { StoragePort } from "../../db/port.js";
+import { NOT_ONE_EMOJI } from "../../emoji.js";
 import type { PublicGet } from "../../following/fetch.js";
 import {
   calendarToFollow,
@@ -16,6 +17,7 @@ import {
   recolourFollow,
   refreshCalendar,
   renameFollow,
+  setFollowEmoji,
   setPrivate,
   stopFollowing,
 } from "../../following/follow.js";
@@ -29,6 +31,7 @@ import {
 import { KEEP_DAYS } from "../../following/read.js";
 import { listGroupsFor } from "../../people/group.js";
 import { type AccountLimits, DEFAULT_LIMITS } from "../../people/limits.js";
+import { emojiAssets, emojiField } from "../emoji-field.js";
 import { DIRECTORY_PATH, type Html, html, WHATS_ON_VIEW } from "../layout.js";
 import {
   type AppEnv,
@@ -158,7 +161,13 @@ function privateForm(f: FollowShown, hidden: Html, action: string): Html | strin
   </form>`;
 }
 
-function changeForms(f: FollowShown, csrf: string): Html {
+/** rc84: what was typed as a follow's emoji, and refused. */
+interface RefusedEmoji {
+  readonly followId: string;
+  readonly typed: string;
+}
+
+function changeForms(f: FollowShown, csrf: string, refused: RefusedEmoji | null): Html {
   const forWhom = f.group === null ? "me" : f.group.id;
   const hidden = html`<input type="hidden" name="csrf" value="${csrf}" />
     <input type="hidden" name="for" value="${forWhom}" />`;
@@ -167,7 +176,8 @@ function changeForms(f: FollowShown, csrf: string): Html {
     html`<label class="fc-${k}"><input type="radio" name="colour" value="${k}"${
       k === f.colour ? " checked" : ""
     } /><span class="fc-dot" aria-hidden="true"></span><span class="muted">${k.slice(1)}</span></label>`;
-  return html`<details><summary>Change</summary>
+  const wrong = refused?.followId === f.followId ? refused.typed : null;
+  return html`<details${wrong === null ? "" : html` open`}><summary>Change</summary>
   <form method="post" action="${action("name")}">${hidden}
     <p><label>Name <input type="text" name="name" maxlength="${MAX_FOLLOW_NAME}" value="${f.ownName ?? ""}" placeholder="${shownName(f)}" /></label></p>
     <p><button type="submit">Rename</button> <span class="muted">Empty goes back to the calendar's own name.</span></p>
@@ -176,6 +186,11 @@ function changeForms(f: FollowShown, csrf: string): Html {
     <fieldset class="colours"><legend>Colour</legend>${FOLLOW_COLOURS.map(colour)}</fieldset>
     <p><button type="submit">Change colour</button></p>
   </form>
+  <form method="post" action="${action("emoji")}">${hidden}
+    ${wrong === null ? "" : html`<p class="error" role="alert">${NOT_ONE_EMOJI}</p>`}
+    ${emojiField(wrong ?? f.emoji ?? "", f.group === null ? "For its events that have none of their own. Only you see it." : "For its events that have none of their own. Everyone in the group sees it.")}
+    <p><button type="submit">Save emoji</button></p>
+  </form>
   ${privateForm(f, hidden, action("private"))}
   <form method="post" action="${action("stop")}">${hidden}
     <p><button type="submit">Stop following</button></p>
@@ -183,12 +198,12 @@ function changeForms(f: FollowShown, csrf: string): Html {
 </details>`;
 }
 
-function followItem(f: FollowShown, csrf: string): Html {
+function followItem(f: FollowShown, csrf: string, refused: RefusedEmoji | null): Html {
   const mayChange = f.group === null || f.group.organizer;
   return html`<li id="f-${f.followId}" class="fc-${f.colour}"><strong>${shownName(f)}</strong><br />
 ${statusLine(f)}<br />
 ${addressLine(f)}
-${mayChange ? changeForms(f, csrf) : html`<br /><span class="muted">The group's organizers follow this for it.</span>`}</li>`;
+${mayChange ? changeForms(f, csrf, refused) : html`<br /><span class="muted">The group's organizers follow this for it.</span>`}</li>`;
 }
 
 async function followingPage(
@@ -204,6 +219,7 @@ async function followingPage(
   } | null,
   /** rc62: the follow just made, to say so and lead to What's on; from the query. */
   followed: string | null = null,
+  refused: RefusedEmoji | null = null,
 ): Promise<Html> {
   const follows = await followsFor(deps.storage, me.personId);
   const made = followed === null ? undefined : follows.find((f) => f.followId === followed);
@@ -226,7 +242,7 @@ async function followingPage(
     groups.set(f.group.id, g);
   }
   const list = (items: readonly FollowShown[]) =>
-    html`<ul class="follows">${items.map((f) => followItem(f, me.csrfToken))}</ul>`;
+    html`<ul class="follows">${items.map((f) => followItem(f, me.csrfToken, refused))}</ul>`;
   return html`${FOLLOW_STYLE}<h1>Calendars you follow</h1>
 ${made === undefined ? "" : html`<p role="status"><strong>Following ${shownName(made)}</strong> · <a href="${WHATS_ON_VIEW}">See what's on</a></p>`}
 <p class="muted">What's on beside what you're in: a dance school's classes, a venue's programme. A followed event is never yours: it isn't in your calendar or your feed, and it doesn't make you busy.</p>
@@ -249,7 +265,7 @@ ${
 </form>
 <h2>Yours</h2>
 ${own.length === 0 ? html`<p class="muted">You don't follow any calendars yet.</p>` : list(own)}
-${[...groups.values()].map((g) => html`<h2>${g.name}</h2>${list(g.follows)}`)}`;
+${[...groups.values()].map((g) => html`<h2>${g.name}</h2>${list(g.follows)}`)}${follows.length === 0 ? "" : emojiAssets()}`;
 }
 
 export function registerFollowingRoutes(app: Hono<AppEnv>, deps: FollowingDeps): void {
@@ -351,6 +367,22 @@ export function registerFollowingRoutes(app: Hono<AppEnv>, deps: FollowingDeps):
       return colour.success && recolourFollow(deps.storage, follower, id, colour.data);
     }),
   );
+  // rc84: a refusal says why in the follow's own form, with what was typed.
+  const changeEmoji = change((_, follower, id, form) =>
+    setFollowEmoji(deps.storage, follower, id, field(form, "emoji")),
+  );
+  app.post(`${FOLLOWING_PATH}/:id/emoji`, async (c) => {
+    try {
+      return await changeEmoji(c);
+    } catch (error) {
+      const me = c.get("signedIn");
+      if (!(error instanceof z.ZodError) || me === null) throw error;
+      const typed = field(await c.req.parseBody(), "emoji");
+      const again = { followId: c.req.param("id"), typed };
+      const body = await followingPage(deps, me, null, null, again);
+      return c.html(page(c, "Calendars you follow", body), 400);
+    }
+  });
   app.post(
     `${FOLLOWING_PATH}/:id/private`,
     change((me, _, id, form) =>

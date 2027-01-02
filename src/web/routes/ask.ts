@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+
 import type { Context, Hono } from "hono";
 import { Temporal } from "temporal-polyfill";
 import { ZodError } from "zod";
+import { leadingEmoji } from "../../emoji.js";
 import { clockOf, todayIn } from "../../events/day-list.js";
 import { listEventsFor } from "../../events/event.js";
 import { groupDefaults, UnreachableAddressError } from "../../events/participation.js";
@@ -36,6 +38,7 @@ import {
 } from "../../plans/weeks.js";
 import { askCountAssets } from "../ask-count.js";
 import { askDragAssets } from "../ask-drag.js";
+import { emojiAssets, emojiField } from "../emoji-field.js";
 import { enterButton, type Html, html, ZONE_GUESS } from "../layout.js";
 import {
   applyPick,
@@ -142,6 +145,7 @@ function bodyOf(form: Record<string, unknown>, before: AskBody): AskBody {
   };
   return {
     title: text("title", 200),
+    emoji: opt("emoji", 200),
     location: opt("location", 200),
     note: opt("note", 2000),
     tzid: opt("tzid", 64),
@@ -959,7 +963,8 @@ ${input.editing === null ? "" : html`<input type="hidden" name="x" value="${Stri
 ${enterButton()}
 <button type="submit" name="act" value="save" hidden data-drag-act></button>
 <div class="ask-top wd-roomy">
-<p><label>What<br /><input name="title" maxlength="200" value="${b.title}" class="wide" /></label></p>
+<div><p><label>What<br /><input name="title" maxlength="200" value="${b.title}" class="wide" /></label></p>
+${emojiField(b.emoji ?? "")}</div>
 <p><label>Where <span class="muted">(optional)</span><br /><input name="location" maxlength="200" value="${b.location ?? ""}" class="wide" /></label></p>
 </div>
 <div class="ask-when">
@@ -997,7 +1002,7 @@ ${readBack(draft, input.asked, input.makesEvent, input.noMail)}
   }</button><button type="submit" name="act" value="save">Save</button></div>
 <p class="discard"><button type="submit" name="act" value="discard">Throw this question away</button></p>
 </div>
-</form></div>${askDragAssets()}${askCountAssets()}${input.editing === null ? "" : editorScript()}`;
+</form></div>${emojiAssets()}${askDragAssets()}${askCountAssets()}${input.editing === null ? "" : editorScript()}`;
 }
 
 /** rc49: which option made like A is showing A, if that is still one. */
@@ -1093,13 +1098,16 @@ export function registerAskRoutes(app: Hono<AppEnv>, deps: AuthDeps): void {
       now: deps.now(),
     });
     if (draft === null) return notFound(c);
-    // A new question starts with one time to fill in, and (rc72 P2) the name typed on home.
+    // A new question starts with one time to fill in, and (rc72 P2) the name typed on home, its
+    // emoji taken from it as beside Add (rc84).
+    const { emoji, name } = leadingEmoji(str(form, "title"));
     await saveAskDraft(deps.storage, {
       id: draft.id,
       authorId: me.personId,
       body: withSids({
         ...draft.body,
-        title: str(form, "title").trim().slice(0, 200),
+        title: name.slice(0, 200),
+        emoji,
         options: [[EMPTY_EVENT]],
       }),
       now: deps.now(),

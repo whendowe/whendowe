@@ -103,7 +103,7 @@ import {
   suggestGuest,
 } from "../../events/suggestion.js";
 import { isOpen, listTells, mayTell, takeBack, tellOn, toldBy } from "../../events/tell.js";
-import { readingOf, readTyped, type Typed } from "../../events/typed.js";
+import { readingOf, readTypedEvent, type TypedEvent } from "../../events/typed.js";
 import type { Busy } from "../../feeds/busy.js";
 import { calendarNameFor, cancelledBy } from "../../following/going.js";
 import { SAVED, saveEvent } from "../../following/saved.js";
@@ -170,6 +170,7 @@ import {
   type ValueWords,
   withTimes,
 } from "../change-words.js";
+import { emojiAssets, emojiBefore, emojiField } from "../emoji-field.js";
 import { hoursFrom, hoursReach } from "../hours.js";
 import {
   answeringShowsLine,
@@ -538,6 +539,8 @@ export function eventSummary(
 
 interface FormValues {
   readonly title: string;
+  /** As typed: one emoji, or "" for none. */
+  readonly emoji: string;
   readonly description: string;
   readonly location: string;
   readonly allDay: boolean;
@@ -563,6 +566,7 @@ function valuesFrom(event: CanonicalEvent): FormValues {
     : event.endLocal.slice(0, 16);
   return {
     title: event.title,
+    emoji: event.emoji ?? "",
     description: event.description ?? "",
     location: event.location ?? "",
     allDay: event.allDay,
@@ -597,6 +601,7 @@ function withHidden(fields: EventFieldsInput, access: EventAccess): EventFieldsI
     title: canSee(vis, "title")
       ? (asItWas(fields.title, event.title, "") ?? fields.title)
       : event.title,
+    emoji: canSee(vis, "title") ? fields.emoji : event.emoji,
     location: canSee(vis, "location")
       ? asItWas(fields.location, event.location, "")
       : event.location,
@@ -614,6 +619,7 @@ function str(form: Record<string, unknown>, key: string): string {
 function readForm(form: Record<string, unknown>): FormValues {
   return {
     title: str(form, "title"),
+    emoji: str(form, "emoji"),
     description: str(form, "description"),
     location: str(form, "location"),
     allDay: form.allDay === "on",
@@ -645,6 +651,7 @@ function toFields(v: FormValues): EventFieldsInput {
     }
     return {
       title: v.title,
+      emoji: v.emoji,
       description: text(v.description),
       location: text(v.location),
       allDay: true,
@@ -656,6 +663,7 @@ function toFields(v: FormValues): EventFieldsInput {
   }
   return {
     title: v.title,
+    emoji: v.emoji,
     description: text(v.description),
     location: text(v.location),
     allDay: false,
@@ -722,7 +730,7 @@ function eventForm(
 <form method="post" action="${action}" data-picker="event" data-busy="${BUSY_PATH}"${editing === null ? "" : html` data-busy-except="${editing.id}"`}>
   <input type="hidden" name="csrf" value="${csrf}" />
   ${extra}
-  ${canSee(vis, "title") ? html`<p><label>Title<br /><input name="title" required maxlength="200" value="${v.title}" style="width:100%" /></label></p>` : ""}
+  ${canSee(vis, "title") ? html`<p><label>Title<br /><input name="title" required maxlength="200" value="${v.title}" style="width:100%" /></label></p>${emojiField(v.emoji)}` : ""}
   ${canSee(vis, "location") ? html`<p><label>Where<br /><input name="location" maxlength="500" value="${v.location}" style="width:100%" /></label></p>` : ""}
   <div data-picker-plain>
   <p><label><input type="checkbox" name="allDay" ${v.allDay ? html`checked` : ""} /> All day</label></p>
@@ -737,6 +745,7 @@ function eventForm(
   <p><button type="submit">${submit}</button>${editing === null || editing.rrule === null ? "" : html` <span class="muted">Changes every date.</span>`}</p>
 </form>
 ${ZONE_GUESS}
+${emojiAssets()}
 ${pickerAssets()}`;
 }
 
@@ -1011,6 +1020,7 @@ const pollLeadFor = (m: GroupMembership) =>
 
 const EMPTY: FormValues = {
   title: "",
+  emoji: "",
   description: "",
   location: "",
   allDay: false,
@@ -1025,9 +1035,14 @@ const EMPTY: FormValues = {
  * What was typed beside Add (rc79), as the form's values: on the day picked, all day with no
  * time in it. With no day picked, a time is on today, for the form to have something to change.
  */
-function typedValues(typed: Typed, day: string | null, today: string, tzid: string): FormValues {
+function typedValues(
+  typed: TypedEvent,
+  day: string | null,
+  today: string,
+  tzid: string,
+): FormValues {
   const { title, times } = typed;
-  const values = { ...EMPTY, title, tzid };
+  const values = { ...EMPTY, title, emoji: typed.emoji ?? "", tzid };
   if (times === null)
     return day === null
       ? values
@@ -1260,6 +1275,7 @@ function pollForm(
 <form method="post" action="${action}" data-picker="poll" data-max="${MAX_CANDIDATES}" data-busy="${BUSY_PATH}">
   <input type="hidden" name="csrf" value="${csrf}" />
   <p><label>What<br /><input name="title" required maxlength="200" value="${v.title}" style="width:100%" /></label></p>
+  ${emojiField(v.emoji)}
   <p><label>Where<br /><input name="location" maxlength="500" value="${v.location}" style="width:100%" /></label></p>
   <p><label>Time zone<br /><input id="tzid" name="tzid" list="zones" value="${v.tzid}" placeholder="Europe/Prague" /></label></p>
   ${zoneOptions()}
@@ -1280,6 +1296,7 @@ function pollForm(
   <p><button type="submit">Ask</button></p>
 </form>
 ${ZONE_GUESS}
+${emojiAssets()}
 ${pickerAssets()}`;
 }
 
@@ -1308,6 +1325,7 @@ function toPollInput(v: PollFormValues) {
   return {
     fields: {
       title: base.title,
+      emoji: base.emoji,
       description: base.description,
       location: base.location,
       allDay: base.allDay,
@@ -1983,7 +2001,7 @@ async function eventPage(
     c,
     titleFor(event, participation),
     html`<p>${event.groupId === null ? html`<a href="${backTo("/", c.req.header("referer"))}">← Your events</a>` : html`<a href="${backTo(`/groups/${event.groupId}`, c.req.header("referer"))}">← Back to the group</a>`}</p>
-<h1>${titleFor(event, participation)}${statusBadge(access)}</h1>
+<h1>${see("title") ? emojiBefore(event.emoji, event.title) : ""}${titleFor(event, participation)}${statusBadge(access)}</h1>
 ${verifiedLine(event)}
 ${notice === null ? "" : html`<p class="error">${notice}</p>`}
 ${add !== null || adding.said === null ? "" : html`<p class="error">${adding.said.text}</p>`}
@@ -2194,7 +2212,7 @@ ${eventForm(`/groups/${membership.group.id}/events`, csrf, form.values, "", erro
     if (!(await verifyFormCsrf(me, form))) return rejectedPage(c, form);
     const picked = str(form, "day");
     const day = DAY.test(picked) && shows(picked) ? picked : null;
-    const typed = readTyped(str(form, "title").trim().slice(0, 200));
+    const typed = readTypedEvent(str(form, "title").trim().slice(0, 200));
     const tzid = str(form, "tzid");
     const values = typedValues(typed, day, todayIn(deps.now(), tzid), tzid);
     const shown =
