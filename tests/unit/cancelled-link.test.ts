@@ -163,6 +163,7 @@ const entry = (over: Partial<FeedEntry>): FeedEntry => ({
   endLocal: "2101-12-05",
   tzid: null,
   rrule: null,
+  exdates: [],
   url: null,
   busyLine: null,
   ...over,
