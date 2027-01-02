@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+
 import { expect, it } from "vitest";
 import { stmt } from "../../src/db/port.js";
 import { createEvent, findEventForParticipant } from "../../src/events/event.js";
 import { addParticipant, listParticipants } from "../../src/events/participation.js";
+import { appearanceIn } from "../../src/people/appearance.js";
 import { createGroup, findGroupForMember } from "../../src/people/group.js";
 import {
-  appearanceIn,
   findOrCreatePerson,
   type Shown,
   setAccountHandle,
