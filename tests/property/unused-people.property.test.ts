@@ -102,7 +102,11 @@ async function world() {
         if (column.notNull && !column.hasDefault)
           row[key] = column.dataType === "number" ? n : `filler-${n}`;
       }
-      await db.insert(place.table).values({ ...row, ...place.also, [place.key]: place.value(p) });
+      // Drawn twice, a place that holds one row a person still holds them.
+      await db
+        .insert(place.table)
+        .values({ ...row, ...place.also, [place.key]: place.value(p) })
+        .onConflictDoNothing();
     },
     left: async () =>
       (await db.select({ id: schema.person.id }).from(schema.person)).map((p) => p.id),
