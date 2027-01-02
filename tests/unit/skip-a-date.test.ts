@@ -107,6 +107,20 @@ it("five dates stay in sight however many are skipped, and twenty more are folde
   expect(page).toContain("<p>Thu 17 Nov, 19:00–21:00</p>");
 });
 
+it("the hours leave the date out as well, until it is put back", async () => {
+  const { b, send, text } = await setUp();
+  const inHours = async () =>
+    (await text(b, "/?view=calendar&hours=2101-11-10")).match(
+      /<li class="blk[^>]*>(?:(?!<\/li>).)*Class/gs,
+    )?.length ?? 0;
+  // In the four days, and in the week they are in.
+  expect(await inHours()).toBe(2);
+  await send(b, { skip: "2101-11-10" });
+  expect(await inHours()).toBe(0);
+  await send(b, { back: "2101-11-10" });
+  expect(await inHours()).toBe(2);
+});
+
 it("with every date skipped, it still says when it would have been", () => {
   const all = {
     allDay: false,
