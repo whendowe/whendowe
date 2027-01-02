@@ -14,6 +14,7 @@ import {
 } from "../../src/events/event.js";
 import { addParticipant, leaveEvent, setInCalendar } from "../../src/events/participation.js";
 import { PROPOSAL_CEILING } from "../../src/events/proposal.js";
+import { setSkipped } from "../../src/events/skip.js";
 import { grantPlace } from "../../src/oauth/grant-place.js";
 import { HttpError } from "../../src/oauth/http.js";
 import { type CapabilityConfig, EVERYTHING, grantCapability } from "../../src/people/capability.js";
@@ -1240,6 +1241,37 @@ export function runPushTickContract(makePort: () => Promise<StoragePort>): void 
       const writes = t.port.writes;
       expect((await t.read()).decisions).toEqual([]);
       expect(t.port.writes - writes).toBeLessThanOrEqual(1); // the cursor
+    });
+
+    it("a date skipped here leaves the copy, and one changed in Google isn't put back (rc79)", async () => {
+      const t = await setUp(makePort, "skip-date");
+      const weekly = await t.event({ ...DINNER, rrule: "FREQ=WEEKLY;COUNT=4" });
+      await t.tick();
+      await t.read();
+      const series = await t.copyId(weekly);
+      const set = async (skipped: boolean) =>
+        setSkipped(t.inner, await t.access(weekly), { day: "2101-11-28", skipped, now: T0 });
+      expect(await set(true)).toBe("done");
+      // Somebody moved that date in Google before the skip got there.
+      const date = t.google().fake.editOccurrence(series, "2101-11-28T18:00:00", { title: "x" });
+      expect((await t.read()).decisions).toEqual([
+        { eventId: weekly, reason: "skipped_instance_edit" },
+        { eventId: weekly, reason: "pushed" },
+      ]);
+      expect(t.google().fake.holds(date)?.fields.title).toBe("x");
+      expect(t.google().fake.holds(series)?.fields.exdates).toEqual(["2101-11-28T18:00:00"]);
+      // Another date changed there is still put back, as a date and not as a series.
+      const other = t.google().fake.editOccurrence(series, "2101-12-05T18:00:00", { title: "y" });
+      await t.read();
+      expect(t.google().fake.holds(other)?.fields).toMatchObject({ title: "Dinner", rrule: null });
+      expect(t.google().fake.holds(other)?.fields).not.toHaveProperty("exdates");
+      await t.read();
+      const writes = t.port.writes;
+      expect((await t.tick()).decisions).toEqual([]);
+      expect(t.port.writes).toBe(writes); // the steady state writes nothing (§6)
+      expect(await set(false)).toBe("done");
+      expect((await t.tick()).decisions).toEqual([{ eventId: weekly, reason: "pushed" }]);
+      expect(t.google().fake.holds(series)?.fields).not.toHaveProperty("exdates");
     });
 
     it("a date that can't be written back is logged and the read goes on; a single event's copy has no dates", async () => {

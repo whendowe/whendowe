@@ -414,6 +414,19 @@ export function upcomingOccurrences(
 }
 
 /**
+ * A series at its first date that is on, for a page that says when it is in one line: its own
+ * times, unless that first date was skipped.
+ */
+export function firstOn<E extends ExpandInput & { readonly allDay: boolean }>(e: E): E {
+  const day = e.startLocal.slice(0, 10);
+  if (!e.exdates.some((d) => d.startsWith(day))) return e;
+  const [next] = upcomingOccurrences(e, `${day}T00:00`, 1);
+  if (next === undefined) return e;
+  const local = (t: string) => (e.allDay ? t.slice(0, 10) : t);
+  return { ...e, startLocal: local(next.startLocal), endLocal: local(next.endLocal) };
+}
+
+/**
  * Which of these times, wall clock in the series' own zone, the series starts at, less its
  * exdates. One walk for all of them, however many, from the first to the last and at most
  * MAX_SCAN starts.

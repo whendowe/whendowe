@@ -480,6 +480,7 @@ export function partOfField(field: string): EventPart | "status" | null {
     case "tzid":
     case "allDay":
     case "rrule": // which dates a series falls on is its time
+    case "skipped": // rc79: and which one it isn't on
       return "time";
     // rc69: the line shown instead of "Busy" is seen in the history by those who see the
     // title. A BUSY reader sees the line itself as the title, not its changes, since someone
