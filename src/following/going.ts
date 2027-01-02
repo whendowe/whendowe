@@ -22,7 +22,8 @@ import type { OnEvent } from "./whats-on.js";
 // of yours, just you, nobody asked, remembering where it came from. One per person per followed
 // event, which a unique index holds. It follows its source until you change it (F3b): a fetch
 // that changes the followed event changes yours the same way, while its revision is still the
-// one the source last wrote (`followed_until`).
+// one the source last wrote (`followed_until`). Giving it an emoji isn't changing it (rc84): it goes
+// on following, and the emoji stays yours.
 
 /** Where an event you went to came from: its calendar's id (a UUID, no "/") first. */
 export const followedKey = (e: Pick<OnEvent, "calendarId" | "uid">) => `${e.calendarId}/${e.uid}`;
@@ -181,7 +182,8 @@ function fromKey(key: string): { readonly calendarId: string; readonly uid: stri
 
 /**
  * Your event from a followed event, while Going can still be undone (rc62): its revision is
- * still the one its source last wrote (`followed_until`), so nothing of yours has changed it,
+ * still the one its source last wrote (`followed_until`), so nothing of yours has changed it
+ * (an emoji marks it, rc84, and goes with it),
  * and nobody else is on it. Adding someone writes no revision, so that is checked on its own.
  */
 export async function undoable(
@@ -290,7 +292,10 @@ export async function followSource(
     if (r.followed_until !== String(r.revision)) continue;
     const access = await findEventForParticipant(storage, r.id, r.owner_id);
     if (access === null) continue;
-    const fields = r.bare === 1 ? { ...whole, description: null } : whole;
+    const { title, emoji: now } = access.event;
+    // rc84: an emoji other than the one its name gave it was put there, or taken off, by its person.
+    const emoji = now === leadingEmoji(title).emoji ? whole.emoji : now;
+    const fields = { ...whole, emoji, ...(r.bare === 1 ? { description: null } : {}) };
     const change = diff(flatten(access.event), flatten(fields));
     if (Object.keys(change).length === 0) continue;
     try {

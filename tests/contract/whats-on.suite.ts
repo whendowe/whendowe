@@ -575,6 +575,53 @@ export function runWhatsOnContract(makePort: () => Promise<StoragePort>): void {
       });
     });
 
+    it("an emoji put on it isn't a change: it goes on following, and the emoji stays (rc84)", async () => {
+      const port = await makePort();
+      const s = await school(port, "marked");
+      const id = await gone(port, s);
+      const mark = async (emoji: string | null, over: { title?: string } = {}) => {
+        const access = await yours(port, s.ann, id);
+        const fields = { ...access.event, ...over, emoji };
+        const edited = await editEvent(port, access, { fields, actorId: s.ann, now: T0 });
+        expect(edited.kind).toBe("updated");
+      };
+      await mark("🎲");
+      await mark("💃");
+      expect(await until(port, id)).toBe("3");
+      const [latest] = await listHistory(port, await yours(port, s.ann, id));
+      expect(latest).toMatchObject({ actorId: s.ann, change: { emoji: { after: "💃" } } });
+      await refreshCalendar(port, serving(MOVED), s.calendarId, LATER_T);
+      expect((await yours(port, s.ann, id)).event).toMatchObject({
+        title: "Social night",
+        emoji: "💃",
+        startLocal: "2026-11-26T20:00:00",
+        revision: 4,
+      });
+      // The calendar's own emoji, in its name, neither replaces hers nor comes back once taken off.
+      const NAMED = MOVED.replace("SUMMARY:Social night", "SUMMARY:🎵 Social night");
+      await refreshCalendar(port, serving(NAMED), s.calendarId, LATER_T);
+      expect((await yours(port, s.ann, id)).event).toMatchObject({
+        title: "🎵 Social night",
+        emoji: "💃",
+      });
+      await mark(null);
+      await refreshCalendar(port, serving(FEED), s.calendarId, LATER_T);
+      expect((await yours(port, s.ann, id)).event).toMatchObject({ title: "social", emoji: null });
+      expect(await until(port, id)).toBe("7");
+      // With a new name it is an edit, and only hers from then on.
+      await mark("💃", { title: "Dancing" });
+      expect(await until(port, id)).toBe("7");
+      await refreshCalendar(port, serving(MOVED), s.calendarId, LATER_T);
+      expect((await yours(port, s.ann, id)).event).toMatchObject({
+        title: "Dancing",
+        startLocal: "2026-11-26T19:00:00",
+      });
+      // And marking it then doesn't make it follow again.
+      await mark("🎲");
+      await refreshCalendar(port, serving(NAMED), s.calendarId, LATER_T);
+      expect((await yours(port, s.ann, id)).event.title).toBe("Dancing");
+    });
+
     it("each follower's event follows on its own; others are untouched", async () => {
       const port = await makePort();
       const s = await school(port, "each");

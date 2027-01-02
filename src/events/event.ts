@@ -821,6 +821,9 @@ export function isMaterial(change: Diff): boolean {
   return Object.keys(change).some((field) => MATERIAL_FIELDS.has(field));
 }
 
+/** rc84: an emoji alone marks the event and changes nothing of it; one with a new name is an edit. */
+const isMark = (change: Diff): boolean => Object.keys(change).every((field) => field === "emoji");
+
 export type EditResult =
   | { readonly kind: "updated"; readonly event: CanonicalEvent }
   | { readonly kind: "unchanged" }
@@ -832,7 +835,7 @@ export type EditResult =
  *   UPDATE … SET …, revision = revision + 1 WHERE id = ? AND revision = expected [AND gate]
  *   INSERT INTO change_log … SELECT … WHERE changes() = 1
  *   …`afterLog`, each of which must itself be guarded by changes() = 1
- *   a material change's reack, guarded the same way
+ *   a material change's reack, guarded the same way; or, for an emoji alone, the following kept
  * so every statement after the first happens exactly when the edit did. Shared by a
  * direct edit and an accepted change proposal (proposal.ts).
  */
@@ -894,6 +897,17 @@ export function fieldEditStatements(input: {
                   WHERE canonical_event_id = ? AND response_state IN ('accepted', 'acknowledged')
                     AND changes() = 1`,
             params: [input.eventId],
+          },
+        ]
+      : []),
+    // rc84: marking one gone to from a followed calendar isn't an edit of it (DESIGN §10 *A
+    // picture and an emoji*), so one still following its source (rc59) goes on doing so.
+    ...(isMark(input.change)
+      ? [
+          {
+            sql: `UPDATE canonical_event SET followed_until = ?
+                  WHERE id = ? AND followed_until = ? AND changes() = 1`,
+            params: [String(input.expected + 1), input.eventId, String(input.expected)],
           },
         ]
       : []),

@@ -259,6 +259,29 @@ export function runRequestsContract(makePort: () => Promise<StoragePort>): void 
       ).toBe("invalid");
     });
 
+    it("an emoji asks nobody to look again; one with a new time does (rc84)", async () => {
+      const port = await makePort();
+      const { mara, membership, david, ann } = await household(port, "emoji");
+      const event = await propose(port, mara, membership, [
+        [david, "accept"],
+        [ann, "ack"],
+      ]);
+      const arrival = SIGNED_IN;
+      const his = await access(port, event.id, david);
+      await answerProposal(port, his, { arrival, answer: "accept", now: T1 });
+      await acknowledge(port, await access(port, event.id, ann), { arrival, now: T1 });
+      const edit = async (fields: typeof NIGHT & { emoji: string }) =>
+        editEvent(port, await access(port, event.id, mara), { fields, actorId: mara, now: T1 });
+      expect((await edit({ ...NIGHT, emoji: "🌙" })).kind).toBe("updated");
+      expect(await statesOf(port, event.id, mara)).toEqual({
+        [david]: "accepted",
+        [ann]: "acknowledged",
+      });
+      const later = { ...NIGHT, emoji: "🎉", startLocal: "2101-10-20T18:00" };
+      expect((await edit(later)).kind).toBe("updated");
+      expect(await statesOf(port, event.id, mara)).toEqual({ [david]: "reack", [ann]: "reack" });
+    });
+
     it("a material change asks again; a retitle doesn't", async () => {
       const port = await makePort();
       const { mara, membership, david, ann } = await household(port, "reack");
