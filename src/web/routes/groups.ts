@@ -92,7 +92,14 @@ import { type ListClock, listClock, listClockLine, timeIn } from "../whose-clock
 import { saveAppearance } from "./account.js";
 import { ASK_PATH } from "./ask.js";
 import { SIGN_IN_PATH } from "./auth.js";
-import { describeRRule, eventMark, eventSummary, titleLink, verifyRefusal } from "./events.js";
+import {
+  describeRRule,
+  eventMark,
+  eventSummary,
+  lineMark,
+  titleLink,
+  verifyRefusal,
+} from "./events.js";
 import { type GroupSection, groupSettingsPage, groupSettingsPath } from "./group-settings.js";
 import {
   askedOf,
@@ -281,7 +288,7 @@ function nextEvent(
   const year = day.slice(0, 4);
   const several = daysOf(when, started, when.endLocal.slice(0, 10)).length > 1;
   return html`<div class="next"><h2 class="day">${onNow ? "On now" : "Next"} · ${dayTitle(day, when.tzid ?? zone, now)}${year === todayIn(now, zone).slice(0, 4) ? "" : ` ${year}`}</h2>
-<p class="what">${titleLink(access)}</p>
+<p class="what">${lineMark(access)}${titleLink(access, true)}</p>
 <p>${timeIn(when, several ? datedTime(when) : timeOf(when), clock)}${event.rrule === null ? "" : html` <span class="muted">· ↻ ${describeRRule(event.rrule)}</span>`}</p>
 ${canSee(participation.visibility, "location") && event.location !== null ? html`<p>📍 ${event.location}</p>` : ""}
 ${event.status === "scheduled" ? html`<p>${comingState(participation.attendance)}${participation.attendance === null ? html` <a href="${at}">Answer</a>` : ""}</p>` : ""}</div>`;
@@ -331,7 +338,8 @@ function eventsList(input: {
 /**
  * The group's events (rc15), as a list or by month (DESIGN §10 rc72): the same events, those
  * listGroupEvents lets this viewer see, each at their own tier in either view. A group has no
- * colour of its own, so an event's mark is a plain dot.
+ * colour of its own, so an event's mark is a plain dot, or its emoji in
+ * the ink's ring (rc84).
  */
 function eventsSection(
   group: GroupMembership["group"],

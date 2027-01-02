@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+
 import { type Dated, type InstantOf, plusDays, wallMs } from "../events/day-list.js";
 import { type Above, type Block, type Column, hourGrid, opensAt } from "../events/hour-grid.js";
 import { inRange } from "../events/range.js";
 import { dayLabel, weekStart } from "../plans/weeks.js";
 import { type Html, html } from "./layout.js";
+import { markOf } from "./mark.js";
 import { DAY, shows, untilOn } from "./views.js";
 import { type ListClock, placeApart, startTime } from "./whose-clock.js";
 
@@ -24,6 +26,8 @@ export interface HourItem {
   /** Yours, and on: where not all fit beside each other, it comes before the others. */
   readonly first: boolean;
   readonly letter?: string;
+  /** rc84: its mark's, before its name. */
+  readonly emoji?: string | null;
   readonly colour?: string;
   /** Why it isn't on, "(cancelled)": its name is struck through. */
   readonly off?: string;
@@ -98,8 +102,8 @@ function timeOn(
   return html`${vh(`${here} here, `)}${before ? "until " : ""}${there}${clockAt(own)}${before ? "" : end} (${place}) `;
 }
 
-const nameOf = ({ name, letter, off, kind, more }: HourItem) =>
-  html`${letter === undefined ? "" : html`<i class="lt">${letter}</i> `}${off === undefined ? html`<span class="nm">${name}</span>` : html`<s class="nm">${name}</s>${vh(` ${off}`)}`}${kind === "maybe" ? " · maybe" : ""}${more === undefined ? "" : vh(` · ${more}`)}`;
+const nameOf = ({ name, letter, emoji, colour, off, kind, more }: HourItem) =>
+  html`${letter === undefined ? "" : html`<i class="lt">${letter}</i> `}${emoji == null ? "" : markOf({ emoji, colour: colour ?? null, off: off !== undefined })}${off === undefined ? html`<span class="nm">${name}</span>` : html`<s class="nm">${name}</s>${vh(` ${off}`)}`}${kind === "maybe" ? " · maybe" : ""}${more === undefined ? "" : vh(` · ${more}`)}`;
 
 /** Its box, a list's item: where it is, `style`, and what is in its link. */
 function box(item: HourItem, cls: string, style: string, body: Html): Html {
@@ -275,6 +279,9 @@ const HOURS_STYLE = html`<style>
   .hg .beside > a { padding: 1px 2px; }
   .hg .bar > a { padding: 5px 4px; white-space: nowrap; text-overflow: ellipsis; }
   .hg .nm { display: inline; font-weight: 600; }
+  /* The block has its calendar's colour, and a phone's no room for a ring. */
+  .hg .mk { width: 18px; height: 18px; margin-right: 3px; font-size: 10px; vertical-align: -4px; }
+  .hg.wd-narrow .mk { width: 15px; height: 15px; border: 0; background: none; font-size: 12px; vertical-align: -2px; }
   .hg .own > a { background: color-mix(in srgb, var(--fg) 16%, var(--paper)); }
   .hg .maybe > a { background: repeating-linear-gradient(135deg, var(--paper) 0 6px, color-mix(in srgb, var(--fg) 9%, var(--paper)) 6px 9px); }
   .hg .opt > a { border-style: dashed; }

@@ -3,6 +3,7 @@
 import type { Hono } from "hono";
 import { Temporal } from "temporal-polyfill";
 import type { StoragePort } from "../../db/port.js";
+import { marked, oneEmoji } from "../../emoji.js";
 import {
   byDay,
   byMonth,
@@ -37,6 +38,7 @@ import { SAVED } from "../../following/saved.js";
 import {
   busyRange,
   type LaterOn,
+  markedOn,
   type OnEvent,
   savedAhead,
   whatsOn,
@@ -63,6 +65,7 @@ import {
   near,
 } from "../hours.js";
 import { BUSY_PATH, DIRECTORY_PATH, EVENTS_PATH, type Html, html } from "../layout.js";
+import { MARK_CSS, markOf } from "../mark.js";
 import type { AppEnv, SignedIn } from "../session.js";
 import {
   CALENDAR_ICON,
@@ -96,6 +99,8 @@ import {
   eventMark,
   eventSummary,
   isOff,
+  lineMark,
+  markedAt,
   type NamedBusy,
   namedBusy,
   namesNear,
@@ -168,9 +173,11 @@ export const STYLE = html`<style>
   .one > li.on.clash, .one > li.on.clash a, .one > li.on.clash button { color: var(--muted); }
   .one > li.on.clash button { border-color: var(--line); }
   .one > li.on.clash .when { font-weight: 400; }
-  .one > li.on .when::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--fc);
+  .one > li.on .when:not(:has(.mk))::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--fc);
     margin-right: 6px; vertical-align: 1px; }
   .one > li.on.clash .when::before { opacity: .5; }
+${MARK_CSS}
+  .next .what .mk { width: 32px; height: 32px; margin-right: 8px; font-size: 18px; vertical-align: -6px; }
   .one .when { font-variant-numeric: tabular-nums; font-weight: 600; margin-right: .5rem; }
   .one .letter { display: inline-grid; place-items: center; box-sizing: border-box; width: 24px; height: 24px; margin-right: 8px;
     border: 2px solid var(--fg); border-radius: 7px; background: color-mix(in srgb, var(--fg) 16%, var(--paper));
@@ -360,14 +367,16 @@ function whenOf(d: Dated, ctx: RowContext): Html | string {
 }
 
 function row(r: Row, ctx: RowContext): Html {
-  const when = html`<span class="when">${whenOf(r.when, ctx)}</span>`;
+  const time = whenOf(r.when, ctx);
+  const when = (mark: Html | "" = "") => html`<span class="when">${mark}${time}</span>`;
   if (r.kind === "on") {
     const e = r.on;
+    const { emoji, name } = markedOn(e);
     // data-start and data-end are for the page's script, which marks what Google says is busy.
     // data-on is its name on the calendar's day, for the script to draw the day again (rc75).
     // data-keep is one you saved, which it never takes out (rc76).
     // One you're going to is left alone by it: your Google copy is one of Google's busy times.
-    return html`<li class="on fc-${e.colour}${e.clashes ? " clash" : ""}"${goes(e) ? " data-going" : ""}${isSaved(e) ? " data-keep" : ""} data-start="${e.startUtc ?? ""}" data-end="${e.endUtc ?? ""}"${ctx.calendar === undefined ? "" : html` data-on="${timedName(r.when, ctx.calendar.day, e.title, placeApart(r.when, ctx.clock))}"`}>${when}<a href="${sheetPath(e)}">${e.title}</a> <span class="muted">· ${e.calendarName}${e.aroundHere ? " · around here" : e.toldOnly && e.calendarUrl !== null ? " (not followed)" : ""}${
+    return html`<li class="on fc-${e.colour}${e.clashes ? " clash" : ""}"${goes(e) ? " data-going" : ""}${isSaved(e) ? " data-keep" : ""} data-start="${e.startUtc ?? ""}" data-end="${e.endUtc ?? ""}"${ctx.calendar === undefined ? "" : html` data-on="${timedName(r.when, ctx.calendar.day, name, placeApart(r.when, ctx.clock))}"`}>${when(inRing(emoji, e.colour))}<a href="${sheetPath(e)}">${name}</a> <span class="muted">· ${e.calendarName}${e.aroundHere ? " · around here" : e.toldOnly && e.calendarUrl !== null ? " (not followed)" : ""}${
       e.clashes ? ` · ${clashText(r.with)}` : ""
     }</span>${e.toldGoing.length === 0 ? "" : html` · <strong class="told">${toldGoingText(e.toldGoing)}</strong>`}${
       // rc72 P1: what the row says stays on its text's line; its buttons go on one of their own.
@@ -377,7 +386,7 @@ function row(r: Row, ctx: RowContext): Html {
     }</li>`;
   }
   if (r.kind === "option")
-    return html`<li class="opt">${when}<span class="letter">${r.letter}</span><a href="${PLANS_PATH}/${r.threadId}">${r.name}</a> <span class="muted">· ${
+    return html`<li class="opt">${when()}<span class="letter">${r.letter}</span><a href="${PLANS_PATH}/${r.threadId}">${r.name}</a> <span class="muted">· ${
       r.answer === null ? "not answered" : `you: ${ANSWER[r.answer]}`
     }</span></li>`;
   const e = r.access.event;
@@ -391,10 +400,14 @@ function row(r: Row, ctx: RowContext): Html {
       ? []
       : [`${ctx.month.dates} dates in ${ctx.month.name}`]),
   ];
-  return html`<li>${when}${titleLink(r.access)}${
+  return html`<li>${when(lineMark(r.access))}${titleLink(r.access, true)}${
     said.length === 0 ? "" : html` <span class="muted">· ${said.join(" · ")}</span>`
   }${wentLine(e.id, titleAt(r.access), ctx)}</li>`;
 }
+
+/** An emoji in its ring before a line; nothing without one: a followed calendar's dot is style's. */
+const inRing = (emoji: string | null, colour: string | null = null) =>
+  emoji === null ? "" : markOf({ emoji, colour });
 
 const NEED: Record<EventNeed, string> = {
   agree: "asks you to agree",
@@ -563,8 +576,10 @@ const inMonthOf = (ctx: RowContext, month: string, dates = 1): RowContext => ({
 });
 
 /** What you saved for after the year, on a line, folded (rc76). */
-const savedLine = (r: OnRow, now: string) =>
-  html`<a href="${sheetPath(r.on)}">${r.on.title}</a> <span class="muted">· ${dateText(r.when, now)} · ${r.on.calendarName}</span>`;
+const savedLine = (r: OnRow, now: string) => {
+  const { emoji, name } = markedOn(r.on);
+  return html`${inRing(emoji, r.on.colour)}<a href="${sheetPath(r.on)}">${name}</a> <span class="muted">· ${dateText(r.when, now)} · ${r.on.calendarName}</span>`;
+};
 
 /**
  * What's on's months after its days (rc76): one line each with how much is on, a link to that
@@ -840,7 +855,7 @@ function onCalendar(input: {
     today: todayIn(now, input.zone),
     days: calendarDays(input.placed, now, {
       clock: input.ctx.clock,
-      mark: (r) => ({ kind: "dot", colour: r.on.colour, dim: r.on.clashes, name: r.on.title }),
+      mark: (r) => ({ ...onMark(r.on), dim: r.on.clashes }),
       draw: (r, d) =>
         row(r, { ...input.ctx, calendar: { m, day: d }, anchor: input.active && d === picked }),
       at: input.at,
@@ -949,10 +964,13 @@ const yearDays = (today: string) => ({
   last: plusDays(yearUntil(midnight(today)).slice(0, 10), -1),
 });
 
-/** The marks a row puts on its days (rc72): your event a dot, an option its letter. */
-function markOf(r: Row): Mark {
+/** What is on, marked on its days: its emoji or its dot, in its calendar's colour (rc84). */
+const onMark = (e: OnEvent) => ({ kind: "dot", colour: e.colour, ...markedOn(e) }) as const;
+
+/** The marks a row puts on its days (rc72): your event a dot or its emoji, an option its letter. */
+function dayMark(r: Row): Mark {
   if (r.kind === "option") return { kind: "letter", letter: r.letter, name: r.name };
-  if (r.kind === "on") return { kind: "dot", colour: r.on.colour, name: r.on.title };
+  if (r.kind === "on") return onMark(r.on);
   return eventMark(r.access);
 }
 
@@ -1062,7 +1080,7 @@ function calendarOf(input: {
     now,
     {
       clock: input.ctx.clock,
-      mark: markOf,
+      mark: dayMark,
       draw: (r, d) =>
         row(r, {
           ...input.ctx,
@@ -1141,9 +1159,9 @@ function hourItem(r: Row): HourItem {
     const e = r.on;
     return {
       ...base,
+      ...markedOn(e),
       kind: "on",
       href: sheetPath(e),
-      name: e.title,
       colour: e.colour,
       more: `${e.calendarName}${e.clashes ? ` · ${clashText(r.with)}` : ""}`,
       on: { start: e.startUtc ?? "", end: e.endUtc ?? "", clash: e.clashes, going: goes(e) },
@@ -1151,6 +1169,7 @@ function hourItem(r: Row): HourItem {
   }
   const { event, participation } = r.access;
   const mark = eventMark(r.access);
+  const { emoji } = markedAt(r.access);
   const maybe = event.status === "scheduled" && participation.attendance === "maybe";
   return {
     ...base,
@@ -1158,6 +1177,7 @@ function hourItem(r: Row): HourItem {
     first: !maybe && mark.off === undefined,
     href: `${EVENTS_PATH}/${event.id}`,
     name: mark.name ?? "",
+    emoji,
     ...(mark.off === undefined ? {} : { off: mark.off }),
   };
 }
@@ -1283,7 +1303,13 @@ export async function homeList(deps: HomeDeps, me: SignedIn, view: HomeView): Pr
       memberIds: access.members.map((m) => m.personId),
       onTable: onTable.map((p) => ({ voterIds: p.votes.map((v) => v.personId) })),
     });
-    const link = html`<a href="${PLANS_PATH}/${t.id}">${t.name}</a>`;
+    const { emoji, name } = marked({
+      name: t.name,
+      own: t.emoji,
+      sourced: false,
+      inherited: t.inheritedEmoji ?? null,
+    });
+    const link = html`${inRing(emoji)}<a href="${PLANS_PATH}/${t.id}">${name}</a>`;
     const choosing =
       t.organizerId === me.personId
         ? held.find((h) => h.threadId === t.id && h.kind === "choose" && h.outcome === null)
@@ -1320,12 +1346,12 @@ export async function homeList(deps: HomeDeps, me: SignedIn, view: HomeView): Pr
     const need = eventNeed(a);
     if (need !== null)
       needs.push(
-        html`<a href="${EVENTS_PATH}/${a.event.id}">${titleAt(a)}</a> · <strong class="attn">${NEED[need]}</strong>`,
+        html`${lineMark(a)}<a href="${EVENTS_PATH}/${a.event.id}">${markedAt(a).name}</a> · <strong class="attn">${NEED[need]}</strong>`,
       );
   }
   for (const d of drafts.filter(started))
     needs.push(
-      html`<a href="${ASK_PATH}/${d.id}">${draftName(d)}</a> <span class="muted">· not asked yet</span>`,
+      html`${inRing(oneEmoji(d.body.emoji ?? ""))}<a href="${ASK_PATH}/${d.id}">${draftName(d)}</a> <span class="muted">· not asked yet</span>`,
     );
 
   const whose = await whoseOf(deps.storage, me.personId, events);

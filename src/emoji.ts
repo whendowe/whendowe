@@ -35,6 +35,26 @@ export function leadingEmoji(name: string): {
     : { emoji: null, name: typed };
 }
 
+/** A letter, as most names begin with, is never an emoji: told apart without looking further. */
+const LETTER = /^[A-Za-z\u00C0-\u024F]/;
+
+/**
+ * What something is marked with, and its name beside that (rc84 E2): its own emoji, else, in a name
+ * from a calendar (`sourced`), the one that name begins with, else its group's or its calendar's.
+ * A name that begins with the emoji drawn is drawn without it; as stored, it stays whole.
+ */
+export function marked(input: {
+  readonly name: string;
+  readonly own: string | null;
+  readonly sourced: boolean;
+  readonly inherited: string | null;
+}): { readonly emoji: string | null; readonly name: string } {
+  const { name, own, sourced, inherited } = input;
+  const first = LETTER.test(name) ? { emoji: null, name } : leadingEmoji(name);
+  const emoji = own ?? (sourced ? first.emoji : null) ?? inherited;
+  return { emoji, name: emoji !== null && first.emoji === emoji ? first.name : name };
+}
+
 export const NOT_ONE_EMOJI = "The emoji has to be one emoji, like 🧗, or empty.";
 
 /** An emoji as a form sends it: exactly one, or none when it is left empty; anything else is refused. */

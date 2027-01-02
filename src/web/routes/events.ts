@@ -4,6 +4,7 @@ import type { Context, Hono } from "hono";
 import { Temporal } from "temporal-polyfill";
 import { ZodError, z } from "zod";
 import type { StoragePort } from "../../db/port.js";
+import { marked } from "../../emoji.js";
 import {
   busyOf,
   type Dated,
@@ -186,6 +187,7 @@ import {
   who,
   ZONE_GUESS,
 } from "../layout.js";
+import { markOf } from "../mark.js";
 import {
   ADDING_NOBODY,
   type Adding,
@@ -309,9 +311,28 @@ export function titleAt(access: EventAccess): string {
   return titleFor(access.event, access.participation);
 }
 
-/** Its name on a day of a calendar (rc75), saying when it isn't on, as its row does. */
-export function nameOnDay(access: EventAccess): string {
-  return `${titleAt(access)} ${statusText(access)}`.trim();
+/**
+ * What it is marked with and its name beside that (rc84 E2). Whoever doesn't see its name has
+ * neither: "Busy", or its line, and no mark, its group's or its calendar's no more than its own.
+ */
+export function markedAt(access: EventAccess): {
+  readonly emoji: string | null;
+  readonly name: string;
+} {
+  const { event, participation, inheritedEmoji } = access;
+  if (!canSee(participation.visibility, "title")) return { emoji: null, name: titleAt(access) };
+  return marked({
+    name: event.title,
+    own: event.emoji,
+    sourced: event.followedFrom !== null,
+    inherited: inheritedEmoji ?? null,
+  });
+}
+
+/** Its emoji in its ring, before a line about it; nothing without one: yours has no dot there. */
+export function lineMark(access: EventAccess): Html | "" {
+  const { emoji } = markedAt(access);
+  return emoji === null ? "" : markOf({ emoji, colour: null, off: isOff(access) });
 }
 
 /** Cancelled, declined or withdrawn: still in the lists, saying so, but nothing is on then. */
@@ -320,14 +341,19 @@ export const isOff = ({ event }: EventAccess): boolean =>
 
 /** Its mark on a day of a calendar (rc72): one that's off is drawn so, and says why in words. */
 export function eventMark(access: EventAccess): Mark {
+  const { emoji, name } = markedAt(access);
+  const mark = { kind: "dot", colour: null, emoji } as const;
   return isOff(access)
-    ? { kind: "dot", colour: null, name: titleAt(access), off: statusText(access) }
-    : { kind: "dot", colour: null, name: nameOnDay(access) };
+    ? { ...mark, name, off: statusText(access) }
+    : { ...mark, name: `${name} ${statusText(access)}`.trim() };
 }
 
-/** Its title in a list, a link to it: struck through when it's off, which its words say too. */
-export function titleLink(access: EventAccess): Html {
-  const title = titleAt(access);
+/**
+ * Its title in a list, a link to it: struck through when it's off, which its words say too. The
+ * name `beside` its mark is without an emoji the mark has already.
+ */
+export function titleLink(access: EventAccess, beside = false): Html {
+  const title = beside ? markedAt(access).name : titleAt(access);
   return html`<a href="${EVENTS_PATH}/${access.event.id}">${isOff(access) ? html`<s>${title}</s>` : title}</a>${statusBadge(access)}`;
 }
 
@@ -512,7 +538,7 @@ export function eventSummary(
       ? whenText(event)
       : whenText(event).replace(first, `${first} ${year}`);
   const repeats = event.rrule === null ? "" : ` · ↻ ${describeRRule(event.rrule)}`;
-  return html`${titleLink(access)} <span class="muted">· ${timeIn(event, when, clock)}${repeats}</span>`;
+  return html`${lineMark(access)}${titleLink(access, true)} <span class="muted">· ${timeIn(event, when, clock)}${repeats}</span>`;
 }
 
 interface FormValues {
@@ -2013,7 +2039,7 @@ async function eventPage(
     c,
     titleFor(event, participation),
     html`<p>${event.groupId === null ? html`<a href="${backTo("/", c.req.header("referer"))}">← Your events</a>` : html`<a href="${backTo(`/groups/${event.groupId}`, c.req.header("referer"))}">← Back to the group</a>`}</p>
-<h1>${see("title") ? emojiBefore(event.emoji, event.title) : ""}${titleFor(event, participation)}${statusBadge(access)}</h1>
+<h1>${see("title") ? emojiBefore(markedAt(access).emoji, event.title) : ""}${titleFor(event, participation)}${statusBadge(access)}</h1>
 ${verifiedLine(event)}
 ${notice === null ? "" : html`<p class="error">${notice}</p>`}
 ${add !== null || adding.said === null ? "" : html`<p class="error">${adding.said.text}</p>`}

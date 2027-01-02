@@ -70,6 +70,12 @@ const SCRIPT = html`<script>
     var left = rows.filter(function (r) { return !r.hidden; });
     return { shown: left.slice(0, 3), more: Math.max(0, left.length - 3) };
   }
+  /** How many of them a phone's day has room for, by whether each is an emoji (mark.ts fitsPhone). */
+  function fits(emoji, more) {
+    if (emoji.indexOf(true) < 0) return emoji.length;
+    var wide = emoji.reduce(function (sum, e) { return sum + (e ? 20 : 8) + 2; }, -2);
+    return more === 0 && wide <= 42 ? emoji.length : 1;
+  }
   /**
    * A settings link in the view shown now: as the server wrote it when it asks for that one, or
    * with it asked for; the list's without, since a view asked for wins over the one kept.
@@ -80,7 +86,7 @@ const SCRIPT = html`<script>
     return at >= 0 && href.indexOf("&view=" + view) === at ? href : plain + "&view=" + view;
   }
 
-  globalThis.WhenDoWeWhatsOnBusy = { spans: spans, clashes: clashes, countText: countText, googleLine: googleLine, dots: dots, inView: inView };
+  globalThis.WhenDoWeWhatsOnBusy = { spans: spans, clashes: clashes, countText: countText, googleLine: googleLine, dots: dots, fits: fits, inView: inView };
   if (typeof document === "undefined") return;
 
   var box = document.querySelector("[data-whats-on]");
@@ -96,7 +102,7 @@ const SCRIPT = html`<script>
     var rows = calendar.querySelector("[data-rows='" + a.getAttribute("data-pick") + "']");
     var d = dots(Array.from(rows.querySelectorAll("ul.one > li")).map(function (li) {
       var colour = Array.from(li.classList).filter(function (c) { return c.indexOf("fc-") === 0; })[0] || "";
-      return { hidden: li.hidden, look: "dot " + colour + (li.classList.contains("clash") ? " dim" : ""), name: li.getAttribute("data-on") || "" };
+      return { hidden: li.hidden, look: "dot " + colour, emoji: li.querySelector(".when > .mk"), dim: li.classList.contains("clash"), name: li.getAttribute("data-on") || "" };
     }));
     if (d.shown.length === 0) {
       var plain = document.createElement("span");
@@ -109,10 +115,12 @@ const SCRIPT = html`<script>
     }
     var marks = a.querySelector(".marks");
     marks.replaceChildren();
-    var names = [];
-    d.shown.forEach(function (r) {
-      var dot = document.createElement("i"), name = document.createElement("span");
-      dot.className = r.look;
+    var names = [], room = fits(d.shown.map(function (r) { return r.emoji !== null; }), d.more);
+    d.shown.forEach(function (r, i) {
+      var dot = r.emoji ? r.emoji.cloneNode(true) : document.createElement("i"), name = document.createElement("span");
+      if (!r.emoji) dot.className = r.look;
+      if (r.dim) dot.classList.add("dim");
+      if (i >= room) dot.classList.add("wd-wide");
       name.className = "nm";
       name.textContent = r.name;
       marks.append(dot, name);
@@ -120,11 +128,15 @@ const SCRIPT = html`<script>
     });
     /* The day's date, which has no ": " of its own, and its names again (views.ts dayCalled). */
     a.setAttribute("aria-label", a.getAttribute("aria-label").split(": ")[0] + ": " + names.join(", ") + (d.more > 0 ? " and " + d.more + " more" : ""));
-    if (d.more === 0) return;
-    var more = document.createElement("span");
-    more.className = "more";
-    more.textContent = "+" + d.more;
-    marks.append(more);
+    function more(n, look) {
+      if (n === 0) return;
+      var el = document.createElement("span");
+      el.className = "more" + look;
+      el.textContent = "+" + n;
+      marks.append(el);
+    }
+    if (room === d.shown.length) more(d.more, "");
+    else { more(d.shown.length - room + d.more, " wd-narrow"); more(d.more, " wd-wide"); }
   }
   if (typeof fetch !== "function") return;
   var showing = box.getAttribute("data-clashes") === "1";
