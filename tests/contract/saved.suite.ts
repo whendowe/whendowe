@@ -14,6 +14,7 @@ import { removeSaved, SAVED, type SavedInput, saveEvent } from "../../src/follow
 import { followedEvent, savedAhead, whatsOn, whatsOnUntil } from "../../src/following/whats-on.js";
 import { createGroup } from "../../src/people/group.js";
 import { findOrCreatePerson } from "../../src/people/person.js";
+import { createSession } from "../../src/people/session.js";
 import { eraseAccount } from "../../src/privacy/erasure.js";
 import { exportPerson } from "../../src/privacy/export.js";
 import { retentionPass } from "../../src/privacy/purge.js";
@@ -189,6 +190,7 @@ export function runSavedContract(makePort: () => Promise<StoragePort>): void {
     it("goes once over, a day's margin for zones; until then the pass writes nothing", async () => {
       const port = await makePort();
       const ann = await person(port, "purge-ann");
+      await createSession(port, ann, { now: T0, via: "magic" }); // an account, which stays
       // Anything else due by then in a shared database goes first.
       await retentionPass(port, "2026-11-27T23:59:00.000Z");
       await save(port, ann);
