@@ -8,15 +8,32 @@ import {
   findEventForParticipant,
   setCancelled,
 } from "../../src/events/event.js";
-import { issueResponseLinks, SIGNED_IN } from "../../src/events/response.js";
+import { issueResponseLinks, SHARED_LINK, SIGNED_IN } from "../../src/events/response.js";
 import { createGroup, findGroupForMember } from "../../src/people/group.js";
 import { createInvite } from "../../src/people/invite.js";
 import { issueLoginToken } from "../../src/people/login.js";
 import { findOrCreatePerson } from "../../src/people/person.js";
 import { createSession } from "../../src/people/session.js";
-import { addDraftEvent, castVote, sendDraft, startDraft } from "../../src/plans/plan.js";
-import { createThread, findThreadForMember } from "../../src/plans/thread.js";
+import {
+  acceptPlan,
+  addDraftEvent,
+  castVote,
+  createPollThread,
+  retractVote,
+  sendDraft,
+  startDraft,
+  withdrawPlan,
+} from "../../src/plans/plan.js";
+import {
+  claimName,
+  issueShareLink,
+  resolveClaim,
+  resolveShareLink,
+} from "../../src/plans/share.js";
+import { createThread, findThreadForMember, setThreadVerified } from "../../src/plans/thread.js";
+import { issueVoteLinks } from "../../src/plans/vote-link.js";
 import { retentionPass } from "../../src/privacy/purge.js";
+import { isSuppressed, suppress } from "../../src/privacy/suppression.js";
 
 // Retention (DESIGN §10 rc21 *Retention*) on BOTH drivers: the date arithmetic that
 // narrows candidates runs in SQL, which is exactly what must agree on D1 and libsql.
@@ -54,6 +71,63 @@ const noteOn = (port: StoragePort, threadId: string, authorId: string, at: strin
   ]);
 const eventExists = (port: StoragePort, id: string) =>
   exists(port, "SELECT 1 FROM canonical_event WHERE id = ?", id);
+
+const personExists = (port: StoragePort, id: string) =>
+  exists(port, "SELECT 1 FROM person WHERE id = ?", id);
+const ledgered = (port: StoragePort, id: string) =>
+  exists(port, "SELECT 1 FROM erasure_ledger WHERE id = ?", id);
+
+/** A question two people are asked, on 14 and 21 November, and the way in for each. */
+async function question(port: StoragePort, tag: string) {
+  const person = (n: string) =>
+    findOrCreatePerson(port, `ret-${n}-${tag}@example.org`, { now: T0 });
+  const [tom, ada, eve] = [await person("tom"), await person("ada"), await person("eve")];
+  const { threadId, planIds } = await createPollThread(port, {
+    creatorId: tom.id,
+    group: null,
+    fields: { title: "Picnic", description: null, location: null, allDay: true, tzid: null },
+    candidates: [
+      { startLocal: "2101-11-14", endLocal: "2101-11-15" },
+      { startLocal: "2101-11-21", endLocal: "2101-11-22" },
+    ],
+    people: [ada.id, eve.id],
+    now: T0,
+  });
+  const as = async (personId: string) => {
+    const a = await findThreadForMember(port, threadId, personId);
+    if (a === null) throw new Error("expected membership");
+    return a;
+  };
+  const [first = "", second = ""] = planIds;
+  const open = () => exists(port, "SELECT 1 FROM plan_thread WHERE id = ?", threadId);
+  return { tom, ada, eve, threadId, first, second, as, open };
+}
+
+/** Name a guest in a question, by its shared link. */
+async function guest(port: StoragePort, q: Awaited<ReturnType<typeof question>>, name: string) {
+  const link = await issueShareLink(port, await q.as(q.tom.id), { now: T0 });
+  if (link.kind !== "issued") throw new Error(link.kind);
+  const shared = await resolveShareLink(port, link.token, T0);
+  if (shared === null) throw new Error("link");
+  const claimed = await claimName(port, shared, { name, now: T0 });
+  if (claimed.kind !== "claimed") throw new Error(claimed.kind);
+  return claimed;
+}
+
+/** A port where `first` happens just before the batch whose opening statement matches. */
+function inBetween(port: StoragePort, matches: RegExp, first: () => Promise<unknown>): StoragePort {
+  let done = false;
+  return {
+    query: (s) => port.query(s),
+    batch: async (stmts) => {
+      if (!done && matches.test(stmts[0]?.sql ?? "")) {
+        done = true;
+        await first();
+      }
+      await port.batch(stmts);
+    },
+  };
+}
 
 /** A port that counts every statement that could write. */
 function counting(port: StoragePort): { port: StoragePort; writes: () => number } {
@@ -228,6 +302,216 @@ export function runRetentionContract(makePort: () => Promise<StoragePort>): void
       expect(await planExists()).toBe(true); // a year on, but its event is still here
       await retentionPass(port, "2103-11-15T00:00:00.000Z");
       expect(await planExists()).toBe(false); // the event went, and the plan with it
+    });
+
+    it("a question goes as a whole a year after its last day; the event it became stays", async () => {
+      const port = await makePort();
+      const q = await question(port, "whole");
+      const kestrel = await guest(port, q, "Kestrel");
+      await castVote(port, await q.as(q.ada.id), {
+        planId: q.first,
+        answer: "yes",
+        now: T0,
+        arrival: SIGNED_IN,
+      });
+      await issueVoteLinks(port, await q.as(q.tom.id), { now: T0 });
+      const agreed = await acceptPlan(port, await q.as(q.tom.id), { planId: q.first, now: T0 });
+      if (agreed.kind !== "accepted") throw new Error(agreed.kind);
+      const [row] = await port.query({
+        sql: "SELECT canonical_event_id AS id FROM plan_event WHERE plan_id = ?",
+        params: [q.first],
+      });
+      const eventId = String(row?.id);
+      await port.batch([
+        { sql: "UPDATE canonical_event SET retain_days = 730 WHERE id = ?", params: [eventId] },
+      ]);
+      const before = await access(port, eventId, q.ada.id);
+
+      // The last day is the 21st, of the option that wasn't taken.
+      await retentionPass(port, "2102-11-22T23:59:00.000Z");
+      expect(await q.open()).toBe(true);
+      await retentionPass(port, "2102-11-23T00:00:00.000Z");
+      expect(await q.open()).toBe(false);
+      expect(await ledgered(port, q.threadId)).toBe(true);
+      const [left] = await port.query({
+        sql: `SELECT (SELECT count(*) FROM plan WHERE thread_id = ?) +
+                     (SELECT count(*) FROM plan_thread_member WHERE thread_id = ?) +
+                     (SELECT count(*) FROM share_link WHERE thread_id = ?) +
+                     (SELECT count(*) FROM guest_claim WHERE thread_id = ?) +
+                     (SELECT count(*) FROM plan_vote_token WHERE thread_id = ?) AS n`,
+        params: [q.threadId, q.threadId, q.threadId, q.threadId, q.threadId],
+      });
+      expect(left?.n).toBe(0);
+      expect(await resolveClaim(port, kestrel.token, q.threadId)).toBeNull();
+      // The event is as it was, and so are the people on it.
+      expect(await access(port, eventId, q.ada.id)).toEqual(before);
+      expect(await personExists(port, q.ada.id)).toBe(true);
+    });
+
+    it("something that happened later keeps the whole question, whenever its days were", async () => {
+      const port = await makePort();
+      const q = await question(port, "late");
+      await castVote(port, await q.as(q.ada.id), {
+        planId: q.first,
+        answer: "yes",
+        now: "2102-06-10T10:00:00.000Z",
+        arrival: SIGNED_IN,
+      });
+      await retentionPass(port, "2103-06-11T23:59:00.000Z");
+      expect(await q.open()).toBe(true);
+      expect(await exists(port, "SELECT 1 FROM plan WHERE id = ?", q.first)).toBe(true);
+      await retentionPass(port, "2103-06-12T00:00:00.000Z");
+      expect(await q.open()).toBe(false);
+    });
+
+    it("a question with no days goes a year after the last thing in it", async () => {
+      const port = await makePort();
+      const tom = await findOrCreatePerson(port, "ret-tom-none@example.org", { now: T0 });
+      const thread = await createThread(port, {
+        name: "Nothing yet",
+        tzid: "Europe/Prague",
+        creatorId: tom.id,
+        memberIds: [(await findOrCreatePerson(port, "ret-ada-none@example.org", { now: T0 })).id],
+        now: T0,
+      });
+      const open = () => exists(port, "SELECT 1 FROM plan_thread WHERE id = ?", thread.id);
+      await retentionPass(port, "2102-11-02T23:59:00.000Z");
+      expect(await open()).toBe(true);
+      await retentionPass(port, "2102-11-03T00:00:00.000Z");
+      expect(await open()).toBe(false);
+    });
+
+    it("an answer given as a question is being taken keeps all of it", async () => {
+      const port = await makePort();
+      const q = await question(port, "race");
+      const now = "2102-11-23T00:00:00.000Z";
+      const answering = inBetween(port, /erasure_ledger[\s\S]*'thread'/, async () =>
+        castVote(port, await q.as(q.ada.id), {
+          planId: q.first,
+          answer: "yes",
+          now,
+          arrival: SIGNED_IN,
+        }),
+      );
+      await retentionPass(answering, now);
+      const a = await q.as(q.ada.id);
+      expect(a.members).toHaveLength(3);
+      expect(await exists(port, "SELECT 1 FROM plan_event WHERE plan_id = ?", q.first)).toBe(true);
+      expect(await exists(port, "SELECT 1 FROM plan_vote WHERE plan_id = ?", q.first)).toBe(true);
+      expect(await ledgered(port, q.threadId)).toBe(false);
+    });
+
+    it("someone who never signed in goes once nothing uses their address, and no sooner", async () => {
+      const port = await makePort();
+      const make = (n: string, now = T0) =>
+        findOrCreatePerson(port, `ret-use-${n}@example.org`, { now });
+      const mara = await make("mara");
+      await createSession(port, mara.id, { now: T0, via: "magic" });
+      const unused = await make("unused");
+      const invited = await make("invited");
+      const signing = await make("signing");
+      const onEvent = await make("event");
+      const fresh = await make("fresh", "2101-11-02T12:00:00.000Z");
+      const group = await createGroup(port, { name: "Jams", creatorId: mara.id, now: T0 });
+      const membership = await findGroupForMember(port, group.id, mara.id);
+      if (membership === null) throw new Error("membership");
+      const invite = await createInvite(port, membership, {
+        email: invited.email,
+        invitedBy: mara.id,
+        editTier: "view",
+        visibility: "FULL",
+        now: T0,
+      });
+      if (!invite.ok) throw new Error(invite.reason);
+      await issueLoginToken(port, signing.email, { now: "2101-11-02T12:00:00.000Z" });
+      const event = await createEvent(port, {
+        creatorId: mara.id,
+        group: null,
+        fields: DINNER,
+        now: T0,
+        people: [{ personId: onEvent.id, editTier: "view", visibility: "FULL" }],
+      });
+      await suppress(port, unused.email, { kind: "all" }, T0);
+      const here = async () => {
+        const all = { mara, unused, invited, signing, onEvent, fresh };
+        const left: string[] = [];
+        for (const [name, p] of Object.entries(all))
+          if (await personExists(port, p.id)) left.push(name);
+        return left;
+      };
+
+      await retentionPass(port, "2101-11-02T09:59:00.000Z");
+      expect(await here()).toContain("unused"); // not a day old yet
+      await retentionPass(port, "2101-11-02T13:00:00.000Z");
+      expect(await here()).toEqual(["mara", "invited", "signing", "onEvent", "fresh"]);
+      expect(await ledgered(port, unused.id)).toBe(true);
+      // The opt-out is a hash, and holds for the address when someone adds it again.
+      expect(await isSuppressed(port, unused.email, { senderId: mara.id, groupId: null })).toBe(
+        true,
+      );
+      // The invite and the sign-in link are over, and nothing ever used the newest.
+      await retentionPass(port, "2101-11-10T13:00:00.000Z");
+      expect(await here()).toEqual(["mara", "onEvent"]);
+      // The event's year is over: its people go with it, but never an account.
+      await retentionPass(port, "2102-11-22T00:00:00.000Z");
+      expect(await eventExists(port, event.id)).toBe(false);
+      expect(await here()).toEqual(["mara"]);
+    });
+
+    it("someone added as the unused are being taken stays, with what they were added to", async () => {
+      const port = await makePort();
+      const mara = await findOrCreatePerson(port, "ret-adder@example.org", { now: T0 });
+      await createSession(port, mara.id, { now: T0, via: "magic" });
+      const late = await findOrCreatePerson(port, "ret-added@example.org", { now: T0 });
+      const gone = await findOrCreatePerson(port, "ret-gone@example.org", { now: T0 });
+      const now = "2101-11-03T10:00:00.000Z";
+      let eventId = "";
+      const adding = inBetween(port, /erasure_ledger[\s\S]*'person'/, async () => {
+        const event = await createEvent(port, {
+          creatorId: mara.id,
+          group: null,
+          fields: DINNER,
+          now,
+          people: [{ personId: late.id, editTier: "view", visibility: "FULL" }],
+        });
+        eventId = event.id;
+      });
+      await retentionPass(adding, now);
+      expect(await personExists(port, gone.id)).toBe(false);
+      expect(await personExists(port, late.id)).toBe(true);
+      expect(await ledgered(port, late.id)).toBe(false);
+      expect((await access(port, eventId, late.id)).participation.personId).toBe(late.id);
+    });
+
+    it("a guest with no answers left goes once nothing there can be answered", async () => {
+      const port = await makePort();
+      const q = await question(port, "guests");
+      const vote = { planId: q.first, answer: "yes", now: T0, arrival: SHARED_LINK } as const;
+      const answered = await guest(port, q, "Kestrel");
+      await castVote(port, answered.access, vote);
+      const tookBack = await guest(port, q, "Heron");
+      await castVote(port, tookBack.access, vote);
+      await retractVote(port, tookBack.access, { planId: q.first, arrival: SHARED_LINK });
+      const now = "2101-11-03T10:00:00.000Z";
+      // Open: they may still come back to it.
+      await retentionPass(port, now);
+      expect(await resolveClaim(port, tookBack.token, q.threadId)).not.toBeNull();
+      for (const planId of [q.first, q.second])
+        await withdrawPlan(port, await q.as(q.tom.id), { planId, now });
+      await retentionPass(port, now);
+      expect(await personExists(port, tookBack.access.personId)).toBe(false);
+      expect(await ledgered(port, tookBack.access.personId)).toBe(true);
+      expect(await personExists(port, answered.access.personId)).toBe(true);
+      expect((await q.as(q.tom.id)).members).toHaveLength(4);
+
+      // In a verified question a guest stays listed (rc42).
+      const v = await question(port, "guests-ver");
+      const silent = await guest(port, v, "Plover");
+      await setThreadVerified(port, await v.as(v.tom.id), T0);
+      for (const planId of [v.first, v.second])
+        await withdrawPlan(port, await v.as(v.tom.id), { planId, now });
+      await retentionPass(port, now);
+      expect(await personExists(port, silent.access.personId)).toBe(true);
     });
 
     it("expired links, sessions and invites go a day after they expire; this month's mail counts stay", async () => {

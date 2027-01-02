@@ -72,7 +72,8 @@ export async function minutePass(work: MinuteWork, at: string): Promise<readonly
   if (isRetentionMinute(at))
     await piece("retention_failed", async (failed) => {
       const r = await retentionPass(storage, at, failed);
-      if (r.events + r.plans + r.sweeps + r.told > 0) say({ reason: "retention_purged", ...r });
+      if (r.questions + r.events + r.plans + r.sweeps + r.told + r.people > 0)
+        say({ reason: "retention_purged", ...r });
     });
   // rc40: one email to each account Google stopped answering for, the minute after the tick
   // that found it.

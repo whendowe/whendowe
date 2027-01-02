@@ -110,6 +110,16 @@ export function dueAfter(last: Temporal.PlainDate, days: number, nowIso: string)
   return Temporal.PlainDate.compare(last.add({ days: days + 1 }), today) < 0;
 }
 
+/**
+ * The day (YYYY-MM-DD) something kept twelve months must have ended before to be due now: `dueAfter`
+ * with the default period, for a rule the database decides as it writes.
+ */
+export function overBefore(nowIso: string): string {
+  return dayOf(nowIso)
+    .subtract({ days: DEFAULT_RETAIN_DAYS + 1 })
+    .toString();
+}
+
 export function isEventDue(e: EventForRetention, nowIso: string): boolean {
   const last = lastDay(e);
   return last !== null && dueAfter(last, e.retainDays, nowIso);
