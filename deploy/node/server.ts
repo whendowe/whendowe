@@ -121,6 +121,7 @@ const auth: AuthDeps = {
   // rc60: an instance with no mail provider sends no email; its links are copied instead.
   noMail: config.MAIL_PROVIDER === "disabled",
   picturesPerAccount: config.PICTURES_PER_ACCOUNT,
+  eventPicturesPerAccount: config.EVENT_PICTURES_PER_ACCOUNT,
   appTestBuilds: config.APP_TEST_BUILDS === "on",
   ...(config.INSTANCE_CONTACT === undefined ? {} : { contact: config.INSTANCE_CONTACT }),
   ...(config.PRIVACY_URL === undefined ? {} : { privacyUrl: config.PRIVACY_URL }),

@@ -470,6 +470,7 @@ export function partOfField(field: string): EventPart | "status" | null {
   switch (field) {
     case "title":
     case "emoji": // rc84: whoever sees the name sees it, and nobody else
+    case "picture": // rc84: and the same for a picture, and that there is one
       return "title";
     case "description":
       return "description";

@@ -1628,3 +1628,44 @@ export const problemPicture = sqliteTable(
     check("problem_picture_type_chk", sql`${t.type} IN ('image/jpeg', 'image/png', 'image/webp')`),
   ],
 );
+
+// rc84 (DESIGN §10 *A picture and an emoji*): the picture on top of an event, a question, a group,
+// a calendar you follow or a saved event, and its small copy for lists. It belongs to exactly one
+// of them and goes with it. Each of the two is served at its own random id, as an account's is
+// (picture, above). P1 uses event_id alone.
+export const cover = sqliteTable(
+  "cover",
+  {
+    id: text("id").primaryKey(),
+    eventId: text("event_id").references(() => canonicalEvent.id, { onDelete: "cascade" }),
+    threadId: text("thread_id").references(() => planThread.id, { onDelete: "cascade" }),
+    groupId: text("group_id").references(() => personGroup.id, { onDelete: "cascade" }),
+    followId: text("follow_id").references(() => calendarFollow.id, { onDelete: "cascade" }),
+    savedId: text("saved_id").references(() => savedEvent.id, { onDelete: "cascade" }),
+    // Forgotten when they delete their account; the picture stays with what it is on.
+    uploadedBy: text("uploaded_by").references(() => person.id, { onDelete: "set null" }),
+    type: text("type").notNull(),
+    bytes: blob("bytes", { mode: "buffer" }).notNull(),
+    smallId: text("small_id").unique("cover_small_uq"),
+    smallType: text("small_type"),
+    small: blob("small", { mode: "buffer" }),
+    described: text("described"),
+    createdAt: text("created_at").notNull(),
+  },
+  (t) => [
+    // One each, and found by what it is on.
+    uniqueIndex("cover_event_uq").on(t.eventId).where(sql`${t.eventId} IS NOT NULL`),
+    uniqueIndex("cover_thread_uq").on(t.threadId).where(sql`${t.threadId} IS NOT NULL`),
+    uniqueIndex("cover_group_uq").on(t.groupId).where(sql`${t.groupId} IS NOT NULL`),
+    uniqueIndex("cover_follow_uq").on(t.followId).where(sql`${t.followId} IS NOT NULL`),
+    uniqueIndex("cover_saved_uq").on(t.savedId).where(sql`${t.savedId} IS NOT NULL`),
+    index("cover_uploaded_ix").on(t.uploadedBy),
+    check(
+      "cover_owner_chk",
+      sql`(${t.eventId} IS NOT NULL) + (${t.threadId} IS NOT NULL) + (${t.groupId} IS NOT NULL)
+        + (${t.followId} IS NOT NULL) + (${t.savedId} IS NOT NULL) = 1`,
+    ),
+    check("cover_type_chk", sql`${t.type} IN ('image/jpeg', 'image/png', 'image/webp')`),
+    check("cover_small_type_chk", sql`${t.smallType} IN ('image/jpeg', 'image/png', 'image/webp')`),
+  ],
+);

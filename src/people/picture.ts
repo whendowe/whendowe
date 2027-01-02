@@ -246,15 +246,20 @@ export async function accountPictureId(
   return rows[0] === undefined ? null : z.string().parse(rows[0].id);
 }
 
-/** A picture's bytes by its id, for serving; null when there is none (or never was). */
+/**
+ * A picture's bytes by its id, for serving; null when there is none (or never was). An account's,
+ * or one on top of something and its small copy (rc84, events/cover.ts): each id is its own.
+ */
 export async function pictureById(
   storage: StoragePort,
   id: string,
 ): Promise<{ readonly type: PictureType; readonly bytes: Uint8Array } | null> {
   if (!PICTURE_ID.test(id)) return null;
   const rows = await storage.query({
-    sql: "SELECT type, bytes FROM picture WHERE id = ?",
-    params: [id],
+    sql: `SELECT type, bytes FROM picture WHERE id = ?
+          UNION ALL SELECT type, bytes FROM cover WHERE id = ?
+          UNION ALL SELECT small_type, small FROM cover WHERE small_id = ?`,
+    params: [id, id, id],
   });
   const row = rows[0];
   if (row === undefined) return null;

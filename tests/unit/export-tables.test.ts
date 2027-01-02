@@ -23,6 +23,7 @@ const EXPORTED = [
   "calendar_connection",
   "calendar_follow",
   "canonical_event",
+  "cover",
   "directory_curator",
   "directory_hidden",
   "directory_listing",

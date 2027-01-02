@@ -485,6 +485,8 @@ export async function eraseAccount(
     // rc68: their pictures, the account's and every group's; their addresses answer 404 now.
     // The cascade would; said here, as the others are.
     { sql: "DELETE FROM picture WHERE person_id = ?", params: [p] },
+    // rc84: one they put on an event that stays is left there, as its words are, and is nobody's.
+    { sql: "UPDATE cover SET uploaded_by = NULL WHERE uploaded_by = ?", params: [p] },
     { sql: "DELETE FROM person WHERE id = ?", params: [p] },
     {
       sql: "INSERT INTO erasure_ledger (kind, id, erased_at) VALUES ('person', ?, ?) ON CONFLICT DO NOTHING",
