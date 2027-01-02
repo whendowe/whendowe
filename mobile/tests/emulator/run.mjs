@@ -148,6 +148,9 @@ async function tap(what, options) {
   await sleep(500);
 }
 
+/** What the address field shows while it is empty (AddressScreen.tsx), read as if it were in it. */
+const EXAMPLE = "whendowe.example.org";
+const addressField = { match: isKind("android.widget.EditText") };
 /**
  * Type an address over what is in the address field, and open it. The emulator's keyboard types
  * faster than a finger and now and then a letter is lost, which in a link's code goes unnoticed
@@ -155,18 +158,21 @@ async function tap(what, options) {
  * is read back first.
  */
 async function typeAddress(address) {
-  const field = { match: isKind("android.widget.EditText") };
   for (let i = 0; i < 4; i += 1) {
-    await tap("the address field", field);
+    await tap("the address field", addressField);
     phone("input keycombination 113 29");
     for (const few of address.match(/.{1,8}/g) ?? []) {
       phone(`input text '${few}'`);
       await sleep(200);
     }
     await sleep(1500);
-    const [typed] = (await see("the address field", field)).words;
+    const [typed] = (await see("the address field", addressField)).words;
     if (typed === address) return phone("input keyevent KEYCODE_ENTER");
-    console.log(`typed wrong: ${typed.length} letters of ${address.length}`);
+    console.log(
+      typed === EXAMPLE
+        ? "typed nothing: the field is empty"
+        : `typed wrong: ${typed.length} letters of ${address.length}`,
+    );
   }
   throw new Error("the address couldn't be typed");
 }
@@ -384,7 +390,30 @@ function close() {
   phone(`am force-stop ${APP}`);
 }
 
+/**
+ * Stop the home screen, which Android starts again by itself. As the emulator boots it is sent a
+ * key (android-emulator-runner does, to unlock it), and a home screen still starting may never
+ * answer it, though it runs on. Android then holds back every key typed in any app, and asks again
+ * and again whether to wait. What is left unanswered goes with the process.
+ */
+function freshHome() {
+  const hung = adb("logcat", "-b", "system", "-d", "-v", "time")
+    .split("\n")
+    .filter((line) => /ActivityManager.*(ANR in|Reason:)/.test(line));
+  console.log(hung.length === 0 ? "nothing hung while booting" : hung.join("\n"));
+  const home = phone(
+    "cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME",
+  )
+    .trim()
+    .split("\n")
+    .at(-1);
+  must(/^[\w.]+\/[\w.]+$/.test(home), `the home screen is ${home}`);
+  phone(`am force-stop ${home.split("/")[0]}`);
+}
+
 try {
+  // Before the log is emptied: it says what hung, and why.
+  freshHome();
   // Room for all of the run, and none of what the emulator said as it booted.
   adb("logcat", "-G", "16M");
   adb("logcat", "-b", "all", "-c");
@@ -397,6 +426,8 @@ try {
   await open();
   await see("Which WhenDoWe?", { seconds: 120 });
   screenshot("address");
+  const [empty] = (await see("the address field", addressField)).words;
+  must(empty === EXAMPLE, "the address field is empty, and shows an example");
   await typeAddress("http://10.0.2.2:9");
   await see(/^Nothing answered there/);
   screenshot("address-no-answer");
