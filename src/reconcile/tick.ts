@@ -802,7 +802,11 @@ async function putBackDate(
     return "skipped_instance_edit";
   const series = (await at.series()).get(copy.canonicalEventId);
   if (series === undefined || series.rrule === null) return "skipped_instance_edit";
-  const want: EventFields = { ...series, rrule: null, ...occurrenceAt(series, date.local) };
+  // Skipped here (rc79): the push that follows takes it out of the series, so it isn't put back.
+  if (series.exdates?.some((d) => d.slice(0, 10) === date.local.slice(0, 10)) === true)
+    return "skipped_instance_edit";
+  const { exdates: _, ...fields } = series;
+  const want: EventFields = { ...fields, rrule: null, ...occurrenceAt(series, date.local) };
   if (DATE_FIELDS.every((f) => want[f] === incoming.fields[f])) return null;
   try {
     await provider.upsert(incoming.id, want, {

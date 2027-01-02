@@ -34,6 +34,7 @@ const WRITTEN = new Set([
   "DTSTAMP",
   "SEQUENCE",
   "RRULE",
+  "EXDATE",
   "SUMMARY",
   "LOCATION",
   "DESCRIPTION",
@@ -97,6 +98,13 @@ function drawEntry(tc: hegel.TestCase, i: number): FeedEntry {
       : `${day}T${pad(hour + 2)}:00:00`,
     tzid: allDay ? null : tc.draw(gs.sampledFrom(["Europe/Prague", "America/New_York", "UTC"])),
     rrule: repeats ? "FREQ=WEEKLY;COUNT=4" : null,
+    // rc79: any of its four dates skipped, the first and the last too.
+    exdates: repeats
+      ? [0, 1, 2, 3]
+          .filter(() => tc.draw(gs.booleans()))
+          .map((n) => Temporal.PlainDate.from(day).add({ weeks: n }).toString())
+          .map((d) => `${d}T${pad(allDay ? 0 : hour)}:00:00`)
+      : [],
     url: `https://whendowe.example/events/${i}`,
     // rc69: the line a BUSY reader may be shown instead of "Busy" — hostile like every field.
     busyLine: optional(tc),
@@ -258,4 +266,31 @@ test("an independent parser reads every event back: text, tier and the instant i
       }
       expect(ev.isRecurring()).toBe(e.rrule !== null);
     }
+  }, propertySettings));
+
+// rc79: a skipped date isn't in the series an independent reader repeats, and every other one is.
+test("an independent parser repeats a series on every date but the skipped ones", () =>
+  hegel.test((tc) => {
+    const e = drawEntry(tc, 0);
+    if (e.rrule === null) return;
+    const body = serializeFeed({
+      name: "Feed",
+      host: "whendowe.example",
+      entries: [e],
+      now: "2101-06-01T00:00:00Z",
+    });
+    const calendar = new ICAL.Component(ICAL.parse(body));
+    ICAL.TimezoneService.reset();
+    for (const zone of calendar.getAllSubcomponents("vtimezone"))
+      ICAL.TimezoneService.register(zone);
+    const vevent = calendar.getFirstSubcomponent("vevent");
+    if (vevent === null) throw new Error("missing event");
+    const dates: string[] = [];
+    const walk = new ICAL.Event(vevent).iterator();
+    for (let d = walk.next(); d; d = walk.next()) dates.push(d.toString().slice(0, 10));
+    const skipped = new Set(e.exdates.map((d) => d.slice(0, 10)));
+    const expected = [0, 1, 2, 3]
+      .map((n) => Temporal.PlainDate.from(e.startLocal.slice(0, 10)).add({ weeks: n }).toString())
+      .filter((d) => !skipped.has(d));
+    expect(dates).toEqual(expected);
   }, propertySettings));

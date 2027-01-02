@@ -127,6 +127,32 @@ export interface Occurrence {
 /** Weeks begin on Monday: WKST is outside the subset. */
 const WEEKDAYS = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"];
 
+const storedDates = z.array(z.string().regex(LOCAL_DATETIME));
+
+/**
+ * The dates skipped of a series (DESIGN §10 rc79), from what an event keeps: each the start it
+ * would have had. A skip is of a DAY, and a rule has one date a day at most, so each is given the
+ * time the series has now: one moved to another hour or zone keeps its skips, and a skip on a day
+ * it no longer has does nothing until it has that day again. An event that is once has none.
+ */
+export function exdatesOf(
+  stored: string,
+  e: { readonly startLocal: string; readonly rrule: string | null },
+): string[] {
+  if (e.rrule === null || stored === "[]") return [];
+  let kept: unknown;
+  try {
+    kept = JSON.parse(stored);
+  } catch {
+    return [];
+  }
+  const dates = storedDates.safeParse(kept);
+  if (!dates.success) return [];
+  // A whole day's date is expanded as its midnight, and seconds are always written.
+  const time = (e.startLocal.slice(10) || "T00:00").padEnd(9, ":00");
+  return [...new Set(dates.data.map((d) => d.slice(0, 10)))].sort().map((day) => day + time);
+}
+
 /** Wall-clock string → a naive Date (UTC fields as plain fields). */
 function toNaive(local: string): Date {
   const p = Temporal.PlainDateTime.from(local);

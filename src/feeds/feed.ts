@@ -6,6 +6,7 @@ import { readable } from "../events/range.js";
 import type { RandomBytes } from "../ids.js";
 import { type CalendarAs, calendarAsSchema, visibilitySchema } from "../people/group.js";
 import { hashToken, issueToken } from "../people/tokens.js";
+import { exdatesOf } from "../recurrence.js";
 import type { FeedEntry } from "./ics.js";
 
 // Feed links and what a feed holds (DESIGN §10 rc34 *Calendar feeds*). A feed is a
@@ -158,6 +159,7 @@ const entryRowSchema = z.object({
   end_local: z.string(),
   tzid: z.string().nullable(),
   rrule: z.string().nullable(),
+  exdates: z.string(),
   busy_line: z.string().nullable(),
 });
 
@@ -174,7 +176,7 @@ export async function feedEntries(
   const since = new Date(Date.parse(input.now) - FEED_CANCELLED_DAYS * DAY_MS).toISOString();
   const rows = await storage.query({
     sql: `SELECT e.id, e.revision, e.updated_at, e.status, ep.visibility, e.title, e.description,
-                 e.location, e.all_day, e.start_local, e.end_local, e.tzid, e.rrule,
+                 e.location, e.all_day, e.start_local, e.end_local, e.tzid, e.rrule, e.exdates,
                  ${LINE_SHOWN} AS busy_line,
                  ep.calendar_as, ep.own_line,
                  gm.calendar_as AS group_calendar_as, gm.own_line AS group_own_line
@@ -255,6 +257,7 @@ function toEntry(raw: unknown, eventUrl: ((id: string) => string) | null): FeedE
     endLocal: r.end_local,
     tzid: r.tzid,
     rrule: r.rrule,
+    exdates: exdatesOf(r.exdates, { startLocal: r.start_local, rrule: r.rrule }),
     url: r.visibility === "BUSY" || eventUrl === null ? null : eventUrl(r.id),
     busyLine: r.busy_line,
   };
@@ -275,7 +278,7 @@ export async function decidedEntries(
     sql: `SELECT DISTINCT e.id, e.revision, e.updated_at, e.status,
                  CASE WHEN ? IS NULL THEN 'DETAILS' ELSE ep.visibility END AS visibility,
                  e.title, e.description, e.location, e.all_day, e.start_local, e.end_local,
-                 e.tzid, e.rrule,
+                 e.tzid, e.rrule, e.exdates,
                  ${LINE_SHOWN} AS busy_line
           FROM plan p
             JOIN plan_event pe ON pe.plan_id = p.id
