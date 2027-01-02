@@ -1007,7 +1007,7 @@ function verifyThreadForm(v: View): Html {
 <form method="post" action="${threadPath(v.access.thread.id)}/verify">
   <input type="hidden" name="csrf" value="${v.csrf}" />
   <p>From then on an answer counts only from a link sent to that person's own address, or signed in. Nobody can copy an answer link, links already copied stop working, and the shared link is turned off: anyone who joined by it stays listed and can't answer any more.</p>
-  <p>Everyone asked then sees your email address, and each other person's once they answer, not only their name. Nobody removes anyone else. What is decided here is verified too. Turning it off again will need everyone asked to agree.</p>
+  <p>Everyone asked then sees your email address, and each other person's once they answer, not only their name. Nobody removes anyone else, but whoever organizes this can still remove someone who joined by the shared link without an account. What is decided here is verified too. Turning it off again will need everyone asked to agree.</p>
   <p><button type="submit">Verify answers here</button></p>
 </form></details>`;
 }
@@ -1044,12 +1044,13 @@ function guestsSection(v: View): Html | string {
   const guests = v.access.members.filter((m) => m.guest);
   if (guests.length === 0 || v.access.thread.organizerId !== v.access.personId) return "";
   const here = `${threadPath(v.access.thread.id)}/guests/remove`;
-  // rc42: in a verified thread a guest stays listed, can't answer, and isn't removed.
-  if (v.access.thread.verifiedAt !== null)
-    return html`<section class="guests" id="guests"><h3 class="group-h">Not confirmed</h3>
-<p class="muted small">They answered from the shared link before answers here were verified, and can't answer any more: ${guests.map(memberName).join(", ")}.</p></section>`;
+  // rc42: in a verified thread a guest stays listed and can't answer.
+  const why =
+    v.access.thread.verifiedAt !== null
+      ? "They answered from the shared link before answers here were verified, and can't answer any more. Removing one takes their answers with them."
+      : "They answered from the shared link without an account. Removing one takes their answers with them and frees the name.";
   return html`<section class="guests" id="guests"><h3 class="group-h">Not confirmed</h3>
-<p class="muted small">They answered from the shared link without an account. Removing one takes their answers with them and frees the name.</p>
+<p class="muted small">${why}</p>
 ${guests.map(
   (m) =>
     html`<div class="row"><span><strong>${memberName(m)}</strong> · not confirmed</span><form method="post" action="${here}"><input type="hidden" name="csrf" value="${v.csrf}" /><input type="hidden" name="guest" value="${m.personId}" /><button class="link" type="submit">Remove ${memberName(m)}</button></form></div>`,
@@ -2251,20 +2252,14 @@ export function registerPlanRoutes(app: Hono<AppEnv>, deps: PlanRouteDeps): void
       return renderThread(c, r.access, r.me, "Only the organizer removes someone.", 403);
     if (removed.kind === "gone")
       return renderThread(c, r.access, r.me, "They aren't a guest here any more.", 409);
-    if (removed.kind === "verified")
-      return renderThread(
-        c,
-        r.access,
-        r.me,
-        "Answers here are verified, so nobody removes anyone else.",
-        409,
-      );
     const fresh = await findThreadForMember(deps.storage, r.access.thread.id, r.me.personId);
+    // Nobody can claim a name in a verified question, so there is none to free.
+    const free = r.access.thread.verifiedAt === null ? " The name is free again." : "";
     return renderThread(
       c,
       fresh ?? r.access,
       r.me,
-      `${removed.name} is removed, with their answers. The name is free again.`,
+      `${removed.name} is removed, with their answers.${free}`,
     );
   });
 

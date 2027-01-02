@@ -24,6 +24,7 @@ import {
   decidesByConsensus,
   findThreadForMember,
   leaveThread,
+  setThreadVerified,
   ThreadInputError,
 } from "../../src/plans/thread.js";
 import { issueVoteLinks } from "../../src/plans/vote-link.js";
@@ -770,6 +771,48 @@ export function runShareLinksContract(makePort: () => Promise<StoragePort>): voi
       await leaveThread(port, own, LATER);
       expect(await removeGuest(port, own, k)).toEqual({ kind: "gone" });
       expect(await exists(port, k)).toBe(true);
+    });
+
+    it("in a verified question too; what was agreed stands, and nobody with an account goes", async () => {
+      const port = await makePort();
+      const f = await poll(port, "ver");
+      const { q } = await shared(port, f);
+      const r = await claimed(port, q, "Kestrel");
+      const k = r.access.personId;
+      const [p0 = ""] = f.planIds;
+      const yes = { planId: p0, answer: "yes", now: LATER } as const;
+      await castVote(port, r.access, { ...yes, arrival: SHARED_LINK });
+      await castVote(port, await f.as(f.david.id), { ...yes, arrival: SIGNED_IN });
+      expect(await setThreadVerified(port, await f.as(f.mara.id), LATER)).toBe("verified");
+      const agreed = await acceptPlan(port, await f.as(f.mara.id), { planId: p0, now: LATER });
+      expect(agreed.kind).toBe("accepted");
+      const stands = async () => ({
+        plans: (await listPlans(port, await f.as(f.mara.id))).map((p) => ({
+          id: p.id,
+          status: p.status,
+          yes: p.votes.filter((v) => v.personId !== k).map((v) => [v.personId, v.answer]),
+        })),
+        events: await port.query({
+          sql: `SELECT e.id, e.status, e.revision, e.verified_at, ep.person_id, ep.attendance
+                FROM canonical_event e JOIN event_participation ep ON ep.canonical_event_id = e.id
+                WHERE ep.person_id <> ? AND e.id IN
+                  (SELECT canonical_event_id FROM plan_event WHERE plan_id = ?)
+                ORDER BY ep.person_id`,
+          params: [k, p0],
+        }),
+      });
+      const before = await stands();
+      expect(before.events).toHaveLength(2);
+
+      const own = await f.as(f.mara.id);
+      expect(await removeGuest(port, await f.as(f.david.id), k)).toEqual({ kind: "forbidden" });
+      // The statement decides who is a guest, whatever the page that asked believed.
+      const asGuests = { ...own, members: own.members.map((m) => ({ ...m, guest: true })) };
+      expect(await removeGuest(port, asGuests, f.david.id)).toEqual({ kind: "gone" });
+      expect(await exists(port, f.david.id)).toBe(true);
+      expect(await removeGuest(port, own, k)).toEqual({ kind: "removed", name: "Kestrel" });
+      expect(await exists(port, k)).toBe(false);
+      expect(await stands()).toEqual(before);
     });
 
     it("a guest that organizes a thread isn't deleted with it", async () => {

@@ -935,6 +935,30 @@ describe("the organizer and guests (rc30)", () => {
     expect(await again.text()).toContain("They aren&#39;t a guest here any more.");
   });
 
+  it("in a verified question the organizer can still remove a guest", async () => {
+    const org = await browser({ now: () => NOW });
+    const f = await maraPoll(org);
+    const { path } = await share(org, f.threadId);
+    const k = await kestrel(org, f, path);
+    const here = `${PLANS_PATH}/${f.threadId}`;
+    const { csrf } = await home(org);
+    await org.request(`${here}/verify`, post({ csrf }));
+    const thread = await (await org.request(here)).text();
+    expect(thread).toContain("can&#39;t answer any more. Removing one takes their answers");
+    expect(thread).toContain("Remove Kestrel");
+    expect(thread).not.toContain(`name="guest" value="${f.david.id}"`);
+    // Someone with an account isn't removed, whatever the form says.
+    const account = await org.request(`${here}/guests/remove`, post({ csrf, guest: f.david.id }));
+    expect(account.status).toBe(409);
+    const res = await org.request(`${here}/guests/remove`, post({ csrf, guest: k.guestId }));
+    expect(res.status).toBe(200);
+    const after = await res.text();
+    expect(after).toContain("Kestrel is removed, with their answers.");
+    // Nobody can claim a name here any more.
+    expect(after).not.toContain("The name is free again.");
+    expect(after).not.toContain('id="guests"');
+  });
+
   it("only the organizer sees guests marked, and only the organizer removes one", async () => {
     const org = await browser({ now: () => NOW });
     const f = await maraPoll(org);

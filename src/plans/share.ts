@@ -498,15 +498,15 @@ export type RemoveGuestResult =
   | { readonly kind: "removed"; readonly name: string }
   | { readonly kind: "forbidden" }
   /** Not a guest in this thread any more: moved to an account, collected or removed. */
-  | { readonly kind: "gone" }
-  /** rc42: the thread is verified; nobody removes anyone else. */
-  | { readonly kind: "verified" };
+  | { readonly kind: "gone" };
 
 /**
  * The organizer removes a guest (rc30): the guest is deleted, its answers, notes and claim
  * with it, and its name is free again. Only a guest of this thread, and only by whoever
  * organizes it when the statement runs, so a hand-over meanwhile refuses it. A guest that
- * organizes a thread is never deleted here: the thread would go with it.
+ * organizes a thread is never deleted here: the thread would go with it. In a verified thread too
+ * (owner, 2027-01-02): a guest's answers count for nothing there, so what was agreed stands.
+ * Nobody with an account is removed here, whatever the page that asked believed.
  */
 export async function removeGuest(
   storage: StoragePort,
@@ -514,8 +514,6 @@ export async function removeGuest(
   guestId: string,
 ): Promise<RemoveGuestResult> {
   if (access.thread.organizerId !== access.personId) return { kind: "forbidden" };
-  // rc42: in a verified thread nobody removes anyone else, guests included.
-  if (access.thread.verifiedAt !== null) return { kind: "verified" };
   const guest = access.members.find((m) => m.personId === guestId && m.guest);
   if (guest === undefined) return { kind: "gone" };
   const threadId = access.thread.id;
