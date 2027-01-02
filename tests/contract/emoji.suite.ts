@@ -119,6 +119,111 @@ export function runEmojiContract(makePort: () => Promise<StoragePort>): void {
       expect((await access(port, id, ann)).event.emoji).toBe("🎉");
     });
 
+    /** Ann's event, which Bob and Cyril may suggest changes to, and each one's last suggestion. */
+    async function suggested(port: StoragePort, name: string) {
+      const ann = await person(port, `${name}-ann`);
+      const [bob, cyril] = [await person(port, `${name}-bob`), await person(port, `${name}-cyril`)];
+      const proposer = (personId: string) =>
+        ({ personId, editTier: "propose", visibility: "FULL" }) as const;
+      const { id } = await createEvent(port, {
+        creatorId: ann,
+        group: null,
+        fields: CLIMB,
+        now: T0,
+        people: [proposer(bob), proposer(cyril)],
+      });
+      const mine = () => access(port, id, ann);
+      return {
+        bob,
+        cyril,
+        event: async () => (await mine()).event,
+        suggest: async (who: string, over: Partial<EventFieldsInput>) =>
+          expect(
+            await proposeChange(port, await access(port, id, who), {
+              fields: { ...CLIMB, ...over },
+              now: T0,
+            }),
+          ).toMatchObject({ kind: "proposed" }),
+        edit: async (over: Partial<EventFieldsInput>, expectedRevision?: number) => {
+          const at = await mine();
+          return (
+            await editEvent(port, at, {
+              fields: { ...at.event, ...over },
+              actorId: ann,
+              now: T1,
+              ...(expectedRevision === undefined ? {} : { expectedRevision }),
+            })
+          ).kind;
+        },
+        of: async (who: string) => (await listProposals(port, await access(port, id, who))).mine,
+        accept: async (who: string) => {
+          const at = await mine();
+          const proposal = (await listProposals(port, await access(port, id, who))).mine;
+          return (
+            await decideProposal(port, at, {
+              proposalId: proposal?.id ?? "",
+              decision: "accept",
+              now: T1,
+            })
+          ).kind;
+        },
+        history: async () => (await listHistory(port, await mine())).map((h) => h.change),
+      };
+    }
+
+    it("put on an event, it leaves what someone suggested waiting, and is there once that is accepted", async () => {
+      const port = await makePort();
+      const s = await suggested(port, "waits");
+      await s.suggest(s.bob, { title: "Bouldering" });
+      await s.suggest(s.cyril, { location: "The wall", emoji: "⛰️" });
+      for (const emoji of ["🎉", null, "🪢"]) expect(await s.edit({ emoji })).toBe("updated");
+      expect(await s.of(s.bob)).toMatchObject({
+        status: "pending",
+        change: { title: { before: "Climbing", after: "Bouldering" } },
+      });
+      // One that suggests an emoji still does, from the one that is there now.
+      expect((await s.of(s.cyril))?.change).toEqual({
+        location: { before: null, after: "The wall" },
+        emoji: { before: "🪢", after: "⛰️" },
+      });
+      expect(await s.accept(s.bob)).toBe("accepted");
+      expect(await s.event()).toMatchObject({ title: "Bouldering", emoji: "🪢", revision: 5 });
+      expect((await s.history())[0]).toEqual({
+        title: { before: "Climbing", after: "Bouldering" },
+      });
+      // That was an edit, so what Cyril suggested is out of date, as ever.
+      expect((await s.of(s.cyril))?.status).toBe("superseded");
+      expect(await s.accept(s.cyril)).toBe("superseded");
+    });
+
+    it("suggested and accepted, it leaves what others suggested waiting too", async () => {
+      const port = await makePort();
+      const s = await suggested(port, "accepted");
+      await s.suggest(s.bob, { emoji: "🎉" });
+      await s.suggest(s.cyril, { title: "Bouldering" });
+      expect(await s.accept(s.bob)).toBe("accepted");
+      expect((await s.of(s.bob))?.status).toBe("accepted");
+      expect(await s.accept(s.cyril)).toBe("accepted");
+      expect(await s.event()).toMatchObject({ title: "Bouldering", emoji: "🎉", revision: 3 });
+    });
+
+    it("an edit, one that came too late, or the same one suggested, carries nothing", async () => {
+      const port = await makePort();
+      const s = await suggested(port, "left");
+      await s.suggest(s.bob, { emoji: "🎉" });
+      await s.suggest(s.cyril, { title: "Bouldering" });
+      // Written against an older page: nothing is changed, and nothing carried.
+      expect(await s.edit({ emoji: "🪢" }, 0)).toBe("conflict");
+      expect((await s.of(s.cyril))?.status).toBe("pending");
+      // What Bob suggested is there now: nothing is left of it to accept.
+      expect(await s.edit({ emoji: "🎉" })).toBe("updated");
+      expect((await s.of(s.bob))?.status).toBe("superseded");
+      expect((await s.of(s.cyril))?.status).toBe("pending");
+      // With a new name or place it is an edit, and what waited is out of date.
+      expect(await s.edit({ emoji: "🪢", location: "The wall" })).toBe("updated");
+      expect((await s.of(s.cyril))?.status).toBe("superseded");
+    });
+
     it("a question's goes to the event it becomes, and only its organizer sets it", async () => {
       const port = await makePort();
       const ann = await person(port, "q-ann");
