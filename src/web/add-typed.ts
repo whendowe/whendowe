@@ -95,15 +95,36 @@ const SCRIPT = html`<script>
     if (start !== null) span = { from: start, to: start + (length === null ? 60 : length) };
     return { title: title.join(" "), times: span, sure: sure && title.length > 0 };
   }
+  // Unicode's own list of emoji (src/emoji.ts). A browser without it takes the emoji as part of the
+  // name, and says so: the line then reads the same, and the server takes it as the emoji.
+  var ONE = null, SEGMENTS = null;
+  try {
+    ONE = new RegExp("^" + String.fromCharCode(92) + "p{RGI_Emoji}$", "v");
+    SEGMENTS = new Intl.Segmenter("en", { granularity: "grapheme" });
+  } catch (e) { ONE = null; }
+  /** The emoji a text begins with, null for none, and the rest, as src/emoji.ts leadingEmoji. */
+  function led(text) {
+    var typed = text.trim(), first = "";
+    if (ONE && typed !== "") first = SEGMENTS.segment(typed)[Symbol.iterator]().next().value.segment;
+    var rest = typed.slice(first.length).trim();
+    return first !== "" && rest !== "" && ONE.test(first) ? { emoji: first, rest: rest } : { emoji: null, rest: typed };
+  }
+  /** What events/typed.ts readTypedEvent answers: the emoji it begins with, and the rest read. */
+  function readEvent(text) {
+    var l = led(text), r = read(l.rest);
+    r.emoji = l.emoji;
+    return r;
+  }
+  function named(r) { return (r.emoji ? r.emoji + " " : "") + r.title; }
   /** What is typed, moved to the hour tapped, and as long as it was: "14:00 dentist 90min". */
   function movedTo(text, at) {
-    var r = read(text);
-    if (!r.times) return at + " " + text.trim();
+    var l = led(text), r = read(l.rest), first = (l.emoji ? l.emoji + " " : "") + at + " ";
+    if (!r.times) return first + l.rest;
     var long = r.times.to - r.times.from;
-    return at + " " + r.title + (long === 60 ? "" : " " + (long < 1000 ? long + "min" : Math.floor(long / 60) + "h" + (long % 60 ? " " + long % 60 + "min" : "")));
+    return first + r.title + (long === 60 ? "" : " " + (long < 1000 ? long + "min" : Math.floor(long / 60) + "h" + (long % 60 ? " " + long % 60 + "min" : "")));
   }
   function reading(r, day) {
-    return day + "|" + (r.times ? r.times.from + "-" + r.times.to : "") + "|" + r.title;
+    return day + "|" + (r.times ? r.times.from + "-" + r.times.to : "") + "|" + named(r);
   }
 
   var DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -123,10 +144,10 @@ const SCRIPT = html`<script>
       var over = r.times.to > 1440 ? " – " + DAYS[(new Date(day + "T00:00:00Z").getUTCDay() + 1) % 7] + " " : "–";
       when = clock(r.times.from) + over + clock(r.times.to);
     }
-    return r.title + " · " + dayText(day, year) + ", " + when;
+    return named(r) + " · " + dayText(day, year) + ", " + when;
   }
 
-  globalThis.WhenDoWeTyped = { read: read, reading: reading, said: said, movedTo: movedTo };
+  globalThis.WhenDoWeTyped = { read: read, readEvent: readEvent, reading: reading, said: said, movedTo: movedTo };
   if (typeof document === "undefined") return;
 
   var form = document.querySelector("[data-add] form");
@@ -139,7 +160,7 @@ const SCRIPT = html`<script>
     // The day picked in the calendar, while it is the calendar that shows.
     var on = document.querySelector("[data-view~=calendar]:not([hidden]) [data-pick][aria-current=true]");
     var picked = on ? on.getAttribute("data-pick") : "", text = field.value.trim();
-    var r = read(text), year = String(new Date().getFullYear()), saves = picked !== "" && r.sure, words = "";
+    var r = readEvent(text), year = String(new Date().getFullYear()), saves = picked !== "" && r.sure, words = "";
     day.value = picked;
     sent.value = saves ? reading(r, picked) : "";
     more.hidden = !saves;

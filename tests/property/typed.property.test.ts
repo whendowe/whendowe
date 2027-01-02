@@ -2,7 +2,7 @@
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { expect, test } from "vitest";
-import { readingOf, readTyped } from "../../src/events/typed.js";
+import { readingOf, readTyped, readTypedEvent } from "../../src/events/typed.js";
 import { propertySettings } from "./budget.js";
 import { loadTyped } from "./typed-script.js";
 
@@ -78,5 +78,20 @@ test("a time and a length are understood wherever they are, and leave the name a
       times: { from, to: from + (length === null ? 60 : minutes) },
       sure: true,
     });
+  }, propertySettings);
+});
+
+const EMOJI = ["🧗", "🇨🇿", "👍🏽", "👨‍👩‍👧", "1️⃣", "❤️"];
+const PARTS = ["\u200D", "\uFE0F", "\u20E3", "🏽", "🇨", "❤", "1", "#", "a", " ", "\uD83E"];
+
+test("the page's script takes the same emoji first as the server (rc84)", () => {
+  hegel.test((tc) => {
+    const first = Array.from({ length: tc.draw(gs.integers({ minValue: 0, maxValue: 3 })) }, () =>
+      tc.draw(gs.sampledFrom([...EMOJI, ...PARTS])),
+    );
+    const text = `${first.join("")}${tc.draw(gs.sampledFrom(["", " "]))}${drawText(tc)}`;
+    const typed = readTypedEvent(text);
+    expect(script.readEvent(text)).toEqual(typed);
+    expect(script.reading(typed, "2027-01-07")).toBe(readingOf(typed, "2027-01-07"));
   }, propertySettings);
 });

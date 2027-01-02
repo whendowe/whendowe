@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { expect, it } from "vitest";
-import { readTyped } from "../../src/events/typed.js";
+import { readingOf, readTyped, readTypedEvent } from "../../src/events/typed.js";
 import { loadTyped } from "../property/typed-script.js";
 
 // What is typed beside Add (DESIGN §10 rc79, E1), by example: times and lengths in figures, and
@@ -74,4 +74,34 @@ it("says what Add will save: its day, the day after when it ends there, another 
   expect(line("party 10pm-2am", "2026-10-31")).toBe("party · Sat 31 Oct, 22:00 – Sun 02:00");
   expect(line("party 22:00-0:00", "2026-10-31")).toBe("party · Sat 31 Oct, 22:00–00:00");
   expect(line("dentist 9:00", "2027-01-04")).toBe("dentist · Mon 4 Jan 2027, 09:00–10:00");
+});
+
+it("an emoji first is taken (rc84) from the name, and what Add will save says it", () => {
+  const script = loadTyped();
+  const typed = readTypedEvent("🧗 climbing 18:00");
+  expect(typed).toEqual({
+    emoji: "🧗",
+    title: "climbing",
+    times: { from: 1080, to: 1140 },
+    sure: true,
+  });
+  expect(readingOf(typed, "2027-01-07")).toBe("2027-01-07|1080-1140|🧗 climbing");
+  expect(script.said(script.readEvent("🧗 climbing 18:00"), "2027-01-07", "2027")).toBe(
+    "🧗 climbing · Thu 7 Jan, 18:00–19:00",
+  );
+  // Nothing but an emoji and a time has no name yet: the form opens, with both.
+  expect(readTypedEvent("🧗 18:00")).toMatchObject({ emoji: "🧗", title: "", sure: false });
+});
+
+it("an hour tapped moves what is typed there, its emoji still first", () => {
+  const script = loadTyped();
+  const moved = (text: string) => script.movedTo(text, "14:00");
+  expect(moved("🧗 climbing 18:00 90min")).toBe("🧗 14:00 climbing 90min");
+  expect(moved("🧗 climbing")).toBe("🧗 14:00 climbing");
+  expect(moved("climbing 18:00")).toBe("14:00 climbing");
+  expect(readTypedEvent(moved("🧗 climbing"))).toMatchObject({
+    emoji: "🧗",
+    title: "climbing",
+    times: { from: 840, to: 900 },
+  });
 });

@@ -134,3 +134,29 @@ test.describe("without JavaScript (DESIGN rc15)", () => {
     await expect(page.getByRole("heading", { name: "dentist" })).toBeVisible();
   });
 });
+
+test("an emoji typed first is said and saved as the event's, and one can be tapped on its form", async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(new Date(NOW));
+  await page.goto(`${a.origin}/?view=calendar`);
+  await page.locator("[data-pick='2026-10-29']").click();
+  await field(page).fill("🧗 climbing 18:00");
+  await expect(said(page)).toHaveText("Add saves: 🧗 climbing · Thu 29 Oct, 18:00–19:00");
+  await add(page).click();
+  await page.getByRole("link", { name: "climbing", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("🧗 climbing");
+  await page.getByRole("link", { name: "Edit", exact: true }).click();
+  const emoji = page.getByLabel("Emoji (optional, one)");
+  await expect(emoji).toHaveValue("🧗");
+  // Tapped, it is in the field; tapped again, it isn't.
+  const party = page.getByRole("button", { name: "Party" });
+  await party.click();
+  await expect(emoji).toHaveValue("🎉");
+  await expect(party).toHaveAttribute("aria-pressed", "true");
+  await party.click();
+  await expect(emoji).toHaveValue("");
+  await party.click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("🎉 climbing");
+});

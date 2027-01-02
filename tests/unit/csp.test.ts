@@ -8,6 +8,7 @@ import { createApp } from "../../src/web/app.js";
 import { askCountAssets } from "../../src/web/ask-count.js";
 import { askDragAssets } from "../../src/web/ask-drag.js";
 import { CONTENT_SECURITY_POLICY, SCRIPT_HASHES } from "../../src/web/csp.js";
+import { emojiAssets } from "../../src/web/emoji-field.js";
 import { heldReloadAssets } from "../../src/web/held-reload.js";
 import { REGISTER_WORKER, SHARE_BUTTONS, ZONE_GUESS } from "../../src/web/layout.js";
 import { addMoreAssets } from "../../src/web/more-script.js";
@@ -42,6 +43,7 @@ const SHIPPED = [
   problemTabAssets().value,
   addMoreAssets().value,
   addTypedAssets().value,
+  emojiAssets().value,
 ];
 
 function bodyOf(assets: string): string {

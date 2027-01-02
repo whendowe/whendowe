@@ -9,9 +9,13 @@
 // time in words, two times, "at 7", "2:30", which is the middle of the night. It is then not
 // `sure`, and Add opens the form instead of saving.
 //
+// An emoji first is the event's emoji (rc84): "🧗 climbing 18:00" is 🧗, "climbing", at 18:00.
+//
 // The page shows what was understood before Add is pressed, by a script of its own
 // (web/add-typed.ts), which reads the text by these same rules. Add saves only when the two agree
 // (readingOf), and tests/property/typed.property.test.ts holds them to each other.
+
+import { leadingEmoji } from "../emoji.js";
 
 export interface Typed {
   /** What it is called: what was typed, less the time and the length understood. */
@@ -162,8 +166,19 @@ export function readTyped(text: string): Typed {
   return { title: title.join(" "), times: span, sure: sure && title.length > 0 };
 }
 
+/** What was typed beside Add, with the emoji it begins with (rc84) taken from the name. */
+export interface TypedEvent extends Typed {
+  readonly emoji: string | null;
+}
+
+export function readTypedEvent(text: string): TypedEvent {
+  const { emoji, name } = leadingEmoji(text);
+  return { ...readTyped(name), emoji };
+}
+
 /** What was understood, on a day, in one line: the page's script sends the one it showed. */
-export function readingOf(typed: Typed, day: string): string {
-  const { times } = typed;
-  return `${day}|${times === null ? "" : `${times.from}-${times.to}`}|${typed.title}`;
+export function readingOf(typed: Typed & Partial<TypedEvent>, day: string): string {
+  const { times, emoji } = typed;
+  const named = emoji == null ? typed.title : `${emoji} ${typed.title}`;
+  return `${day}|${times === null ? "" : `${times.from}-${times.to}`}|${named}`;
 }
