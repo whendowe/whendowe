@@ -127,6 +127,32 @@ export interface Occurrence {
 /** Weeks begin on Monday: WKST is outside the subset. */
 const WEEKDAYS = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"];
 
+const storedDates = z.array(z.string().regex(LOCAL_DATETIME));
+
+/**
+ * The dates skipped of a series (DESIGN §10 rc79), from what an event keeps: each the start it
+ * would have had. A skip is of a DAY, and a rule has one date a day at most, so each is given the
+ * time the series has now: one moved to another hour or zone keeps its skips, and a skip on a day
+ * it no longer has does nothing until it has that day again. An event that is once has none.
+ */
+export function exdatesOf(
+  stored: string,
+  e: { readonly startLocal: string; readonly rrule: string | null },
+): string[] {
+  if (e.rrule === null || stored === "[]") return [];
+  let kept: unknown;
+  try {
+    kept = JSON.parse(stored);
+  } catch {
+    return [];
+  }
+  const dates = storedDates.safeParse(kept);
+  if (!dates.success) return [];
+  // A whole day's date is expanded as its midnight, and seconds are always written.
+  const time = (e.startLocal.slice(10) || "T00:00").padEnd(9, ":00");
+  return [...new Set(dates.data.map((d) => d.slice(0, 10)))].sort().map((day) => day + time);
+}
+
 /** Wall-clock string → a naive Date (UTC fields as plain fields). */
 function toNaive(local: string): Date {
   const p = Temporal.PlainDateTime.from(local);
@@ -385,6 +411,19 @@ export function upcomingOccurrences(
       if (++scanned > MAX_SCAN || !consider(d)) break;
   }
   return found;
+}
+
+/**
+ * A series at its first date that is on, for a page that says when it is in one line: its own
+ * times, unless that first date was skipped.
+ */
+export function firstOn<E extends ExpandInput & { readonly allDay: boolean }>(e: E): E {
+  const day = e.startLocal.slice(0, 10);
+  if (!e.exdates.some((d) => d.startsWith(day))) return e;
+  const [next] = upcomingOccurrences(e, `${day}T00:00`, 1);
+  if (next === undefined) return e;
+  const local = (t: string) => (e.allDay ? t.slice(0, 10) : t);
+  return { ...e, startLocal: local(next.startLocal), endLocal: local(next.endLocal) };
 }
 
 /**

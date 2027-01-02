@@ -27,6 +27,7 @@ import type { CapabilityConfig } from "../../people/capability.js";
 import { findGroupForMember, type GroupMembership, listMembers } from "../../people/group.js";
 import { hashToken } from "../../people/tokens.js";
 import { whenText } from "../../plans/weeks.js";
+import { firstOn } from "../../recurrence.js";
 import {
   ACCOUNT_PATH,
   BUSY_PATH,
@@ -419,7 +420,7 @@ function sharedPage(
     const busy = e.visibility === "BUSY";
     return html`<li><strong>${busy ? (e.busyLine ?? BUSY_SUMMARY) : e.title}</strong>${
       e.status === "cancelled" ? html` <span class="muted">(cancelled)</span>` : ""
-    }<br /><span class="muted">${whenText(e)}${e.tzid === null ? "" : ` · ${e.tzid}`}${
+    }<br /><span class="muted">${whenText(firstOn(e))}${e.tzid === null ? "" : ` · ${e.tzid}`}${
       e.rrule === null ? "" : " · repeats"
     }${!busy && e.location !== null ? html` · 📍 ${e.location}` : ""}</span></li>`;
   };

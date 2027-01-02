@@ -15,6 +15,7 @@ import { accountPictureDataUrl, groupPictureForExport } from "../people/picture.
 import { factLines, listReports } from "../people/problem.js";
 import { exportAdded } from "../people/problem-added.js";
 import { listAskDrafts } from "../plans/ask.js";
+import { exdatesOf } from "../recurrence.js";
 
 // "Download your data" (DESIGN §10 rc21, GDPR Art. 15 and 20): one JSON document of the
 // account, the groups, events and plans it is in, and what it said in them — events at
@@ -75,6 +76,7 @@ export async function exportPerson(storage: StoragePort, personId: string, now: 
       end_local: z.string(),
       tzid: nullable,
       rrule: nullable,
+      exdates: z.string(),
       status: z.string(),
       edit_tier: z.string(),
       visibility: visibilitySchema,
@@ -88,7 +90,7 @@ export async function exportPerson(storage: StoragePort, personId: string, now: 
       own_line: nullable,
     },
     `SELECT e.id, e.title, e.description, e.location, e.all_day, e.start_local, e.end_local,
-            e.tzid, e.rrule, e.status, ep.edit_tier, ep.visibility, ep.attendance,
+            e.tzid, e.rrule, e.exdates, e.status, ep.edit_tier, ep.visibility, ep.attendance,
             ep.response_kind, ep.response_state, ep.handle, ep.show_email, ep.in_calendar,
             ep.calendar_as, ep.own_line
      FROM event_participation ep JOIN canonical_event e ON e.id = ep.canonical_event_id
@@ -242,6 +244,9 @@ export async function exportPerson(storage: StoragePort, personId: string, now: 
         end: e.end_local,
         time_zone: e.tzid,
         repeats: e.rrule,
+        skipped: exdatesOf(e.exdates, { startLocal: e.start_local, rrule: e.rrule }).map((d) =>
+          d.slice(0, 10),
+        ),
         status: e.status,
         you: {
           can: e.edit_tier,

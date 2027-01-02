@@ -121,9 +121,8 @@ const instant = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
  * FREQ (DAILY, WEEKLY, MONTHLY, YEARLY), INTERVAL, BYDAY, and COUNT or UNTIL. It repeats by the
  * wall clock in `tzid`. UNTIL is as RFC 5545 wants it beside a zone: an instant in UTC
  * ("20270131T225959Z"), or a bare date for an all-day event. Dates taken out of it are
- * `removed`, each the start it would have had, written as `startLocal` is. Nothing takes one out
- * yet (§16: a series changes as a whole), so it is always empty now; an app honours it all the
- * same (EXDATE), as an instance that fills it can't wait for the app to be updated.
+ * `removed` (EXDATE), each the start it would have had, written as `startLocal` is: a date
+ * somebody skipped (rc79). One there that the rule doesn't have takes nothing out.
  *
  * Two answers are the same event by `id`, and it has changed when any field here has: there is
  * no version number to go by, since your tier or your line changes it without one.

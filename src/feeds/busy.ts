@@ -71,10 +71,9 @@ export async function ownBusy(
   const busy: Busy[] = [];
   for (const e of entries) {
     if (e.status !== "scheduled" || e.id === query.except) continue;
-    const series = { ...e, exdates: [] };
     if (e.allDay) {
       // A floating date: the same days wherever you are.
-      const occurrences = upcomingOccurrences(series, `${query.from}T00:00`, MAX_OCCURRENCES);
+      const occurrences = upcomingOccurrences(e, `${query.from}T00:00`, MAX_OCCURRENCES);
       for (const o of occurrences) {
         const from = o.startLocal.slice(0, 10);
         if (from >= afterLast.toString()) break;
@@ -86,7 +85,7 @@ export async function ownBusy(
       // only a fallback for a row that somehow has none.
       const zone = e.tzid ?? query.tz;
       const fromLocal = rangeStart.toZonedDateTimeISO(zone).toPlainDateTime().toString();
-      for (const o of upcomingOccurrences({ ...series, tzid: zone }, fromLocal, MAX_OCCURRENCES)) {
+      for (const o of upcomingOccurrences({ ...e, tzid: zone }, fromLocal, MAX_OCCURRENCES)) {
         if (o.startUtc === null || o.endUtc === null) continue;
         const start = Temporal.Instant.from(o.startUtc);
         if (Temporal.Instant.compare(start, rangeEnd) >= 0) break;
@@ -126,14 +125,12 @@ export async function ownTimes(
   return (from, to) => {
     const before = `${Temporal.PlainDate.from(to).add({ days: 1 }).toString()}T00:00`;
     return entries.flatMap((e) =>
-      upcomingOccurrences({ ...e, exdates: [] }, `${from}T00:00`, MAX_OCCURRENCES, before).map(
-        (o) => ({
-          allDay: e.allDay,
-          startLocal: o.startLocal,
-          endLocal: o.endLocal,
-          tzid: e.tzid,
-        }),
-      ),
+      upcomingOccurrences(e, `${from}T00:00`, MAX_OCCURRENCES, before).map((o) => ({
+        allDay: e.allDay,
+        startLocal: o.startLocal,
+        endLocal: o.endLocal,
+        tzid: e.tzid,
+      })),
     );
   };
 }
