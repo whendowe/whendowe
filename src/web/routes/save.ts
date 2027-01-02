@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+
 import type { Context, Hono } from "hono";
 import { Temporal } from "temporal-polyfill";
 import { ZodError } from "zod";
@@ -13,6 +14,7 @@ import {
   saveEvent,
 } from "../../following/saved.js";
 import { addDays } from "../../plans/weeks.js";
+import { emojiAssets, emojiField } from "../emoji-field.js";
 import { type Html, html, ZONE_GUESS } from "../layout.js";
 import {
   type AppEnv,
@@ -56,6 +58,7 @@ export interface SaveDeps {
 /** The form, as typed: a day, a time from and to (none: all day), and a last day if later. */
 export interface SaveForm {
   readonly title: string;
+  readonly emoji: string;
   readonly day: string;
   readonly from: string;
   readonly to: string;
@@ -116,6 +119,7 @@ export function formOf(query: (key: string) => string | undefined): SaveForm {
   const end = momentOf(query("end") ?? "", zone);
   const rest = {
     title: text("title", 200),
+    emoji: "",
     location: text("place", 500),
     description: text("about", 1000),
     url: pageUrl(query("url") ?? "") ?? "",
@@ -148,6 +152,7 @@ export function eventOf(f: SaveForm): SavedInput {
   const text = (s: string) => (s.trim() === "" ? null : s);
   const rest = {
     title: f.title,
+    emoji: f.emoji,
     location: text(f.location),
     description: text(f.description),
     url: text(f.url),
@@ -179,6 +184,7 @@ ${problem === null ? "" : html`<p class="error" role="alert">${problem}</p>`}
 <form method="post" action="${SAVE_PATH}" class="save">
   <input type="hidden" name="csrf" value="${me.csrfToken}" />
   <p><label>Title<br /><input name="title" required maxlength="200" value="${f.title}" style="width:100%" /></label></p>
+  ${emojiField(f.emoji)}
   <p class="when"><label>Day<br /><input type="date" name="day" required value="${f.day}" /></label>
   <label>From <span class="muted small">(empty: all day)</span><br /><input type="time" name="from" value="${f.from}" /></label>
   <label>To<br /><input type="time" name="to" value="${f.to}" /></label>
@@ -190,7 +196,7 @@ ${problem === null ? "" : html`<p class="error" role="alert">${problem}</p>`}
   <p><label>Link<br /><input name="url" inputmode="url" maxlength="${MAX_URL}" value="${f.url}" style="width:100%" /></label></p>
   <p><button class="primary" type="submit">Save to What's on</button></p>
 </form>
-${ZONE_GUESS}`;
+${emojiAssets()}${ZONE_GUESS}`;
 }
 
 /** The page holds what was read on another: kept nowhere, and not told to where a link leads. */
@@ -237,6 +243,7 @@ export function registerSaveRoutes(app: Hono<AppEnv>, deps: SaveDeps): void {
     };
     const f: SaveForm = {
       title: str("title"),
+      emoji: str("emoji"),
       day: str("day"),
       from: str("from"),
       to: str("to"),
