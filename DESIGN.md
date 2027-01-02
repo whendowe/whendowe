@@ -1440,7 +1440,10 @@ of the deletion model above).
 - **A question goes as a whole** (owner, 2027-01-02): its name, its people, its notes and its links,
   12 months after the last day any of its options had, or after the last thing that happened in it
   when that is later or it has no days. The events it became are ordinary events and keep their own
-  period. An answer, a note or a new option counts as something happening; looking doesn't.
+  period. An answer, a note or a new option counts as something happening; looking doesn't. An
+  option answered or changed after its own day goes 12 months after that instead, so that it can still
+  say its question was in use. A guest who took back their answer stays while the question can be
+  answered, and in a verified one until it goes (rc42).
 - **Expired rows go a day after they expire:** sign-in links (they hold every address ever
   typed into the form, including ones typed by someone else), sessions, answer links, invites,
   and `mail_send` rows older than the month the cap needs. The day is kept on purpose: the
