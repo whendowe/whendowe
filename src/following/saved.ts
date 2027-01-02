@@ -62,11 +62,13 @@ export function saveStatement(
   return stmt(
     `INSERT INTO saved_event
        (id, person_id, title, location, description, url, start_local, end_local, tzid, all_day,
-        created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        created_at, emoji)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT (person_id, url, start_local) WHERE url IS NOT NULL DO UPDATE SET
        title = excluded.title, location = excluded.location, description = excluded.description,
-       end_local = excluded.end_local, tzid = excluded.tzid, all_day = excluded.all_day
+       end_local = excluded.end_local, tzid = excluded.tzid, all_day = excluded.all_day,
+       -- rc84: read from the page again, it has no emoji, which isn't taking yours off.
+       emoji = coalesce(excluded.emoji, emoji)
      RETURNING id`,
     id,
     personId,
@@ -79,6 +81,7 @@ export function saveStatement(
     fields.tzid,
     fields.allDay ? 1 : 0,
     now,
+    fields.emoji,
   );
 }
 
@@ -133,7 +136,7 @@ export function savedRows(
   return storage.query(
     stmt(
       `SELECT ? AS calendar_id, id AS uid, title, location, description, url,
-              start_local, end_local, tzid, all_day
+              start_local, end_local, tzid, all_day, emoji
        FROM saved_event
        WHERE person_id = ? AND start_local < ? AND end_local >= ?`,
       SAVED,
@@ -148,7 +151,7 @@ export function savedFrom(storage: StoragePort, personId: string, day: string): 
   return storage.query(
     stmt(
       `SELECT ? AS calendar_id, id AS uid, title, location, description, url,
-              start_local, end_local, tzid, all_day
+              start_local, end_local, tzid, all_day, emoji
        FROM saved_event WHERE person_id = ? AND start_local >= ?`,
       SAVED,
       personId,
@@ -166,7 +169,7 @@ export async function savedRow(
   const [row] = await storage.query(
     stmt(
       `SELECT ? AS calendar_id, id AS uid, title, location, description, url,
-              start_local, end_local, tzid, all_day
+              start_local, end_local, tzid, all_day, emoji
        FROM saved_event WHERE id = ? AND person_id = ?`,
       SAVED,
       id,

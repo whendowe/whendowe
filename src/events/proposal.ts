@@ -161,7 +161,7 @@ export async function proposeChange(
   if (event.status !== "scheduled") return { kind: "closed" };
   const expected = input.expectedRevision ?? event.revision;
   if (expected !== event.revision) return { kind: "conflict" };
-  const fields = eventFieldsSchema.parse(input.fields);
+  const fields = eventFieldsSchema.parse({ emoji: event.emoji, ...input.fields });
   if (Object.keys(diff(flatten(event), flatten(fields))).length === 0) return { kind: "unchanged" };
 
   const id = (input.newId ?? uuidv7)();

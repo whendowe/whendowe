@@ -55,8 +55,9 @@ export async function exportPerson(storage: StoragePort, personId: string, now: 
       joined_at: z.string(),
       calendar_as: nullable,
       own_line: nullable,
+      emoji: nullable,
     },
-    `SELECT m.group_id, g.name, m.role, m.handle, m.show_email, m.joined_at, m.calendar_as, m.own_line
+    `SELECT m.group_id, g.name, g.emoji, m.role, m.handle, m.show_email, m.joined_at, m.calendar_as, m.own_line
      FROM group_member m JOIN person_group g ON g.id = m.group_id
      WHERE m.person_id = ? ORDER BY m.joined_at`,
     [personId],
@@ -68,6 +69,7 @@ export async function exportPerson(storage: StoragePort, personId: string, now: 
     {
       id: z.string(),
       title: z.string(),
+      emoji: nullable,
       description: nullable,
       location: nullable,
       all_day: z.number(),
@@ -87,7 +89,7 @@ export async function exportPerson(storage: StoragePort, personId: string, now: 
       calendar_as: nullable,
       own_line: nullable,
     },
-    `SELECT e.id, e.title, e.description, e.location, e.all_day, e.start_local, e.end_local,
+    `SELECT e.id, e.title, e.emoji, e.description, e.location, e.all_day, e.start_local, e.end_local,
             e.tzid, e.rrule, e.status, ep.edit_tier, ep.visibility, ep.attendance,
             ep.response_kind, ep.response_state, ep.handle, ep.show_email, ep.in_calendar,
             ep.calendar_as, ep.own_line
@@ -144,11 +146,12 @@ export async function exportPerson(storage: StoragePort, personId: string, now: 
     {
       id: z.string(),
       name: z.string(),
+      emoji: nullable,
       organizer_id: z.string(),
       handle: nullable,
       show_email: z.number(),
     },
-    `SELECT t.id, t.name, t.organizer_id, m.handle, m.show_email
+    `SELECT t.id, t.name, t.emoji, t.organizer_id, m.handle, m.show_email
      FROM plan_thread_member m JOIN plan_thread t ON t.id = m.thread_id
      WHERE m.person_id = ? ORDER BY m.created_at`,
     [personId],
@@ -220,6 +223,7 @@ export async function exportPerson(storage: StoragePort, personId: string, now: 
     groups: await Promise.all(
       groups.map(async (g) => ({
         name: g.name,
+        emoji: g.emoji,
         role: g.role,
         your_name_here: g.handle,
         email_shown_here: g.show_email === 1,
@@ -235,6 +239,7 @@ export async function exportPerson(storage: StoragePort, personId: string, now: 
       const see = (part: Parameters<typeof canSee>[1]) => canSee(e.visibility, part);
       return {
         title: see("title") ? e.title : null,
+        emoji: see("title") ? e.emoji : null,
         description: see("description") ? e.description : null,
         location: see("location") ? e.location : null,
         all_day: e.all_day === 1,
@@ -268,6 +273,7 @@ export async function exportPerson(storage: StoragePort, personId: string, now: 
     }),
     plans: threads.map((t) => ({
       name: t.name,
+      emoji: t.emoji,
       you_organize: t.organizer_id === personId,
       your_name_here: t.handle,
       email_shown_here: t.show_email === 1,
@@ -321,11 +327,12 @@ export async function exportPerson(storage: StoragePort, personId: string, now: 
           url: z.string(),
           address_known: z.number(),
           name: nullable,
+          emoji: nullable,
           colour: z.string(),
           just_for_you: z.number(),
           since: z.string(),
         },
-        `SELECT c.url, coalesce(f.name, c.name) AS name, f.colour,
+        `SELECT c.url, coalesce(f.name, c.name) AS name, f.emoji, f.colour,
                 (f.pasted_by IS f.person_id OR EXISTS (SELECT 1 FROM directory_listing l
                                                        WHERE l.calendar_id = c.id)) AS address_known,
                 f.private AS just_for_you, f.created_at AS since
@@ -346,6 +353,7 @@ export async function exportPerson(storage: StoragePort, personId: string, now: 
         storage,
         {
           title: z.string(),
+          emoji: nullable,
           description: nullable,
           location: nullable,
           link: nullable,
@@ -355,7 +363,7 @@ export async function exportPerson(storage: StoragePort, personId: string, now: 
           time_zone: nullable,
           saved_at: z.string(),
         },
-        `SELECT title, description, location, url AS link, all_day, start_local AS start,
+        `SELECT title, emoji, description, location, url AS link, all_day, start_local AS start,
                 end_local AS "end", tzid AS time_zone, created_at AS saved_at
          FROM saved_event WHERE person_id = ? ORDER BY start_local, id`,
         [personId],

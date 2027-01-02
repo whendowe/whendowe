@@ -111,6 +111,8 @@ export const canonicalEvent = sqliteTable(
     // rc79 E2: deleted, and hidden everywhere from then on; purged once Undo is over
     // (privacy/deleting.ts). Null: not deleted.
     deletedAt: text("deleted_at"),
+    // rc84: exactly one emoji, or none (src/emoji.ts).
+    emoji: text("emoji"),
   },
   (t) => [
     index("canonical_event_group_idx").on(t.groupId),
@@ -339,6 +341,8 @@ export const personGroup = sqliteTable("person_group", {
   retainDays: integer("retain_days").notNull().default(365),
   // rc42: events made from the group start verified (its organizers set it).
   defaultVerified: integer("default_verified").notNull().default(0),
+  // rc84: one emoji, for its events that have none of their own.
+  emoji: text("emoji"),
 });
 
 export const groupMember = sqliteTable(
@@ -665,6 +669,8 @@ export const planThread = sqliteTable("plan_thread", {
   sharedAt: text("shared_at"),
   // rc42: verified — votes count only from a mailed link or signed in. Null = not verified.
   verifiedAt: text("verified_at"),
+  // rc84: one emoji, which goes to the events it becomes.
+  emoji: text("emoji"),
 });
 
 export const planThreadMember = sqliteTable(
@@ -1243,6 +1249,8 @@ export const calendarFollow = sqliteTable(
     private: integer("private").notNull().default(0),
     // rc82: who pasted its address, and so is shown it. NULL: followed by its id, or not known.
     pastedBy: text("pasted_by").references(() => person.id, { onDelete: "set null" }),
+    // rc84: one emoji, chosen by whoever follows it, for its events that have none of their own.
+    emoji: text("emoji"),
   },
   (t) => [
     check("calendar_follow_one_chk", sql`(${t.personId} IS NULL) <> (${t.groupId} IS NULL)`),
@@ -1512,6 +1520,8 @@ export const savedEvent = sqliteTable(
     tzid: text("tzid"),
     allDay: integer("all_day").notNull(),
     createdAt: text("created_at").notNull(),
+    // rc84: exactly one emoji, or none (src/emoji.ts).
+    emoji: text("emoji"),
   },
   // Saving the same page at the same start again updates the row.
   (t) => [

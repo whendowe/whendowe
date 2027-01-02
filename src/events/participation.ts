@@ -463,6 +463,7 @@ export async function setShowsLine(
 export function partOfField(field: string): EventPart | "status" | null {
   switch (field) {
     case "title":
+    case "emoji": // rc84: whoever sees the name sees it, and nobody else
       return "title";
     case "description":
       return "description";

@@ -1053,6 +1053,7 @@ async function accept(
     const who = JSON.stringify(e.who);
     const fields = {
       title: e.title,
+      emoji: access.thread.emoji, // rc84: the question's goes with it
       description: e.description,
       location: e.location,
       allDay: e.allDay,
@@ -1067,11 +1068,12 @@ async function accept(
         sql: `INSERT INTO canonical_event
                 (id, revision, origin, owner_id, group_id, title, description, location, all_day,
                  start_local, end_local, tzid, rrule, status, created_at, updated_at, retain_days,
-                 verified_at)
+                 verified_at, emoji)
               SELECT ?, 1, 'user_edit', ?, g.id, ?, ?, ?, ?, ?, ?, ?, NULL, 'scheduled', ?, ?,
                      coalesce(g.retain_days, 365),
                      -- rc42: what a verified thread agrees is a verified event.
-                     CASE WHEN (SELECT verified_at FROM plan_thread WHERE id = ?) IS NULL THEN NULL ELSE ? END
+                     CASE WHEN (SELECT verified_at FROM plan_thread WHERE id = ?) IS NULL THEN NULL ELSE ? END,
+                     ?
               FROM (SELECT 1) LEFT JOIN person_group g ON g.id = ?
               WHERE ${guard}`,
         params: [
@@ -1088,6 +1090,7 @@ async function accept(
           input.now,
           access.thread.id,
           input.now,
+          fields.emoji,
           access.thread.groupId,
           ...g,
         ],
@@ -1390,12 +1393,12 @@ export async function questionThreadStatements(
   const [firstAsked] = input.options[0] ?? [];
   if (first === undefined || firstAsked === undefined) throw new PollInputError("Offer a time.");
   // The thread and its plans keep the question's title; an event may have its own (rc49).
-  const name = eventFieldsSchema.parse({
+  const { title: name, emoji } = eventFieldsSchema.parse({
     ...input.fields,
     allDay: firstAsked.allDay,
     startLocal: firstAsked.startLocal,
     endLocal: firstAsked.endLocal,
-  }).title;
+  });
   const fromGroup =
     input.group === null
       ? []
@@ -1408,6 +1411,7 @@ export async function questionThreadStatements(
   const tzid = given !== null && isTimeZone(given) ? given : "UTC";
   const { thread, statements } = threadStatements({
     name,
+    emoji,
     tzid,
     creatorId: input.creatorId,
     memberIds: [...fromGroup, ...(input.people ?? [])],

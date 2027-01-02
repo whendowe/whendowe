@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { z } from "zod";
 import type { SqlStatement, StoragePort } from "../db/port.js";
+import { emojiSchema } from "../emoji.js";
 import { type AnsweringShows, answeringShowsFrom } from "../events/participation.js";
 import { isTimeZone } from "../events/range.js";
 import { uuidv7 } from "../ids.js";
@@ -37,6 +38,8 @@ export interface Thread {
   readonly sharedAt: string | null;
   /** rc42: when it was made verified — votes only from a mailed link or signed in. */
   readonly verifiedAt: string | null;
+  /** rc84: its emoji, which goes to the events it becomes. */
+  readonly emoji: string | null;
 }
 
 export interface ThreadMember {
@@ -150,6 +153,8 @@ export async function createThread(
  */
 export function threadStatements(input: {
   readonly name: string;
+  /** rc84: already checked to be one emoji. */
+  readonly emoji?: string | null;
   readonly tzid: string;
   readonly creatorId: string;
   readonly memberIds: readonly string[];
@@ -171,8 +176,8 @@ export function threadStatements(input: {
   const id = (input.newId ?? (() => uuidv7()))();
   const statements: SqlStatement[] = [
     {
-      sql: `INSERT INTO plan_thread (id, name, organizer_id, tzid, created_at, group_id, verified_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      sql: `INSERT INTO plan_thread (id, name, organizer_id, tzid, created_at, group_id, verified_at, emoji)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       params: [
         id,
         name,
@@ -181,6 +186,7 @@ export function threadStatements(input: {
         input.now,
         input.groupId ?? null,
         input.verified ? input.now : null,
+        input.emoji ?? null,
       ],
     },
     ...[input.creatorId, ...others].map((personId) => {
@@ -219,6 +225,7 @@ export function threadStatements(input: {
     groupId: input.groupId ?? null,
     sharedAt: null,
     verifiedAt: input.verified ? input.now : null,
+    emoji: input.emoji ?? null,
   };
   return { thread, statements };
 }
@@ -302,6 +309,26 @@ export async function setThreadVerified(
   return access.thread.verifiedAt === null ? "verified" : "already";
 }
 
+/**
+ * rc84: the question's emoji, or null for none: its organizer's to set. Events it has become
+ * already keep theirs. Saving the same one again writes nothing. Throws ZodError for what isn't one.
+ */
+export async function setThreadEmoji(
+  storage: StoragePort,
+  access: ThreadAccess,
+  typed: string | null,
+): Promise<"saved" | "forbidden"> {
+  const { thread, personId } = access;
+  if (thread.organizerId !== personId) return "forbidden";
+  const emoji = emojiSchema.parse(typed);
+  if (emoji === thread.emoji) return "saved";
+  const saved = await storage.query({
+    sql: "UPDATE plan_thread SET emoji = ? WHERE id = ? AND organizer_id = ? RETURNING id",
+    params: [emoji, thread.id, personId],
+  });
+  return saved.length > 0 ? "saved" : "forbidden";
+}
+
 const threadRowSchema = z.object({
   id: z.string(),
   name: z.string(),
@@ -311,6 +338,7 @@ const threadRowSchema = z.object({
   group_id: z.string().nullable(),
   shared_at: z.string().nullable(),
   verified_at: z.string().nullable(),
+  emoji: z.string().nullable(),
 });
 
 const memberRowSchema = shownRowSchema.extend({
@@ -331,6 +359,7 @@ function toThread(row: unknown): Thread {
     groupId: r.group_id,
     sharedAt: r.shared_at,
     verifiedAt: r.verified_at,
+    emoji: r.emoji,
   };
 }
 
@@ -352,7 +381,7 @@ export async function findThreadsForMember(
   if (threadIds.length === 0) return [];
   const threads = (
     await storage.query({
-      sql: `SELECT t.id, t.name, t.organizer_id, t.tzid, t.created_at, t.group_id, t.shared_at, t.verified_at
+      sql: `SELECT t.id, t.name, t.organizer_id, t.tzid, t.created_at, t.group_id, t.shared_at, t.verified_at, t.emoji
             FROM plan_thread t JOIN plan_thread_member m ON m.thread_id = t.id
             WHERE t.id IN (SELECT value FROM json_each(?)) AND m.person_id = ?`,
       params: [JSON.stringify(threadIds), personId],
@@ -412,7 +441,7 @@ export async function findThreadById(
   threadId: string,
 ): Promise<Thread | null> {
   const rows = await storage.query({
-    sql: "SELECT id, name, organizer_id, tzid, created_at, group_id, shared_at, verified_at FROM plan_thread WHERE id = ?",
+    sql: "SELECT id, name, organizer_id, tzid, created_at, group_id, shared_at, verified_at, emoji FROM plan_thread WHERE id = ?",
     params: [threadId],
   });
   return rows[0] === undefined ? null : toThread(rows[0]);
@@ -437,7 +466,7 @@ export async function listThreadsFor(
   personId: string,
 ): Promise<ThreadSummary[]> {
   const rows = await storage.query({
-    sql: `SELECT t.id, t.name, t.organizer_id, t.tzid, t.created_at, t.group_id, t.shared_at, t.verified_at,
+    sql: `SELECT t.id, t.name, t.organizer_id, t.tzid, t.created_at, t.group_id, t.shared_at, t.verified_at, t.emoji,
             (SELECT count(*) FROM plan_thread_member c WHERE c.thread_id = t.id) AS member_count,
             (SELECT count(*) FROM plan p WHERE p.thread_id = t.id AND p.status = 'on_table'
                AND NOT EXISTS (SELECT 1 FROM plan_vote v WHERE v.plan_id = p.id AND v.person_id = ?)) AS waiting,
@@ -573,7 +602,7 @@ export async function questionsToRemoveFrom(
   of: { readonly groupId: string; readonly organizerId: string; readonly personId: string },
 ): Promise<Thread[]> {
   const rows = await storage.query({
-    sql: `SELECT t.id, t.name, t.organizer_id, t.tzid, t.created_at, t.group_id, t.shared_at, t.verified_at
+    sql: `SELECT t.id, t.name, t.organizer_id, t.tzid, t.created_at, t.group_id, t.shared_at, t.verified_at, t.emoji
           FROM plan_thread t
             JOIN plan_thread_member me ON me.thread_id = t.id AND me.person_id = t.organizer_id
             JOIN plan_thread_member them ON them.thread_id = t.id AND them.person_id = ?
